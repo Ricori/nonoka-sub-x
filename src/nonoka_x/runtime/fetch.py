@@ -24,9 +24,10 @@ this process's environment explicitly: the proxy variables when there is one,
 registry (Python's `urllib`, Rust clients) takes the same route.
 
 There is no mirror and no route choice by region: downloads go to the official
-source, through the live proxy or directly (plan 4.2 item 18). A big file is
-fetched in pieces over several connections at once (`SEGMENT_MIN_SIZE`, see the
-segmented downloads section), which is what makes a slow long-haul link usable.
+source, through the live proxy or directly (plan 4.2 item 18). Every file is one
+request, resumed with `Range` when the connection breaks (`STREAM_RETRIES`); it
+was once fetched in 8-64 MiB pieces over several connections, dropped on
+2026-11-30 to keep the requests per download down.
 """
 
 from __future__ import annotations
@@ -38,7 +39,6 @@ import json
 import os
 from pathlib import Path
 import socket
-import threading
 import time
 from typing import Any
 from urllib.parse import urlparse, urlsplit, urlunsplit
@@ -562,127 +562,51 @@ def _discard_mismatched_part(partial: Path, asset: DownloadAsset) -> None:
     expectation.write_text(asset.sha256, encoding="utf-8")
 
 
-# -- segmented downloads ----------------------------------------------------------------------------------------
+# -- resuming ---------------------------------------------------------------------------------------------------
 #
-# Across a lossy long-haul link (mainland China to Cloudflare's overseas edge) one TCP connection
-# stalls at a few hundred KB/s however fast either end is, so a big file is fetched as pieces over
-# several connections at once. The pieces are few and large on purpose: the layer prefixes sit behind
-# a rate limit of 50 requests per 10 s per IP (docs/runtime-layers.md 2.5), and a 3 GB archive in
-# 64 MiB pieces is about 48 requests however fast the line. The `.part` is allocated whole and each
-# piece written at its offset; `<part>.pieces` records how far each piece has got, so a resume loses
-# at most the last moment of each connection. A `.part` from a single-stream download (no `.pieces`)
-# is a contiguous prefix and is resumed as one.
+# One request per file. When the connection breaks after bytes have arrived, the same route is asked
+# again from where it stopped; a route that has delivered nothing yet is not retried, the next one is
+# tried instead. Versions before 2026-11-30 fetched big files in pieces and left a whole-size `.part`
+# with `<part>.pieces` beside it; such a `.part` is cut back to the prefix it holds without gaps.
 
-#: A file this big or bigger is fetched in pieces over several connections; a smaller one in one stream.
-SEGMENT_MIN_SIZE = 16 * 1024 * 1024
-#: Connections at once for one file.
-SEGMENT_CONNECTIONS = 8
-#: Bounds of a piece: a file is cut into `SEGMENT_CONNECTIONS` pieces, kept within these.
-SEGMENT_PIECE_MIN = 8 * 1024 * 1024
-SEGMENT_PIECE_MAX = 64 * 1024 * 1024
-#: Tries again for a piece that broke off, once its route has proven it works.
-SEGMENT_RETRIES = 4
-#: How often the progress is reported, the pause checked and the piece record saved.
-SEGMENT_TICK_SEC = 0.25
+#: Tries again on the same route for a stream that broke off after it had delivered bytes.
+STREAM_RETRIES = 4
+#: The progress is reported, the `.part` flushed and the pause checked this often, or every
+#: `PROGRESS_BYTES`, whichever comes first.
+PROGRESS_TICK_SEC = 0.25
+PROGRESS_BYTES = 1024 * 1024
 
 
 def _pieces_path(partial: Path) -> Path:
     return Path(f"{partial}.pieces")
 
 
-def piece_size_for(size: int) -> int:
-    return min(SEGMENT_PIECE_MAX, max(SEGMENT_PIECE_MIN, -(-size // SEGMENT_CONNECTIONS)))
-
-
-@dataclass
-class _Pieces:
-    """How far each piece of a segmented `.part` has got, counted from the piece's start."""
-
-    size: int
-    piece: int
-    written: list[int]
-
-    @classmethod
-    def from_prefix(cls, size: int, piece: int, prefix: int) -> _Pieces:
-        count = max(1, -(-size // piece))
-        return cls(size, piece, [min(max(prefix - index * piece, 0), min(piece, size - index * piece))
-                                 for index in range(count)])
-
-    def span(self, index: int) -> tuple[int, int]:
-        start = index * self.piece
-        return start, min(start + self.piece, self.size)
-
-    def remaining(self, index: int) -> int:
-        start, end = self.span(index)
-        return end - start - self.written[index]
-
-    def downloaded(self) -> int:
-        return sum(self.written)
-
-    def complete(self) -> bool:
-        return all(self.remaining(index) == 0 for index in range(len(self.written)))
-
-    def contiguous_prefix(self) -> int:
-        prefix = 0
-        for index, written in enumerate(self.written):
-            prefix += written
-            if self.remaining(index):
-                break
-        return prefix
-
-
-def _read_pieces(path: Path, asset: DownloadAsset) -> _Pieces | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        pieces = _Pieces(int(data["size"]), int(data["piece"]), [int(value) for value in data["written"]])
-        if str(data["sha256"]) != asset.sha256 or pieces.size != asset.size or pieces.piece <= 0:
-            return None
-        if len(pieces.written) != max(1, -(-pieces.size // pieces.piece)):
-            return None
-        if any(written < 0 or pieces.remaining(index) < 0 for index, written in enumerate(pieces.written)):
-            return None
-        return pieces
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def _save_pieces(path: Path, asset: DownloadAsset, pieces: _Pieces) -> None:
-    staged = path.with_name(path.name + ".tmp")
-    staged.write_text(
-        json.dumps({"sha256": asset.sha256, "size": pieces.size, "piece": pieces.piece, "written": pieces.written}),
-        encoding="utf-8",
-    )
-    os.replace(staged, path)
-
-
-def _load_pieces(partial: Path, asset: DownloadAsset) -> _Pieces:
-    """The record of a segmented `.part`, or one made from a single-stream `.part`'s length."""
-
-    path = _pieces_path(partial)
-    if partial.is_file():
-        pieces = _read_pieces(path, asset)
-        if pieces is not None:
-            return pieces
-    path.unlink(missing_ok=True)
-    have = partial.stat().st_size if partial.is_file() else 0
-    return _Pieces.from_prefix(asset.size, piece_size_for(asset.size), have if have <= asset.size else 0)
-
-
 def _make_contiguous(partial: Path, asset: DownloadAsset) -> None:
-    """Turn a segmented `.part` back into the contiguous prefix a single stream can resume."""
+    """Turn a `.part` an older version fetched in pieces back into a prefix one stream can resume."""
 
     path = _pieces_path(partial)
     if not path.exists():
         return
-    pieces = _read_pieces(path, asset)
+    prefix = 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        piece = int(data["piece"])
+        written = [int(value) for value in data["written"]]
+        if str(data["sha256"]) == asset.sha256 and int(data["size"]) == asset.size and piece > 0:
+            for index, count in enumerate(written):
+                whole = min(piece, asset.size - index * piece)
+                if count < 0 or count > whole:
+                    prefix = 0
+                    break
+                prefix += count
+                if count < whole:
+                    break
+    except (OSError, ValueError, KeyError, TypeError):
+        prefix = 0
     if partial.is_file():
         with partial.open("r+b") as target:
-            target.truncate(pieces.contiguous_prefix() if pieces is not None else 0)
+            target.truncate(min(prefix, asset.size))
     path.unlink(missing_ok=True)
-
-
-class _RangeUnsupported(Exception):
-    """The server sent the whole file for a ranged request: only a single stream will do."""
 
 
 @dataclass
@@ -692,209 +616,6 @@ class _Session:
     started: float
     transferred: int = 0
 
-
-def _content_range(response: httpx.Response) -> tuple[int, int | None] | None:
-    """The start and total of a `Content-Range: bytes a-b/total` header (total None for `*`)."""
-
-    value = response.headers.get("Content-Range", "")
-    unit, _, rest = value.partition(" ")
-    span, _, total = rest.partition("/")
-    start, _, _end = span.partition("-")
-    if unit.strip().lower() != "bytes" or not start.strip().isdigit():
-        return None
-    return int(start), int(total) if total.strip().isdigit() else None
-
-
-class _Segmented:
-    """One route's go at the pieces still missing: a queue, the workers that drain it, and a stop."""
-
-    def __init__(self, asset: DownloadAsset, partial: Path, pieces: _Pieces, session: _Session) -> None:
-        self.asset = asset
-        self.partial = partial
-        self.pieces = pieces
-        self.session = session
-        self.lock = threading.Lock()
-        self.stop = threading.Event()
-        self.proven = threading.Event()
-        self.finished = threading.Event()
-        self.queue = [index for index in range(len(pieces.written)) if pieces.remaining(index)]
-        self.error: BaseException | None = None
-        self.running = 0
-        self.responses: set[httpx.Response] = set()
-
-    def start_worker(self, client: httpx.Client) -> None:
-        with self.lock:
-            self.running += 1
-            self.finished.clear()
-        threading.Thread(target=self._work, args=(client,), name="nonoka-download", daemon=True).start()
-
-    def abort(self) -> None:
-        """Stop every worker, cutting off a read that may be waiting on a stalled connection."""
-
-        self.stop.set()
-        with self.lock:
-            responses = list(self.responses)
-        for response in responses:
-            try:
-                response.close()
-            except Exception:  # noqa: BLE001 - only ever cutting a stream short
-                pass
-
-    def _next(self) -> int | None:
-        with self.lock:
-            if self.stop.is_set() or not self.queue:
-                return None
-            return self.queue.pop(0)
-
-    def _work(self, client: httpx.Client) -> None:
-        try:
-            while (index := self._next()) is not None:
-                self._piece(client, index)
-        except BaseException as error:  # noqa: BLE001 - handed to the waiting thread
-            with self.lock:
-                if not self.stop.is_set():
-                    self.error = error
-            self.abort()
-        finally:
-            with self.lock:
-                self.running -= 1
-                if self.running == 0:
-                    self.finished.set()
-
-    def _piece(self, client: httpx.Client, index: int) -> None:
-        failures = 0
-        while self.pieces.remaining(index) and not self.stop.is_set():
-            try:
-                self._stream(client, index)
-            except httpx.TransportError:
-                if self.stop.is_set():
-                    return
-                failures += 1
-                # A route that has not delivered yet is not retried: the next route is tried instead.
-                if not self.proven.is_set() or failures > SEGMENT_RETRIES:
-                    raise
-                if self.stop.wait(min(0.5 * 2**failures, 8.0)):
-                    return
-
-    def _stream(self, client: httpx.Client, index: int) -> None:
-        start, end = self.pieces.span(index)
-        offset = start + self.pieces.written[index]
-        headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
-        with client.stream("GET", self.asset.url, headers=headers) as response:
-            response.raise_for_status()
-            answered = _content_range(response) if response.status_code == 206 else None
-            if answered is None or answered[0] != offset:
-                raise _RangeUnsupported(f"{self.asset.url} answered a ranged request with the whole file")
-            if answered[1] is not None and answered[1] != self.asset.size:
-                raise SizeMismatch(f"Expected {self.asset.size} bytes for {self.asset.url}, the server has {answered[1]}")
-            self.proven.set()
-            with self.lock:
-                if self.stop.is_set():
-                    return
-                self.responses.add(response)
-            position = offset
-            try:
-                with self.partial.open("r+b") as target:
-                    target.seek(offset)
-                    # As it arrives, unbuffered: bytes held back for a fuller chunk die with a cut connection.
-                    for chunk in response.iter_bytes():
-                        if self.stop.is_set():
-                            return
-                        take = chunk[: end - position]
-                        if not take:
-                            if position >= end:
-                                break
-                            continue
-                        target.write(take)
-                        position += len(take)
-                        with self.lock:
-                            self.pieces.written[index] += len(take)
-                            self.session.transferred += len(take)
-                        if position >= end:
-                            break
-            finally:
-                with self.lock:
-                    self.responses.discard(response)
-        if position < end and not self.stop.is_set():
-            raise httpx.RemoteProtocolError(
-                f"The server ended piece {index} of {self.asset.url} early", request=response.request,
-            )
-
-
-def _run_segmented(
-    asset: DownloadAsset,
-    partial: Path,
-    pieces: _Pieces,
-    route: NetworkRoute,
-    session: _Session,
-    progress: ProgressCallback,
-    should_pause: PauseCheck | None,
-) -> None:
-    """Fetch the missing pieces over one route. Progress and the pause stay on this thread."""
-
-    job = _Segmented(asset, partial, pieces, session)
-    if not job.queue:
-        return
-    record = _pieces_path(partial)
-    timeout = httpx.Timeout(connect=CONNECT_TIMEOUT_SEC, read=120.0, write=30.0, pool=20.0)
-    paused = False
-    with create_client(route, timeout=timeout) as client:
-        # One connection first: it proves the route and the server's ranges before the rest pile on.
-        job.start_worker(client)
-        spread = False
-        saved = list(pieces.written)
-        while True:
-            ended = job.finished.wait(SEGMENT_TICK_SEC)
-            if not spread and job.proven.is_set() and not job.stop.is_set():
-                spread = True
-                for _ in range(min(SEGMENT_CONNECTIONS, len(pieces.written)) - 1):
-                    job.start_worker(client)
-                ended = False
-            with job.lock:
-                written = list(pieces.written)
-                transferred = session.transferred
-            if written != saved:
-                _save_pieces(record, asset, _Pieces(pieces.size, pieces.piece, written))
-                saved = written
-            elapsed = max(time.perf_counter() - session.started, 1e-6)
-            progress(DownloadProgress(downloaded=sum(written), total=asset.size, bytes_per_second=transferred / elapsed))
-            if ended and job.finished.is_set():
-                break
-            if not paused and should_pause is not None and should_pause():
-                paused = True
-                job.abort()
-    _save_pieces(record, asset, pieces)
-    if paused:
-        raise DownloadPaused("Download paused")
-    if job.error is not None:
-        raise job.error
-
-
-def _download_segmented(
-    asset: DownloadAsset,
-    partial: Path,
-    progress: ProgressCallback,
-    should_pause: PauseCheck | None,
-    routes: Callable[[], list[NetworkRoute]],
-    session: _Session,
-) -> None:
-    pieces = _load_pieces(partial, asset)
-    # The record first, then the allocation: a whole-size `.part` with no record would read as finished.
-    _save_pieces(_pieces_path(partial), asset, pieces)
-    with partial.open("r+b" if partial.is_file() else "wb") as target:
-        target.truncate(asset.size)
-    if pieces.complete():
-        return
-    attempts: list[tuple[str, BaseException]] = []
-    for route in routes():
-        try:
-            _run_segmented(asset, partial, pieces, route, session, progress, should_pause)
-            return
-        except Exception as error:
-            if not is_connection_failure(error):
-                raise
-            attempts.append((route.label, error))
-    raise connection_error(attempts)
 
 
 def download_file(
@@ -908,9 +629,8 @@ def download_file(
     """Fetch `asset` to `destination`, resuming a partial and verifying size and sha256.
 
     Tries each route of `network_routes()` (or `routes()`) in turn, moving on
-    only for a transport failure. A file of `SEGMENT_MIN_SIZE` or more is
-    fetched in pieces over `SEGMENT_CONNECTIONS` connections, and in one stream
-    when the server ignores ranges. A file already at `destination` with the
+    only for a transport failure. One stream per file, resumed on the same route
+    when it breaks off after delivering bytes. A file already at `destination` with the
     right digest is kept as is. Wrong bytes are moved aside as `.part.bad` and
     reported as `DigestMismatch`; a short or long body as `SizeMismatch`.
     """
@@ -947,15 +667,8 @@ def _download_locked(
     session = _Session(started=time.perf_counter())
     if should_pause is not None and should_pause():
         raise DownloadPaused("Download paused")
-    segmented = asset.size >= SEGMENT_MIN_SIZE
-    if segmented:
-        try:
-            _download_segmented(asset, partial, progress, should_pause, routes, session)
-        except _RangeUnsupported:
-            segmented = False
-    if not segmented:
-        _make_contiguous(partial, asset)
-        _download_single(asset, partial, progress, should_pause, routes, session)
+    _make_contiguous(partial, asset)
+    _download_single(asset, partial, progress, should_pause, routes, session)
 
     if should_pause is not None and should_pause():
         raise DownloadPaused("Download paused")
@@ -998,43 +711,78 @@ def _download_single(
     timeout = httpx.Timeout(connect=CONNECT_TIMEOUT_SEC, read=120.0, write=30.0, pool=20.0)
     attempts: list[tuple[str, BaseException]] = []
     for route in routes():
-        resume_at = partial.stat().st_size if partial.is_file() else 0
-        if resume_at > asset.size:
-            partial.write_bytes(b"")
-            resume_at = 0
-        headers = {"Range": f"bytes={resume_at}-"} if resume_at else {}
-        try:
-            with create_client(route, timeout=timeout) as client:
-                with client.stream("GET", asset.url, headers=headers) as response:
-                    response.raise_for_status()
-                    append = bool(resume_at and response.status_code == 206)
-                    downloaded = resume_at if append else 0
-                    mode = "ab" if append else "wb"
-                    with partial.open(mode) as target:
-                        for chunk in response.iter_bytes(chunk_size=1024 * 1024):
-                            if should_pause is not None and should_pause():
-                                raise DownloadPaused("Download paused")
-                            if not chunk:
-                                continue
-                            target.write(chunk)
-                            downloaded += len(chunk)
-                            session.transferred += len(chunk)
-                            elapsed = max(time.perf_counter() - session.started, 1e-6)
-                            progress(
-                                DownloadProgress(
-                                    downloaded=downloaded,
-                                    total=asset.size,
-                                    bytes_per_second=session.transferred / elapsed,
-                                )
-                            )
-                            if should_pause is not None and should_pause():
-                                raise DownloadPaused("Download paused")
-            return
-        except Exception as error:
-            if not is_connection_failure(error):
-                raise
-            attempts.append((route.label, error))
+        failures = 0
+        while True:
+            delivered = [False]
+            try:
+                _stream_once(asset, partial, progress, should_pause, route, session, timeout, delivered)
+                return
+            except Exception as error:
+                if not is_connection_failure(error):
+                    raise
+                failures += 1
+                # A route that has delivered nothing is not retried: the next route is tried instead.
+                if not delivered[0] or failures > STREAM_RETRIES:
+                    attempts.append((route.label, error))
+                    break
+                time.sleep(min(0.5 * 2**failures, 8.0))
+                if should_pause is not None and should_pause():
+                    raise DownloadPaused("Download paused") from error
     raise connection_error(attempts)
+
+
+def _stream_once(
+    asset: DownloadAsset,
+    partial: Path,
+    progress: ProgressCallback,
+    should_pause: PauseCheck | None,
+    route: NetworkRoute,
+    session: _Session,
+    timeout: httpx.Timeout,
+    delivered: list[bool],
+) -> None:
+    """One request from where the `.part` ends; `delivered[0]` is set once a byte has arrived."""
+
+    resume_at = partial.stat().st_size if partial.is_file() else 0
+    if resume_at > asset.size:
+        partial.write_bytes(b"")
+        resume_at = 0
+    headers = {"Accept-Encoding": "identity"}
+    if resume_at:
+        headers["Range"] = f"bytes={resume_at}-"
+    with create_client(route, timeout=timeout) as client:
+        with client.stream("GET", asset.url, headers=headers) as response:
+            response.raise_for_status()
+            append = bool(resume_at and response.status_code == 206)
+            downloaded = resume_at if append else 0
+            mode = "ab" if append else "wb"
+            reported, reported_at = 0.0, downloaded
+            with partial.open(mode) as target:
+                # As it arrives, unbuffered: bytes held back for a fuller chunk die with a cut connection.
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    target.write(chunk)
+                    delivered[0] = True
+                    downloaded += len(chunk)
+                    session.transferred += len(chunk)
+                    now = time.perf_counter()
+                    if (now - reported < PROGRESS_TICK_SEC and downloaded - reported_at < PROGRESS_BYTES
+                            and downloaded < asset.size):
+                        continue
+                    reported, reported_at = now, downloaded
+                    target.flush()
+                    progress(
+                        DownloadProgress(
+                            downloaded=downloaded,
+                            total=asset.size,
+                            bytes_per_second=session.transferred / max(now - session.started, 1e-6),
+                        )
+                    )
+                    if should_pause is not None and should_pause():
+                        raise DownloadPaused("Download paused")
+    # A connection cut short is a transport error raised above; a whole answer that is too short or too
+    # long is the caller's `SizeMismatch`.
 
 
 __all__ = [

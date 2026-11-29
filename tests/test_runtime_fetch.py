@@ -270,54 +270,41 @@ def test_every_route_failing_names_each_one(tmp_path):
         download_file(asset, tmp_path / "tool.zip", routes=_direct)
 
 
-# --- segmented downloads ---------------------------------------------------------------------------------------
+# --- one stream per file -----------------------------------------------------------------------------------------
 
-BIG = bytes((index * 7 + index // 251) % 256 for index in range(1024 * 1024))  # 1 MiB, 8 pieces of 128 KiB
+BIG = bytes((index * 7 + index // 251) % 256 for index in range(1024 * 1024))  # 1 MiB
 PIECE = 128 * 1024
 
 
 @pytest.fixture
-def segmented(monkeypatch):
-    """Scale the segmented download down so a 1 MiB file is cut into 8 pieces over 4 connections."""
-
-    monkeypatch.setattr(fetch, "SEGMENT_MIN_SIZE", 256 * 1024)
-    monkeypatch.setattr(fetch, "SEGMENT_CONNECTIONS", 4)
-    monkeypatch.setattr(fetch, "SEGMENT_PIECE_MIN", 64 * 1024)
-    monkeypatch.setattr(fetch, "SEGMENT_PIECE_MAX", PIECE)
-    monkeypatch.setattr(fetch, "SEGMENT_TICK_SEC", 0.02)
+def no_wait(monkeypatch):
+    monkeypatch.setattr(fetch.time, "sleep", lambda _seconds: None)
 
 
 def _ranges(origin: _Server) -> list[str | None]:
-    return sorted((wanted for _path, wanted in origin.requests), key=lambda value: value or "")
+    return [wanted for _path, wanted in origin.requests]
 
 
-def _piece_ranges(*indexes: int, size: int = len(BIG)) -> list[str]:
-    return sorted(f"bytes={index * PIECE}-{min((index + 1) * PIECE, size) - 1}" for index in indexes)
-
-
-def test_a_big_file_comes_in_pieces_over_several_connections(server, segmented, tmp_path):
-    origin = server(BIG, delay=0.05)
+def test_a_big_file_is_one_request(server, tmp_path):
+    origin = server(BIG)
     reported: list[fetch.DownloadProgress] = []
     destination = tmp_path / "layer.tar.zst"
 
     download_file(_asset(origin.base, BIG), destination, reported.append, routes=_direct)
 
     assert destination.read_bytes() == BIG
-    assert _ranges(origin) == _piece_ranges(*range(8))
-    assert origin.most_at_once > 1
+    assert _ranges(origin) == [None]
     assert reported[-1].downloaded == reported[-1].total == len(BIG)
-    partial = fetch.part_path(destination)
-    assert not partial.exists()
-    assert not fetch._pieces_path(partial).exists()
+    assert not fetch.part_path(destination).exists()
 
 
-def test_a_segmented_download_resumes_from_its_record(server, segmented, tmp_path):
+def test_a_partial_left_in_pieces_by_an_older_version_resumes_from_its_prefix(server, tmp_path):
     origin = server(BIG)
     asset = _asset(origin.base, BIG)
     destination = tmp_path / "layer.tar.zst"
     partial = fetch.part_path(destination)
-    # What an interrupted run leaves: the whole-size `.part`, pieces 0 and 2 done, piece 5 half done.
-    written = [PIECE, 0, PIECE, 0, 0, PIECE // 2, 0, 0]
+    # What an interrupted segmented run left: the whole-size `.part`, pieces 0 and 2 done, piece 1 half done.
+    written = [PIECE, PIECE // 2, PIECE, 0, 0, 0, 0, 0]
     image = bytearray(len(BIG))
     for index, count in enumerate(written):
         image[index * PIECE:index * PIECE + count] = BIG[index * PIECE:index * PIECE + count]
@@ -330,134 +317,112 @@ def test_a_segmented_download_resumes_from_its_record(server, segmented, tmp_pat
     download_file(asset, destination, routes=_direct)
 
     assert destination.read_bytes() == BIG
-    half = 5 * PIECE + PIECE // 2
-    assert _ranges(origin) == sorted([*_piece_ranges(1, 3, 4, 6, 7), f"bytes={half}-{6 * PIECE - 1}"])
+    assert _ranges(origin) == [f"bytes={PIECE + PIECE // 2}-"]
+    assert not fetch._pieces_path(partial).exists()
 
 
-def test_a_single_stream_partial_is_resumed_in_pieces(server, segmented, tmp_path):
-    """A `.part` from before segmented downloads is a prefix: only what follows it is fetched."""
-
+def test_a_pieces_record_for_other_bytes_starts_over(server, tmp_path):
     origin = server(BIG)
     asset = _asset(origin.base, BIG)
     destination = tmp_path / "layer.tar.zst"
     partial = fetch.part_path(destination)
-    partial.write_bytes(BIG[: 3 * PIECE + 1000])
+    partial.write_bytes(BIG)
     Path(f"{partial}.expect").write_text(asset.sha256, encoding="utf-8")
+    fetch._pieces_path(partial).write_text(
+        json.dumps({"sha256": "f" * 64, "size": len(BIG), "piece": PIECE, "written": [PIECE] * 8}), encoding="utf-8",
+    )
 
     download_file(asset, destination, routes=_direct)
 
     assert destination.read_bytes() == BIG
-    assert _ranges(origin) == sorted([*_piece_ranges(4, 5, 6, 7), f"bytes={3 * PIECE + 1000}-{4 * PIECE - 1}"])
+    assert _ranges(origin) == [None]
 
 
-def test_a_server_without_ranges_gets_one_stream(server, segmented, tmp_path):
-    origin = server(BIG, ignore_range=True)
-    destination = tmp_path / "layer.tar.zst"
-
-    download_file(_asset(origin.base, BIG), destination, routes=_direct)
-
-    assert destination.read_bytes() == BIG
-    # The probe, then one plain request: no other connection was opened against it.
-    assert _ranges(origin) == [None, f"bytes=0-{PIECE - 1}"]
-    assert not fetch._pieces_path(fetch.part_path(destination)).exists()
-
-
-def test_a_piece_that_breaks_off_is_fetched_again(server, segmented, tmp_path):
-    cuts = {f"bytes={2 * PIECE}-{3 * PIECE - 1}": 1}  # Piece 2 hangs up once, a fifth of the way in.
+def test_a_stream_that_breaks_off_resumes_on_the_same_route(server, no_wait, tmp_path):
+    cuts = [3 * PIECE + 10]  # The first answer hangs up part of the way in.
 
     def cut(wanted: str | None) -> int | None:
-        if wanted in cuts and cuts[wanted] > 0:
-            cuts[wanted] -= 1
-            return PIECE // 5
-        return None
+        return cuts.pop() if cuts else None
 
     origin = server(BIG, cut=cut)
     destination = tmp_path / "layer.tar.zst"
+    routes = [NetworkRoute("直连", None), NetworkRoute("直连（第二条）", None)]
 
-    download_file(_asset(origin.base, BIG), destination, routes=_direct)
+    download_file(_asset(origin.base, BIG), destination, routes=lambda: routes)
 
     assert destination.read_bytes() == BIG
-    assert f"bytes={2 * PIECE + PIECE // 5}-{3 * PIECE - 1}" in _ranges(origin)
+    assert len(origin.requests) == 2
+    assert origin.requests[1][1].startswith("bytes=")
+    resumed_at = int(origin.requests[1][1].removeprefix("bytes=").rstrip("-"))
+    assert 0 < resumed_at <= 3 * PIECE + 10
 
 
-def test_a_piece_that_keeps_breaking_fails_the_route(server, segmented, monkeypatch, tmp_path):
-    monkeypatch.setattr(fetch, "SEGMENT_RETRIES", 1)
-    def cut(wanted: str | None) -> int | None:
-        start = int(wanted.removeprefix("bytes=").split("-")[0]) if wanted else 0
-        return 10 if 3 * PIECE <= start < 4 * PIECE else None  # Piece 3 always hangs up after 10 bytes.
-
-    origin = server(BIG, cut=cut)
+def test_a_stream_that_keeps_breaking_fails_the_route_and_keeps_what_arrived(server, no_wait, monkeypatch, tmp_path):
+    monkeypatch.setattr(fetch, "STREAM_RETRIES", 2)
+    origin = server(BIG, cut=lambda wanted: 2 * PIECE)  # Every answer hangs up after 256 KiB.
     destination = tmp_path / "layer.tar.zst"
 
     with pytest.raises(fetch.NetworkConnectionError, match="直连"):
         download_file(_asset(origin.base, BIG), destination, routes=_direct)
-    # What did arrive is kept for the next try.
-    record = json.loads(fetch._pieces_path(fetch.part_path(destination)).read_text(encoding="utf-8"))
-    assert record["written"][0] == PIECE
-    assert record["written"][3] == 20
+
+    assert len(origin.requests) == 3  # the first try and two more
+    partial = fetch.part_path(destination)
+    assert 0 < partial.stat().st_size <= 6 * PIECE
+    assert partial.read_bytes() == BIG[: partial.stat().st_size]
 
 
-def test_a_paused_segmented_download_keeps_its_pieces(server, segmented, tmp_path):
-    origin = server(BIG, delay=0.05)
+def test_a_route_that_delivers_nothing_is_not_retried(server, no_wait, tmp_path):
+    origin = server(BIG, cut=lambda wanted: 0)
+    routes = [NetworkRoute("直连", None), NetworkRoute("直连（第二条）", None)]
+
+    with pytest.raises(fetch.NetworkConnectionError):
+        download_file(_asset(origin.base, BIG), tmp_path / "layer.tar.zst", routes=lambda: routes)
+
+    assert len(origin.requests) == 2  # once per route
+
+
+def test_a_paused_download_resumes_from_its_part(server, tmp_path):
+    origin = server(BIG)
     asset = _asset(origin.base, BIG)
     destination = tmp_path / "layer.tar.zst"
-    started = time.perf_counter()
+    seen = [0]
+
+    def pause() -> bool:
+        seen[0] += 1
+        return seen[0] > 1  # at the first chunk written
 
     with pytest.raises(DownloadPaused):
-        download_file(asset, destination, should_pause=lambda: time.perf_counter() - started > 0.12, routes=_direct)
-
-    record = fetch._pieces_path(fetch.part_path(destination))
-    assert record.is_file()
-    done_before = json.loads(record.read_text(encoding="utf-8"))["written"]
+        download_file(asset, destination, should_pause=pause, routes=_direct)
+    have = fetch.part_path(destination).stat().st_size
+    assert 0 < have < len(BIG)
     origin.requests.clear()
 
     download_file(asset, destination, routes=_direct)
 
     assert destination.read_bytes() == BIG
-    finished_before = sum(1 for index, count in enumerate(done_before) if count == PIECE)
-    assert len(origin.requests) == 8 - finished_before
+    assert _ranges(origin) == [f"bytes={have}-"]
 
 
-def test_a_dead_proxy_falls_back_to_direct_for_pieces(server, segmented, tmp_path):
-    origin = server(BIG)
-    routes = [NetworkRoute("代理", "http://127.0.0.1:9"), NetworkRoute("直连", None)]
+def test_downloads_ask_for_the_bytes_as_stored(tmp_path):
+    seen: list[httpx.Request] = []
 
-    download_file(_asset(origin.base, BIG), tmp_path / "layer.tar.zst", routes=lambda: routes)
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=PAYLOAD)
 
-    assert (tmp_path / "layer.tar.zst").read_bytes() == BIG
-    assert _ranges(origin) == _piece_ranges(*range(8))
+    real = fetch.create_client
 
+    def client(route, *, timeout):
+        made = real(route, timeout=timeout)
+        made._transport = httpx.MockTransport(handler)
+        return made
 
-def test_a_segmented_http_error_is_not_retried_on_another_route(server, segmented, tmp_path):
-    origin = server(BIG, status=404)
-    routes = [NetworkRoute("直连", None), NetworkRoute("直连（第二条）", None)]
-
-    with pytest.raises(httpx.HTTPStatusError):
-        download_file(_asset(origin.base, BIG), tmp_path / "layer.tar.zst", routes=lambda: routes)
-    assert len(origin.requests) == 1
-
-
-def test_wrong_bytes_in_pieces_are_quarantined(server, segmented, tmp_path):
-    origin = server(BIG)
-    destination = tmp_path / "layer.tar.zst"
-
-    with pytest.raises(DigestMismatch):
-        download_file(_asset(origin.base, BIG, sha256="0" * 64), destination, routes=_direct)
-
-    partial = fetch.part_path(destination)
-    assert Path(f"{partial}.bad").read_bytes() == BIG
-    assert not fetch._pieces_path(partial).exists()
-
-
-def test_the_real_pieces_stay_under_the_rate_limit():
-    """50 requests per 10 s per IP guard the layer prefixes (docs/runtime-layers.md 2.5)."""
-
-    python_archive = 2_681_919_360
-    assert fetch.piece_size_for(python_archive) == 64 * 1024 * 1024
-    assert -(-python_archive // fetch.piece_size_for(python_archive)) == 40
-    # Even at 1 Gbit/s a 64 MiB piece lasts over half a second: under 20 requests in 10 s.
-    assert 10 * 125_000_000 / fetch.SEGMENT_PIECE_MAX < 20
-    assert fetch.piece_size_for(260_000_000) == 32_500_000
+    asset = DownloadAsset(url="http://example.invalid/m.json", size=len(PAYLOAD),
+                          sha256=hashlib.sha256(PAYLOAD).hexdigest())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fetch, "create_client", client)
+        download_file(asset, tmp_path / "m.json", routes=_direct)
+    assert seen[0].headers["accept-encoding"] == "identity"
 
 
 def test_an_asset_is_validated_like_finesubs():

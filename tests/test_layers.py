@@ -134,14 +134,11 @@ def test_an_interrupted_download_resumes(tmp_path, tmp_path_factory, origin):
     layers = manager(tmp_path, big, origin, index=fakes.index_bytes(big, origin.base))
     origin.cut_after = 1024 * 1024 + 17
 
-    with pytest.raises(Exception):
-        layers.install("python")
-    partial = layers.downloads / f"{big['python'].archive_sha256}.tar.zst.part"
-    assert partial.is_file() and partial.stat().st_size >= 1024 * 1024
-
+    # The stream breaks off once; the same route is asked again from where the `.part` ends.
     assert layers.install("python").ready
     ranges = [wanted for _path, wanted in origin.archive_requests()]
-    assert ranges[0] is None and ranges[-1] and ranges[-1].startswith("bytes=")
+    assert len(ranges) == 2 and ranges[0] is None and ranges[1] and ranges[1].startswith("bytes=")
+    assert 0 < int(ranges[1].removeprefix("bytes=").rstrip("-")) <= 1024 * 1024 + 17
 
 
 def test_a_wrong_archive_digest_is_refused_and_nothing_switches(tmp_path, built, origin):
