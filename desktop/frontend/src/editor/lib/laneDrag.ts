@@ -1,8 +1,6 @@
 import { CROSS_TRACK_LOCK_PX, MIN_DUR } from '../constants';
 import { bumpDoc, locateSeg, orderedTis, segsOf, tiPos, trackName } from '../store/docStore';
 import { dragStore } from '../store/dragStore';
-import { layoutStore } from '../store/layoutStore';
-import { playStore } from '../store/playStore';
 import { markDirty } from '../store/saveStore';
 import {
   curSegs, deselect, primaryInTrack, select, selectRange, selStore,
@@ -13,7 +11,8 @@ import { toast } from '../store/uiStore';
 import { dtAt, freezeBlocks, tAtClientX, tOf, viewStore } from '../store/viewStore';
 import { refreshAll } from './edits';
 import { pushHistory } from './history';
-import { endScrub, isScrubbing, resetScrubPlayed, scrubBlip, scrubSound, seek } from './playback';
+import { endScrub, followEdge, isScrubbing, resetScrubPlayed, scrubBlip, scrubSound, seek } from './playback';
+import { OUT_EDGE_EPS, makeSnapper, playheadSnapOn, snapOn, snapTargets } from './snap';
 import type { Seg, Ti } from '../types';
 
 // 时间轴上的块拖动 / 拉伸 / 框选。拖动期间直接改句对象的 t0/t1 并 bumpDoc 重渲染：
@@ -62,7 +61,6 @@ function groupMove(startEv: React.PointerEvent, originTi: Ti, grabbedSeg: Seg) {
   }).filter(Boolean) as { s: Seg; ti0: Ti; t0: number; t1: number; curTi: Ti }[];
   if (items.length < 2) return;
   const gMin = Math.min(...items.map(it => it.t0));
-  const gMax = Math.max(...items.map(it => it.t1));
 
   /**
    * 某个纵向偏移 dPos 下，整组允许的 dt 区间；任一句目标轨不存在、或本句原始时间
@@ -89,19 +87,11 @@ function groupMove(startEv: React.PointerEvent, originTi: Ti, grabbedSeg: Seg) {
     return { lo: -maxLeft, hi: maxRight };
   };
 
-  // 吸附候选：播放头 + 各源轨里未选中句的入/出点
-  const snapDt = (dtWanted: number) => {
-    if (!layoutStore.get().snap) return dtWanted;
-    const pps = viewStore.get().pps;
-    const tol = 8 / pps, cands = [playStore.get().t];
-    new Set(items.map(it => it.ti0)).forEach(ti2 =>
-      segsOf(ti2).forEach(o => { if (!selSet.has(o)) cands.push(o.t0, o.t1); }));
-    let bestD = tol, best = dtWanted;
-    for (const c of cands) for (const edge of [gMin + dtWanted, gMax + dtWanted]) {
-      const d = Math.abs(edge - c);
-      if (d < bestD) { bestD = d; best = dtWanted + (c - edge); }
-    }
-    return best;
+  // 吸附：组里每一句的入点和出点都参与，谁离吸附点最近就按谁对齐；没选中的句子才当吸附点
+  const snapper = makeSnapper(snapTargets({ skip: o => selSet.has(o) }));
+  const snapDt = (dtWanted: number, ev: PointerEvent) => {
+    if (!snapOn(ev)) return dtWanted;
+    return dtWanted + snapper.shift(items.flatMap(it => [it.t0 + dtWanted, it.t1 + dtWanted]));
   };
 
   const place = (dt: number, dPos: number) => {
@@ -130,7 +120,7 @@ function groupMove(startEv: React.PointerEvent, originTi: Ti, grabbedSeg: Seg) {
     if (!moved) pushHistory();
     moved = true;
     const dx = ev.clientX - startX;
-    const dtFree = snapDt(dtAt(gMin, dx));
+    const dtFree = snapDt(dtAt(gMin, dx), ev);
     const hoverTi = laneTiAt(ev.clientY);
     let desired = curDPos;
     if (hoverTi != null) { const p = tiPos(hoverTi); if (p >= 0) desired = p - tiPos(originTi); }
@@ -205,14 +195,8 @@ export function onLanePointerDown(e: React.PointerEvent, ti: Ti) {
   inner?.setPointerCapture(e.pointerId);
   freezeBlocks(true);
 
-  const snapTo = (v: number, arr2: Seg[]) => {
-    if (!layoutStore.get().snap) return v;
-    const cands = [playStore.get().t];
-    arr2.forEach(o => { if (o !== s) cands.push(o.t0, o.t1); });
-    const tol = 8 / viewStore.get().pps;
-    for (const c of cands) if (Math.abs(v - c) < tol) return c;
-    return v;
-  };
+  // 吸附点在按下时取一次（自己不算）：修剪跟随会挪播放头，每帧重取就会吸到自己身上
+  const snapper = makeSnapper(snapTargets({ skip: o => o === s }));
 
   // 同轨相邻字幕不可重叠：活动范围被前一句出点 / 后一句入点框死
   const vw = viewStore.get();
@@ -258,15 +242,23 @@ export function onLanePointerDown(e: React.PointerEvent, ti: Ti) {
           setDropTi(dstTi !== ti ? dstTi : null);
         }
       }
-      const want = crossTrackLocked(dstTi !== ti, dx) ? start.t0 : snapTo(start.t0 + dt, segsOf(dstTi));
+      // 入点、出点都能吸：只吸入点的话，出点永远贴不上后一句
+      const nt = start.t0 + dt;
+      const want = crossTrackLocked(dstTi !== ti, dx) ? start.t0
+        : snapOn(ev) ? nt + snapper.shift([nt, nt + dur]) : nt;
       const nt0 = Math.min(Math.max(want, gap.lo), gap.hi - dur);
       s.t0 = nt0; s.t1 = nt0 + dur;
     } else if (mode === "l") {
-      s.t0 = Math.min(Math.max(snapTo(start.t0 + dt, arr), srcGap.lo), s.t1 - MIN_DUR);
+      const want = start.t0 + dt;
+      s.t0 = Math.min(Math.max(snapOn(ev) ? snapper.pull(want) : want, srcGap.lo), s.t1 - MIN_DUR);
     } else {
-      s.t1 = Math.max(Math.min(snapTo(start.t1 + dt, arr), srcGap.hi), s.t0 + MIN_DUR);
+      const want = start.t1 + dt;
+      s.t1 = Math.max(Math.min(snapOn(ev) ? snapper.pull(want) : want, srcGap.hi), s.t0 + MIN_DUR);
     }
     bumpDoc();
+    // 修剪跟随：拖入点看这句的第一帧，拖出点看它的最后一帧
+    if (mode === "l") followEdge(s.t0);
+    else if (mode === "r") followEdge(s.t1 - OUT_EDGE_EPS);
   };
   const onUp = () => {
     inner?.removeEventListener("pointermove", onMove);
@@ -362,10 +354,13 @@ export function bindScrub(e: React.PointerEvent, alsoDeselect: boolean) {
   resetScrubPlayed();
   const x0 = e.clientX;
   let dragged = false;
-  const move = (ev: { clientX: number }) => {
+  // 播放头吸附：贴到字幕边和切点上。吸附点里不能有播放头自己，否则一吸住就拖不走了
+  const snapper = makeSnapper(snapTargets({ playhead: false }));
+  const move = (ev: { clientX: number; altKey: boolean }) => {
     if (Math.abs(ev.clientX - x0) > 3) dragged = true;
+    const t = tOf(ev.clientX - innerLeft());
     // 擦洗音接管后不再逐帧写 currentTime，否则一直 seek 就没声了
-    seek(tOf(ev.clientX - innerLeft()), { noVideo: isScrubbing() });
+    seek(playheadSnapOn(ev) ? snapper.pull(t) : t, { noVideo: isScrubbing() });
     scrubSound();
   };
   move(e);

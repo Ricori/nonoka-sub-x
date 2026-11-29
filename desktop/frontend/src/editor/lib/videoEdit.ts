@@ -2,10 +2,9 @@ import {
   MIN_PIECE, addRange, intersectRange, joinPieces, normalizePieces, pieceAt, piecesDuration, splitAt, subtractRange,
 } from '../../subtitles/pieces.ts';
 import type { Piece } from '../../subtitles/pieces.ts';
-import { layoutStore } from '../store/layoutStore';
 import { playStore } from '../store/playStore';
 import { saveEdit } from '../store/saveStore';
-import { curSegs, deselect, selStore } from '../store/selectionStore';
+import { deselect, selStore } from '../store/selectionStore';
 import { innerLeft } from '../store/tlStore';
 import { toast } from '../store/uiStore';
 import { clearVsel, setVideoActive, vselStore } from '../store/vselStore';
@@ -15,7 +14,8 @@ import {
 import { fmt, fmtLen } from '../utils';
 import { splitAtPlayhead } from './edits';
 import { armPending, commitPending, disarmPending, pushHistory } from './history';
-import { seek } from './playback';
+import { followEdge, seek } from './playback';
+import { OUT_EDGE_EPS, makeSnapper, snapOn, snapTargets } from './snap';
 
 // 视频轨剪辑：只改 viewStore.pieces（原片时间上的若干段），字幕数据一个字都不动。
 // 每一步都进撤销栈、立刻落盘到本地 library.json。
@@ -191,18 +191,6 @@ export function selectPiece(i: number) {
 }
 
 // ── 拖片段边缘 ────────────────────────────────────────────────────
-/** 吸附目标：播放头、当前轨字幕边界、其它片段的边（拖动开始时的位置，自己那段不算） */
-function snapT(t: number, others: Piece[]): number {
-  if (!layoutStore.get().snap) return t;
-  const tol = 8 / viewStore.get().pps;
-  let best = t, bestD = tol;
-  const consider = (c: number) => { const d = Math.abs(c - t); if (d < bestD) { bestD = d; best = c; } };
-  consider(playStore.get().t);
-  for (const s of curSegs()) { consider(s.t0); consider(s.t1); }
-  for (const p of others) { consider(p.t0); consider(p.t1); }
-  return best;
-}
-
 /**
  * 拖片段边缘改范围（不挪别的片段，也就不会动字幕）。只能拖到相邻片段的边为止；
  * 首次移动才入栈，松手再统一落盘和重算视图——拖动途中重算的话聚焦窗口会跟着跳。
@@ -216,17 +204,21 @@ export function dragPieceEdge(ev: React.PointerEvent, i: number, side: "l" | "r"
   const start = curPieces().map(p => ({ ...p }));
   const self = start[i];
   if (!self) return;
-  const others = start.filter((_, k) => k !== i);
+  // 吸附点按下时取一次：播放头、字幕边、别的片段的边（自己这段不算）
+  const snapper = makeSnapper(snapTargets({ skipPiece: i }));
   const lo = side === "l" ? (start[i - 1]?.t1 ?? 0) : self.t0 + MIN_PIECE;
   const hi = side === "l" ? self.t1 - MIN_PIECE : (start[i + 1]?.t0 ?? viewStore.get().duration);
   armPending();
   let moved = false;
   const move = (e: PointerEvent) => {
     if (!moved) { moved = true; commitPending(); }
-    const t = Math.min(Math.max(snapT(tOf(e.clientX - innerLeft()), others), lo), hi);
+    const want = tOf(e.clientX - innerLeft());
+    const t = Math.min(Math.max(snapOn(e) ? snapper.pull(want) : want, lo), hi);
     const next = start.map(p => ({ ...p }));
     if (side === "l") next[i].t0 = t; else next[i].t1 = t;
     viewStore.set({ pieces: next });
+    // 修剪跟随：拖左边看这段的第一帧，拖右边看它的最后一帧
+    followEdge(side === "l" ? t : t - OUT_EDGE_EPS);
   };
   const up = () => {
     el.removeEventListener("pointermove", move);

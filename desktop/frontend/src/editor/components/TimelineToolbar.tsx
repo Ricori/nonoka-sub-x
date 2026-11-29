@@ -16,7 +16,9 @@ import type { CtxItem } from '../types';
 
 export function TimelineToolbar() {
   docStore.use(s => s.version);
-  const { snap, scrubAudio } = layoutStore.use(s => ({ snap: s.snap, scrubAudio: s.scrubAudio }), shallowEqual);
+  const { snap, snapPlayhead, trimFollow, scrubAudio } = layoutStore.use(s => ({
+    snap: s.snap, snapPlayhead: s.snapPlayhead, trimFollow: s.trimFollow, scrubAudio: s.scrubAudio,
+  }), shallowEqual);
   const { pieces, focus, pps } = viewStore.use(
     s => ({ pieces: s.pieces, focus: s.focus, pps: s.pps }), shallowEqual);
   const focused = focus && !!pieces;
@@ -79,11 +81,29 @@ export function TimelineToolbar() {
       </button>
       <div className="sep"></div>
       {/* 右对齐区：仅图标，靠 #tool-snap 的 margin-left:auto 吃掉前面的剩余空间 */}
-      <button className={"tool icon-only" + (snap ? " on" : "")} id="tool-snap" title="吸附到相邻字幕/当前位置"
+      <button className={"tool icon-only" + (snap ? " on" : "")} id="tool-snap"
+        title="吸附：拖字幕或片段时贴到字幕边、切点和播放头（按住 Alt 临时不吸）"
         onClick={() => layoutStore.set({ snap: !snap })}>
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.4">
           <path d="M3 1v6a3.5 3.5 0 0 0 7 0V1" />
           <path d="M1.5 11.5h10" />
+        </svg>
+      </button>
+      <button className={"tool icon-only" + (snapPlayhead ? " on" : "")} id="tool-snap-playhead"
+        title="播放头吸附：拖播放头时贴到字幕边和切点（按住 Alt 临时不吸）"
+        onClick={() => { layoutStore.set({ snapPlayhead: !snapPlayhead }); saveLayout(); }}>
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M4 1.5h5L6.5 4.5z" fill="currentColor" strokeLinejoin="round" />
+          <path d="M6.5 4.5v5" />
+          <path d="M1.5 11.5h10" />
+        </svg>
+      </button>
+      <button className={"tool icon-only" + (trimFollow ? " on" : "")} id="tool-trim-follow"
+        title="修剪跟随：拖字幕或片段边缘时，画面停在边缘那一帧"
+        onClick={() => { layoutStore.set({ trimFollow: !trimFollow }); saveLayout(); }}>
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M4.5 1.5h-2v10h2" strokeLinejoin="round" />
+          <rect x="6.5" y="3.5" width="5" height="6" rx="1" />
         </svg>
       </button>
       <div className="sep"></div>

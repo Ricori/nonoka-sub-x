@@ -28,17 +28,25 @@ function applyPlayhead() {
   if (i >= 0 && i !== selStore.get().sel) select(i, { scroll: true });
 }
 
+/** 修剪跟随：拖边缘时把画面停在边缘那一帧（开着开关、且没在播放时才跟） */
+export function followEdge(t: number) {
+  if (!layoutStore.get().trimFollow || playStore.get().playing) return;
+  seek(t, { noScroll: true });
+}
+
 /**
  * opt.noVideo：只挪播放头，不写 video.currentTime——擦洗音期间由它自己按
  * 固定间隔对位（见 scrubFollow），这里再写就把声音打断了
  */
-export function seek(nt: number, opt?: { noVideo?: boolean }) {
+export function seek(nt: number, opt?: { noVideo?: boolean; noScroll?: boolean }) {
   armedAt = NaN;   // 位置变了，待命的那个得按新位置重新备
   const v = viewStore.get();
   const t = Math.min(Math.max(nt, v.t0), v.t1);
   playStore.set({ t });
   if (!opt?.noVideo) safeSeekVideo(t);
   applyPlayhead();
+  // noScroll：拖动中跟着边缘走时不能滚时间轴，否则鼠标下的块会被滚走、和指针对不上
+  if (opt?.noScroll) return;
   const px = xOf(t), { left, w } = tlStore.get();
   if (px < left + 30 || px > left + w - 30) setScrollLeft(Math.max(px - w * 0.3, 0));
 }

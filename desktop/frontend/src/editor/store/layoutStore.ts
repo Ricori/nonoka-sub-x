@@ -12,6 +12,7 @@ interface RawLayout {
   sideW?: number; pps?: number; lblW?: number; tlH?: number;
   rowH?: { video?: number; wave?: number; ja?: number; zh?: number };
   waveGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean; rowV?: number;
+  snapPlayhead?: boolean; trimFollow?: boolean;
   /** 旧版把「隐藏原文轨」存在本机，现在迁到服务端的 track_meta 里 */
   hideJa?: boolean;
 }
@@ -36,6 +37,10 @@ interface LayoutState {
   /** 擦洗音：拖时间轴/步进时播一小段声音，默认不开 */
   scrubAudio: boolean;
   snap: boolean;
+  /** 拖播放头时吸到字幕边和切点，默认开 */
+  snapPlayhead: boolean;
+  /** 修剪跟随：拖字幕/片段边缘时画面跟到边缘那一帧，默认关 */
+  trimFollow: boolean;
 }
 
 export const layoutStore = createStore<LayoutState>({
@@ -54,6 +59,8 @@ export const layoutStore = createStore<LayoutState>({
   audioView: LAYOUT.audioView === "spectrum" ? "spectrum" : "wave",
   scrubAudio: LAYOUT.scrubAudio === true,
   snap: true,
+  snapPlayhead: LAYOUT.snapPlayhead !== false,
+  trimFollow: LAYOUT.trimFollow === true,
 });
 
 /** 缩放的初值也来自本机偏好（下限等视口/时长就绪后再钳） */
@@ -67,7 +74,7 @@ function persistLayout() {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({
       sideW: l.sideW, pps: viewStore.get().pps, rowH: l.rowH, tlH: l.tlViewH,
       lblW: l.lblW, waveGain: l.waveGain, audioView: l.audioView,
-      scrubAudio: l.scrubAudio, rowV: 2,
+      scrubAudio: l.scrubAudio, snapPlayhead: l.snapPlayhead, trimFollow: l.trimFollow, rowV: 2,
     }));
   } catch { /* 隐私模式下写不进去，忽略 */ }
 }
