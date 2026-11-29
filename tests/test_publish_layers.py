@@ -1,7 +1,7 @@
-"""Publishing the layers on R2 (WP-E2), against a fake bucket: nothing here touches Cloudflare.
+"""Publishing the layers on Oracle Object Storage (WP-E2), against a fake bucket: nothing here touches Oracle.
 
-The fake speaks the slice of R2's S3 API the script uses -- HEAD/GET/PUT of an object, conditional
-writes, multipart uploads (with R2's equal-part-size rule), ListObjectsV2 in pages -- and checks every
+The fake speaks the slice of the S3 API the script uses -- HEAD/GET/PUT of an object, conditional
+writes, multipart uploads (with the equal-part-size rule), ListObjectsV2 in pages -- and checks every
 request's SigV4 signature and payload digest. The layers are small ones built by `build_layers.Build`
 and packed with Windows' `tar.exe`, laid out the way WP-E1 leaves `dist/layers/`. The public address is
 a local HTTP server serving the fake bucket's objects (plan WP-E2: `baseUrl` may be a local server).
@@ -41,7 +41,7 @@ from scripts import build_layers, publish_layers as pl  # noqa: E402
 WINDOWS = os.name == "nt"
 ACCESS_KEY_ID = "AKIDTESTONLY00000000"
 SECRET = "test-secret-not-real-0000000000000000000"
-CREDENTIALS = pl.Credentials("0" * 32, ACCESS_KEY_ID, SECRET)
+CREDENTIALS = pl.Credentials(ACCESS_KEY_ID, SECRET)
 
 
 def write(path: Path, data: bytes | str) -> Path:
@@ -55,7 +55,7 @@ def s3_error(status: int, code: str, extra: str = "") -> httpx.Response:
     return httpx.Response(status, content=body.encode("utf-8"), headers={"content-type": "application/xml"})
 
 
-class FakeR2:
+class FakeBucket:
     """An in-memory bucket behind `httpx.MockTransport`, strict about signatures and digests."""
 
     def __init__(self, bucket: str = pl.BUCKET) -> None:
@@ -113,7 +113,7 @@ class FakeR2:
                 return httpx.Response(404)
             if (item["meta"].get("content-type") == "application/json"
                     and request.headers.get("accept-encoding") != "identity"):
-                # As R2 does: a JSON object gzipped for a client that accepts it, no Content-Length.
+                # As R2 did: a JSON object gzipped for a client that accepts it, no Content-Length.
                 return httpx.Response(200, headers={"content-encoding": "gzip", **item["meta"]})
             return httpx.Response(200, headers={"content-length": str(len(item["data"])), **item["meta"]})
         if request.method == "GET":
@@ -182,7 +182,7 @@ class FakeR2:
 class PublicServer:
     """The bucket's public address: GET of `<key>` answers the fake bucket's object."""
 
-    def __init__(self, fake: FakeR2) -> None:
+    def __init__(self, fake: FakeBucket) -> None:
         objects = fake.objects
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -226,6 +226,19 @@ class TempCase(unittest.TestCase):
 DIRECT = fetch.NetworkRoute("直连", None)
 
 
+class EndpointTests(unittest.TestCase):
+    def test_the_s3_endpoint_and_the_public_address_name_the_same_bucket(self) -> None:
+        self.assertEqual(pl.S3_ENDPOINT, f"https://{pl.NAMESPACE}.compat.objectstorage.{pl.REGION}.oraclecloud.com")
+        self.assertEqual(pl.BASE_URL,
+                         f"https://objectstorage.{pl.REGION}.oraclecloud.com/n/{pl.NAMESPACE}/b/{pl.BUCKET}/o/")
+        store = pl.S3Store(httpx.Client(), CREDENTIALS)
+        self.assertEqual(store.url("v1/tools/x.json"), f"{pl.S3_ENDPOINT}/{pl.BUCKET}/v1/tools/x.json")
+        self.assertEqual(store.region, pl.REGION)
+
+    def test_the_shipped_index_points_at_the_bucket(self) -> None:
+        self.assertEqual(pl.load_index()["baseUrl"], pl.BASE_URL)
+
+
 class SignatureTests(unittest.TestCase):
     def test_matches_the_aws_get_object_example(self) -> None:
         # The "GET Object" example of AWS's Signature Version 4 documentation for S3.
@@ -243,27 +256,25 @@ class SignatureTests(unittest.TestCase):
 
 
 class CredentialTests(TempCase):
-    def test_reads_the_three_keys(self) -> None:
-        env = write(self.dir / ".env", f"# comment\nR2_ACCOUNT_ID={'A' * 32}\nR2_ACCESS_KEY_ID=\"{ACCESS_KEY_ID}\"\n"
-                                       f"export R2_SECRET_ACCESS_KEY='{SECRET}'\n")
+    def test_reads_the_two_keys(self) -> None:
+        env = write(self.dir / ".env", f"# comment\nR2_ACCOUNT_ID={'A' * 32}\nOCI_ACCESS_KEY_ID=\"{ACCESS_KEY_ID}\"\n"
+                                       f"export OCI_SECRET_ACCESS_KEY='{SECRET}'\n")
         credentials = pl.load_credentials([env], require_ignored=False)
-        self.assertEqual(credentials.account_id, "a" * 32)
-        self.assertEqual(credentials.endpoint, f"https://{'a' * 32}.r2.cloudflarestorage.com")
         self.assertEqual((credentials.access_key_id, credentials.secret_access_key), (ACCESS_KEY_ID, SECRET))
         self.assertNotIn(SECRET, repr(credentials))
         self.assertNotIn(ACCESS_KEY_ID, repr(credentials))
 
     def test_errors_name_keys_never_values(self) -> None:
-        env = write(self.dir / ".env", f"R2_ACCOUNT_ID=nothex\nR2_SECRET_ACCESS_KEY={SECRET}\n")
+        env = write(self.dir / ".env", f"OCI_SECRET_ACCESS_KEY={SECRET}\n")
         with self.assertRaises(pl.PublishError) as caught:
             pl.load_credentials([env], require_ignored=False)
-        self.assertIn("R2_ACCESS_KEY_ID", str(caught.exception))
+        self.assertIn("OCI_ACCESS_KEY_ID", str(caught.exception))
         self.assertNotIn(SECRET, str(caught.exception))
         with self.assertRaises(pl.PublishError):
             pl.load_credentials([self.dir / "missing.env"], require_ignored=False)
 
     def test_refuses_a_file_git_does_not_ignore(self) -> None:
-        env = write(self.dir / ".env", f"R2_ACCOUNT_ID={'a' * 32}\nR2_ACCESS_KEY_ID=x\nR2_SECRET_ACCESS_KEY=y\n")
+        env = write(self.dir / ".env", "OCI_ACCESS_KEY_ID=x\nOCI_SECRET_ACCESS_KEY=y\n")
         with self.assertRaises(pl.PublishError) as caught:
             pl.load_credentials([env])  # not in a repository: git ignores nothing here
         self.assertIn("not ignored", str(caught.exception))
@@ -304,9 +315,9 @@ class PublishFlowTests(TempCase):
                 write(root / name, data)
             builder.finish(layer, root, {"sources": {}, "timings": {}}, [])
         self.work = self.dir / "work"
-        self.fake = FakeR2()
+        self.fake = FakeBucket()
         self.client = httpx.Client(transport=httpx.MockTransport(self.fake.handler))
-        self.store = pl.R2Store(self.client, CREDENTIALS)
+        self.store = pl.S3Store(self.client, CREDENTIALS)
         patches = [mock.patch.object(pl, "SINGLE_PUT_LIMIT", 4096), mock.patch.object(pl, "PART_SIZE", 5000),
                    mock.patch.object(pl.time, "sleep")]
         for patch in patches:
@@ -326,8 +337,7 @@ class PublishFlowTests(TempCase):
     def test_index_is_the_agreed_format(self) -> None:
         index = self.index(pl.FILE_LAYERS)
         self.assertEqual(list(index), ["schema", "platform", "baseUrl", "layers", "files"])
-        self.assertEqual((index["schema"], index["platform"], index["baseUrl"]),
-                         (1, "windows-x64", "https://layers.nonoka.online/"))
+        self.assertEqual((index["schema"], index["platform"], index["baseUrl"]), (1, "windows-x64", pl.BASE_URL))
         # The model files are not hosted one by one (owner 2026-11-13): the key stays, the list is empty.
         self.assertEqual(index["files"], {"layers": [], "path": "v1/files/{sha256}"})
         self.assertEqual(list(index["layers"]), ["python", "models", "models-moss", "tools", "screen-text"])
@@ -387,9 +397,6 @@ class PublishFlowTests(TempCase):
         objects = pl.plan_objects(index, self.dist, self.work)
         self.assertEqual(sorted(item.kind for item in objects), ["archive"] * 5 + ["manifest"] * 5)
         self.assertFalse(self.work.exists())  # nothing unpacked
-        smallest = min((entry for item in index["layers"].values() for entry in (item["manifest"], item["archive"])),
-                       key=lambda entry: entry["size"])
-        self.assertEqual(pl.smallest_object_url(index, "https://h/"), "https://h/" + smallest["path"])
         pl.upload_all(self.store, objects)
         self.assertFalse(any(key.startswith("v1/files/") for key in self.fake.objects))
         with PublicServer(self.fake) as public:
@@ -512,7 +519,7 @@ class PublishFlowTests(TempCase):
         self.assertEqual(self.fake.uploads, {})
 
     def test_errors_never_echo_the_access_key(self) -> None:
-        bad = pl.R2Store(self.client, pl.Credentials("0" * 32, ACCESS_KEY_ID, "wrong"))
+        bad = pl.S3Store(self.client, pl.Credentials(ACCESS_KEY_ID, "wrong"))
         objects = pl.plan_objects(self.index(), self.dist, self.work)
         with self.assertRaises(pl.PublishError) as caught:
             bad.put(objects[1], objects[1].source.read_bytes())
@@ -533,6 +540,26 @@ class PublishFlowTests(TempCase):
         self.assertEqual(self.fake.snapshot(), before)
         self.assertEqual(self.fake.writes(), [])
         self.assertGreater(sum(1 for method, key in self.fake.calls if key.startswith("?list-type=2")), 1)  # pages
+
+    def test_pull_brings_back_the_same_bytes_for_another_store(self) -> None:
+        index = self.index(pl.FILE_LAYERS)
+        pl.upload_all(self.store, pl.plan_objects(index, self.dist, self.work))
+        again = self.dir / "pulled"
+        with PublicServer(self.fake) as public:
+            pl.pull(index, public.base_url, again, DIRECT)
+        for layer, entry in index["layers"].items():
+            for name in ("manifest.json", "layer.tar.zst"):
+                self.assertEqual((again / layer / entry["version"] / name).read_bytes(),
+                                 (self.dist / layer / entry["version"] / name).read_bytes())
+        # What was pulled plans the same objects as what was built.
+        self.assertEqual([(item.key, item.sha256) for item in pl.plan_objects(index, again, self.work)],
+                         [(item.key, item.sha256) for item in pl.plan_objects(index, self.dist, self.work)])
+
+    def test_only_the_indexes_of_this_bucket_count(self) -> None:
+        index = self.index()
+        on_r2 = dict(index, baseUrl="https://layers.nonoka.online/")
+        found = pl.this_bucket([("v0.8.6", on_r2), ("working tree", index)])
+        self.assertEqual([label for label, _ in found], ["working tree"])
 
 
 class PublishedIndexTests(TempCase):

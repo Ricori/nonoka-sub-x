@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Publish the prebuilt layers on Cloudflare R2 (docs/transcription-engines-plan.md 4.2 items 18-19, WP-E2).
+"""Publish the prebuilt layers on Oracle Cloud Object Storage (docs/runtime-layers.md; plan 4.2 items 18-19, WP-E2).
 
     python scripts/publish_layers.py index        # dist/layers -> src/nonoka_x/resources/layers.json
     python scripts/publish_layers.py plan [--remote]
     python scripts/publish_layers.py upload [--direct | --proxy URL]
     python scripts/publish_layers.py verify (--direct | --proxy URL) [--keep]
+    python scripts/publish_layers.py pull (--direct | --proxy URL) [--base-url URL]
     python scripts/publish_layers.py unreferenced
-    python scripts/publish_layers.py ratelimit (--direct | --proxy URL)
 
 `index` reads what WP-E1 left in `<main checkout>/dist/layers/<layer>/<version>/` (read only: nothing
 there is changed) and writes `layers.json`, the layers this desktop version wants, in the format fixed in
@@ -24,12 +24,20 @@ The objects (all named by content, never changed once uploaded; 4.2 item 18):
 had the model layer's files there for the migration's per-file fill, 4.4 item 25). The machinery stays,
 driven by `layers.json` alone.
 
-`upload` sends them to the bucket `nonoka-x-layers` over R2's S3 API (SigV4 signed here with httpx; no
-other dependency). It is idempotent and never overwrites: an object that is there already with the same
-size and sha256 (`x-amz-meta-sha256`) is skipped, one that is there with anything else stops the run, and
-every write is conditional (`If-None-Match: *`), so a race cannot overwrite either. Objects above
-`SINGLE_PUT_LIMIT` go up in parts of `PART_SIZE`; every request carries its payload's sha256, which R2
-checks, and the whole object's digest is checked before the upload is completed.
+`upload` sends them to the bucket `nonoka-x-layers` over Object Storage's Amazon S3 Compatibility API
+(path style, SigV4 signed here with httpx; no other dependency). It is idempotent and never overwrites: an
+object that is there already with the same size and sha256 (`x-amz-meta-sha256`) is skipped, one that is
+there with anything else stops the run, and every write is conditional (`If-None-Match: *`), so a race
+cannot overwrite either. Objects above `SINGLE_PUT_LIMIT` go up in parts of `PART_SIZE`; every request
+carries its payload's sha256, which the service checks, and the whole object's digest is checked before
+the upload is completed.
+
+The bucket is public (objects readable, not listable), and `baseUrl` is the address Oracle gives it:
+`https://objectstorage.<region>.oraclecloud.com/n/<namespace>/b/<bucket>/o/` (owner 2026-11-30: the
+layers left R2 and `layers.nonoka.online`; desktop versions before the move still read R2).
+
+`pull` downloads the manifests and archives `layers.json` names back into `dist/layers/` (from its
+`baseUrl` or `--base-url`), for moving them to another store unchanged: the same bytes, the same versions.
 
 `verify` downloads everything `layers.json` names from its public `baseUrl`, through the given route (a
 proxy or direct, one at a time; plan WP-E2), and checks it against the manifests: sizes and digests,
@@ -37,17 +45,15 @@ the version, the manifest inside each archive, every file of each unpacked archi
 
 `unreferenced` lists the objects in the bucket that no published desktop version refers to, with their
 sizes. A published version is a `v*` tag; what it refers to is the `layers.json` at that tag, and the one
-in the working tree counts too (owner's choice 2026-11-13). Nothing is ever deleted by this script: removing
-anything from R2 is a separate step the owner confirms (plan appendix B, question 60).
-
-`ratelimit` checks that the rate-limiting rule in front of the bucket blocks a burst of requests.
+in the working tree counts too (owner's choice 2026-11-13). Only indexes whose `baseUrl` is this bucket
+count: the older ones point at R2. Nothing is ever deleted by this script: removing anything from the
+bucket is a separate step the owner confirms (plan appendix B, question 60).
 
 Credentials (owner's choice 2026-11-13): only from a `.env` file beside this script, or in the main
 checkout's `scripts/.env` when this runs in a worktree, and only if git ignores that file:
 
-    R2_ACCOUNT_ID=<32 hex digits>
-    R2_ACCESS_KEY_ID=<access key id of an R2 API token: Object Read & Write on nonoka-x-layers only>
-    R2_SECRET_ACCESS_KEY=<its secret>
+    OCI_ACCESS_KEY_ID=<the Access Key of a Customer Secret Key>
+    OCI_SECRET_ACCESS_KEY=<its secret, shown once when the key is made>
 
 Their values are never printed, logged or put in an error message.
 """
@@ -55,7 +61,6 @@ Their values are never printed, logged or put in an error message.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import datetime as dt
 import hashlib
 import hmac
@@ -88,7 +93,11 @@ INDEX_REPO_PATH = "src/nonoka_x/resources/layers.json"
 INDEX_SCHEMA = 1
 
 BUCKET = "nonoka-x-layers"
-BASE_URL = "https://layers.nonoka.online/"
+#: The tenancy's Object Storage namespace and the bucket's region (neither is secret: both are in `baseUrl`).
+NAMESPACE = "nriptw7vli6a"
+REGION = "ap-tokyo-1"
+S3_ENDPOINT = f"https://{NAMESPACE}.compat.objectstorage.{REGION}.oraclecloud.com"
+BASE_URL = f"https://objectstorage.{REGION}.oraclecloud.com/n/{NAMESPACE}/b/{BUCKET}/o/"
 PREFIX = "v1"
 #: The layers whose files are also stored one by one. None: the owner decided on 2026-11-13 that the
 #: model files are not hosted on their own (only the model layer's archive and manifest are).
@@ -99,13 +108,13 @@ FILES_PATH = f"{PREFIX}/files/{{sha256}}"
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 SHA256_META = "x-amz-meta-sha256"
 
-#: Larger objects go up in parts. R2 wants every part but the last of one size, at least 5 MiB.
+#: Larger objects go up in parts: every part but the last of one size (10 MiB to 50 GiB, at most 10000).
 SINGLE_PUT_LIMIT = 64 * 1024 * 1024
 PART_SIZE = 64 * 1024 * 1024
 ATTEMPTS = 4
 
 ENV_NAME = ".env"
-ENV_KEYS = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")
+ENV_KEYS = ("OCI_ACCESS_KEY_ID", "OCI_SECRET_ACCESS_KEY")
 
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -442,16 +451,11 @@ def describe(objects: list[PublishObject]) -> str:
 
 @dataclass(frozen=True)
 class Credentials:
-    account_id: str
     access_key_id: str
     secret_access_key: str = field(repr=False)
 
     def __repr__(self) -> str:  # never the values
         return "Credentials(<hidden>)"
-
-    @property
-    def endpoint(self) -> str:
-        return f"https://{self.account_id}.r2.cloudflarestorage.com"
 
 
 def env_candidates() -> list[Path]:
@@ -489,7 +493,7 @@ def parse_env(text: str) -> dict[str, str]:
 
 
 def load_credentials(candidates: Iterable[Path] | None = None, *, require_ignored: bool = True) -> Credentials:
-    """The R2 credentials from the first `.env` that exists. Errors name files and keys, never values."""
+    """The S3 credentials from the first `.env` that exists. Errors name files and keys, never values."""
 
     tried = []
     for path in candidates if candidates is not None else env_candidates():
@@ -503,10 +507,7 @@ def load_credentials(candidates: Iterable[Path] | None = None, *, require_ignore
         missing = [name for name in ENV_KEYS if not values.get(name)]
         if missing:
             raise PublishError(f"{path} lacks {', '.join(missing)}")
-        account = values["R2_ACCOUNT_ID"].lower()
-        if not re.fullmatch(r"[0-9a-f]{32}", account):
-            raise PublishError(f"{path}: R2_ACCOUNT_ID is not 32 hex digits")
-        return Credentials(account, values["R2_ACCESS_KEY_ID"], values["R2_SECRET_ACCESS_KEY"])
+        return Credentials(values["OCI_ACCESS_KEY_ID"], values["OCI_SECRET_ACCESS_KEY"])
     raise PublishError("no credentials: create " + " or ".join(tried) + f" with {', '.join(ENV_KEYS)}")
 
 
@@ -523,7 +524,7 @@ def canonical_query(query: str) -> str:
 
 
 def sign(method: str, url: str, headers: dict[str, str], payload_sha256: str, *, access_key_id: str,
-         secret_access_key: str, now: dt.datetime, region: str = "auto", service: str = "s3") -> dict[str, str]:
+         secret_access_key: str, now: dt.datetime, region: str = REGION, service: str = "s3") -> dict[str, str]:
     """`headers` plus `x-amz-date`, `x-amz-content-sha256` and `Authorization` (AWS Signature Version 4).
 
     Every header passed in is signed, and `host`. `url`'s path must be URI-encoded already (S3 signs it
@@ -593,20 +594,23 @@ def _s3_error(response: httpx.Response) -> str:
     return f"HTTP {response.status_code} {code} {message}".strip()
 
 
-class R2Store:
-    """The bucket over R2's S3 API (path style), every request signed."""
+class S3Store:
+    """The bucket over an S3-compatible API (path style), every request signed."""
 
     def __init__(self, client: httpx.Client, credentials: Credentials, bucket: str = BUCKET,
-                 clock: Callable[[], dt.datetime] | None = None) -> None:
+                 clock: Callable[[], dt.datetime] | None = None, *, endpoint: str = S3_ENDPOINT,
+                 region: str = REGION) -> None:
         self.client = client
         self.credentials = credentials
         self.bucket = bucket
+        self.endpoint = endpoint
+        self.region = region
         self.clock = clock or (lambda: dt.datetime.now(dt.timezone.utc))
         self.requests: list[tuple[str, str]] = []
 
     def url(self, key: str = "", query: str = "") -> str:
         path = f"/{self.bucket}/{_encode(key, safe='/-_.~')}" if key else f"/{self.bucket}"
-        return f"{self.credentials.endpoint}{path}" + (f"?{query}" if query else "")
+        return f"{self.endpoint}{path}" + (f"?{query}" if query else "")
 
     def request(self, method: str, key: str = "", *, query: str = "", headers: dict[str, str] | None = None,
                 body: bytes = b"", payload_sha256: str | None = None) -> httpx.Response:
@@ -615,11 +619,12 @@ class R2Store:
         last: BaseException | None = None
         for attempt in range(ATTEMPTS):
             signed = sign(method, url, dict(headers or {}), digest, access_key_id=self.credentials.access_key_id,
-                          secret_access_key=self.credentials.secret_access_key, now=self.clock())
+                          secret_access_key=self.credentials.secret_access_key, now=self.clock(),
+                          region=self.region)
             if body or method in ("PUT", "POST"):
                 signed["Content-Length"] = str(len(body))
-            # R2 gzips a JSON object for a client that accepts it, and then a HEAD carries no
-            # Content-Length (seen 2026-11-13 on the Python layer's manifest): ask for the bytes as stored.
+            # A store may gzip a JSON object for a client that accepts it, and then a HEAD carries no
+            # Content-Length (R2 did, 2026-11-13): ask for the bytes as stored.
             signed["Accept-Encoding"] = "identity"
             try:
                 response = self.client.request(method, url, headers=signed, content=body or None)
@@ -694,7 +699,7 @@ class R2Store:
         try:
             self.request("DELETE", key, query=f"uploadId={_encode(upload_id)}")
         except PublishError:
-            pass  # an upload left behind is aborted by R2 after a week
+            pass  # an upload left behind stays in the bucket's multipart uploads until it is aborted
 
     def list(self, prefix: str) -> Iterator[RemoteObject]:
         token = ""
@@ -720,7 +725,7 @@ def check_existing(item: PublishObject, remote: RemoteObject) -> None:
                        f"not {item.size} / {item.sha256}: not overwritten, stopping")
 
 
-def _upload_parts(store: R2Store, item: PublishObject) -> bool:
+def _upload_parts(store: S3Store, item: PublishObject) -> bool:
     upload = store.create_multipart(item)
     try:
         whole = hashlib.sha256()
@@ -748,7 +753,7 @@ def _upload_parts(store: R2Store, item: PublishObject) -> bool:
         raise
 
 
-def upload_object(store: R2Store, item: PublishObject) -> str:
+def upload_object(store: S3Store, item: PublishObject) -> str:
     """`skipped` (there already, same content) or `uploaded`; `Conflict` when the name holds other content."""
 
     remote = store.head(item.key)
@@ -769,7 +774,7 @@ def upload_object(store: R2Store, item: PublishObject) -> str:
     return "uploaded" if created else "skipped"
 
 
-def upload_all(store: R2Store, objects: list[PublishObject]) -> dict[str, list[str]]:
+def upload_all(store: S3Store, objects: list[PublishObject]) -> dict[str, list[str]]:
     outcome: dict[str, list[str]] = {"uploaded": [], "skipped": []}
     for number, item in enumerate(objects, start=1):
         result = upload_object(store, item)
@@ -796,10 +801,10 @@ def timeout() -> httpx.Timeout:
     return httpx.Timeout(connect=fetch.CONNECT_TIMEOUT_SEC, read=300.0, write=300.0, pool=30.0)
 
 
-def open_store(route: fetch.NetworkRoute) -> R2Store:
+def open_store(route: fetch.NetworkRoute) -> S3Store:
     credentials = load_credentials()
     client = fetch.create_client(route, timeout=timeout())
-    return R2Store(client, credentials)
+    return S3Store(client, credentials)
 
 
 def resolve_work(value: str | None) -> Path:
@@ -951,6 +956,43 @@ def verify_command(args: argparse.Namespace) -> int:
     return 1 if result.problems else 0
 
 
+# --- the published bytes, back into dist/layers ---------------------------------------------------
+
+
+def pull(index: dict[str, Any], base: str, source: Path, route: fetch.NetworkRoute,
+         *, layers: Iterable[str] | None = None) -> list[Path]:
+    """Download the manifests and archives `index` names from `base` into `source`, laid out as WP-E1 does.
+
+    For moving the layers to another store without building them again: the same bytes keep the same
+    versions, so nobody who has them installed downloads them again. Every file is checked by size and
+    sha256 as it arrives, and the manifest each archive carries against the one downloaded. A file
+    already in place with the right digest is kept.
+    """
+
+    directories = []
+    for layer in _selected_layers(index, layers):
+        entry = index["layers"][layer]
+        directory = Path(source) / layer / entry["version"]
+        manifest = _fetch(base + entry["manifest"]["path"], entry["manifest"]["size"], entry["manifest"]["sha256"],
+                          directory / "manifest.json", route)
+        archive = _fetch(base + entry["archive"]["path"], entry["archive"]["size"], entry["archive"]["sha256"],
+                         directory / "layer.tar.zst", route)
+        if embedded_manifest(archive) != manifest.read_bytes():
+            raise PublishError(f"{archive} carries another manifest than {manifest}")
+        log(f"{layer} {entry['version']}: manifest and archive in {directory}")
+        directories.append(directory)
+    return directories
+
+
+def pull_command(args: argparse.Namespace) -> int:
+    index = load_index(Path(args.index))
+    route = chosen_route(args, required=True)
+    base = args.base_url or index["baseUrl"]
+    log(f"pulling from {base} via {route.label} into {args.source}")
+    pull(index, base, Path(args.source), route, layers=getattr(args, "layer", None))
+    return 0
+
+
 # --- what no published version refers to ----------------------------------------------------------
 
 
@@ -985,13 +1027,20 @@ def referenced_keys(indexes: list[tuple[str, dict[str, Any]]],
     return keys
 
 
-def unreferenced(store: R2Store, indexes: list[tuple[str, dict[str, Any]]]) -> list[RemoteObject]:
+def this_bucket(indexes: list[tuple[str, dict[str, Any]]],
+                base_url: str = BASE_URL) -> list[tuple[str, dict[str, Any]]]:
+    """The indexes that point at this bucket (the versions before the move point at R2)."""
+
+    return [(label, index) for label, index in indexes if index["baseUrl"] == base_url]
+
+
+def unreferenced(store: S3Store, indexes: list[tuple[str, dict[str, Any]]]) -> list[RemoteObject]:
     keys = referenced_keys(indexes, store.get)
     return [item for item in store.list(f"{PREFIX}/") if item.key not in keys]
 
 
 def unreferenced_command(args: argparse.Namespace) -> int:
-    indexes = published_indexes()
+    indexes = this_bucket(published_indexes())
     store = open_store(chosen_route(args, required=False))
     left = unreferenced(store, indexes)
     print("published versions considered: " + (", ".join(label for label, _ in indexes) or "none"))
@@ -1008,51 +1057,6 @@ def unreferenced_command(args: argparse.Namespace) -> int:
     print(f"not referenced by any published version: {len(left)} objects, "
           f"{human(sum(item.size for item in left))}. Nothing was deleted; deleting is a separate step the owner confirms.")
     return 0
-
-
-# --- the rate-limiting rule -----------------------------------------------------------------------
-
-
-def burst(url: str, route: fetch.NetworkRoute, count: int, workers: int = 8) -> list[int]:
-    """`count` GETs of `url` as fast as `workers` threads go; their status codes in order of completion."""
-
-    statuses: list[int] = []
-    with fetch.create_client(route, timeout=httpx.Timeout(20.0)) as client:
-        def one(_: int) -> int:
-            try:
-                return client.get(url).status_code
-            except httpx.HTTPError:
-                return 0
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            statuses.extend(pool.map(one, range(count)))
-    return statuses
-
-
-def smallest_object_url(index: dict[str, Any], base: str) -> str:
-    """The smallest object `index` names (a manifest): what a burst of requests fetches."""
-
-    entries = [entry for item in index["layers"].values() for entry in (item["manifest"], item["archive"])]
-    return base + min(entries, key=lambda entry: (entry["size"], entry["path"]))["path"]
-
-
-def ratelimit_command(args: argparse.Namespace) -> int:
-    index = load_index(Path(args.index))
-    route = chosen_route(args, required=True)
-    url = smallest_object_url(index, args.base_url or index["baseUrl"])
-    log(f"{args.requests} GETs of {url} via {route.label}")
-    statuses = burst(url, route, args.requests)
-    counts = {str(code): statuses.count(code) for code in sorted(set(statuses))}
-    blocked = statuses.count(429)
-    log(f"status codes: {counts}")
-    log(f"waiting {args.wait}s for the block to lapse")
-    time.sleep(args.wait)
-    after = burst(url, route, 1, workers=1)[0]
-    log(f"after the wait: {after}")
-    ok = blocked > 0 and after == 200
-    print("the rule blocks a burst and lets requests through again afterwards" if ok
-          else "the rule did NOT behave as expected")
-    return 0 if ok else 1
 
 
 # --- main -----------------------------------------------------------------------------------------
@@ -1086,6 +1090,10 @@ def main(argv: list[str] | None = None) -> int:
     uploading = commands.add_parser("upload", help="upload what is missing (never overwrites)")
     common(uploading, route=True)
     uploading.add_argument("--layer", action="append", choices=lm.LAYERS, help="only this layer (repeatable)")
+    pulling = commands.add_parser("pull", help="download the published layers back into --source")
+    common(pulling, route=True)
+    pulling.add_argument("--layer", action="append", choices=lm.LAYERS, help="only this layer (repeatable)")
+    pulling.add_argument("--base-url", help="instead of layers.json's baseUrl")
     verifying = commands.add_parser("verify", help="download from the public address and check")
     common(verifying, route=True)
     verifying.add_argument("--layer", action="append", choices=lm.LAYERS, help="only this layer (repeatable)")
@@ -1093,14 +1101,9 @@ def main(argv: list[str] | None = None) -> int:
     verifying.add_argument("--keep", action="store_true", help="keep the downloads")
     listing = commands.add_parser("unreferenced", help="objects no published version refers to (lists only)")
     common(listing, route=True)
-    limiting = commands.add_parser("ratelimit", help="check that the rate-limiting rule blocks a burst")
-    common(limiting, route=True)
-    limiting.add_argument("--base-url")
-    limiting.add_argument("--requests", type=int, default=120)
-    limiting.add_argument("--wait", type=float, default=15.0)
     args = parser.parse_args(argv)
     handlers = {"index": index_command, "plan": plan_command, "upload": upload_command, "verify": verify_command,
-                "unreferenced": unreferenced_command, "ratelimit": ratelimit_command}
+                "unreferenced": unreferenced_command, "pull": pull_command}
     try:
         return handlers[args.command](args)
     except PublishError as error:

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "platform": "windows-x64",
-  "baseUrl": "https://layers.nonoka.online/",
+  "baseUrl": "https://objectstorage.ap-tokyo-1.oraclecloud.com/n/nriptw7vli6a/b/nonoka-x-layers/o/",
   "layers": {
     "python": {
       "version": "8cc0ee612a5db785",
