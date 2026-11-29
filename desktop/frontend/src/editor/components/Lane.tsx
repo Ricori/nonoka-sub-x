@@ -41,6 +41,19 @@ const AggBlock = memo(function AggBlock({ ti, i0, i1, left, width, sel, bg }: {
   );
 });
 
+// Near-white / near-black style colours (e.g. plain white subtitles) vanish against one of the
+// two themes, so those lanes draw their blocks in the theme's text colour instead.
+const NEUTRAL_BG = "color-mix(in srgb, var(--text) 10%, transparent)";
+const NEUTRAL_BC = "color-mix(in srgb, var(--text) 40%, transparent)";
+const NEUTRAL_AGG = "color-mix(in srgb, var(--text) 35%, transparent)";
+
+/** `rgb` is "r,g,b"; true when the colour is too close to white or black to read on both themes */
+function isExtremeTone(rgb: string): boolean {
+  const [r, g, b] = rgb.split(",").map(Number);
+  const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return l > 0.85 || l < 0.15;
+}
+
 interface LaneProps {
   ti: Ti; lang: Lang; height: number; fold: boolean; vis: boolean;
   /** 双击块时要聚焦哪个编辑框 */
@@ -67,6 +80,7 @@ export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
   const items = (hideAll || !blkWin) ? [] : laneItems(arr, blkWin);
   const selSet = shownSel();
   const rgb = ti < 0 ? null : laneColor(ti, lang).slice(4, -1);
+  const neutral = rgb != null && isExtremeTone(rgb);
 
   return (
     <div className={cls} data-ti={ti} data-lang={lang} style={{ height: height + "px" }}
@@ -83,11 +97,11 @@ export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
           text={(lang === "ja" ? it.seg.ja : it.seg.zh) || "（空）"}
           sel={selSet.has(it.seg)}
           own={it.seg.style?.[lang]}
-          bg={rgb ? `rgba(${rgb},.16)` : undefined}
-          bc={rgb ? `rgba(${rgb},.55)` : undefined} />
+          bg={!rgb ? undefined : neutral ? NEUTRAL_BG : `rgba(${rgb},.16)`}
+          bc={!rgb ? undefined : neutral ? NEUTRAL_BC : `rgba(${rgb},.55)`} />
         : <AggBlock key={"a" + it.i0} ti={ti} i0={it.i0} i1={it.i1} left={it.x} width={it.w}
           sel={aggSel(arr, it.i0, it.i1, selSet)}
-          bg={rgb ? `rgba(${rgb},.45)` : undefined} />)}
+          bg={!rgb ? undefined : neutral ? NEUTRAL_AGG : `rgba(${rgb},.45)`} />)}
     </div>
   );
 }
