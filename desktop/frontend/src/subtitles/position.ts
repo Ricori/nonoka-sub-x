@@ -38,6 +38,7 @@ export function normalizeSegCover(raw: unknown): SegmentCover | undefined {
   if (value.fill === null) out.fill = null;
   else if (typeof value.fill === "string" && value.fill.trim()) out.fill = value.fill.trim();
   if (typeof value.bg === "string" && value.bg.trim()) out.bg = value.bg.trim();
+  if (typeof value.erased === "boolean") out.erased = value.erased;
   return out;
 }
 
@@ -47,6 +48,7 @@ export const cloneCover = (cover: SegmentCover): SegmentCover => {
   const out: SegmentCover = { box: [...cover.box] as CoverBox };
   if (cover.fill !== undefined) out.fill = cover.fill;
   if (cover.bg) out.bg = cover.bg;
+  if (cover.erased !== undefined) out.erased = cover.erased;
   return out;
 };
 
@@ -63,6 +65,9 @@ export function unionCover(a: SegmentCover, b: SegmentCover): SegmentCover {
   if (fill !== undefined) out.fill = fill;
   const bg = a.bg ?? b.bg;
   if (bg) out.bg = bg;
+  // the union reaches past a box that was not erased: only erased when both were
+  if (a.erased === false || b.erased === false) out.erased = false;
+  else if (a.erased && b.erased) out.erased = true;
   return out;
 }
 

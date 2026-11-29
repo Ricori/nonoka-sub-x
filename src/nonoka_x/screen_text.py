@@ -492,9 +492,14 @@ def segment_of(cue: Mapping[str, Any], *, cover: str, translated: bool = True) -
 
 def _cover(cue: Mapping[str, Any], cover: str) -> dict[str, Any]:
     """The original text's box, its plate colour when plates are on, and the sampled background
-    (`bg`) either way: the colour a plate gets when the user switches it on later."""
+    (`bg`) either way: the colour a plate gets when the user switches it on later.
 
-    out: dict[str, Any] = {"box": [float(v) for v in cue["box"]], "fill": cue.get("fill") if cover == "plate" else None}
+    `erased` False: freshly read text is not in what an earlier 抹除原字 removed, so the editor
+    draws its plate even over a video it plays with text erased (it sets True once it erases it).
+    """
+
+    out: dict[str, Any] = {"box": [float(v) for v in cue["box"]], "fill": cue.get("fill") if cover == "plate" else None,
+                           "erased": False}
     if cue.get("fill"):
         out["bg"] = cue["fill"]
     return out

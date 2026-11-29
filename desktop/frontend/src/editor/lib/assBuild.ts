@@ -2,12 +2,12 @@ import { fontsMissing, getStyleMap, getStyleSheet } from '../ass';
 import { docStore } from '../store/docStore';
 import { videoStore } from '../store/videoStore';
 import {
-  buildAssFrom, buildPlatesAss, outputLinesOf, piecesAss, unknownStylesOf, usedStylesOf,
+  buildAssFrom, buildPlatesAss, maskedSegments, outputLinesOf, piecesAss, unknownStylesOf, usedStylesOf,
 } from '../../subtitles/build';
 import type { BuildAssOptions } from '../../subtitles/build';
 import type { Piece } from '../../subtitles/pieces.ts';
 import type { OutputLine } from '../../subtitles/build';
-import type { SubtitleSource } from '../../subtitles/types';
+import type { SubtitleSegment, SubtitleSource } from '../../subtitles/types';
 
 /**
  * 编辑器这一侧的入口：把 docStore 里那份就地可变的文档喂给 src/subtitles 的拼装管线，
@@ -27,18 +27,27 @@ export const outputLines = (): OutputLine[] => outputLinesOf(docSource(), getSty
  */
 export const unknownStyles = (): string[] => unknownStylesOf(docSource(), getStyleSheet());
 
-/** options.plates: "draw" (default) or "omit" — burn export omits plates when it erases the text instead */
+/** options.plates: "draw" (default), "omit" (burn export erases the text instead) or "unerased" */
 export const buildAss = (options: BuildAssOptions = {}): string =>
   buildAssFrom(docSource(), getStyleSheet(), options);
 
 /** 画面里的原字已经被 LaMa 抹掉了：底板没有要盖的东西 */
 export const videoErased = (): boolean => !!videoStore.get().erasedFrom;
 
-/** 预览画布用的 ASS：试跑结果直接写进文档，所以就是文档本身（抹过字的视频不画底板） */
-export const buildPreviewAss = (): string => buildAss(videoErased() ? { plates: 'omit' } : {});
+/** 抹过字的视频只给抹完之后才识别出来的字画底板（那些原字还在画面上） */
+export const platesForVideo = (): BuildAssOptions => (videoErased() ? { plates: 'unerased' } : {});
+
+/** 预览画布用的 ASS：试跑结果直接写进文档，所以就是文档本身 */
+export const buildPreviewAss = (): string => buildAss(platesForVideo());
 
 /** Plates for every cover box (fill or not): the text-removal mask for burn export */
 export const buildPlates = (): string => buildPlatesAss(docSource(), getStyleSheet());
+
+/** The segments buildPlates masks, i.e. what an erase run with it removes */
+export const maskedSegs = (): SubtitleSegment[] => maskedSegments(docSource(), getStyleSheet());
+
+/** 抹字视频上还没抹掉的原字（抹完之后才识别出来的）有几处 */
+export const unerasedCount = (): number => maskedSegs().filter(seg => seg.cover?.erased === false).length;
 
 /** 成片 ASS：在整片那份外面包一层，按视频轨片段映射到成片时间 */
 export const buildPiecesAss = (pieces: readonly Piece[], options: BuildAssOptions = {}): string =>

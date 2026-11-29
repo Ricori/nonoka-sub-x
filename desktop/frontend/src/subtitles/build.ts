@@ -480,10 +480,13 @@ export function positionedAssEvents(cue: PositionedCue): string[] {
 
 // ── Plates (FlowOCR-compatible `fo-fx|plate` events) ───────────
 
-export type PlateMode = "draw" | "omit";
+export type PlateMode = "draw" | "omit" | "unerased";
 
 export interface BuildAssOptions {
-  /** "draw" (default) puts opaque plates under positioned text; "omit" leaves them out */
+  /**
+   * "draw" (default) puts opaque plates under positioned text; "omit" leaves them out;
+   * "unerased" (the video is an erased copy) draws only the boxes marked `erased: false`
+   */
   plates?: PlateMode;
 }
 
@@ -530,13 +533,16 @@ export function plateBox(segment: SubtitleSegment, sheet: StyleSheet, follow = f
  * (both lanes share it). `requireFill`: only covers with a valid fill colour (drawn plates);
  * otherwise every cover box (the inpainting mask), black where it has no fill.
  */
-function plateEvents(lines: readonly OutputLine[], sheet: StyleSheet, requireFill: boolean): string[] {
+function plateEvents(lines: readonly OutputLine[], sheet: StyleSheet, requireFill: boolean,
+  skipErased = false): string[] {
   const seen = new Set<SubtitleSegment>();
   const out: string[] = [];
   for (const line of lines) {
     for (const segment of line.arr) {
       const cover = segment.cover;
       if (!cover || seen.has(segment)) continue;
+      // only text known to be left in the erased copy (`erased: false`) still needs its plate
+      if (skipErased && cover.erased !== false) continue;
       const color = assColorFromHex(cover.fill);
       if (requireFill && !color) continue;
       seen.add(segment);
@@ -554,6 +560,15 @@ function plateEvents(lines: readonly OutputLine[], sheet: StyleSheet, requireFil
 export function buildPlatesAss(source: SubtitleSource, sheet: StyleSheet): string {
   const plates = plateEvents(outputLinesOf(source, sheet), sheet, false);
   return assHeadOf(sheet) + ASS_EVENTS_HEAD + plates.join("\n") + "\n";
+}
+
+/** The segments whose boxes buildPlatesAss masks: what a finished erase marks `erased` */
+export function maskedSegments(source: SubtitleSource, sheet: StyleSheet): SubtitleSegment[] {
+  const out = new Set<SubtitleSegment>();
+  for (const line of outputLinesOf(source, sheet)) {
+    for (const segment of line.arr) if (segment.cover) out.add(segment);
+  }
+  return [...out];
 }
 
 export interface StyleBinding {
@@ -635,7 +650,8 @@ function wrappedAssText(raw: string, style: AssStyle | undefined, sheet: StyleSh
  */
 export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions = {}): string {
   const lines = outputLinesOf(source, sheet);
-  const evs: string[] = options.plates === "omit" ? [] : plateEvents(lines, sheet, true);
+  const evs: string[] = options.plates === "omit" ? []
+    : plateEvents(lines, sheet, true, options.plates === "unerased");
   for (const L of lines) {
     const generator = generatorOf(L);
     const prefix = transformTag(L);

@@ -1,5 +1,5 @@
 import { desktopWindows } from '../../bridge/windows.ts';
-import { buildPiecesAss, buildPlates, docSource, missingFonts, videoErased } from './assBuild.ts';
+import { buildPiecesAss, buildPlates, docSource, missingFonts, platesForVideo, videoErased } from './assBuild.ts';
 import { EDIT_SUFFIX, editSummary, exportPieces } from './videoEdit.ts';
 import { getVid } from '../session.ts';
 import { docStore } from '../store/docStore.ts';
@@ -27,9 +27,9 @@ export async function openExport(): Promise<void> {
   const suffix = edited ? EDIT_SUFFIX : '';
 
   try {
-    // 视频已经抹过字：不画底板，也不再给导出窗口「抹除原字」的选项
+    // 视频已经抹过字：只给还没抹的字画底板，也不再给导出窗口「抹除原字」的选项
     const erased = videoErased();
-    const ass = buildPiecesAss(pieces, erased ? { plates: 'omit' } : {});
+    const ass = buildPiecesAss(pieces, platesForVideo());
     const hasCover = !erased && hasCoverBoxes();
     const assNoPlates = hasCover ? buildPiecesAss(pieces, { plates: 'omit' }) : '';
     const platesAss = hasCover ? buildPlates() : '';

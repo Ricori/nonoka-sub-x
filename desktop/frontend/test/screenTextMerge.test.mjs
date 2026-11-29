@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { setStyleSheet } from "../src/editor/ass.ts";
-import { buildAss } from "../src/editor/lib/assBuild.ts";
+import { buildAss, buildPreviewAss, maskedSegs, unerasedCount } from "../src/editor/lib/assBuild.ts";
+import { markErased } from "../src/editor/lib/screenTextErase.ts";
+import { videoStore } from "../src/editor/store/videoStore.ts";
 import { buildRows } from "../src/editor/lib/rows.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import {
@@ -287,6 +289,33 @@ test("a trial goes straight into the document and 撤销 puts the screen-text tr
   assert.deepEqual(structuredClone(docStore.get().tracks.filter(isOcrTrack)), before);
   assert.equal(screenTextStore.get().trialUndo, null);
   assert.ok(!buildAss().includes("名字"));
+});
+
+test("an erased video keeps plates for text recognized after the erase", () => {
+  const at = (track, t0, t1) => { track.segs[0].t0 = t0; track.segs[0].t1 = t1; return track; };
+  const old = at(makeOcrTrack("ocr", "抹前"), 1, 3);
+  bootEditor(makeServerDoc({ tracks: [...makeServerDoc().tracks, old] }));
+  const plateCount = () => buildPreviewAss().split("\n").filter(line => line.includes("fo-fx|plate")).length;
+  assert.equal(plateCount(), 1);
+
+  // 抹除原字 finishes: the boxes it masked are marked, the copy plays
+  markErased(maskedSegs());
+  videoStore.set({ erasedFrom: "D:/v.mp4" });
+  assert.equal(plateCount(), 0, "the erased text needs no plate");
+  assert.equal(unerasedCount(), 0);
+
+  // a later trial elsewhere: its text is still in the erased copy (cover marked erased: false)
+  const fresh = at(makeOcrTrack("ocr", "抹后"), 70, 72);
+  fresh.segs[0].cover.erased = false;
+  applyTrialResult(mapDocumentTracks([fresh]), "", 65, 125);
+  assert.equal(plateCount(), 1, "the newly read text keeps its plate");
+  assert.equal(unerasedCount(), 1);
+
+  // boxes from before erased was recorded: as before, none plated on an erased video
+  delete docStore.get().tracks.find(isOcrTrack).segs[1].cover.erased;
+  assert.equal(plateCount(), 0);
+  videoStore.set({ erasedFrom: "" });
+  assert.equal(plateCount(), 2, "the original video plates everything");
 });
 
 test("a screen-text track has only its translation lane", () => {

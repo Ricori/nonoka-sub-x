@@ -1,6 +1,7 @@
 // 文字识别面板里的「抹除原字并替换视频」：Go 端用 LaMa 把整片里每个原字框抹掉，
 // 合回原音轨，存进视频缓存目录（<缓存>/erased/，不随缓存清理删除）；编辑器随后换成这个视频继续编辑。
-// 原视频不动，随时可以换回去。抹过字的视频不再画底板（见 assBuild.ts::videoErased）。
+// 原视频不动，随时可以换回去。抹过的框记成 erased，抹字视频上不再给它们画底板；
+// 抹完之后才识别出来的字原字还在，照画底板（见 assBuild.ts::platesForVideo）。
 
 import { mediaLibrary } from "../../bridge/library.ts";
 import { getVid } from "../session";
@@ -9,7 +10,10 @@ import type { ScreenTextErase } from "../store/screenTextStore";
 import { askModal, toast } from "../store/uiStore";
 import { videoStore } from "../store/videoStore";
 import { errText } from "../utils";
-import { buildPlates } from "./assBuild";
+import { buildPlates, maskedSegs } from "./assBuild";
+import { bumpDoc } from "../store/docStore";
+import { markDirty } from "../store/saveStore";
+import type { Seg } from "../types";
 import { hasCoverBoxes } from "./openExport";
 import { syncSubs } from "./subtitles";
 import { releaseVideo, setupVideo } from "./videoSource";
@@ -51,6 +55,22 @@ async function switchToErased(vid: string, path: string) {
   videoStore.set({ erasedFrom: entry.erasedFrom ?? "" });
 }
 
+/**
+ * The new video has these boxes erased: they need no plate on it any more. Text recognized
+ * later comes in marked `erased: false` and keeps its plate until the next erase.
+ */
+export function markErased(segs: readonly Seg[]) {
+  let changed = false;
+  for (const seg of segs) {
+    if (!seg.cover || seg.cover.erased === true) continue;
+    seg.cover.erased = true;
+    changed = true;
+  }
+  if (!changed) return;
+  bumpDoc();
+  markDirty();
+}
+
 export async function startErase() {
   const st = screenTextStore.get();
   if (st.erase.running || !canErase()) return;
@@ -65,6 +85,8 @@ export async function startErase() {
   if (!ok) return;
   const vid = getVid();
   const plates = buildPlates();
+  // the boxes this run erases; text recognized while it runs is not among them
+  const masked = maskedSegs();
   setErase({ ...IDLE_ERASE, running: true, startedAt: Date.now() });
   screenTextStore.set({ eraseLog: null });
   let outcome = "failed";
@@ -77,6 +99,7 @@ export async function startErase() {
     } else {
       await switchToErased(vid, result.path);
     }
+    markErased(masked);
     syncSubs();
     outcome = "completed";
     toast("已换成抹字后的视频");

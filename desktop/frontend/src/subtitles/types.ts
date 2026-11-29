@@ -83,6 +83,12 @@ export interface SegmentCover {
   fill?: string | null;
   /** the background sampled around the original text: the colour a plate gets when switched on */
   bg?: string;
+  /**
+   * Whether the erased copy of the video (抹除原字) has this box erased: true once an erase
+   * covered it, false for text recognized since (its original still shows, so it keeps its
+   * plate). Omitted on boxes from before this was recorded: an erased video plates none of those.
+   */
+  erased?: boolean;
 }
 
 /** Where an auto-generated track came from (e.g. a screen-text OCR run) */

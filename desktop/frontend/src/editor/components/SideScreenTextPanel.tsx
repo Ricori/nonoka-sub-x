@@ -14,6 +14,7 @@ import {
   restoreScreenTextTask,
   undoTrial,
 } from "../lib/screenTextMerge.ts";
+import { unerasedCount } from "../lib/assBuild.ts";
 import { docStore } from "../store/docStore.ts";
 import { playStore } from "../store/playStore.ts";
 import { patchScreenTextOptions, screenTextStore } from "../store/screenTextStore.ts";
@@ -430,6 +431,7 @@ export function SideScreenTextPanel() {
   const engineReady = Boolean(state.check?.ready);
   const { options } = state;
   const erasable = canErase();
+  const unerased = erasedFrom ? unerasedCount() : 0;
   const { erase } = state;
   const eraseElapsed = erasing ? formatSince(erase.startedAt, nowMs) : "";
 
@@ -657,7 +659,11 @@ export function SideScreenTextPanel() {
             <>
               {erasedFrom ? (
                 <div className="st-notice ok">
-                  <span>正在用抹字后的视频，底板已隐藏。</span>
+                  <span>
+                    {unerased > 0
+                      ? `正在用抹字后的视频。有 ${unerased} 处是抹完后新识别的，先用底板盖着。点「重新抹除」可一起抹掉。`
+                      : "正在用抹字后的视频，抹掉的地方不画底板。"}
+                  </span>
                 </div>
               ) : (
                 <div className="st-hint">

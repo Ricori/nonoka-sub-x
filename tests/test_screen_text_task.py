@@ -120,7 +120,7 @@ class TrackTests(unittest.TestCase):
         seg = first["segs"][0]
         # one line: anchored mid-box on the same side
         self.assertEqual(seg["pos"], {"x": 0.9, "y": 0.125, "an": 6, "w": 0.2, "fs": 0.05})
-        self.assertEqual(seg["cover"], {"box": [0.7, 0.1, 0.9, 0.15], "fill": "#102030", "bg": "#102030"})
+        self.assertEqual(seg["cover"], {"box": [0.7, 0.1, 0.9, 0.15], "fill": "#102030", "erased": False, "bg": "#102030"})
         self.assertNotIn("style", seg, "every screen-text line uses the track's one style")
 
     def test_a_free_track_of_the_same_region_is_preferred_and_jitter_is_trimmed(self) -> None:
@@ -193,7 +193,7 @@ class TrackTests(unittest.TestCase):
         document = ocr_document()
         document["options"]["cover"] = "none"
         seg = screen_text.tracks_from(document)[0]["segs"][0]
-        self.assertEqual(seg["cover"], {"box": [0.7, 0.1, 0.9, 0.15], "fill": None, "bg": "#102030"})
+        self.assertEqual(seg["cover"], {"box": [0.7, 0.1, 0.9, 0.15], "fill": None, "erased": False, "bg": "#102030"})
 
     def test_an_edit_is_seen_and_a_round_trip_is_not(self) -> None:
         track = screen_text.tracks_from(ocr_document())[0]
