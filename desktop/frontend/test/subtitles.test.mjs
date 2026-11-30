@@ -48,6 +48,27 @@ test("文档拼出的 ASS 只出未隐藏的 lane，并钳掉同线相邻句的�
   assert.ok(ass.indexOf("第二行\\N继续") < ass.indexOf("二行目"));
 });
 
+test("多轨 ASS 按时间顺序交叉写出，不再一条轨一条轨地堆", () => {
+  const multi = {
+    ...document,
+    subtitles: [
+      { t0: 1, t1: 2, ja: "A1", zh: "甲1" },
+      { t0: 5, t1: 6, ja: "A3", zh: "甲3" },
+    ],
+    tracks: [{
+      ...document.tracks[0],
+      name: "说话人2",
+      zh: { hidden: false, style: "note" },
+      segs: [{ t0: 3, t1: 4, ja: "B2", zh: "乙2" }, { t0: 1, t1: 2, ja: "", zh: "乙1" }],
+    }],
+  };
+  const order = documentAss(multi, DEFAULT_STYLE_SHEET).split("\n")
+    .filter(line => line.startsWith("Dialogue:"))
+    .map(line => line.slice(line.lastIndexOf(",") + 1));
+  // 同一时刻保持默认轨在前、译文在原文前
+  assert.deepEqual(order, ["甲1", "A1", "乙1", "乙2", "甲3", "A3"]);
+});
+
 test("样式表为空时回落到种子，origin/cn 始终存在", () => {
   const seeded = documentAss(document, "   ");
   assert.match(seeded, /\[V4\+ Styles\]\nFormat: Name, Fontname, Fontsize, PrimaryColour,/);

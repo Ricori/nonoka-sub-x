@@ -652,6 +652,10 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
   const lines = outputLinesOf(source, sheet);
   const evs: string[] = options.plates === "omit" ? []
     : plateEvents(lines, sheet, true, options.plates === "unerased");
+  // Text is written in timeline order so speakers interleave in the file. Each cue's events stay
+  // together (a per-glyph effect is one block), and ties keep the lane order (track by track,
+  // each track's lanes in turn) because sort is stable.
+  const cues: { t0: number; events: string[] }[] = [];
   for (const L of lines) {
     const generator = generatorOf(L);
     const prefix = transformTag(L);
@@ -664,10 +668,15 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
         : generator && style && !e.segment.pos
           ? GENERATORS[generator.templateId](L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, generator)
           : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }];
-      for (const event of built)
-        evs.push(`Dialogue: ${event.layer},${assTs(event.t0)},${assTs(event.t1)},${e.style},${assNm(L.name)},0,0,0,,${event.text}`);
+      cues.push({
+        t0: e.t0,
+        events: built.map(event =>
+          `Dialogue: ${event.layer},${assTs(event.t0)},${assTs(event.t1)},${e.style},${assNm(L.name)},0,0,0,,${event.text}`),
+      });
     }
   }
+  cues.sort((a, b) => a.t0 - b.t0);
+  for (const cue of cues) evs.push(...cue.events);
   return assHeadOf(sheet) + ASS_EVENTS_HEAD + evs.join("\n") + "\n";
 }
 
