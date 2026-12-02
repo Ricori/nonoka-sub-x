@@ -10,7 +10,7 @@ import (
 
 // An offline package is a directory named offline-pack beside the executable
 // (desktop/scripts/build-offline-package.mjs builds it). It holds the prebuilt
-// layers under the same relative paths as on R2 (v1/<layer>/<sha256>.json and
+// layers under the same relative paths as in the layer store (v1/<layer>/<sha256>.json and
 // .tar.zst, read by the sidecar's layer manager) and what the launcher
 // bootstrap here needs before there is any sidecar: uv (files/<sha256>/), the
 // interpreter uv installs (python/<tag>/) and the launcher's wheels

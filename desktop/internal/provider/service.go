@@ -166,7 +166,7 @@ func dialogDismissed(err error) bool {
 }
 
 // ChooseLayerOfflineArchive opens a native file picker for a single prebuilt
-// layer archive (.tar.zst, identical to the R2 object).
+// layer archive (.tar.zst, identical to the published object).
 func (s *Service) ChooseLayerOfflineArchive(layer string) (OfflineArchivePick, error) {
 	if !slices.Contains(runtimeLayers, layer) {
 		return OfflineArchivePick{}, fmt.Errorf("unknown runtime layer: %q", layer)

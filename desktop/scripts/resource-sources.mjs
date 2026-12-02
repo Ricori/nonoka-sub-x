@@ -124,8 +124,8 @@ export function pythonBuilds(uv, platforms) {
 }
 
 /**
- * Downloads url to destination. `Accept-Encoding: identity` because R2 gzips
- * JSON objects for a client that accepts it (docs/runtime-layers.md 2.3): the
+ * Downloads url to destination. `Accept-Encoding: identity` because a store may
+ * gzip JSON objects for a client that accepts it (R2 did; docs/runtime-layers.md 2.3): the
  * bytes on disk must be the object's own.
  */
 export async function download(url, destination) {

@@ -1,4 +1,4 @@
-"""Direct-manifest tool layer manager for platforms without R2 prebuilt `.tar.zst` layers (macOS).
+"""Direct-manifest tool layer manager for platforms without prebuilt `.tar.zst` layers (macOS).
 
 Windows ships prebuilt `.tar.zst` layers indexed by `resources/layers.json`. macOS (`macos-arm64`,
 `macos-amd64`) pins its media and download tools (`ffmpeg`, `ffprobe`, `yt-dlp`) in
@@ -52,7 +52,8 @@ from nonoka_x.runtime.layers import (
 from nonoka_x.runtime.paths import NonokaPaths
 
 _CHUNK_BYTES = 256 * 1024
-_PLACEHOLDER_BASE_URL = "https://layers.nonoka.online/"
+#: Only fills the index's shape: every tool is downloaded from its own pinned URL, never from here.
+_PLACEHOLDER_BASE_URL = "https://layers.invalid/"
 
 
 def manifest_tools_version(resources: Any) -> str:

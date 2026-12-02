@@ -32,7 +32,7 @@ export function Capabilities(): $CancellablePromise<{ [_ in string]?: any } | nu
 
 /**
  * ChooseLayerOfflineArchive opens a native file picker for a single prebuilt
- * layer archive (.tar.zst, identical to the R2 object).
+ * layer archive (.tar.zst, identical to the published object).
  */
 export function ChooseLayerOfflineArchive(layer: string): $CancellablePromise<$models.OfflineArchivePick> {
     return $Call.ByID(2530786069, layer);

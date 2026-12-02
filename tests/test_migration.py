@@ -478,7 +478,7 @@ def test_unrecognised_root_entries_move_along_and_stay(make_install):
 
 
 def test_a_checkout_clears_its_vendor_cache(tmp_path, capsys, monkeypatch):
-    # The layer steps (WP-E3) would reach R2; this test is about the vendor cache.
+    # The layer steps (WP-E3) would reach the layer store; this test is about the vendor cache.
     only_settings = {deferred.SETTINGS: deferred.available_hooks()[deferred.SETTINGS]}
     monkeypatch.setattr(cli, "available_hooks", lambda: only_settings)
     repo = tmp_path / "nonoka-sub-x"
@@ -1327,7 +1327,7 @@ def test_a_skipped_settings_step_holds_the_cleanup_back_and_the_downloads_do_not
             return 10
 
         def run(self, context):
-            raise RuntimeError("R2 unreachable")
+            raise RuntimeError("layer store unreachable")
 
     hooks = {**_settings_hooks(), deferred.MODEL_COMPLETION: Failing(), deferred.LAYER_DOWNLOAD: Failing()}
     with pytest.raises(executing.MigrationError):

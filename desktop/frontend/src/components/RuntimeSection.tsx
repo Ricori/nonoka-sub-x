@@ -94,7 +94,7 @@ function isRuntimeLayerId(value: string): value is RuntimeLayerId {
 
 function offlineButtonTitle(layer: RuntimeLayerOverview | undefined, blocked: string): string {
   if (blocked) return blocked;
-  return `选择本地 .tar.zst 离线包安装（与 R2 压缩包一致${layer?.version ? `，所需版本：${layer.version}` : ""}）`;
+  return `选择本地 .tar.zst 离线包安装（与在线下载的压缩包一致${layer?.version ? `，所需版本：${layer.version}` : ""}）`;
 }
 
 function formatBytes(value: number): string {

@@ -7,7 +7,7 @@ belong to code outside the migration package:
 | step | owner | what it does |
 |---|---|---|
 | `settings` | WP-R4 (`config/migrate.py`) | read the old settings and keys into `settings.json` / `secrets.json`, rename the old files as a backup |
-| `model-completion` | WP-E3 | check the moved models against the model layer manifest, fetch only missing or wrong files from R2, then register the layer version |
+| `model-completion` | WP-E3 | check the moved models against the model layer manifest, fetch only missing or wrong files from the layer store, then register the layer version |
 | `layer-download` | WP-E3 | download the Python environment and tool layers |
 
 Each is a `StepHook`. Without one, the step stays in the plan, says what it

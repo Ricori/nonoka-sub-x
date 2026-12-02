@@ -8,12 +8,13 @@
 // The pack holds two things:
 //
 // - The three prebuilt layers this release wants (src/nonoka_x/resources/layers.json):
-//   each layer's manifest and archive, under the same relative paths as on R2
+//   each layer's manifest and archive, under the same relative paths as in the
+//   layer store
 //   (v1/<layer>/<sha256>.json and .tar.zst), which is where the sidecar's layer
 //   manager looks for them before going online. They are downloaded from the
 //   index's baseUrl, or copied from a local build (--layers, the dist\layers of
 //   scripts/build_layers.py); either way every file is checked against the
-//   index's size and sha256, so it is byte for byte the object on R2.
+//   index's size and sha256, so it is byte for byte the published object.
 // - What the launcher bootstrap (desktop/internal/app/python_bootstrap.go)
 //   downloads before there is any sidecar: uv (files/<sha256>/), the
 //   interpreter uv installs (python/<tag>/) and the launcher's wheels

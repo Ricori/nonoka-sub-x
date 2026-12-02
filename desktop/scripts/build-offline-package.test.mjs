@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { buildOfflinePack } from "./build-offline-package.mjs";
-import { layerObjects, readLayersIndex } from "./resource-sources.mjs";
+import { LAYERS, layerObjects, readLayersIndex } from "./resource-sources.mjs";
 
 const sha256 = data => createHash("sha256").update(data).digest("hex");
 const root = mkdtempSync(path.join(tmpdir(), "nonoka-offline-pack-"));
@@ -16,7 +16,7 @@ const requests = [];
 let server;
 let baseUrl;
 
-/** A small dist\layers like scripts/build_layers.py leaves it, and the same objects under R2's names. */
+/** A small dist\layers like scripts/build_layers.py leaves it, and the same objects under the store's names. */
 function writeLayers() {
   const layers = {};
   for (const layer of ["tools", "python", "models"]) {
@@ -140,6 +140,7 @@ test("the launcher's interpreter needs uv", async () => {
 
 test("the shipped index reads", () => {
   const index = readLayersIndex();
-  assert.deepEqual(Object.keys(index.layers), ["tools", "python", "models"]);
-  assert.match(index.baseUrl, /^https:\/\//);
+  // Every layer the desktop knows, in its order: the required three and the optional ones it ships with.
+  assert.deepEqual(Object.keys(index.layers), LAYERS);
+  assert.match(index.baseUrl, /^https:\/\/.+\/$/);
 });

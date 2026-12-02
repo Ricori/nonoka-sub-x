@@ -637,7 +637,7 @@ def _model_completion(context: MigrationContext, blockers: list[str]) -> list[Ac
         kind=PENDING,
         path=str(context.migrated_models),
         target=str(context.paths.layer(deferred.MODELS_LAYER) / "<version>"),
-        note="checked file by file against the model layer manifest; only missing or wrong files fetched from R2; then current.json",
+        note="checked file by file against the model layer manifest; only missing or wrong files fetched from the layer store; then current.json",
     )]
 
 
