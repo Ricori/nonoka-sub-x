@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "0.8.6",
-		"product_version": "0.8.6"
+		"file_version": "0.8.7",
+		"product_version": "0.8.7"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "0.8.6",
-			"ProductVersion": "0.8.6",
+			"FileVersion": "0.8.7",
+			"ProductVersion": "0.8.7",
 			"CompanyName": "Ricori",
 			"FileDescription": "Nonoka Sub X",
 			"LegalCopyright": "© 2026 Ricori",
