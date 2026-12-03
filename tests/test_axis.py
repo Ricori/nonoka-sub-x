@@ -194,6 +194,31 @@ class ConformTests(unittest.TestCase):
         self.assertEqual(conformed["tracks"][0]["name"], "B")
         self.assertEqual(conformed["track_meta"]["name"], "A")
 
+    def test_a_bound_row_writes_its_result_back_to_the_event(self) -> None:
+        lane = {"src": "e3", "actor": "Haru", "line": {"align": {"k": "tag", "n": "an", "v": 8}}}
+        bound = {**row(0, 1), "src": "e3", "bind": {"lang": "zh", "lane": lane, "style": "Haru-CN", "plain": ""}}
+        projection = self.stable([{"t0": 0.1, "t1": 0.9, "ja": "おはよう", "zh": "早上好"}])
+        item = conform_to_axis(projection, [bound, row(1, 2)])["subtitles"][0]
+        self.assertEqual(item["ass"], {"zh": lane})
+        self.assertEqual(item["style"], {"zh": "Haru-CN"})
+        self.assertEqual((item["ja"], item["zh"]), ("おはよう", "早上好"))
+
+    def test_inline_tags_stay_only_while_the_words_do(self) -> None:
+        inline = [{"at": 1, "tags": []}]
+        def bound(plain: str) -> dict:
+            lane = {"src": "e0", "actor": "", "inline": inline}
+            return {**row(0, 1, ja=plain), "bind": {"lang": "ja", "lane": lane, "style": "JP", "plain": plain}}
+        projection = self.stable([{"t0": 0.1, "t1": 0.9, "ja": "元気", "zh": "还好"}])
+        corrected = {**projection, "projection": {"schema": 1, "mode": "final"}}
+        self.assertEqual(conform_to_axis(corrected, [bound("元気")])["subtitles"][0]["ass"]["ja"]["inline"], inline)
+        self.assertNotIn("inline", conform_to_axis(corrected, [bound("元気？")])["subtitles"][0]["ass"]["ja"])
+
+    def test_a_malformed_binding_is_refused(self) -> None:
+        with self.assertRaises(AxisError):
+            normalize_axis({"kind": "empty", "rows": [{**row(0, 1), "bind": {"lang": "fr", "lane": {}}}]})
+        with self.assertRaises(AxisError):
+            normalize_axis({"kind": "empty", "rows": [row(0, 1)], "ass": {"encoding": "latin-1"}})
+
 
 class ProviderAxisTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -276,7 +301,31 @@ class ProviderAxisTests(unittest.TestCase):
         self.assertEqual([(item["t0"], item["t1"]) for item in document["subtitles"]], [(0.0, 1.0), (1.0, 2.0)])
         self.assertEqual(document["subtitles"][0]["ja"], "認識結果")
 
-
+    def test_an_ass_axis_run_patches_the_file_it_came_from(self) -> None:
+        text = "[Events]\r\nDialogue: 0,0:00:00.00,0:00:01.00,Haru-CN,Haru,0,0,0,,打轴备注\r\n"
+        lane = {"src": "e0", "actor": "Haru"}
+        axis = {
+            "kind": "empty",
+            "rows": [{**row(0, 1), "src": "e0", "bind": {"lang": "zh", "lane": lane, "style": "Haru-CN", "plain": "打轴备注"}}],
+            "ass": {"text": text, "file": "ep01.ass", "encoding": "gbk", "bom": False, "passthrough": [],
+                    "styles": "[V4+ Styles]\nStyle: Haru-CN,Arial,48\n"},
+        }
+        recorded = self.provider.set_document_axis("loc_1", {"axis": axis})["axis"]
+        self.assertNotIn("text", recorded["ass"])
+        transcript = self.root / "tasks" / "transcript.json"
+        transcript.write_text(
+            '{"schema":1,"engine":"mai2","language":"ja","duration":2.0,'
+            '"lines":[{"id":"1","start":0.1,"end":0.9,"text":"認識結果"}]}',
+            encoding="utf-8",
+        )
+        manifest = {"schema": 1, "artifacts": {"transcript_json": {"uri": transcript.resolve().as_uri()}}}
+        document = self.provider._project_manifest("loc_1", {"title": "片子"}, manifest)
+        self.assertEqual(document["ass_import"]["sha"], recorded["ass"]["sha"])
+        self.assertEqual(document["ass_import"]["encoding"], "gbk")
+        self.assertIn("Style: Haru-CN", document["styles"])
+        self.assertEqual(document["subtitles"][0]["ass"], {"zh": lane})
+        self.assertEqual(document["subtitles"][0]["ja"], "認識結果")
+        self.assertEqual(self.provider.document_ass("loc_1")["text"], text)
 
 
 class SidecarAxisRouteTests(unittest.TestCase):

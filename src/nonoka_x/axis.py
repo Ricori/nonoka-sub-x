@@ -21,6 +21,7 @@ the speakers do the engine's diarization labels decide (`split_diarized_tracks`)
 
 from __future__ import annotations
 
+import json
 from bisect import bisect_left
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -46,6 +47,64 @@ GENERATED_TRACK_PREFIXES = (AXIS_TRACK_PREFIX, DIARIZATION_TRACK_PREFIX)
 
 class AxisError(ValueError):
     """The axis payload cannot be used without guessing."""
+
+
+#: An ASS axis row's binding is a handful of fields and line tags; anything far
+#: past this is not one.
+MAX_BIND_CHARS = 16_384
+ASS_ENCODINGS = ("utf-8", "utf-16le", "utf-16be", "gbk")
+
+
+def _bind(raw: Any, index: int) -> dict[str, Any] | None:
+    """Validate where an ASS axis row's result is written back (`opened.ts axisAssBinding`).
+
+    The lane itself is the editor's business and passes through as it came; only its size
+    and shape are checked here.
+    """
+
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping) or raw.get("lang") not in ("ja", "zh") or not isinstance(raw.get("lane"), Mapping):
+        raise AxisError(f"axis row {index} has an invalid binding")
+    bind = {
+        "lang": raw["lang"],
+        "lane": dict(raw["lane"]),
+        "style": str(raw.get("style") or ""),
+        "plain": str(raw.get("plain") or ""),
+    }
+    if len(json.dumps(bind, ensure_ascii=False)) > MAX_BIND_CHARS:
+        raise AxisError(f"axis row {index} has an oversized binding")
+    return bind
+
+
+def _ass_ref(raw: Any) -> dict[str, Any] | None:
+    """The ASS file an axis came from, as recorded beside it: never its text (see set_document_axis)."""
+
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise AxisError("axis.ass must be an object")
+    encoding = str(raw.get("encoding") or "utf-8")
+    if encoding not in ASS_ENCODINGS:
+        raise AxisError(f"axis.ass.encoding must be one of {', '.join(ASS_ENCODINGS)}")
+    passthrough = raw.get("passthrough") or []
+    if not isinstance(passthrough, list) or not all(
+        isinstance(r, list) and len(r) == 2 and all(isinstance(n, int) and n >= 0 for n in r) for r in passthrough
+    ):
+        raise AxisError("axis.ass.passthrough must be [first, last] pairs")
+    ref = {
+        "file": str(raw.get("file") or ""),
+        "encoding": encoding,
+        "bom": bool(raw.get("bom")),
+        "passthrough": passthrough,
+        "styles": str(raw.get("styles") or ""),
+    }
+    sha = str(raw.get("sha") or "")
+    if sha:
+        if not sha.isalnum():
+            raise AxisError("axis.ass.sha is invalid")
+        ref["sha"] = sha
+    return ref
 
 
 def normalize_axis(value: Any) -> dict[str, Any] | None:
@@ -75,21 +134,29 @@ def normalize_axis(value: Any) -> dict[str, Any] | None:
             raise AxisError(f"axis row {index} has invalid timing") from exc
         if not (t1 > t0 >= 0):
             raise AxisError(f"axis row {index} has a non-positive duration")
-        rows.append(
-            {
-                "t0": t0,
-                "t1": t1,
-                "ja": str(raw.get("ja") or ""),
-                "zh": str(raw.get("zh") or ""),
-                "spk": str(raw.get("spk") or ""),
-            }
-        )
+        row = {
+            "t0": t0,
+            "t1": t1,
+            "ja": str(raw.get("ja") or ""),
+            "zh": str(raw.get("zh") or ""),
+            "spk": str(raw.get("spk") or ""),
+        }
+        if raw.get("src"):
+            row["src"] = str(raw["src"])[:32]
+        bind = _bind(raw.get("bind"), index)
+        if bind is not None:
+            row["bind"] = bind
+        rows.append(row)
     rows.sort(key=lambda row: (row["t0"], row["t1"]))
-    return {
+    axis = {
         "kind": kind,
         "filename": str(value.get("filename") or ""),
         "rows": rows,
     }
+    ass = _ass_ref(value.get("ass"))
+    if ass is not None:
+        axis["ass"] = ass
+    return axis
 
 
 def axis_speakers(rows: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -308,6 +375,26 @@ def _join(parts: Iterable[str]) -> str:
     return "\n".join(part for part in parts if part)
 
 
+def _bind_to_event(item: dict[str, Any], row: Mapping[str, Any]) -> None:
+    """Write an ASS axis row's result back to its event: the bound lane takes the event.
+
+    The lane keeps the event's style, Name, Layer, margins and line tags. Its inline tags sit
+    at offsets in the event's words, so they stay only while the lane still says the same.
+    The other lane becomes a new event right after it when the editor writes the file.
+    """
+
+    bind = row.get("bind")
+    if not isinstance(bind, Mapping):
+        return
+    lang = bind["lang"]
+    lane = dict(bind["lane"])
+    if item.get(lang, "") != bind.get("plain", ""):
+        lane.pop("inline", None)
+    item["ass"] = {lang: lane}
+    if bind.get("style"):
+        item["style"] = {lang: bind["style"]}
+
+
 def conform_to_axis(projection: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Re-seat a finished projection onto the user's lines.
 
@@ -374,6 +461,7 @@ def conform_to_axis(projection: Mapping[str, Any], rows: Sequence[Mapping[str, A
             votes = lanes[home]["spk"]
             votes[speaker] = votes.get(speaker, 0.0) + max(0.0, t1 - t0)
 
+    row_of = {id(lane): row for lane, row in zip(lanes, rows)}
     projected: list[dict[str, Any]] = []
     for lane in lanes:
         # Word-level seating rebuilds a Japanese line, which takes no spaces
@@ -393,6 +481,7 @@ def conform_to_axis(projection: Mapping[str, Any], rows: Sequence[Mapping[str, A
             # An axis that names nobody still gets the diarization speakers:
             # the line goes to whoever spoke most of what landed on it.
             item["spk"] = max(lane["spk"].items(), key=lambda vote: (vote[1], vote[0]))[0]
+        _bind_to_event(item, row_of[id(lane)])
         projected.append(item)
 
     if not axis_speakers(rows):

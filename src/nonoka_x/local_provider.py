@@ -1951,10 +1951,21 @@ class LocalProvider:
 
         if not _safe_component(video_id) or not isinstance(value, Mapping):
             raise ProviderError("invalid_document", "Invalid axis payload")
+        raw = value.get("axis")
         try:
-            axis = normalize_axis(value.get("axis"))
+            axis = normalize_axis(raw)
         except AxisError as exc:
             raise ProviderError("invalid_axis", str(exc)) from exc
+        # An ASS axis brings its file: kept beside the document now (the axis records only
+        # its sha), so the run's document can patch it however long the run takes.
+        if axis is not None and "ass" in axis:
+            text = raw["ass"].get("text") if isinstance(raw.get("ass"), Mapping) else None
+            if isinstance(text, str) and text:
+                if len(text) > _MAX_ASS_CHARS:
+                    raise ProviderError("invalid_axis", "ASS file is too large")
+                axis["ass"]["sha"] = self.documents.store_ass_text(video_id, text)
+            if not axis["ass"].get("sha"):
+                del axis["ass"]
         if axis is None:
             self._axis_path(video_id).unlink(missing_ok=True)
         else:
@@ -2537,6 +2548,14 @@ class LocalProvider:
                 projection = conform_to_axis(projection, axis["rows"])
             except AxisError as exc:
                 raise ProjectionError(f"cannot apply the imported axis: {exc}") from exc
+            ass = axis.get("ass")
+            if isinstance(ass, Mapping) and ass.get("sha"):
+                # Rows bound to events write back into the file they came from
+                projection = {
+                    **projection,
+                    "ass_import": {key: ass[key] for key in ("sha", "file", "encoding", "bom", "passthrough")},
+                    **({"styles": ass["styles"]} if ass.get("styles") else {}),
+                }
         else:
             # No axis: the engine's speaker labels, when the run made any,
             # are the only account of who says what.

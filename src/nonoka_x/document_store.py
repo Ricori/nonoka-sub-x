@@ -188,6 +188,12 @@ class DocumentStore:
                 incoming["effects"] = copy.deepcopy(current.get("effects", incoming.get("effects", [])))
                 # 样式表跟着视频走，重新投影只换字幕内容，不该把用户调好的样式冲掉
                 styles = current.get("styles", incoming.get("styles"))
+                # A run on an ASS axis brings the file's styles: its events are written in
+                # them, so they join the person's sheet (theirs win on a shared name).
+                if "ass_import" in incoming and styles is not None and incoming.get("styles"):
+                    from .screen_text import merge_missing_styles
+
+                    styles = merge_missing_styles(str(styles), str(incoming["styles"]))
                 if styles is not None:
                     incoming["styles"] = styles
                 # An opened ASS file stays the base the export patches: a new run replaces
@@ -317,13 +323,7 @@ class DocumentStore:
         with self._lock(video_id):
             directory = self.directory(video_id)
             path = directory / "document.json"
-            sha = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-            source = directory / "ass" / f"{sha}.ass"
-            if not source.is_file():
-                source.parent.mkdir(parents=True, exist_ok=True)
-                temporary = source.with_suffix(".tmp")
-                temporary.write_text(text, encoding="utf-8", newline="")
-                _replace_when_free(temporary, source)
+            sha = self.store_ass_text(video_id, text)
             incoming = copy.deepcopy(dict(projection))
             incoming["video_id"] = video_id
             incoming["ass_import"] = {**copy.deepcopy(dict(ref)), "sha": sha}
@@ -339,6 +339,19 @@ class DocumentStore:
                 _atomic_json(directory / "original.json", incoming)
             _atomic_json(path, incoming)
             return incoming
+
+    def store_ass_text(self, video_id: str, text: str) -> str:
+        """Keep an ASS file's decoded text beside the video's document; returns its sha."""
+
+        with self._lock(video_id):
+            sha = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+            source = self.directory(video_id) / "ass" / f"{sha}.ass"
+            if not source.is_file():
+                source.parent.mkdir(parents=True, exist_ok=True)
+                temporary = source.with_suffix(".tmp")
+                temporary.write_text(text, encoding="utf-8", newline="")
+                _replace_when_free(temporary, source)
+            return sha
 
     def ass_source(self, video_id: str) -> tuple[str, str] | None:
         """The opened ASS file the document patches, as (sha, text); None when it has none."""

@@ -948,7 +948,8 @@ def main(argv: list[str] | None = None) -> int:
             session.reporter = NonokaXReporter()
             directory = native_dir(args.task_dir, corrector)
             translated = corrector.call("axis", {
-                "rows": axis["rows"],
+                # Only what the engine reads: an ASS axis's write-back bindings are the projection's
+                "rows": [{key: row[key] for key in ("t0", "t1", "ja", "zh", "spk") if key in row} for row in axis["rows"]],
                 "output_path": str(directory / f"{title}.srt"),
                 "task_id": args.task_id,
                 "task_artifact_dir": str(record_dir(args.task_dir, corrector)),
