@@ -15,6 +15,7 @@ import type { Lang, Seg } from '../types';
 import { CN_STYLE, ORIGIN_STYLE } from '../../subtitles/styles';
 import { cloneCover, clonePos, unionCover } from '../../subtitles/position';
 import { carryExtras } from '../../subtitles/segment';
+import { mergeLaneAss, setLaneText, splitLaneAss } from '../../subtitles/richText';
 
 /**
  * 改了句子就必须带上 syncSubs：预览是 libass 按整份 ASS 渲染的，只重画当前帧
@@ -129,6 +130,7 @@ export function splitAtPlayhead() {
   const ja = splitTextAtPunct(s.ja, ratio);
   const zh = splitTextAtPunct(s.zh, ratio);
   const b: Seg = { t0: t, t1: s.t1, ja: ja ? ja[1] : s.ja, zh: zh ? zh[1] : s.zh };
+  const jaBefore = s.ja;
   if (ja) {
     // 原文变了，词级时间戳对不上了；K 轴能按字切开就切，切不开就丢
     const k = s.k && splitKAt(s.k, s.ja, ja[0], t);
@@ -140,9 +142,20 @@ export function splitAtPlayhead() {
     // 两侧都留同一句原文，K 轴也跟着整份留下：字数没变，逐字特效照旧对得上
     if (s.k) b.k = s.k.map(u => ({ ...u }));
   }
-  if (zh) s.zh = zh[0];
   // 拆开的两半都还是这一句：样式、位置和原字框一起带走；后半句是一条新事件，写在原事件后面
   carryExtras(s, b, "copy");
+  // 文字被切开的那条 lane，行内标签跟着切：后半句开头补上切点处生效的标签
+  const cutText = { ja: ja && [jaBefore, ja] as const, zh: zh && [s.zh, zh] as const };
+  for (const lang of ["ja", "zh"] as Lang[]) {
+    const lane = s.ass?.[lang];
+    const cut = cutText[lang];
+    if (!lane || !cut) continue;
+    const [whole, [head, tail]] = cut;
+    const [h, rest] = splitLaneAss(lane, head.length, whole.length - tail.length);
+    s.ass = { ...s.ass, [lang]: h };
+    b.ass = { ...b.ass, [lang]: rest };
+  }
+  if (zh) s.zh = zh[0];
   s.t1 = t;
   arr.splice(sel + 1, 0, b);
   refreshAll(); markDirty();
@@ -156,6 +169,16 @@ export function mergeNext() {
   if (sel < 0 || sel >= arr.length - 1) { toast("已是最后一句"); return; }
   pushHistory();
   const a = arr[sel], b = arr[sel + 1];
+  // 后一句的行内标签挪到接缝之后；前一句改过字形的话，接缝处先恢复样式。b 那条事件并进 a，不再单独写出
+  if (a.ass || b.ass) {
+    const merged: NonNullable<Seg["ass"]> = {};
+    for (const lang of ["ja", "zh"] as Lang[]) {
+      const own = b.style?.[lang];
+      const lane = mergeLaneAss(a.ass?.[lang], a[lang], b.ass?.[lang], own && own !== a.style?.[lang] ? own : undefined);
+      if (lane) merged[lang] = lane;
+    }
+    if (merged.ja || merged.zh) a.ass = merged; else delete a.ass;
+  }
   a.t1 = b.t1; a.ja += b.ja; a.zh += b.zh;
   if (a.words && b.words) a.words = a.words.concat(b.words);
   else delete a.words;
@@ -228,7 +251,7 @@ export function setSegText(lang: Lang, value: string) {
   const { sel } = selStore.get();
   const s = curSegs()[sel];
   if (!s) return;
-  s[lang] = value;
+  setLaneText(s, lang, value);
   if (lang === "ja") delete s.low_conf;
   bumpDoc();
   select(sel, { scroll: false });

@@ -8,6 +8,7 @@ import { refreshAll } from './edits';
 import { pushHistory } from './history';
 import { seek } from './playback';
 import type { Lang, Seg } from '../types';
+import { setLaneText } from '../../subtitles/richText';
 
 /**
  * 字幕查找/替换。命中集合是「现算」的：句文本随时可能被检查器、撤销、拖动改掉，
@@ -128,7 +129,7 @@ export function replaceCurrent() {
   const same = f.matchCase ? got === f.query : got.toLowerCase() === f.query.toLowerCase();
   if (!same) { refreshHits(); toast("字幕已变化，已重新查找"); return; }
   pushHistory();
-  h.seg[h.lang] = text.slice(0, h.start) + f.repl + text.slice(h.end);
+  setLaneText(h.seg, h.lang, text.slice(0, h.start) + f.repl + text.slice(h.end));
   refreshAll(); markDirty();
   // 光标落到「替换后文本之后」的第一处，替进去的内容本身含有查找词时才不会原地打转
   refreshHits({ ti: h.ti, i: h.i, lang: h.lang, pos: h.start + f.repl.length });
@@ -154,11 +155,11 @@ export function replaceAllHits() {
     for (const lang of ["ja", "zh"] as Lang[]) {
       const list = g[lang];
       if (!list.length) continue;
-      let text = seg[lang];
+      // 一处一处替换，行内标签每次都跟着挪
       for (let k = list.length - 1; k >= 0; k--) {
-        text = text.slice(0, list[k].start) + f.repl + text.slice(list[k].end);
+        const text = seg[lang];
+        setLaneText(seg, lang, text.slice(0, list[k].start) + f.repl + text.slice(list[k].end));
       }
-      seg[lang] = text;
     }
   }
   refreshAll(); markDirty();
