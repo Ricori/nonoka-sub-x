@@ -10,6 +10,8 @@ import type { OutputLine } from '../../subtitles/build';
 import type { SubtitleSegment, SubtitleSource } from '../../subtitles/types';
 import { retimeAssFile, writeOpenedAss } from '../../subtitles/ass/opened.ts';
 import { getOpenedAss } from './assBase';
+import { fontsInEventText, fontsInOps } from '../../subtitles/ass/fonts.ts';
+import { inRanges } from '../../subtitles/ass/import.ts';
 
 /**
  * 编辑器这一侧的入口：把 docStore 里那份就地可变的文档喂给 src/subtitles 的拼装管线，
@@ -47,7 +49,7 @@ export const videoErased = (): boolean => !!videoStore.get().erasedFrom;
 export const platesForVideo = (): BuildAssOptions => (videoErased() ? { plates: 'unerased' } : {});
 
 /** 预览画布用的 ASS：试跑结果直接写进文档，所以就是文档本身 */
-export const buildPreviewAss = (): string => buildAss(platesForVideo());
+export const buildPreviewAss = (): string => buildAss({ ...platesForVideo(), render: true });
 
 /** Plates for every cover box (fill or not): the text-removal mask for burn export */
 export const buildPlates = (): string => buildPlatesAss(docSource(), getStyleSheet());
@@ -65,13 +67,35 @@ export const buildPiecesAss = (pieces: readonly Piece[], options: BuildAssOption
 /** buildPlates mapped to the edited cut's timeline */
 export const buildPiecesPlates = (pieces: readonly Piece[]): string => piecesAss(buildPlates(), pieces);
 
-/** 会真的出现在画面上的那些样式（轨道的 + 句子单独绑的）所引用的字体 */
+/**
+ * 会真的出现在画面上的字体：样式（轨道的 + 句子单独绑的）引用的，句子里行内标签
+ * 要的（\fn、\r样式名），以及打开的 ASS 文件里只存不编辑的那些行用到的。
+ */
 export function usedFonts(): Set<string> {
   const styleMap = getStyleMap();
   const fonts = new Set<string>();
-  for (const name of usedStylesOf(docSource(), getStyleSheet())) {
+  const addStyle = (name: string) => {
     const st = styleMap[name];
     if (st && st.font) fonts.add(String(st.font).trim());
+  };
+  const source = docSource();
+  for (const name of usedStylesOf(source, getStyleSheet())) addStyle(name);
+  const scan = (segs: readonly SubtitleSegment[]) => {
+    for (const seg of segs) {
+      if (!seg.ass) continue;
+      fontsInOps(seg.ass.ja?.inline, styleMap, fonts);
+      fontsInOps(seg.ass.zh?.inline, styleMap, fonts);
+    }
+  };
+  scan(source.segs);
+  for (const track of source.tracks) scan(track.segs);
+  const opened = getOpenedAss();
+  if (opened) {
+    opened.file.events.forEach((event, index) => {
+      if (!inRanges(opened.ref.passthrough, index) || event.type.toLowerCase() !== 'dialogue') return;
+      addStyle((event.fields.style ?? '').trim());
+      fontsInEventText(event.fields.text ?? '', styleMap, fonts);
+    });
   }
   return fonts;
 }

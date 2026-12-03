@@ -3,6 +3,8 @@ import { DEFAULT_EFFECT_TRACK_ID, resolveLaneEffects } from './effects.ts';
 import { assColorFromHex, assNm, assSec, assTs, assTx, srtTs } from './format.ts';
 import { srcToOut } from './pieces.ts';
 import { retimeEventText } from './ass/retime.ts';
+import { layoutRich, richAssText } from './ass/layoutRich.ts';
+import { tag } from './ass/tags.ts';
 import type { Piece } from './pieces.ts';
 import { karaokeTimeline } from './karaoke.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
@@ -12,7 +14,7 @@ import type { BlockRect, PlacedPos } from './layout.ts';
 import { assHeadOf, resolveStyleIn } from './styles.ts';
 import type { StyleSheet } from './styles.ts';
 import type {
-  Align, AssStyle, CoverBox, Lang, LaneMeta, SubtitleEffectBinding, SubtitleSegment, SubtitleSource,
+  Align, AssStyle, CoverBox, Lang, LaneAss, LaneMeta, SubtitleEffectBinding, SubtitleSegment, SubtitleSource,
 } from './types.ts';
 
 /**
@@ -76,15 +78,47 @@ const colorParam = (binding: SubtitleEffectBinding, key: string, tag: string): s
   return color ? `\\${tag}${color}` : "";
 };
 
-function transformTag(line: OutputLine): string {
+/** The track's fade effect as [in, out] ms, or null */
+function fadeOf(line: OutputLine): [number, number] | null {
   const fade = line.effects.find(effect => effect.templateId === "fade");
-  if (!fade) return "";
+  if (!fade) return null;
   const fadeIn = Math.max(0, Math.round(param(fade, "inMs", 200)));
   const fadeOut = Math.max(0, Math.round(param(fade, "outMs", 200)));
-  return fadeIn || fadeOut ? `{\\fad(${fadeIn},${fadeOut})}` : "";
+  return fadeIn || fadeOut ? [fadeIn, fadeOut] : null;
 }
 
-interface BuiltEvent { layer: number; t0: number; t1: number; text: string }
+function transformTag(line: OutputLine): string {
+  const fade = fadeOf(line);
+  return fade ? `{\\fad(${fade[0]},${fade[1]})}` : "";
+}
+
+interface BuiltEvent {
+  layer: number; t0: number; t1: number; text: string;
+  /** MarginL, MarginR, MarginV of the event (0 = the style's) */
+  margin?: [number, number, number];
+  effect?: string;
+  name?: string;
+}
+
+/** A lane written with its own ASS tags (`seg.ass`), as opposed to plain words */
+const hasTags = (lane: LaneAss): boolean =>
+  !!lane.inline?.length || (!!lane.line && Object.keys(lane.line).length > 0);
+
+/**
+ * A tagged lane as one event: broken into lines by layoutRich (per-run font sizes, `\q`,
+ * `\pos`, event margins), with the track's fade only where the line has none of its own.
+ */
+function richEvent(lane: LaneAss, text: string, line: OutputLine, style: AssStyle, sheet: StyleSheet,
+  t0: number, t1: number): BuiltEvent {
+  const fade = fadeOf(line);
+  const own = lane.line ?? {};
+  const shaped: LaneAss = { ...lane, line: fade && !own.fade ? { ...own, fade: tag("fad", fade) } : own };
+  const layout = layoutRich(text, shaped, style, sheet, { wrapStyle: 1, durationMs: (t1 - t0) * 1000 });
+  return {
+    layer: lane.layer ?? 0, t0, t1, text: richAssText(text, shaped, layout),
+    margin: lane.margin, effect: lane.effect, name: lane.actor,
+  };
+}
 
 const rint = (value: number) => Math.round(value);
 
@@ -296,6 +330,17 @@ export const generatorOf = (line: OutputLine): SubtitleEffectBinding | undefined
   line.effects.find(effect => GENERATORS[effect.templateId]);
 
 /**
+ * The ASS binding a cue is laid out with (layoutRich, one event with its own fields), or null
+ * for the plain path. A lane with tags always is: per-glyph generators do not read tags yet.
+ */
+export function richLaneOf(segment: SubtitleSegment, line: OutputLine): LaneAss | null {
+  if (segment.pos) return null;
+  const lane = segment.ass?.[line.lang];
+  if (!lane) return null;
+  return hasTags(lane) || lane.noFx || !generatorOf(line) ? lane : null;
+}
+
+/**
  * 有绑定、但样式表里查不到的样式名。轨道绑定的会回退到 origin/cn，句子自己绑的
  * 会回退到轨道样式——两种都照常出图，只是换了副样子。
  */
@@ -355,10 +400,11 @@ export function cuesOf(line: OutputLine, sheet: StyleSheet): BuiltCue[] {
     .sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
   // 同一条线内相邻句的毫秒级重叠（ASR 数据自带）会被当成碰撞，
   // 把后一句整句顶离贴边位——前句出点一律钳到后句入点。
-  // Positioned cues are left alone: on-screen text overlaps on purpose and \pos never collides
+  // Positioned cues are left alone: on-screen text overlaps on purpose and \pos never collides.
+  // So are lanes read from an ASS file: their times are the file's and are written as they are
   let previous: BuiltCue | null = null;
   for (const cue of cues) {
-    if (cue.segment.pos) continue;
+    if (cue.segment.pos || cue.segment.ass?.[line.lang]) continue;
     if (previous && previous.t1 > cue.t0) previous.t1 = cue.t0;
     previous = cue;
   }
@@ -489,6 +535,12 @@ export interface BuildAssOptions {
    * "unerased" (the video is an erased copy) draws only the boxes marked `erased: false`
    */
   plates?: PlateMode;
+  /**
+   * For libass to draw (preview, burn) rather than to save as a file. An opened ASS file's
+   * own lines then get `\N` where NNK's layout breaks them (JASSUB cannot break CJK by
+   * itself); a saved file keeps its lines as written and leaves wrapping to the player.
+   */
+  render?: boolean;
 }
 
 const fixed2 = (value: number) => value.toFixed(2);
@@ -664,15 +716,21 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
       const style = sheet.styleMap[e.style];
       // Positioned cues skip the per-glyph generators for now (those lay glyphs out from margins)
       const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
-      const built = placed
+      const lane = richLaneOf(e.segment, L);
+      const built: BuiltEvent[] = placed
         ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
-        : generator && style && !e.segment.pos
-          ? GENERATORS[generator.templateId](L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, generator)
-          : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }];
+        : style && lane
+          ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
+          : generator && style && !e.segment.pos
+            ? GENERATORS[generator.templateId](L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, generator)
+            : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }];
       cues.push({
         t0: e.t0,
-        events: built.map(event =>
-          `Dialogue: ${event.layer},${assTs(event.t0)},${assTs(event.t1)},${e.style},${assNm(L.name)},0,0,0,,${event.text}`),
+        events: built.map(event => {
+          const [ml, mr, mv] = event.margin ?? [0, 0, 0];
+          return `Dialogue: ${event.layer},${assTs(event.t0)},${assTs(event.t1)},${e.style},`
+            + `${assNm(event.name ?? L.name)},${ml},${mr},${mv},${event.effect ?? ""},${event.text}`;
+        }),
       });
     }
   }

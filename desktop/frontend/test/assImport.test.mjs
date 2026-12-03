@@ -90,6 +90,19 @@ test("editing one line rewrites only that line, keeping its tags", () => {
   ]]);
 });
 
+test("rendering breaks long lines where NNK lays them out; saving leaves them whole", () => {
+  const { f, imported, source, write } = load();
+  const styles = imported.styles;
+  const render = () => writeImportedAss(f, { passthrough: imported.passthrough }, source, styles,
+    composeSheet(styles), { render: true });
+  assert.equal(render(), FILE, "short lines need no break");
+  source.segs[0].zh = "早上" + "好".repeat(40);
+  const saved = diff(FILE, write());
+  assert.ok(!saved[0][1].includes("\\N"), saved[0][1]);
+  const [[, rendered]] = diff(FILE, render());
+  assert.match(rendered, /^Dialogue: 0,0:00:01\.00,0:00:03\.00,Haru-CN,Haru,0,0,0,,早上\{\\c&H0000FF&\}好+\\N好+$/);
+});
+
 test("moving a line changes only its times", () => {
   const { source, write } = load();
   source.tracks[0].segs[0].t1 = 9;

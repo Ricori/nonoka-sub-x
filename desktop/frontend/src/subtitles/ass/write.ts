@@ -23,7 +23,14 @@ import {
   DEFAULT_EVENT_FORMAT, dominantEol, eventLine, splitEventFields, type AssEvent, type AssFile, type AssLine,
 } from './file.ts';
 import { centis, inRanges, parseAssTime } from './import.ts';
+import { layoutRich, richAssText } from './layoutRich.ts';
 import { tag } from './tags.ts';
+
+/** [Script Info] WrapStyle; libass reads a missing or odd value as 0 */
+export function fileWrapStyle(file: AssFile): number {
+  const value = Number(file.info.get("wrapstyle"));
+  return Number.isInteger(value) && value >= 0 && value <= 3 ? value : 0;
+}
 
 export interface ImportRef {
   /** Event index ranges kept only in the file (ImportedAss.passthrough) */
@@ -88,11 +95,26 @@ function lineTagsOf(out: LaneOut): LineTags {
   return fadeIn || fadeOut ? { ...line, fade: tag("fad", [fadeIn, fadeOut]) } : line;
 }
 
-const textOf = (out: LaneOut) =>
-  serializeEventText({ plain: out.seg[out.lang], line: lineTagsOf(out), inline: out.lane.inline ?? [] });
+/** How the editor's lines are written: as they are, or broken where NNK's layout breaks them */
+interface TextMode {
+  sheet: StyleSheet;
+  /** The file's WrapStyle; set only when rendering */
+  wrapStyle?: number;
+}
+
+function textOf(out: LaneOut, mode: TextMode): string {
+  const plain = out.seg[out.lang];
+  const lane = { ...out.lane, line: lineTagsOf(out) };
+  const style = mode.sheet.styleMap[out.style];
+  if (mode.wrapStyle !== undefined && style && plain.trim()) {
+    const layout = layoutRich(plain, lane, style, mode.sheet, { wrapStyle: mode.wrapStyle });
+    if (layout.textLines.length > 1) return richAssText(plain, lane, layout);
+  }
+  return serializeEventText({ plain, line: lane.line, inline: out.lane.inline ?? [] });
+}
 
 /** The fields the lane says, in the event's own vocabulary */
-function fieldsOf(out: LaneOut): Record<string, string> {
+function fieldsOf(out: LaneOut, mode: TextMode): Record<string, string> {
   const margin = out.lane.margin ?? [0, 0, 0];
   return {
     layer: String(out.lane.layer ?? 0),
@@ -104,7 +126,7 @@ function fieldsOf(out: LaneOut): Record<string, string> {
     marginr: String(margin[1]),
     marginv: String(margin[2]),
     effect: out.lane.effect ?? "",
-    text: textOf(out),
+    text: textOf(out, mode),
   };
 }
 
@@ -119,9 +141,10 @@ function sameField(key: string, prev: string, next: string): boolean {
 }
 
 /** The event's line as it must now be written: the original when nothing changed */
-function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: readonly string[]): string {
+function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: readonly string[],
+  mode: TextMode): string {
   const type = out.hidden ? "Comment" : "Dialogue";
-  const next = fieldsOf(out);
+  const next = fieldsOf(out, mode);
   let changed = type.toLowerCase() !== event.type.toLowerCase();
   const fields: Record<string, string> = {};
   for (const key of format) {
@@ -135,8 +158,8 @@ function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: r
   return changed ? eventLine(type, format, fields) : original;
 }
 
-function newEventLine(out: LaneOut, format: readonly string[]): string {
-  return eventLine(out.hidden ? "Comment" : "Dialogue", format, fieldsOf(out));
+function newEventLine(out: LaneOut, format: readonly string[], mode: TextMode): string {
+  return eventLine(out.hidden ? "Comment" : "Dialogue", format, fieldsOf(out, mode));
 }
 
 /** NNK-built Dialogue lines, re-ordered into the file's own Format */
@@ -222,6 +245,7 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
   const { bound, native } = lanesOf(source, sheet);
+  const mode: TextMode = { sheet, wrapStyle: options.render ? fileWrapStyle(file) : undefined };
   const bySrc = new Map<string, LaneOut>();
   const after = new Map<string, LaneOut[]>();
   const orphans: LaneOut[] = [];
@@ -258,10 +282,10 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
         used.add((event.fields.style ?? "").trim());
       } else {
         const out = bySrc.get(event.id);
-        if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format), eol: line.eol || eol });
+        if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol || eol });
       }
       for (const out of (after.get(event.id) ?? []).sort((a, b) => a.seg.t0 - b.seg.t0)) {
-        events.push({ text: newEventLine(written(out), format), eol });
+        events.push({ text: newEventLine(written(out), format, mode), eol });
       }
       lastEvent = events.length - 1;
     }
@@ -270,7 +294,7 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
     formatAt = 1;
   }
   const tail = [
-    ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0).map(out => newEventLine(written(out), format)),
+    ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0).map(out => newEventLine(written(out), format, mode)),
     ...nativeLines(native, sheet, format, options),
   ].map(text => ({ text, eol }));
   if (tail.length) {

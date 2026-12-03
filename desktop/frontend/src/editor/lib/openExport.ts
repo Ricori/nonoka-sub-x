@@ -29,9 +29,9 @@ export async function openExport(): Promise<void> {
   try {
     // 视频已经抹过字：只给还没抹的字画底板，也不再给导出窗口「抹除原字」的选项
     const erased = videoErased();
-    const ass = buildPiecesAss(pieces, platesForVideo());
+    const ass = buildPiecesAss(pieces, { ...platesForVideo(), render: true });
     const hasCover = !erased && hasCoverBoxes();
-    const assNoPlates = hasCover ? buildPiecesAss(pieces, { plates: 'omit' }) : '';
+    const assNoPlates = hasCover ? buildPiecesAss(pieces, { plates: 'omit', render: true }) : '';
     const platesAss = hasCover ? buildPlates() : '';
     const missing = await missingFonts();
     await desktopWindows.openVideoExport(
