@@ -14,6 +14,7 @@ import {
   AXIS_KIND_HINT, AXIS_KIND_LABEL, AXIS_KIND_SHORT, parseAxisFile, recolumn,
   type AxisKind, type AxisParse,
 } from "../subtitles/assAxis.ts";
+import { readSubtitleFile } from "../subtitles/ass/file.ts";
 import { routeForTaskGroup, routeServesMedia, routeServesNativeSearch, type MediaCapability } from "./llmRouting.ts";
 import "./TranscriptionDialog.css";
 
@@ -447,7 +448,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
     setAxisIssue("");
     setAxisReading(true);
     try {
-      const parsed = parseAxisFile(await file.text(), file.name);
+      const parsed = parseAxisFile((await readSubtitleFile(file)).text, file.name);
       if (parsed.rows.length === 0) {
         setAxisIssue("这个文件里没有解析出任何时间轴，换一份试试");
         return;

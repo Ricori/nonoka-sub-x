@@ -7,6 +7,7 @@ import { refreshFontMetrics } from '../../lib/subtitles';
 import { docStore } from '../../store/docStore';
 import { modalStore, toast } from '../../store/uiStore';
 import { errText } from '../../utils';
+import { readSubtitleFile } from '../../../subtitles/ass/file.ts';
 
 /**
  * ASS 样式的文本编辑口。样式表跟着视频走（存 document.json 的 styles 字段），
@@ -67,7 +68,7 @@ export function TemplateModal() {
 
   async function importFile(file: File) {
     try {
-      const incoming = await readAssText(file);
+      const incoming = (await readSubtitleFile(file)).text;
       const { text: merged, added, updated } = mergeStyleText(text, incoming);
       if (!added.length && !updated.length) {
         toast("这个文件里没有 [V4+ Styles] 段，没什么可导入的");
@@ -121,20 +122,4 @@ export function TemplateModal() {
       </div>
     </div>
   );
-}
-
-/**
- * 读一个 ASS/SSA 文件。字幕文件的编码相当杂：先认 BOM，再按 UTF-8 严格解码，
- * 解不动才当 GBK——老片源的 .ass 十有八九是 GBK，静默解成乱码比报错更难查。
- */
-async function readAssText(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes.subarray(2));
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
-  const body = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(body);
-  } catch {
-    return new TextDecoder("gbk").decode(body);
-  }
 }
