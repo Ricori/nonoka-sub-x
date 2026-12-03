@@ -1,6 +1,7 @@
 import type { EditDocument, EditTrack } from "../../documents/types.ts";
 import { normalizeKaraoke } from "../../subtitles/karaoke.ts";
 import { normalizeSegCover, normalizeSegPos, trimLaneOverlaps } from "../../subtitles/position.ts";
+import { normalizeSegAss } from "../../subtitles/segment.ts";
 import { isScreenTextStyleName, parseSheet, styleLine } from "../../subtitles/styles.ts";
 import { ROW_H0, ROW_MAX, ROW_MIN } from "../constants.ts";
 import type { Lang, Seg, Track } from "../types.ts";
@@ -50,6 +51,8 @@ export function mapSegs(items: readonly unknown[] | null | undefined): Seg[] {
     if (pos) segment.pos = pos;
     const cover = normalizeSegCover(value.cover);
     if (cover) segment.cover = cover;
+    const ass = normalizeSegAss(value.ass);
+    if (ass) segment.ass = ass;
     return segment;
   }).sort((left, right) => left.t0 - right.t0);
   // Positioned segs (on-screen text) may overlap on purpose; never trim them

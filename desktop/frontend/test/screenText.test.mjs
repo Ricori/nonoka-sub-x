@@ -415,3 +415,19 @@ test("a drawn plate moves with its translation; the erase mask stays on the orig
   assert.deepEqual(mask, [PLATE], "LaMa still erases where the original text is");
   assert.deepEqual(plateBox(ocrSeg(), sheet, true), plateBox(ocrSeg(), sheet), "not dragged: nothing moves");
 });
+
+test("the ass field survives load, save, undo and split", () => {
+  const ass = { zh: { src: "e3", layer: 1, line: { align: { k: "tag", n: "an", v: 8 } } }, ja: { src: "e2" } };
+  const [loaded] = mapSegs([{ t0: 1, t1: 3, ja: "あ、い", zh: "甲，乙", ass: { ...ass, bogus: 1 } }]);
+  assert.deepEqual(loaded.ass, ass);
+  assert.equal(cloneSegs([loaded])[0].ass, loaded.ass);   // immutable: shared, not copied
+  assert.equal(packSeg(loaded, 0).ass, loaded.ass);
+
+  load([loaded], [], 2);
+  selStore.set({ curTrack: -1, sel: 0 });
+  splitAtPlayhead();
+  const [a, b] = docStore.get().segs;
+  assert.deepEqual(a.ass, ass);
+  // the second half is a new event written after the original one
+  assert.deepEqual(b.ass, { zh: { after: "e3", layer: 1, line: ass.zh.line }, ja: { after: "e2" } });
+});

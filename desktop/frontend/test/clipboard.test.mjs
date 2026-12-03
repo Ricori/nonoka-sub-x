@@ -32,6 +32,7 @@ function setup(over = {}) {
         ],
         low_conf: true,
         style: { zh: "Title" },
+        ass: { zh: { src: "e7", layer: 2 } },
       },
       { t0: 6, t1: 8, ja: "こんにちは", zh: "你好" },
     ],
@@ -69,6 +70,9 @@ test("copy and paste single segment shifts timings, karaoke, words, and deep-clo
   assert.equal(pasted.low_conf, true);
   assert.deepEqual(pasted.style, { zh: "Title" });
   assert.notEqual(pasted.style, segs[0].style);
+  // a pasted line is a new event: no longer bound to the imported one
+  assert.deepEqual(pasted.ass, { zh: { after: "e7", layer: 2 } });
+  assert.deepEqual(segs[0].ass, { zh: { src: "e7", layer: 2 } });
   assert.deepEqual(pasted.k, [
     { t0: 10, t1: 11, text: "おは" },
     { t0: 11, t1: 12, text: "よう" },

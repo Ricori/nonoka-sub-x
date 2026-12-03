@@ -1,5 +1,5 @@
 import type {
-  KaraokeUnit, SegmentCover, SegmentPos, SegmentStyle, SubtitleEffectBinding, TrackSource,
+  KaraokeUnit, SegmentAss, SegmentCover, SegmentPos, SegmentStyle, SubtitleEffectBinding, TrackSource,
 } from '../subtitles/types.ts';
 
 export interface EditSegment {
@@ -15,6 +15,7 @@ export interface EditSegment {
   style?: SegmentStyle;
   pos?: SegmentPos;
   cover?: SegmentCover;
+  ass?: SegmentAss;
 }
 
 export interface LaneMeta {

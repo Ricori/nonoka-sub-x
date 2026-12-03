@@ -14,6 +14,7 @@ import { removeEffectsForTrack } from './effects';
 import type { Lang, Seg } from '../types';
 import { CN_STYLE, ORIGIN_STYLE } from '../../subtitles/styles';
 import { cloneCover, clonePos, unionCover } from '../../subtitles/position';
+import { carryExtras } from '../../subtitles/segment';
 
 /**
  * 改了句子就必须带上 syncSubs：预览是 libass 按整份 ASS 渲染的，只重画当前帧
@@ -140,11 +141,8 @@ export function splitAtPlayhead() {
     if (s.k) b.k = s.k.map(u => ({ ...u }));
   }
   if (zh) s.zh = zh[0];
-  if (s.low_conf) b.low_conf = true;
-  if (s.style) b.style = { ...s.style };   // 拆开的两半都还是这一句，样式一起带走
-  // Both halves still cover the same on-screen text
-  if (s.pos) b.pos = clonePos(s.pos);
-  if (s.cover) b.cover = cloneCover(s.cover);
+  // 拆开的两半都还是这一句：样式、位置和原字框一起带走；后半句是一条新事件，写在原事件后面
+  carryExtras(s, b, "copy");
   s.t1 = t;
   arr.splice(sel + 1, 0, b);
   refreshAll(); markDirty();

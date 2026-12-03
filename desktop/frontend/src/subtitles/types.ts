@@ -47,6 +47,8 @@ export interface SubtitleSegment {
   pos?: SegmentPos;
   /** The original on-screen text box this cue covers; drives plates and inpainting */
   cover?: SegmentCover;
+  /** ASS event fields and tags, per lane (see LaneAss) */
+  ass?: SegmentAss;
 }
 
 /** ASS numpad alignment */
@@ -102,6 +104,34 @@ export interface TrackSource {
 
 /** 字幕句自己的样式覆盖：只存设了的那条 lane */
 export type SegmentStyle = Partial<Record<Lang, string>>;
+
+/**
+ * One lane's ASS event: the fields and tags an imported (or tag-edited) line carries beyond
+ * its plain text. Treated as immutable — every change replaces the object — so undo
+ * snapshots may share it. See docs/ass-tags.md and src/subtitles/ass/.
+ */
+export interface LaneAss {
+  /** Id of the event in the imported file this lane was read from (AssEvent.id) */
+  src?: string;
+  /** For a lane without `src`: the event it is written after */
+  after?: string;
+  layer?: number;
+  /** MarginL, MarginR, MarginV; 0 = the style's */
+  margin?: [number, number, number];
+  effect?: string;
+  /** The Name field; unset = the track name */
+  actor?: string;
+  line?: import('./ass/eventText.ts').LineTags;
+  inline?: import('./ass/eventText.ts').InlineOp[];
+  /** Write the K axis back as this kind of `\k` tag */
+  kTag?: "k" | "K" | "kf" | "ko";
+  /** K axis of the translation lane (the source lane keeps using SubtitleSegment.k) */
+  k?: KaraokeUnit[];
+  /** Leave this line out of per-glyph effects */
+  noFx?: boolean;
+}
+
+export type SegmentAss = Partial<Record<Lang, LaneAss>>;
 
 /** 自定义轨：与默认轨同构的双 lane */
 export interface SubtitleTrack {

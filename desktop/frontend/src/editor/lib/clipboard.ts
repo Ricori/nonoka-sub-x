@@ -10,7 +10,8 @@ import { refreshAll } from './edits';
 import { pushHistory } from './history';
 import { seek } from './playback';
 import type { Seg, Ti } from '../types';
-import { cloneCover, clonePos, trimLaneOverlaps } from '../../subtitles/position';
+import { trimLaneOverlaps } from '../../subtitles/position';
+import { carryExtras } from '../../subtitles/segment';
 
 const EPS = 1e-6;
 
@@ -66,10 +67,8 @@ function cloneSeg(s: Seg, dt = 0, clampLo?: number, clampHi?: number): Seg {
     });
   }
   if (s.words) out.words = s.words.map(w => cloneWord(w, dt));
-  if (s.low_conf) out.low_conf = true;
-  if (s.style) out.style = { ...s.style };
-  if (s.pos) out.pos = clonePos(s.pos);
-  if (s.cover) out.cover = cloneCover(s.cover);
+  // 粘贴出来的是一条新事件：不再绑定导入文件里的原事件
+  carryExtras(s, out, "copy");
   return out;
 }
 

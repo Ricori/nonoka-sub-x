@@ -23,6 +23,8 @@ export interface Seg {
   pos?: import('../subtitles/types.ts').SegmentPos;
   /** Original on-screen text box (plates / inpainting) */
   cover?: import('../subtitles/types.ts').SegmentCover;
+  /** ASS event fields and tags per lane; immutable, see src/subtitles/types.ts LaneAss */
+  ass?: import('../subtitles/types.ts').SegmentAss;
 }
 
 /** 一条 lane（原文/译文）的展示元数据 */

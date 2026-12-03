@@ -14,7 +14,7 @@ import { toast } from './uiStore';
 import { viewStore } from './viewStore';
 import type { Seg } from '../types';
 import { CN_STYLE, ORIGIN_STYLE, ensureScreenTextStyles } from '../../subtitles/styles';
-import { cloneCover, clonePos } from '../../subtitles/position';
+import { carryExtras } from '../../subtitles/segment';
 
 // 保存：手动（Ctrl+S / 保存按钮）+ 每 5 分钟自动一次（rev 乐观锁）。
 // 视频轨剪辑是另一条线：存本地 library.json，不吃 rev 乐观锁，也不会和别人的编辑撞车。
@@ -48,10 +48,7 @@ export const packSeg = (s: Seg, _i: number): Seg => {
   const o: Seg = { t0: round3(s.t0), t1: round3(s.t1), ja: s.ja, zh: s.zh };
   if (s.k?.length) o.k = s.k.map(u => ({ t0: round3(u.t0), t1: round3(u.t1), text: u.text }));
   if (s.words) o.words = s.words;
-  if (s.low_conf) o.low_conf = true;
-  if (s.style?.ja || s.style?.zh) o.style = { ...s.style };
-  if (s.pos) o.pos = clonePos(s.pos);
-  if (s.cover) o.cover = cloneCover(s.cover);
+  carryExtras(s, o);
   return o;
 };
 
