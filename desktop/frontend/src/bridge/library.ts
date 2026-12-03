@@ -24,6 +24,11 @@ export const mediaLibrary = {
   previewURL: LibraryService.PreviewURL,
   buildProxy: LibraryService.BuildProxy,
   saveSubtitle: LibraryService.SaveSubtitle,
+  /** 按打开时的编码另存（GBK / UTF-16 / UTF-8 与 BOM）；GBK 装不下的字退回 UTF-8 BOM，结果里说明 */
+  async saveSubtitleAs(name: string, content: string, encoding: string, bom: boolean): Promise<{ path: string; encoding: string } | null> {
+    const result = await LibraryService.SaveSubtitleAs(name, content, encoding, bom) as { path?: string; encoding?: string } | null;
+    return result?.path ? { path: result.path, encoding: result.encoding ?? encoding } : null;
+  },
   exportVideo: LibraryService.ExportVideo,
   exportVideoRange: LibraryService.ExportVideoRange,
   exportVideoPieces: LibraryService.ExportVideoPieces,

@@ -7,6 +7,7 @@ toolchain go1.26.10
 require (
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/sys v0.48.0
+	golang.org/x/text v0.42.0
 )
 
 tool github.com/wailsapp/wails/v3/cmd/wails3
@@ -139,7 +140,6 @@ require (
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
-	golang.org/x/text v0.42.0 // indirect
 	golang.org/x/tools v0.49.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect

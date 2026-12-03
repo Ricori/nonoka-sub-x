@@ -206,6 +206,16 @@ export function SaveSubtitle(defaultName: string, content: string): $Cancellable
     return $Call.ByID(1143952107, defaultName, content);
 }
 
+/**
+ * SaveSubtitleAs saves an ASS file in the encoding it was opened in, so a GBK or
+ * UTF-16 script comes back out the way it went in. Text GBK cannot hold (an emoji
+ * typed in the editor) is written as UTF-8 with a BOM instead; the result says
+ * which encoding the file ended up in.
+ */
+export function SaveSubtitleAs(defaultName: string, content: string, encoding: string, bom: boolean): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3038930967, defaultName, content, encoding, bom);
+}
+
 export function SetActiveMedia(id: string): $CancellablePromise<void> {
     return $Call.ByID(655264320, id);
 }

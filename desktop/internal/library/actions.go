@@ -288,6 +288,29 @@ func (s *Service) SaveSubtitle(defaultName, content string) (string, error) {
 	if len(content) > 64<<20 {
 		return "", errors.New("subtitle content exceeds 64 MB")
 	}
+	return s.saveSubtitleBytes(defaultName, []byte(content))
+}
+
+// SaveSubtitleAs saves an ASS file in the encoding it was opened in, so a GBK or
+// UTF-16 script comes back out the way it went in. Text GBK cannot hold (an emoji
+// typed in the editor) is written as UTF-8 with a BOM instead; the result says
+// which encoding the file ended up in.
+func (s *Service) SaveSubtitleAs(defaultName, content, encoding string, bom bool) (map[string]any, error) {
+	if len(content) > 64<<20 {
+		return nil, errors.New("subtitle content exceeds 64 MB")
+	}
+	data, used, err := encodeSubtitle(content, encoding, bom)
+	if err != nil {
+		return nil, err
+	}
+	path, err := s.saveSubtitleBytes(defaultName, data)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"path": path, "encoding": used}, nil
+}
+
+func (s *Service) saveSubtitleBytes(defaultName string, content []byte) (string, error) {
 	app, window := s.dialogWindow()
 	if app == nil || window == nil {
 		return "", errors.New("application window is not ready")
@@ -312,7 +335,7 @@ func (s *Service) SaveSubtitle(defaultName, content string) (string, error) {
 	if !strings.EqualFold(filepath.Ext(path), extension) {
 		path += extension
 	}
-	return path, os.WriteFile(path, []byte(content), 0o644)
+	return path, os.WriteFile(path, content, 0o644)
 }
 
 func (s *Service) ExportVideo(id, ass string) (string, error) {
