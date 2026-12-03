@@ -17,13 +17,17 @@
 
 ## 现在的导入方式
 
-**当前版本**（`main`，`c94c054`）只有一个入口：在转写对话框里把 ASS/SRT 当「已有轴」导入。导入时只读时间、文字和 Style 名，具体做法见 [`assAxis.ts`](../desktop/frontend/src/subtitles/assAxis.ts)：
+**当前版本**只有一个入口：在转写对话框里把 ASS/SRT 当「已有轴」导入。导入时只读时间、文字和 Style 名，具体做法见 [`assAxis.ts`](../desktop/frontend/src/subtitles/assAxis.ts)：
 
 - 所有 `{...}` 标签块整块删掉，里面写的行内备注也一起删掉。
 - `\N` 和 `\n` 都当作换行，`\h` 变成普通空格。同一栏里的多段文字最后用空格接起来，所以原来的分行没有保留。
 - `Comment:` 行，以及样式叫「注释」「comment」「note」「屏注」等的行，整行丢掉。
 - 起止时间相同、说话人也相同的几条事件合成一句。
-- 文件只按 UTF-8 读，GBK 或 UTF-16 的稿件会变成乱码。
+- 文件编码会自动识别：先看 BOM，再按 UTF-8，读不通再按 GBK（P0 起；之前只认 UTF-8，GBK 稿件会变成乱码）。
+
+## 视频剪切后标签里的时间
+
+P0 起，导出剪辑过的视频时，标签里按句首计算的时间（`\t`、`\move`、`\fad`、`\fade`、`\k` 系列）会跟着剪切一起移动。之前只移动每句的起止时间，句子开头或中间被剪掉一段后，动画和卡拉 OK 会和画面错开。NNK 自己的逐字特效也受益。
 
 ## 标签
 
@@ -123,7 +127,7 @@
 | `[Script Info]` 其他项（WrapStyle、ScaledBorderAndShadow、YCbCr Matrix 等） | 丢掉 | P1 | — |
 | `[Fonts]` `[Graphics]` | 丢掉 | P1 | — |
 | `[Aegisub Project Garbage]` `[Aegisub Extradata]` 和不认识的区段 | 丢掉 | P1 | — |
-| 文件编码（GBK、UTF-16）、BOM、换行符 | 只认 UTF-8 | P1：导入时识别，导出时沿用 | — |
+| 文件编码（GBK、UTF-16）、BOM、换行符 | P0 起导入时能识别编码；BOM 和换行符不保留 | P1：导出时沿用原编码、BOM 和换行符 | — |
 | 事件在文件里的先后顺序 | 按时间重新排序 | P1：导入的文件保持原顺序 | — |
 
 ## SRT
