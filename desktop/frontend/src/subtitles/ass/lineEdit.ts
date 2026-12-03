@@ -18,7 +18,15 @@ export const LINE_FIELDS = [
   "primarycolour", "secondarycolour", "outlinecolour", "backcolour",
   "outline", "shadow", "scalex", "scaley", "spacing", "angle",
   "alignment", "marginl", "marginr", "marginv",
+  // Not style fields: only a line can have them (a style's value is 0)
+  "frx", "fry", "fax", "fay", "blur",
 ] as const;
+
+/** What a style "has" for the fields only a line can set */
+const LINE_ONLY: Readonly<Record<string, string>> = { frx: "0", fry: "0", fax: "0", fay: "0", blur: "0" };
+
+/** The style's fields plus the zeros of the line-only ones */
+export const withLineDefaults = (base: FieldValues): Record<string, string> => ({ ...LINE_ONLY, ...base });
 
 export type LineField = typeof LINE_FIELDS[number];
 
@@ -34,6 +42,7 @@ const SIMPLE: Readonly<Record<string, readonly string[]>> = {
   bold: ["b"], italic: ["i"], underline: ["u"], strikeout: ["s"],
   outline: ["bord"], shadow: ["shad"], spacing: ["fsp"], angle: ["frz", "fr"],
   scalex: ["fscx"], scaley: ["fscy"],
+  frx: ["frx"], fry: ["fry"], fax: ["fax"], fay: ["fay"], blur: ["blur"],
 };
 const FLAGS = new Set(["bold", "italic", "underline", "strikeout"]);
 const COLOURS: Readonly<Record<string, number>> = {
@@ -168,7 +177,7 @@ export function setLineFields(lane: LaneAss | undefined, patch: FieldPatch, base
   let line: LineTags = { ...lane?.line };
   let margin: [number, number, number] = [...(lane?.margin ?? [0, 0, 0])] as [number, number, number];
   const same = (key: string, value: string | number) => {
-    const b = base[key];
+    const b = base[key] ?? LINE_ONLY[key];
     if (b === undefined) return false;
     const nv = Number(value), nb = Number(b);
     if (String(value).trim() !== "" && b.trim() !== "" && Number.isFinite(nv) && Number.isFinite(nb)) {

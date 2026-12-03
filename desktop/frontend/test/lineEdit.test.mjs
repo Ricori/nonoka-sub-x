@@ -68,6 +68,13 @@ test("a relative \\fs is not a size of its own", () => {
   assert.deepEqual(lineOverrides(laneOf("{\\fs+10}x"), BASE), {});
 });
 
+test("3D rotation, shear and blur are line-only: 0 is the style's, and reads back", () => {
+  const lane = setLineFields(undefined, { frx: 30, fay: 0.25, blur: 2 }, BASE);
+  assert.equal(textOf("x", lane), "{\\frx30\\fay0.25\\blur2}x");
+  assert.deepEqual(lineOverrides(lane, BASE), { frx: "30", fay: "0.25", blur: "2" });
+  assert.deepEqual(setLineFields(lane, { frx: 0, fay: 0, blur: 0 }, BASE), {});
+});
+
 test("moving a line shifts its \\pos or both \\move ends, or pins it where it was", () => {
   const anchor = { x: 960.4, y: 1050.6 };
   assert.equal(textOf("x", movedLane(undefined, anchor, 10.2, -5)), "{\\pos(971,1046)}x");

@@ -26,7 +26,7 @@ import {
   laneAssOf, lineFieldsOf, outputLineOf, patchLines, selectedOnTrack, setLaneFields, setLineTag,
 } from '../../lib/lineEdit';
 import { anchorOf } from '../../lib/stageDrag';
-import { isLineField } from '../../../subtitles/ass/lineEdit';
+import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
 import { generatorOf } from '../../../subtitles/build';
 import { tag } from '../../../subtitles/ass/tags';
 import type { SubtitleBox } from '../../lib/stageHit';
@@ -102,7 +102,8 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const selected = lineOk && box ? selectedOnTrack(box.trackId) : [];
   const mode: Scope = !lineOk ? "style" : scope === "sel" && selected.length < 2 ? "line" : scope;
   const own = mode !== "style" && box?.seg && outLine ? lineFieldsOf(box.seg, box.lang, outLine) : {};
-  const fields: Record<string, string> | null = styleOwn ? { ...styleOwn, ...own as Record<string, string> } : null;
+  const fields: Record<string, string> | null = styleOwn
+    ? { ...(mode === "style" ? styleOwn : withLineDefaults(styleOwn)), ...own as Record<string, string> } : null;
 
   // 缺字检测是异步的（@font-face 懒加载，没先 load 一遍量到的是回退字体）
   const fontName = fields?.fontname ?? "";
@@ -321,6 +322,9 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
         </PropRow>
         <SliderField label={mark("粗细", "outline")} value={num(fields, "outline")} min={0} max={40} rangeMax={20} step={0.5}
           onInput={value => set({ outline: value })} />
+        {lineMode && <SliderField label={mark("模糊", "blur")} value={num(fields, "blur")} min={0} max={50} rangeMax={10}
+          step={0.5} title="边缘模糊（高斯），只能按句设"
+          onInput={value => set({ blur: value })} />}
       </SideSection>
 
       <SideSection title="阴影" collapsible>
@@ -349,6 +353,18 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
           onInput={value => set({ spacing: value })} />
         <SliderField label={mark("旋转", "angle")} value={num(fields, "angle")} min={-360} max={360} suffix="°"
           onInput={value => set({ angle: value })} />
+        {lineMode && <>
+          <SliderField label={mark("立体旋转 X", "frx")} value={num(fields, "frx")} min={-360} max={360} rangeMax={180}
+            suffix="°" title="绕横轴翻转，只能按句设；选中框只是近似"
+            onInput={value => set({ frx: value })} />
+          <SliderField label={mark("立体旋转 Y", "fry")} value={num(fields, "fry")} min={-360} max={360} rangeMax={180}
+            suffix="°" title="绕竖轴翻转，只能按句设；选中框只是近似"
+            onInput={value => set({ fry: value })} />
+          <SliderField label={mark("横向斜切", "fax")} value={num(fields, "fax")} min={-2} max={2} step={0.05}
+            title="只能按句设；选中框只是近似" onInput={value => set({ fax: value })} />
+          <SliderField label={mark("纵向斜切", "fay")} value={num(fields, "fay")} min={-2} max={2} step={0.05}
+            title="只能按句设；选中框只是近似" onInput={value => set({ fay: value })} />
+        </>}
       </SideSection>
 
       {!positioned && <SideSection title="边距" collapsible defaultOpen={false}>
@@ -389,6 +405,16 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
   const point = (): [number, number] => [Math.round(anchor.x), Math.round(anchor.y)];
   const content = box.block.content;
   const clip = line.clip;
+  const move = line.position?.n === "move" ? line.position.v as number[] : null;
+  const duration = Math.max(0, Math.round((seg.t1 - seg.t0) * 1000));
+  const wrap = typeof line.wrap?.v === "number" ? line.wrap.v : -1;
+  const setMoveTimes = (t1: number, t2: number) => {
+    if (!move) return;
+    // Over the whole line is how a \move without times reads: write it that way
+    const whole = t1 <= 0 && t2 >= duration;
+    setLineTag(seg, lang, "position", tag("move", whole ? move.slice(0, 4) : [...move.slice(0, 4), t1, t2]),
+      "move-time:" + lang);
+  };
   const setFade = (fadeIn: number, fadeOut: number) =>
     setLineTag(seg, lang, "fade", fadeIn || fadeOut ? tag("fad", [fadeIn, fadeOut]) : null, "fade:" + lang);
 
@@ -404,7 +430,31 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
         <Switch on={!!line.position}
           title={line.position ? "回到按边距排" : "钉在现在的位置"}
           onToggle={on => setLineTag(seg, lang, "position", on ? tag("pos", point()) : null, "pos:" + lang)} />
-        {line.position?.n === "move" && <span className="sd-hint">移动中</span>}
+      </PropRow>
+      <PropRow label="移动" title="开：从起点移到终点，在画面里拖两端">
+        <Switch on={!!move}
+          onToggle={on => {
+            const [x, y] = line.position?.n === "pos" ? line.position.v as number[] : move ? move.slice(0, 2) : point();
+            setLineTag(seg, lang, "position", tag(on ? "move" : "pos", on ? [x, y, x, y] : [x, y]), "move:" + lang);
+          }} />
+      </PropRow>
+      {move && <>
+        <SliderField label="开始移动" value={move[4] ?? 0} min={0} max={duration} step={10} suffix="ms"
+          title="从这一句开头算"
+          onInput={value => setMoveTimes(value, Math.max(value, move[5] ?? duration))} />
+        <SliderField label="停止移动" value={move[5] ?? duration} min={0} max={duration} step={10} suffix="ms"
+          onInput={value => setMoveTimes(Math.min(move[4] ?? 0, value), value)} />
+      </>}
+      <PropRow label="折行" title="这一句怎么折行；默认按文件的设置">
+        <Segmented<number> value={wrap}
+          options={[
+            { value: -1, label: "默认", title: "按文件（NNK 自己的字幕：放不下才换行）" },
+            { value: 1, label: "填满", title: "一行放满了才换行" },
+            { value: 0, label: "上宽", title: "各行差不多宽，上面一行宽一点" },
+            { value: 3, label: "下宽", title: "各行差不多宽，下面一行宽一点" },
+            { value: 2, label: "不折", title: "不自动换行，只在手动换行处换" },
+          ]}
+          onPick={value => setLineTag(seg, lang, "wrap", value < 0 ? null : tag("q", value), "wrap:" + lang)} />
       </PropRow>
       <PropRow label="旋转中心" title="开：旋转绕画面上的十字转，在画面里拖它">
         <Switch on={!!line.origin}
