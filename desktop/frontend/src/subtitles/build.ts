@@ -2,6 +2,7 @@ import { ASS_EVENTS_HEAD } from './constants.ts';
 import { DEFAULT_EFFECT_TRACK_ID, resolveLaneEffects } from './effects.ts';
 import { assColorFromHex, assNm, assSec, assTs, assTx, srtTs } from './format.ts';
 import { srcToOut } from './pieces.ts';
+import { retimeEventText } from './ass/retime.ts';
 import type { Piece } from './pieces.ts';
 import { karaokeTimeline } from './karaoke.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
@@ -683,20 +684,27 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
 /**
  * 按片段拼接的 ASS：整片那份必须与服务端逐字一致，所以只在它外面包一层做时间变换——
  * 每条 Dialogue 的起止都经 srcToOut 映射到成片时间，映射后不足一个厘秒的（整条落在
- * 删掉的部分里）直接丢掉。特效展开出来的每条 Dialogue 也各自映射，所以句子中间被删
- * 一截时，动画按缩短后的时长走完。
+ * 删掉的部分里）直接丢掉。标签里按句首计的时间（\t、\move、\fad、\fade、\k）同样经
+ * 这条映射移动（ass/retime.ts），所以句子头上或中间被删一截时，动画和卡拉 OK 仍对得上
+ * 留下来的画面。
  */
 export function piecesAss(full: string, pieces: readonly Piece[]): string {
   const i = full.indexOf("Dialogue:");
   if (i < 0) return full;
   const head = full.slice(0, i);
   const out: string[] = [];
+  const map = (t: number) => srcToOut(pieces, t);
   for (const line of full.slice(i).split("\n")) {
     const m = /^Dialogue: (\d+),([^,]+),([^,]+),(.*)$/.exec(line);
     if (!m) continue;
-    const a = srcToOut(pieces, assSec(m[2])), b = srcToOut(pieces, assSec(m[3]));
+    const t0 = assSec(m[2]), t1 = assSec(m[3]);
+    const a = map(t0), b = map(t1);
     if (b - a < 0.01) continue;
-    out.push(`Dialogue: ${m[1]},${assTs(a)},${assTs(b)},${m[4]}`);
+    // m[4] = Style,Name,MarginL,MarginR,MarginV,Effect,Text：正文在第 6 个逗号之后
+    let cut = -1;
+    for (let n = 0; n < 6 && (cut = m[4].indexOf(",", cut + 1)) >= 0; n++);
+    const rest = cut < 0 ? m[4] : m[4].slice(0, cut + 1) + retimeEventText(m[4].slice(cut + 1), t0, t1, map);
+    out.push(`Dialogue: ${m[1]},${assTs(a)},${assTs(b)},${rest}`);
   }
   return head + out.join("\n") + "\n";
 }
