@@ -1,9 +1,14 @@
-import { cuesOf, generatorOf, positionedCueOf } from '../../subtitles/build';
+import { cuesOf, generatorOf, positionedCueOf, richLaneOf } from '../../subtitles/build';
 import { bandBlock, layoutBlock, vGroupOf } from '../../subtitles/layout';
 import type { BlockRect } from '../../subtitles/layout';
+import { layoutRich, type RichLayout } from '../../subtitles/ass/layoutRich';
+import { fileWrapStyle } from '../../subtitles/ass/write';
+import type { LaneAss } from '../../subtitles/types';
 import { getStyleSheet } from '../ass';
 import { playStore } from '../store/playStore';
+import { getOpenedAss } from './assBase';
 import { outputLines } from './assBuild';
+import { styleFields } from './styleEdit';
 import type { Lang, Seg } from '../types';
 
 /**
@@ -40,6 +45,13 @@ export interface SubtitleBox {
   positioned: boolean;
   /** Alignment that anchors this box: the seg's pos.an when positioned, else the style's */
   align: number;
+  /**
+   * The line's own ASS tags place it (alignment, position, margins): it cannot be dragged
+   * yet, since a drag would change the style and the tags would win
+   */
+  tagPlaced: boolean;
+  /** Turned this many degrees (counter-clockwise, as ASS) about a point: the frz tag about org */
+  rotation: { deg: number; x: number; y: number } | null;
 }
 
 /**
@@ -63,7 +75,7 @@ function avoidCollisions(boxes: SubtitleBox[], playResY: number) {
   let ceiling = 0;           // 上对齐组：已占用区域的下沿
   for (const box of boxes) {
     if (box.positioned) continue;
-    const group = vGroupOf(styleAlign(box));
+    const group = vGroupOf(box.align);
     if (group === 1) {
       const overflow = box.block.top + box.block.height - floor;
       if (overflow > 0) shift(box, -overflow);
@@ -76,13 +88,42 @@ function avoidCollisions(boxes: SubtitleBox[], playResY: number) {
   }
 }
 
-const styleAlign = (box: SubtitleBox) => getStyleSheet().styleMap[box.styleName]?.align ?? 2;
-
 function shift(box: SubtitleBox, dy: number) {
   box.block.top += dy;
   box.block.content.top += dy;
   for (const line of box.block.lines) line.top += dy;
   box.shifted += dy;
+}
+
+/** The style's Angle: AssStyle does not model it, so it is read from the style's own fields */
+function angleOf(styleName: string): number {
+  const value = Number(styleFields(styleName).angle);
+  return Number.isFinite(value) ? value : 0;
+}
+
+const TURNS = new Set(["frz", "fr"]);
+
+const placedByTags = (lane: LaneAss | null): boolean =>
+  !!lane && (!!lane.line?.align || !!lane.line?.position || !!lane.line?.origin || !!lane.margin?.some(Boolean)
+    || !!lane.inline?.some(op => op.tags.some(token => token.k === "tag" && TURNS.has(token.n))));
+
+/**
+ * A lane read from an ASS file (or carrying tags) is laid out with its tags: per-run sizes,
+ * `\q`, `\pos` / `\move` at this moment, event margins. Null for the plain path.
+ */
+function richLayoutOf(lane: LaneAss | null, text: string, styleName: string, t0: number, t1: number,
+  t: number): RichLayout | null {
+  if (!lane) return null;
+  const sheet = getStyleSheet();
+  const style = sheet.styleMap[styleName];
+  if (!style) return null;
+  const opened = getOpenedAss();
+  return layoutRich(text, lane, style, sheet, {
+    wrapStyle: opened ? fileWrapStyle(opened.file) : 1,
+    atMs: (t - t0) * 1000,
+    durationMs: (t1 - t0) * 1000,
+    angle: angleOf(styleName),
+  });
 }
 
 /** 当前播放头时刻画面上的所有字幕块，按绘制顺序（后画的在数组后面） */
@@ -100,6 +141,10 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
       const text = (cue.segment[line.lang] || "").trim();
       if (!text) continue;
       const placed = cue.segment.pos ? positionedCueOf(cue.segment, line, lines, sheet) : null;
+      // An opened file writes every lane of a bound segment through layoutRich (ass/write.ts)
+      const lane = placed ? null
+        : getOpenedAss() && cue.segment.ass ? (cue.segment.ass[line.lang] ?? {}) : richLaneOf(cue.segment, line);
+      const rich = richLayoutOf(lane, cue.segment[line.lang], cue.style, cue.t0, cue.t1, t);
       boxes.push({
         index,
         trackId: line.trackId,
@@ -110,11 +155,13 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
         trackName: line.name,
         seg: cue.segment as Seg,
         text,
-        block: placed ? placed.block : layoutBlock(text, style, sheet),
+        block: placed ? placed.block : rich ? rich.block : layoutBlock(text, style, sheet),
         shifted: 0,
-        approximate: !placed && !!generatorOf(line),
-        positioned: !!placed,
-        align: placed ? placed.an : style.align,
+        approximate: rich ? rich.approximate : !placed && !!generatorOf(line),
+        positioned: !!placed || !!rich?.positioned,
+        align: placed ? placed.an : rich ? rich.align : style.align,
+        tagPlaced: placedByTags(lane),
+        rotation: rich?.rotation ?? null,
       });
     }
   });
@@ -155,13 +202,25 @@ export function boxForLane(lane: LaneRef, t = playStore.get().t): SubtitleBox | 
     approximate: !!generatorOf(line),
     positioned: false,
     align: style.align,
+    tagPlaced: false,
+    rotation: null,
   };
 }
 
 /** 命中测试只查文字紧致区域（content），避免默认全宽文本框拦截空白处的播放/暂停点击 */
-const inside = (box: SubtitleBox, x: number, y: number) =>
-  x >= box.block.content.left && x <= box.block.content.left + box.block.content.width
-  && y >= box.block.content.top && y <= box.block.content.top + box.block.content.height;
+const inside = (box: SubtitleBox, px: number, py: number) => {
+  let x = px, y = py;
+  if (box.rotation) {
+    // Into the box's own frame: turn the point back by the box's rotation (ASS turns
+    // counter-clockwise on screen, y pointing down)
+    const r = box.rotation, a = r.deg * Math.PI / 180;
+    const dx = px - r.x, dy = py - r.y;
+    x = r.x + dx * Math.cos(a) - dy * Math.sin(a);
+    y = r.y + dx * Math.sin(a) + dy * Math.cos(a);
+  }
+  return x >= box.block.content.left && x <= box.block.content.left + box.block.content.width
+    && y >= box.block.content.top && y <= box.block.content.top + box.block.content.height;
+};
 
 /**
  * 点中了哪一块。命中多个时默认取最上层（数组末尾），`cycleFrom` 给的是上一次命中的

@@ -11,6 +11,7 @@ import { nudgeSelection, styleAngle } from "../src/editor/lib/stageDrag.ts";
 import { patchStyle } from "../src/editor/lib/styleEdit.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import { parseSheet } from "../src/subtitles/styles.ts";
+import { parseEventText } from "../src/subtitles/ass/eventText.ts";
 
 // 预览里点选和拖动字幕。这里直接驱动真实的 store，走的就是编辑器跑的那条路：
 // docStore → outputLines → layoutBlock → 命中盒，以及反过来 patchStyle → 样式表原文。
@@ -205,6 +206,43 @@ test("a hidden lane has no box at all", () => {
   load({ trackMeta: { name: "默认轨", ja: { hidden: true, style: "origin" }, zh: lane("cn") } });
   assert.deepEqual(subtitleBoxesAt(2).map(b => b.lang), ["zh"]);
   assert.equal(boxForLane({ trackId: "default", lang: "ja" }, 2), null);
+});
+
+const tagged = raw => {
+  const ev = parseEventText(raw);
+  return { line: ev.line, inline: ev.inline };
+};
+
+test("a line placed by its own tags gets its box there, turned about its origin, and is not dragged", () => {
+  load({ segs: [{ t0: 1, t1: 3, ja: "", zh: "你好", ass: { zh: tagged("{\\an7\\pos(100,200)\\frz90}你好") } }] });
+  const [box] = subtitleBoxesAt(2);
+  assert.equal(box.positioned, true);
+  assert.equal(box.tagPlaced, true);
+  assert.equal(box.align, 7);
+  near(box.block.content.left, 100);
+  near(box.block.top, 200);
+  assert.deepEqual(box.rotation, { deg: 90, x: 100, y: 200 });
+  // Turned 90° counter-clockwise about (100,200): the text now runs upwards from there
+  assert.equal(hitTest([box], 110, 190), box);
+  assert.equal(hitTest([box], 130, 230), null);
+  selectLane({ trackId: "default", lang: "zh" });
+  const before = docStore.get().styles;
+  nudgeSelection(10, 0);
+  assert.equal(docStore.get().styles, before, "a style nudge would not move it");
+});
+
+test("a \\move box is where the move is at the playhead, and is not pushed by collisions", () => {
+  load({
+    segs: [
+      { t0: 1, t1: 3, ja: "", zh: "你好", ass: { zh: tagged("{\\an7\\move(0,500,200,500)}你好") } },
+    ],
+    tracks: [{ id: "t2", name: "二", ja: lane("origin"), zh: lane("cn"), segs: [{ t0: 1, t1: 3, ja: "", zh: "底下" }] }],
+  });
+  const boxes = subtitleBoxesAt(2);
+  const moving = boxes.find(b => b.text === "你好");
+  near(moving.block.content.left, 100, "halfway at t=2");
+  assert.equal(moving.shifted, 0);
+  assert.equal(boxes.find(b => b.text === "底下").shifted, 0);
 });
 
 test("a visible lane bound to nothing falls back to origin/cn", () => {

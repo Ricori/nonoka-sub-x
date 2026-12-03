@@ -132,8 +132,11 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
 
   const { x: X, y: Y } = getPlayRes();
   const style = getStyleSheet().styleMap[box.styleName];
-  const angle = styleAngle(box.styleName);
-  const anchor = anchorOf(box.block, box.align);
+  // Tags turn a line about their own origin; otherwise the style's Angle turns it about its anchor
+  const angle = box.rotation ? box.rotation.deg : styleAngle(box.styleName);
+  const anchor = box.rotation ?? anchorOf(box.block, box.align);
+  // Placed by its own tags: a style drag would not move it (P3 drags the tags themselves)
+  const fixed = box.tagPlaced;
   const grab = (kind: "move" | "resize" | "rotate", handle?: Handle) =>
     (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -161,7 +164,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
               + `${((anchor.y - box.block.top) / box.block.height) * 100}%`
             : "center",
         }}
-        onPointerDown={grab("move")}
+        onPointerDown={fixed ? undefined : grab("move")}
         onClick={event => event.stopPropagation()}
         onDoubleClick={event => {
           event.stopPropagation();
@@ -172,11 +175,11 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
           {box.trackName} · {laneNames()[box.lang]} · {box.styleName}
         </span>
 
-        {!box.positioned && <span className="sel-rotate" title="拖动旋转（按住 Shift 吸附 15°）"
+        {!box.positioned && !fixed && <span className="sel-rotate" title="拖动旋转（按住 Shift 吸附 15°）"
           onPointerDown={grab("rotate")} onClick={event => event.stopPropagation()}
           onDoubleClick={event => event.stopPropagation()} />}
 
-        {!box.positioned && HANDLES.map(handle => (
+        {!box.positioned && !fixed && HANDLES.map(handle => (
           <span key={handle} className={"sel-handle h-" + handle}
             style={{ cursor: "ew-resize" }}
             title="拖动调整文本框宽度（按住 Alt 取消吸附）"
@@ -188,6 +191,11 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
 
       {lockedVertically && hint === "middle-v" && (
         <MiddleHint box={box} align={style!.align} playResY={Y} />
+      )}
+      {fixed && (
+        <div className="stage-note" style={{ top: pct(box.block.top + box.block.height, Y) }}>
+          这句的位置由 ASS 标签决定，暂时不能拖
+        </div>
       )}
       {!!box.shifted && !dragging && (
         <div className="stage-note" style={{ top: pct(box.block.top, Y) }}>

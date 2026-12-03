@@ -237,7 +237,8 @@ export function beginDrag(
 ) {
   const sheet = getStyleSheet();
   const style0 = sheet.styleMap[box.styleName];
-  if (!style0) return;
+  // Placed by its own ASS tags: moving the style would not move it
+  if (!style0 || box.tagPlaced) return;
   const seg = box.positioned && box.seg?.pos ? box.seg : null;
   // Positioned text has no margins to resize or style angle of its own: move only
   if (seg && kind !== "move") return;
@@ -361,8 +362,8 @@ export function nudgeSelection(dx: number, dy: number) {
   const box = boxForLane(lane);
   const sheet = getStyleSheet();
   const style = box && sheet.styleMap[box.styleName];
-  // 空隙里没字、也不画框，不该被看不见地挪动
-  if (!box?.seg || !style) return;
+  // 空隙里没字、也不画框，不该被看不见地挪动；标签定位的句挪样式也没用
+  if (!box?.seg || !style || box.tagPlaced) return;
   if (box.positioned && box.seg.pos) {
     if (!dx && !dy) return;
     const now = Date.now();
