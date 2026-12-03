@@ -32,6 +32,7 @@ function normalizeLaneAss(raw: unknown): LaneAss | undefined {
   if (value.line && typeof value.line === "object") out.line = value.line as LaneAss["line"];
   if (Array.isArray(value.inline) && value.inline.length) out.inline = value.inline as LaneAss["inline"];
   if (value.noFx === true) out.noFx = true;
+  if (value.comment === true) out.comment = true;
   return Object.keys(out).length ? out : undefined;
 }
 

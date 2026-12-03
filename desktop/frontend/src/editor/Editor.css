@@ -5345,3 +5345,13 @@ html.wails-fullscreen .professional-editor .topbar {
   margin: 2px 0 0;
   padding: 0;
 }
+
+/* 注释行：时间轴上看得到，画面上不画 */
+.professional-editor .blk.note {
+  border-style: dashed;
+  opacity: .6;
+}
+
+.professional-editor .blk.note .txt {
+  font-style: italic;
+}

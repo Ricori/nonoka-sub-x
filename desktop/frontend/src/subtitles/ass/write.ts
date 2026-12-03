@@ -156,7 +156,7 @@ function sameField(key: string, prev: string, next: string): boolean {
 /** The event's line as it must now be written: the original when nothing changed */
 function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: readonly string[],
   mode: TextMode): string {
-  const type = out.hidden ? "Comment" : "Dialogue";
+  const type = out.hidden || out.lane.comment ? "Comment" : "Dialogue";
   const next = fieldsOf(out, mode);
   let changed = type.toLowerCase() !== event.type.toLowerCase();
   const fields: Record<string, string> = {};
@@ -172,7 +172,7 @@ function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: r
 }
 
 function newEventLine(out: LaneOut, format: readonly string[], mode: TextMode): string {
-  return eventLine(out.hidden ? "Comment" : "Dialogue", format, fieldsOf(out, mode));
+  return eventLine(out.hidden || out.lane.comment ? "Comment" : "Dialogue", format, fieldsOf(out, mode));
 }
 
 /**
@@ -182,7 +182,7 @@ function newEventLine(out: LaneOut, format: readonly string[], mode: TextMode): 
  */
 function fxLines(out: LaneOut, format: readonly string[], mode: TextMode): string[] | null {
   const style = mode.sheet.styleMap[out.style];
-  if (out.hidden || !style || !out.seg[out.lang].trim()) return null;
+  if (out.hidden || out.lane.comment || !style || !out.seg[out.lang].trim()) return null;
   // Empty means no effect applies (an effect always writes its source line)
   const lines = cachedLines(mode.sheet, `fx\u0001${format.join(",")}\u0001${laneKey(out, mode)}`,
     () => fxLinesOf(out, style, format, mode) ?? []);

@@ -156,6 +156,7 @@ export function cleanLane(lane: LaneAss): LaneAss | null {
   if (!out.effect) delete out.effect;
   if (out.actor === undefined) delete out.actor;
   if (!out.noFx) delete out.noFx;
+  if (!out.comment) delete out.comment;
   return Object.keys(out).length ? out : null;
 }
 

@@ -62,6 +62,7 @@ export function lintDocument(source: SubtitleSource, sheet: StyleSheet): LintIss
       const text = seg[line.lang] || "";
       if (!text.trim()) continue;
       const lane = seg.ass?.[line.lang];
+      if (lane?.comment) continue;     // a note is not drawn
       const add = (kind: LintKind, level: LintIssue["level"], message: string) =>
         issues.push({ kind, level, trackId: line.trackId, lang: line.lang, seg, message });
 

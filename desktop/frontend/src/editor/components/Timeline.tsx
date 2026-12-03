@@ -7,7 +7,8 @@ import { laneTiAt, startMarquee } from '../lib/laneDrag';
 import { buildRows, rowDisplayH } from '../lib/rows';
 import { splitHandler } from '../lib/split';
 import { deleteSelectedSegs, keepSelectedSegs } from '../lib/videoEdit';
-import { docStore } from '../store/docStore';
+import { setComment } from '../lib/lineEdit';
+import { docStore, segsOf } from '../store/docStore';
 import { dragStore } from '../store/dragStore';
 import { layoutStore, saveLayout, tlCap } from '../store/layoutStore';
 import { playStore } from '../store/playStore';
@@ -25,7 +26,7 @@ import { TrackLabels } from './TrackLabels';
 import { CutShade, VideoRow } from './VideoRow';
 import { VScrollbar } from './VScrollbar';
 import { WaveRow } from './WaveRow';
-import type { CtxItem } from '../types';
+import type { CtxItem, Lang } from '../types';
 
 function Playhead() {
   const t = playStore.use(s => s.t);
@@ -155,12 +156,25 @@ export function Timeline() {
         onClick: () => pasteSegments({ ti, at: tc }),
       };
       if (onBlk) {
+        // Notes: the lane under the pointer, for the selection when the block is in it
+        const target = e.target as HTMLElement;
+        const lang = (target.closest(".lane") as HTMLElement | null)?.dataset.lang as Lang | undefined;
+        const seg = segsOf(ti)[Number((target.closest(".blk") as HTMLElement).dataset.i)];
+        const sel = selStore.get().selSet;
+        const segs = seg && sel.has(seg) ? segsOf(ti).filter(s => sel.has(s)) : seg ? [seg] : [];
+        const note = !!(lang && seg?.ass?.[lang]?.comment);
         items.push(
           { label: n > 1 ? `复制（${n} 句） (Ctrl+C)` : "复制 (Ctrl+C)", onClick: () => copySegments() },
           { label: n > 1 ? `剪切（${n} 句） (Ctrl+X)` : "剪切 (Ctrl+X)", onClick: () => cutSegments() },
           pasteItem,
           { label: n > 1 ? `删除字幕（${n} 句） (Delete)` : "删除字幕 (Delete)", danger: true, onClick: () => deleteSegment() },
         );
+        if (lang && segs.length) {
+          const count = segs.length > 1 ? `（${segs.length} 句）` : "";
+          items.push("-", note
+            ? { label: `取消注释${count}`, onClick: () => setComment(segs, lang, false) }
+            : { label: `设为注释${count}`, onClick: () => setComment(segs, lang, true) });
+        }
       } else {
         items.push(
           {

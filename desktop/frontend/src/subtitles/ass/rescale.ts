@@ -1,10 +1,10 @@
-// Resampling a script to another PlayRes (Aegisub's "Resample resolution", stretch mode).
+// Resampling a script to another PlayRes so that it looks the same in libass (our preview and
+// the ffmpeg burn-in), which draws glyphs with square pixels whatever the PlayRes aspect.
 //
-// Everything written in PlayRes pixels is scaled: positions, clips and margins by their own
-// axis; font sizes, borders, shadows and blur by the height (libass scales them with PlayResY);
-// spacing by the width. When the aspect ratio changes, `\fscx` (and the style's ScaleX) take
-// the difference, so text stretches with the canvas the way its positions do. Drawings are
-// scaled like text: by the height, the aspect change coming through `\fscx`.
+// Positions, clips and side margins are scaled by their own axis. Everything sized like text
+// (font sizes, spacing, borders, shadows, blur, drawings) is scaled by the height, the way
+// libass scales it with PlayResY; `\fscx` and ScaleX stay. This differs from Aegisub's stretch
+// mode, which assumes VSFilter's stretching of glyphs when the aspect ratio changes.
 //
 // Raw tags (ones we keep verbatim) cannot be read, so they are left as they are.
 
@@ -22,9 +22,6 @@ export interface Resample {
 export const resampleOf = (from: { x: number; y: number }, to: { x: number; y: number }): Resample =>
   ({ x: to.x / from.x, y: to.y / from.y });
 
-/** The horizontal stretch an aspect change adds to `\fscx` / ScaleX (1 when the shape is kept) */
-export const aspectOf = (s: Resample): number => (Math.abs(s.x / s.y - 1) < 1e-6 ? 1 : s.x / s.y);
-
 const round = (value: number) => Number(formatNum(value));
 
 /** Every number in drawing commands, scaled in (x, y) pairs; the spelling otherwise kept */
@@ -33,16 +30,14 @@ export function rescalePath(path: string, sx: number, sy: number): string {
   return path.replace(/[+-]?(?:\d+\.?\d*|\.\d+)/g, n => formatNum(Number(n) * (i++ % 2 === 0 ? sx : sy)));
 }
 
-const byX = new Set(["fsp", "xbord", "xshad"]);
-const byY = new Set(["bord", "ybord", "shad", "yshad", "blur", "pbo"]);
+const byY = new Set(["fsp", "bord", "xbord", "ybord", "shad", "xshad", "yshad", "blur", "pbo"]);
 
 /** One tag at the new resolution; the same token when nothing in it changes */
 export function rescaleToken(token: TagToken, s: Resample): TagToken {
   if (token.k !== "tag" || token.v === null || token.v === undefined) return token;
   const v = token.v;
   let next: unknown = v;
-  if (byX.has(token.n)) next = round((v as number) * s.x);
-  else if (byY.has(token.n)) next = round((v as number) * s.y);
+  if (byY.has(token.n)) next = round((v as number) * s.y);
   else switch (token.n) {
     case "fs": {
       const size = v as FontSize;
@@ -50,9 +45,6 @@ export function rescaleToken(token: TagToken, s: Resample): TagToken {
         : size && typeof size === "object" ? { rel: round(size.rel * s.y) } : size;
       break;
     }
-    case "fscx":
-      next = round((v as number) * aspectOf(s));
-      break;
     case "pos":
     case "org":
     case "move": {

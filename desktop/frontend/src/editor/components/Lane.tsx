@@ -14,13 +14,15 @@ interface BlockProps {
   bg?: string; bc?: string;
   /** 这一句单独绑了样式（悬停显示样式名） */
   own?: string;
+  /** 注释行：不画在画面上 */
+  note?: boolean;
 }
 
 /** 窄于 BLK_DETAIL_W 就不画手柄和文字：看不清，还白白拖慢排版 */
-const Block = memo(function Block({ ti, i, left, width, text, sel, bg, bc, own }: BlockProps) {
+const Block = memo(function Block({ ti, i, left, width, text, sel, bg, bc, own, note }: BlockProps) {
   return (
-    <div className={"blk" + (sel ? " sel" : "") + (own ? " own-style" : "")} data-i={i} data-ti={ti}
-      title={own ? "专属样式：" + own : undefined}
+    <div className={"blk" + (sel ? " sel" : "") + (own ? " own-style" : "") + (note ? " note" : "")} data-i={i} data-ti={ti}
+      title={[note ? "注释：不画在画面上" : "", own ? "专属样式：" + own : ""].filter(Boolean).join("\n") || undefined}
       style={{ left: left + "px", width: width + "px", background: bg, borderColor: bc }}>
       {width >= BLK_DETAIL_W && <>
         <div className="h l" data-h="l" />
@@ -97,6 +99,7 @@ export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
           text={(lang === "ja" ? it.seg.ja : it.seg.zh) || "（空）"}
           sel={selSet.has(it.seg)}
           own={it.seg.style?.[lang]}
+          note={!!it.seg.ass?.[lang]?.comment}
           bg={!rgb ? undefined : neutral ? NEUTRAL_BG : `rgba(${rgb},.16)`}
           bc={!rgb ? undefined : neutral ? NEUTRAL_BC : `rgba(${rgb},.55)`} />
         : <AggBlock key={"a" + it.i0} ti={ti} i0={it.i0} i1={it.i1} left={it.x} width={it.w}

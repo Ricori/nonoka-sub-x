@@ -39,9 +39,9 @@ export interface ImportedAss {
 
 export interface ImportOptions {
   /**
-   * Put plain Comment lines (no template or code Effect) in a track named 注释 whose lanes are
-   * hidden: shown on the timeline, not drawn, written back as Comment. Otherwise they are kept
-   * only in the file.
+   * Put plain Comment lines (no template or code Effect) in a track named 注释, as notes
+   * (LaneAss.comment): shown on the timeline, not drawn, written back as Comment. Otherwise
+   * they are kept only in the file.
    */
   comments?: boolean;
 }
@@ -135,7 +135,8 @@ export const FX_SOURCE = "nnk-fx-src";
 export const FX_OUTPUT = "nnk-fx";
 
 function laneAssOf(lane: Lane): LaneAss {
-  return eventLaneAss(lane.event, lane.text);
+  const out = eventLaneAss(lane.event, lane.text);
+  return lane.comment ? { ...out, comment: true } : out;
 }
 
 /** How a lane bound to `event` must write it: its id, Name, Layer, margins, Effect and tags */
@@ -293,7 +294,7 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
       return seg;
     });
     const meta = (lang: Lang): LaneMeta => ({
-      hidden: b.comment,
+      hidden: false,
       style: laneStyle[lang] ?? (lang === "ja" ? ORIGIN_STYLE : CN_STYLE),
     });
     return { name: b.name, ja: meta("ja"), zh: meta("zh"), segs };

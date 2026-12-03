@@ -125,6 +125,8 @@ export interface LaneAss {
   inline?: import('./ass/eventText.ts').InlineOp[];
   /** Leave this line out of per-glyph effects */
   noFx?: boolean;
+  /** A note (ASS Comment line): on the timeline, not drawn, written as `Comment:` */
+  comment?: boolean;
 }
 
 export type SegmentAss = Partial<Record<Lang, LaneAss>>;

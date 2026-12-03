@@ -34,9 +34,11 @@ test("positions and clips scale by their axis; sizes and borders by the height",
   assert.equal(scaled("\\t(0,500,\\fs30\\bord1\\frz10)", s), "\\t(0,500,\\fs90\\bord3\\frz10)");
 });
 
-test("an aspect change stretches \\fscx; unchanged tokens keep their spelling", () => {
+test("an aspect change keeps glyphs square (libass); unchanged tokens keep their spelling", () => {
   const s = resampleOf({ x: 384, y: 288 }, { x: 1920, y: 1080 });
-  assert.equal(scaled("\\fscx100", s), "\\fscx133.333");
+  assert.equal(scaled("\\fscx100", s), "\\fscx100", "no stretch: libass draws square pixels");
+  assert.equal(scaled("\\fsp1", s), "\\fsp3.75", "spacing is sized like text");
+  assert.equal(scaled("\\xbord2", s), "\\xbord7.5");
   assert.equal(scaled("\\pos(192,144)", s), "\\pos(960,540)");
   const token = one("\\frz  10");
   assert.equal(rescaleToken(token, s), token);
@@ -71,10 +73,10 @@ test("the style sheet is resampled line by line, PlayRes rewritten, built-ins in
   assert.equal(d.fontsize, "75");
   assert.equal(d.outline, "7.5");
   assert.equal(d.shadow, "3.75");
-  assert.equal(d.spacing, "5");
+  assert.equal(d.spacing, "3.75");
   assert.equal(d.marginl, "50");
   assert.equal(d.marginv, "38");
-  assert.equal(d.scalex, "133.333");
+  assert.equal(d.scalex, "100", "ScaleX kept: libass does not stretch glyphs");
   assert.equal(d.fontname, "Arial");
   assert.ok(sheet.fields.cn, "a built-in style in use is written so it scales too");
   assert.equal(sheet.fields.cn.fontsize, "262.5");

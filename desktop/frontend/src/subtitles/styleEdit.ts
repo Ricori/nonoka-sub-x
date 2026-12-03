@@ -296,16 +296,15 @@ const scaled = (value: string | undefined, by: number, whole = false): string | 
 };
 
 /**
- * The sheet resampled from `from` to `to` (Aegisub's stretch): sizes, borders and shadows by
- * the height, spacing and side margins by the width, MarginV and line spacing by the height,
- * ScaleX by the change of aspect. Each style line is patched in place; PlayRes is rewritten.
+ * The sheet resampled from `from` to `to` so it looks the same in libass (see ass/rescale.ts):
+ * sizes, spacing, borders, shadows, MarginV and line spacing by the height, side margins by the
+ * width, ScaleX kept. Each style line is patched in place; PlayRes is rewritten.
  * `builtins`: built-in styles (origin/cn) the document draws with but the sheet lacks; they
  * are written into the sheet, scaled like the rest.
  */
 export function resampleStyleText(sheetText: string, from: { x: number; y: number },
   to: { x: number; y: number }, builtins: readonly string[] = []): { text: string; normalised: boolean } {
   const rx = to.x / from.x, ry = to.y / from.y;
-  const aspect = Math.abs(rx / ry - 1) < 1e-6 ? 1 : rx / ry;
   const sheet = parseSheet(sheetText);
   let text = sheetText;
   let normalisedAny = false;
@@ -318,11 +317,10 @@ export function resampleStyleText(sheetText: string, from: { x: number; y: numbe
     put("fontsize", scaled(fields.fontsize, ry));
     put("outline", scaled(fields.outline, ry));
     put("shadow", scaled(fields.shadow, ry));
-    put("spacing", scaled(fields.spacing, rx));
+    put("spacing", scaled(fields.spacing, ry));
     put("marginl", scaled(fields.marginl, rx, true));
     put("marginr", scaled(fields.marginr, rx, true));
     put("marginv", scaled(fields.marginv, ry, true));
-    if (aspect !== 1) put("scalex", scaled(fields.scalex, aspect));
     const spacing = styleLineSpacingOf(text, name);
     if (spacing > 0) patch.linespacing = Math.round(spacing * ry);
     if (!Object.keys(patch).length) continue;

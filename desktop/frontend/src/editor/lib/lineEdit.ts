@@ -99,6 +99,14 @@ export function setLineTag(seg: Seg, lang: Lang, slot: LineSlot, token: KnownTag
   refreshLines();
 }
 
+/** Lines made notes (ASS Comment: not drawn) or back into dialogue; one undo step */
+export function setComment(segs: readonly Seg[], lang: Lang, on: boolean) {
+  if (!segs.length) return;
+  pushHistory();
+  for (const seg of segs) writeLaneAss(seg, lang, { ...laneAssOf(seg, lang), comment: on });
+  refreshLines();
+}
+
 /** Event fields of one line (Layer, margins, Effect, Name, no per-glyph effects) */
 export function setLaneFields(seg: Seg, lang: Lang,
   patch: Partial<Pick<LaneAss, "layer" | "margin" | "effect" | "actor" | "noFx">>) {

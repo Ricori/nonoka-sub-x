@@ -374,7 +374,8 @@ export interface BuiltCue {
  */
 export function cuesOf(line: OutputLine, sheet: StyleSheet): BuiltCue[] {
   // 组内按时间排：全片一起排会让晚开口的高优先级线被挤走
-  const cues = line.arr.filter(s => (s[line.lang] || "").trim())
+  // Notes (Comment lines) are not drawn
+  const cues = line.arr.filter(s => (s[line.lang] || "").trim() && !s.ass?.[line.lang]?.comment)
     .map(s => ({
       segment: s, t0: s.t0, t1: s.t1, text: transformTag(line) + assTx(s[line.lang]),
       style: cueStyleIn(sheet, s, line),
@@ -794,8 +795,8 @@ export function buildSrtFrom(
       if (pieces && t1 - t0 < 0.001) continue;
       const lines: string[] = [];
       // Bold, italic and underline written on the line come out as <b>, <i>, <u>
-      if (lang !== "ja" && !zh.hidden && (s.zh || "").trim()) lines.push(srtText(s.zh, s.ass?.zh?.inline));
-      if (lang !== "zh" && !ja.hidden && (s.ja || "").trim()) lines.push(srtText(s.ja, s.ass?.ja?.inline));
+      if (lang !== "ja" && !zh.hidden && (s.zh || "").trim() && !s.ass?.zh?.comment) lines.push(srtText(s.zh, s.ass?.zh?.inline));
+      if (lang !== "zh" && !ja.hidden && (s.ja || "").trim() && !s.ass?.ja?.comment) lines.push(srtText(s.ja, s.ass?.ja?.inline));
       if (!lines.length) continue;
       cues.push({ t0, t1, text: lines.join("\n") });
     }
