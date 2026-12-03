@@ -2924,6 +2924,175 @@ body.ctx-open .professional-editor .topbar {
   flex: 1 1 0;
 }
 
+/* 富文本框：textarea 上叠一层同字体同折行的镜像，只画标签块的竖线 */
+.professional-editor .rt-box {
+  position: relative;
+}
+
+.professional-editor .rt-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  scrollbar-gutter: stable;
+}
+
+.professional-editor .rt-mirror {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  border: 1px solid transparent;
+  color: transparent;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.professional-editor .textfield.lang-ja .rt-mirror {
+  font-family: var(--font-ja);
+}
+
+.professional-editor .rt-mark {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  vertical-align: -0.2em;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* 竖线本身 2px，点击范围放宽到 8px */
+.professional-editor .rt-mark::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: .7;
+}
+
+.professional-editor .rt-mark::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+}
+
+.professional-editor .rt-mark:hover::before,
+.professional-editor .rt-mark.on::before {
+  opacity: 1;
+  width: 3px;
+}
+
+.professional-editor .rt-block {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.professional-editor .rt-block .sd-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.professional-editor .rt-field.source textarea {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+/* 富文本工具栏 */
+.professional-editor .rt-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.professional-editor .rt-tools .sp-chip {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--sd-field);
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.professional-editor .rt-tools .sp-chip:nth-child(1) { font-weight: 700; }
+.professional-editor .rt-tools .sp-chip:nth-child(2) { font-style: italic; }
+.professional-editor .rt-tools .sp-chip:nth-child(3) { text-decoration: underline; }
+.professional-editor .rt-tools .sp-chip:nth-child(4) { text-decoration: line-through; }
+
+.professional-editor .rt-tools .sp-chip.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.professional-editor .rt-tools .sp-chip:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.professional-editor .rt-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 11.5px;
+}
+
+.professional-editor .rt-num input {
+  box-sizing: border-box;
+  width: 48px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  outline: none;
+  background: var(--sd-field);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.professional-editor .rt-num input:focus {
+  border-color: var(--accent);
+}
+
+.professional-editor .rt-font input {
+  width: 140px;
+}
+
+.professional-editor .rt-tools.off .rt-num {
+  opacity: .45;
+  pointer-events: none;
+}
+
+.professional-editor .rt-inserts {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.professional-editor .rt-more {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
 /* 字幕列表：CapCut 那种扁平行，序号 + 文本，时间码靠右 */
 .professional-editor .seg-list {
   padding: 6px 0;

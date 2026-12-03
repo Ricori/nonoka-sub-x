@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
 // 出入点微调暂时下线，时间轴上拖边缘更顺手；要恢复时把 nudge / fmtView 连同下面的 tc-row 一起放回来
 import { deleteSegment, mergeNext, /* nudge, */ setSegText } from '../lib/edits';
 import { armPending, commitPending, disarmPending } from '../lib/history';
+import { baseFieldsOf, outputLineOf, trackIdOf } from '../lib/lineEdit';
 import { laneLangsOf } from '../lib/screenTextDoc';
 import { seek } from '../lib/playback';
 import { docStore, laneNames } from '../store/docStore';
@@ -10,6 +11,8 @@ import { curSegs, select, selStore } from '../store/selectionStore';
 import { toast } from '../store/uiStore';
 import { /* fmtView, */ viewStore } from '../store/viewStore';
 import type { Lang } from '../types';
+import { RichTextField } from './RichTextField';
+import { RichToolbar } from './RichToolbar';
 
 export function Inspector() {
   docStore.use(s => s.version);
@@ -18,6 +21,9 @@ export function Inspector() {
     s => ({ sel: s.sel, curTrack: s.curTrack, selSize: s.selSet.size }), shallowEqual);
   const jaRef = useRef<HTMLTextAreaElement>(null);
   const zhRef = useRef<HTMLTextAreaElement>(null);
+  // The toolbar works on the box that last had focus
+  const [active, setActive] = useState<Lang>("zh");
+  const [source, setSource] = useState(false);
 
   const arr = curSegs();
   const s = arr[sel];
@@ -58,6 +64,21 @@ export function Inspector() {
 
   const onInput = (lang: Lang, v: string) => { commitPending(); setSegText(lang, v); };
 
+  const langs = laneLangsOf(curTrack < 0 ? null : docStore.get().tracks[curTrack]);
+  const lang: Lang = langs.includes(active) ? active : "zh";
+  const outLine = outputLineOf(trackIdOf(curTrack), lang);
+  const base = s && outLine ? baseFieldsOf(s, outLine) : {};
+  const field = (l: Lang) => (
+    <div className={"textfield lang-" + l}>
+      <label><i></i>{laneNames()[l]}</label>
+      <RichTextField id={"insp-" + l} seg={s} lang={l} value={s ? s[l] : ""} source={source}
+        textareaRef={l === "ja" ? jaRef : zhRef}
+        onFocus={() => { setActive(l); armPending(); }} onBlur={disarmPending}
+        onKeyDown={e => onKeyDown(e, l)}
+        onInput={v => onInput(l, v)} />
+    </div>
+  );
+
   return (
     <div className="inspector">
       {/*
@@ -80,23 +101,11 @@ export function Inspector() {
         </div>
       </div>
       */}
+      <RichToolbar seg={s} lang={lang} textareaRef={lang === "ja" ? jaRef : zhRef}
+        base={base} source={source} onSource={setSource} />
       {/* 文字识别轨只有译文这一行：识别出的原文留在数据里，不再给编辑框 */}
-      {laneLangsOf(curTrack < 0 ? null : docStore.get().tracks[curTrack]).includes("ja") && (
-        <div className="textfield lang-ja">
-          <label><i></i>{laneNames().ja}</label>
-          <textarea id="insp-ja" ref={jaRef} spellCheck={false} value={s ? s.ja : ""}
-            onFocus={armPending} onBlur={disarmPending}
-            onKeyDown={e => onKeyDown(e, "ja")}
-            onChange={e => onInput("ja", e.target.value)} />
-        </div>
-      )}
-      <div className="textfield lang-zh">
-        <label><i></i>{laneNames().zh}</label>
-        <textarea id="insp-zh" ref={zhRef} spellCheck={false} value={s ? s.zh : ""}
-          onFocus={armPending} onBlur={disarmPending}
-          onKeyDown={e => onKeyDown(e, "zh")}
-          onChange={e => onInput("zh", e.target.value)} />
-      </div>
+      {langs.includes("ja") && field("ja")}
+      {field("zh")}
       <div className="insp-actions">
         <button type="button" className="side-text-btn" id="btn-merge" disabled={!s} onClick={mergeNext}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4a2 2 0 0 0 2 2h8M10 6l3 3-3 3" /></svg>与下句合并

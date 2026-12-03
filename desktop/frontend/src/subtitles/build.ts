@@ -4,6 +4,7 @@ import { assColorFromHex, assNm, assSec, assTs, assTx, srtTs } from './format.ts
 import { srcToOut } from './pieces.ts';
 import { retimeEventText } from './ass/retime.ts';
 import { layoutRich, richAssText } from './ass/layoutRich.ts';
+import { srtText } from './ass/srt.ts';
 import { tag } from './ass/tags.ts';
 import type { Piece } from './pieces.ts';
 import { karaokeTimeline } from './karaoke.ts';
@@ -804,8 +805,9 @@ export function buildSrtFrom(
       const t1 = pieces ? srcToOut(pieces, s.t1) : s.t1;
       if (pieces && t1 - t0 < 0.001) continue;
       const lines: string[] = [];
-      if (lang !== "ja" && !zh.hidden && (s.zh || "").trim()) lines.push(s.zh);
-      if (lang !== "zh" && !ja.hidden && (s.ja || "").trim()) lines.push(s.ja);
+      // Bold, italic and underline written on the line come out as <b>, <i>, <u>
+      if (lang !== "ja" && !zh.hidden && (s.zh || "").trim()) lines.push(srtText(s.zh, s.ass?.zh?.inline));
+      if (lang !== "zh" && !ja.hidden && (s.ja || "").trim()) lines.push(srtText(s.ja, s.ass?.ja?.inline));
       if (!lines.length) continue;
       cues.push({ t0, t1, text: lines.join("\n") });
     }

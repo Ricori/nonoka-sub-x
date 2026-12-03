@@ -54,7 +54,7 @@ export function refreshLines() {
   markDirty();
 }
 
-const trackIdOf = (ti: number) => {
+export const trackIdOf = (ti: number) => {
   if (ti < 0) return "default";
   const track = docStore.get().tracks[ti];
   return track?.id || `track-${ti + 1}`;
