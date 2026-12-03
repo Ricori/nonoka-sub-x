@@ -5008,6 +5008,222 @@ html.wails-fullscreen .professional-editor .topbar {
   cursor: ns-resize;
 }
 
+/* 路径编辑：矢量遮罩和绘图的点、贝塞尔控制柄 */
+.professional-editor .path-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.professional-editor .path-shape {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.professional-editor .path-lines .clip .path-shape {
+  fill: none;
+  stroke: var(--warn);
+  stroke-dasharray: 5 3;
+}
+
+.professional-editor .path-lines .ro .path-shape {
+  stroke-dasharray: 2 3;
+  opacity: .6;
+}
+
+.professional-editor .path-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: copy;
+}
+
+.professional-editor .path-arm {
+  stroke: var(--mut);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.professional-editor .path-pt {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--accent);
+  background: var(--raised);
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.professional-editor .path-pt.clip {
+  border-color: var(--warn);
+}
+
+.professional-editor .path-pt.handle {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border-width: 1px;
+  background: var(--accent);
+}
+
+.professional-editor .path-pt.clip.handle {
+  background: var(--warn);
+}
+
+.professional-editor .path-note {
+  top: 4px;
+}
+
+/* 动画（\t）：每项一行，下面一根可拖两端的时间条 */
+.professional-editor .tf-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.professional-editor .tf-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.professional-editor .tf-head b {
+  font-weight: 500;
+}
+
+.professional-editor .tf-to,
+.professional-editor .tf-hint {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.professional-editor .tf-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--mut);
+  font-size: 11px;
+}
+
+.professional-editor .tf-num input {
+  box-sizing: border-box;
+  width: 58px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  outline: none;
+  background: var(--sd-field);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.professional-editor .tf-num input:focus {
+  border-color: var(--accent);
+}
+
+.professional-editor .tf-num i {
+  font-style: normal;
+}
+
+.professional-editor .tf-accel {
+  margin-left: auto;
+}
+
+.professional-editor .tf-accel input {
+  width: 46px;
+}
+
+.professional-editor .tf-del {
+  width: 22px;
+  height: 22px;
+}
+
+.professional-editor .tf-raw {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.professional-editor .tf-track {
+  position: relative;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--sd-field);
+}
+
+.professional-editor .tf-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  cursor: grab;
+}
+
+.professional-editor .tf-end {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  cursor: ew-resize;
+}
+
+.professional-editor .tf-end.a { left: -3px; }
+.professional-editor .tf-end.b { right: -3px; }
+
+.professional-editor .tf-times {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.professional-editor .tf-times em {
+  font-style: normal;
+}
+
+.professional-editor .tf-add {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.professional-editor .tf-add select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--sd-field);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.professional-editor .tf-empty {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
 .professional-editor .sel-handle.h-se {
   left: 100%;
   top: 100%;

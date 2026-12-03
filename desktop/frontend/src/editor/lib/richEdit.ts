@@ -26,6 +26,15 @@ function writeOps(seg: Seg, lang: Lang, inline: InlineOp[]) {
   refreshLines();
 }
 
+/**
+ * The line's inline ops replaced. `key` groups a burst into one undo step; `history: false`
+ * writes without one (the middle of a drag whose first move pushed it).
+ */
+export function setInline(seg: Seg, lang: Lang, inline: InlineOp[], key?: string, history = true) {
+  if (history) step(key);
+  writeOps(seg, lang, inline);
+}
+
 export function formatRange(seg: Seg, lang: Lang, start: number, end: number, tokens: KnownTag[], key?: string) {
   if (!seg[lang]) return;
   step(key);

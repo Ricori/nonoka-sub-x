@@ -26,8 +26,10 @@ import {
   laneAssOf, lineFieldsOf, outputLineOf, patchLines, selectedOnTrack, setLaneFields, setLineTag,
 } from '../../lib/lineEdit';
 import { anchorOf } from '../../lib/stageDrag';
+import { TransformPanel } from './TransformPanel';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
-import { tag } from '../../../subtitles/ass/tags';
+import { tag, type Clip } from '../../../subtitles/ass/tags';
+import { drawScale, formatDrawing, parseDrawing, rectPath } from '../../../subtitles/ass/drawing';
 import type { SubtitleBox } from '../../lib/stageHit';
 import type { Seg } from '../../types';
 import { selStore } from '../../store/selectionStore';
@@ -377,6 +379,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </SideSection>}
 
       {lineOk && box.seg && <LineSection box={box} seg={box.seg} />}
+      {lineOk && box.seg && <TransformPanel box={box} seg={box.seg} />}
 
       <div className="sd-foot">
         <span className="sb-meta">
@@ -466,6 +469,10 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
           }) : null, "clip:" + lang)} />
         {clip && <ToggleChip label="反向" title="只显示框外" on={clip.n === "iclip"}
           onToggle={on => setLineTag(seg, lang, "clip", tag(on ? "iclip" : "clip", clip.v), "clip:" + lang)} />}
+        {clip && <ToggleChip label="路径" title="开：遮罩是任意形状，在画面里拖点、双击边加点；关：回到矩形"
+          on={!("rect" in (clip.v as Clip))}
+          onToggle={on => setLineTag(seg, lang, "clip", tag(clip.n, on ? clipAsPath(clip.v as Clip) : clipAsRect(clip.v as Clip)),
+            "clip:" + lang)} />}
       </PropRow>
       <SliderField label="图层" value={lane?.layer ?? 0} min={0} max={99} rangeMax={10}
         title="Layer：数大的画在上面，同层的字幕才会互相避让"
@@ -483,6 +490,23 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
       </PropRow>
     </SideSection>
   );
+}
+
+/** A rectangular clip as a path of four corners (a path clip is returned as it is) */
+function clipAsPath(clip: Clip): Clip {
+  if (!("rect" in clip)) return clip;
+  const [l, t, r, b] = clip.rect;
+  return { path: formatDrawing(rectPath(l, t, r, b)) };
+}
+
+/** A path clip as the rectangle around it */
+function clipAsRect(clip: Clip): Clip {
+  if ("rect" in clip) return clip;
+  const k = drawScale(clip.scale);
+  const pts = (parseDrawing(clip.path) ?? []).flatMap(c => [c.start, ...c.segs.map(s => s.to)]);
+  if (!pts.length) return { rect: [0, 0, 0, 0] };
+  const xs = pts.map(p => p.x / k), ys = pts.map(p => p.y / k);
+  return { rect: [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys)), Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...ys))] };
 }
 
 /** A text field that writes as you type (one undo step per burst, see lineEdit) */

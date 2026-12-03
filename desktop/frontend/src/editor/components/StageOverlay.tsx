@@ -7,6 +7,7 @@ import {
 import { baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss } from '../lib/lineEdit';
 import { lineOverrides, setLineFields } from '../../subtitles/ass/lineEdit';
 import { TagHandles } from './stage/TagHandles';
+import { PathEditor } from './stage/PathEditor';
 import { boxForLane } from '../lib/stageHit';
 import type { SubtitleBox } from '../lib/stageHit';
 import { setSegText } from '../lib/edits';
@@ -225,6 +226,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
         <MiddleHint box={box} align={style!.align} playResY={Y} />
       )}
       <TagHandles box={box} stage={stageRef.current} X={X} Y={Y} />
+      <PathEditor box={box} stage={stageRef.current} X={X} Y={Y} />
       {!!box.shifted && !dragging && (
         <div className="stage-note" style={{ top: pct(box.block.top, Y) }}>
           这条被同一侧的别的字幕挤开了，所以没停在边距说的位置

@@ -8,8 +8,9 @@ import { playStore } from "../src/editor/store/playStore.ts";
 import { selectLane } from "../src/editor/store/stageStore.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import {
-  blocksOf, clearFormat, formatRange, insertText, setBlockSource, setSource, sourceOf,
+  blocksOf, clearFormat, formatRange, insertText, setBlockSource, setInline, setSource, sourceOf,
 } from "../src/editor/lib/richEdit.ts";
+import { addRow, headTransforms, setRowTiming } from "../src/subtitles/ass/transform.ts";
 import { parseEventText } from "../src/subtitles/ass/eventText.ts";
 import { tag } from "../src/subtitles/ass/tags.ts";
 import { srtText } from "../src/subtitles/ass/srt.ts";
@@ -140,4 +141,17 @@ test("the translation lane's K axis is written as \\k tags", () => {
   load();
   resetKaraokeOf(seg0(), "zh");
   assert.equal(sourceOf(seg0(), "zh"), "{\\k50}你{\\k50}好{\\k50}世{\\k50}界");
+});
+
+test("an animation added and dragged is one undo step each", () => {
+  load();
+  setInline(seg0(), "zh", addRow(seg0().ass?.zh?.inline, "frz", 30, 2000));
+  assert.equal(sourceOf(seg0(), "zh"), "{\\t(0,2000,\\frz30)}你好世界");
+  const ops0 = seg0().ass.zh.inline;
+  const [row] = headTransforms(ops0, 2000).rows;
+  setInline(seg0(), "zh", setRowTiming(ops0, row, 100, 1000, 1));
+  setInline(seg0(), "zh", setRowTiming(ops0, row, 300, 1500, 1), undefined, false);
+  assert.equal(sourceOf(seg0(), "zh"), "{\\t(300,1500,\\frz30)}你好世界");
+  undo();
+  assert.equal(sourceOf(seg0(), "zh"), "{\\t(0,2000,\\frz30)}你好世界");
 });
