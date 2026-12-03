@@ -122,7 +122,7 @@ export function EffectsModal() {
   // 只框住译文的范围拿不到 K 轴，别在这里摆一份关于原文的统计和入口
   const translationOnly = activeTarget.target.scope === "lane" && activeTarget.target.lang === "zh";
   // 覆盖率按所有轨合计：绑定范围可以是「全部字幕轴」，只报一条轨会误导
-  const coverage = karaokeTracks().map(karaokeSummary)
+  const coverage = karaokeTracks().map(ti => karaokeSummary(ti))
     .reduce((sum, item) => ({
       total: sum.total + item.total, ok: sum.ok + item.ok, readable: sum.readable + item.readable,
     }), { total: 0, ok: 0, readable: 0 });

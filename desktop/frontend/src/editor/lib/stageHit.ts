@@ -1,4 +1,4 @@
-import { cuesOf, generatorOf, positionedCueOf, richLaneOf } from '../../subtitles/build';
+import { cuesOf, generatorOf, positionedCueOf, richLaneOf, takesFx } from '../../subtitles/build';
 import { bandBlock, layoutBlock, vGroupOf } from '../../subtitles/layout';
 import type { BlockRect } from '../../subtitles/layout';
 import { layoutRich, type RichLayout } from '../../subtitles/ass/layoutRich';
@@ -157,7 +157,8 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
         text,
         block: placed ? placed.block : rich ? rich.block : layoutBlock(text, style, sheet),
         shifted: 0,
-        approximate: rich ? rich.approximate : !placed && !!generatorOf(line),
+        // Under a per-glyph effect the glyphs come and go and pop: the box is where they rest
+        approximate: (rich?.approximate ?? false) || (!!generatorOf(line) && takesFx(cue.segment.ass?.[line.lang])),
         positioned: !!placed || !!rich?.positioned,
         align: placed ? placed.an : rich ? rich.align : style.align,
         tagPlaced: placedByTags(lane),

@@ -123,10 +123,6 @@ export interface LaneAss {
   actor?: string;
   line?: import('./ass/eventText.ts').LineTags;
   inline?: import('./ass/eventText.ts').InlineOp[];
-  /** Write the K axis back as this kind of `\k` tag */
-  kTag?: "k" | "K" | "kf" | "ko";
-  /** K axis of the translation lane (the source lane keeps using SubtitleSegment.k) */
-  k?: KaraokeUnit[];
   /** Leave this line out of per-glyph effects */
   noFx?: boolean;
 }

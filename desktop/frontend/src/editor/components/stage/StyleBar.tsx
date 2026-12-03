@@ -27,7 +27,6 @@ import {
 } from '../../lib/lineEdit';
 import { anchorOf } from '../../lib/stageDrag';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
-import { generatorOf } from '../../../subtitles/build';
 import { tag } from '../../../subtitles/ass/tags';
 import type { SubtitleBox } from '../../lib/stageHit';
 import type { Seg } from '../../types';
@@ -205,8 +204,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
             onPick={setScope} />
         </PropRow>}
         {lineMode && <div className="sd-shared">
-          <span>{mode === "sel" ? `只改选中的 ${targets.length} 句` : "只改这一句"}，写成 ASS 标签；带圆点的是这句自己设的值
-            {outLine && generatorOf(outLine) ? "。带标签的句子暂时不套这条轨的逐字特效" : ""}</span>
+          <span>{mode === "sel" ? `只改选中的 ${targets.length} 句` : "只改这一句"}，写成 ASS 标签；带圆点的是这句自己设的值</span>
         </div>}
         {!lineMode && <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；「跟随轨道样式」开着时，下面的改动改的就是它">
           <StyleSelect lang={box.lang} value={box.boundStyle}

@@ -7,7 +7,7 @@ import { layoutRich, richAssText } from './ass/layoutRich.ts';
 import { srtText } from './ass/srt.ts';
 import { tag } from './ass/tags.ts';
 import type { Piece } from './pieces.ts';
-import { karaokeTimeline } from './karaoke.ts';
+import { fxLineOf, type FxLine } from './fxLine.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
 import { inkMetricsOf } from './metrics.ts';
 import { anchorOnBox } from './position.ts';
@@ -93,7 +93,7 @@ function transformTag(line: OutputLine): string {
   return fade ? `{\\fad(${fade[0]},${fade[1]})}` : "";
 }
 
-interface BuiltEvent {
+export interface BuiltEvent {
   layer: number; t0: number; t1: number; text: string;
   /** MarginL, MarginR, MarginV of the event (0 = the style's) */
   margin?: [number, number, number];
@@ -143,50 +143,6 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-interface PositionedGlyph { glyph: string; x: number; y: number; order: number; total: number }
-
-/**
- * libass 不暴露排版坐标，逐字特效只能自己复算一遍。整块的定位数学在
- * src/subtitles/layout.ts —— 预览里的直接操控要用同一份，两边不能各算各的。
- *
- * 返回顺序与 karaokeGlyphs 完全一致（都只数可见字形），于是 order 可以直接索引 K 轴。
- */
-function positionedGlyphs(text: string, style: AssStyle, sheet: StyleSheet): PositionedGlyph[] {
-  const block = layoutBlock(text, style, sheet);
-  const visible = (glyph: string) => !/^\s$/u.test(glyph);
-  const visibleTotal = block.lines.reduce((count, line) =>
-    count + line.glyphs.filter(visible).length, 0);
-  const result: PositionedGlyph[] = [];
-  let order = 0;
-  for (const line of block.lines) {
-    let cursor = line.left;
-    line.glyphs.forEach((glyph, index) => {
-      const width = line.advances[index];
-      if (visible(glyph)) {
-        result.push({
-          glyph,
-          x: cursor + width / 2,
-          y: line.top + block.lineHeight / 2,
-          order: order++,
-          total: visibleTotal,
-        });
-      }
-      cursor += width;
-    });
-  }
-  return result;
-}
-
-/** 逐字特效共用的准备：字形坐标 + 每个字自己的起止时间 */
-function glyphTimeline(line: OutputLine, segment: SubtitleSegment, style: AssStyle, sheet: StyleSheet) {
-  const sourceText = (segment[line.lang] || "").trim();
-  const glyphs = positionedGlyphs(sourceText, style, sheet);
-  if (!glyphs.length) return null;
-  // K 轴只描述原文：译文轴（以及原文改过、K 轴对不上了）一律退回按字数均分
-  const stored = line.lang === "ja" ? segment.k : undefined;
-  return { sourceText, glyphs, timeline: karaokeTimeline(sourceText, segment.t0, segment.t1, stored) };
-}
-
 const PARTICLE_SHAPE = "m 0 0 l 7 8 l 0 16 l 8 9 l 16 16 l 9 8 l 16 0 l 8 7";
 
 /** 每字每粒子一条稳定随机序列：同一份文档反复导出得到同一份画面 */
@@ -194,11 +150,9 @@ const particleRandom = (line: OutputLine, segment: SubtitleSegment, text: string
   order: number, index: number) =>
   seededRandom(hashSeed(`${line.trackId}|${line.lang}|${segment.t0}|${text}|${order}|${index}`));
 
-function particleEvents(line: OutputLine, segment: SubtitleSegment, style: AssStyle,
-  sheet: StyleSheet, binding: SubtitleEffectBinding): BuiltEvent[] {
-  const prepared = glyphTimeline(line, segment, style, sheet);
-  if (!prepared) return [];
-  const { sourceText, glyphs } = prepared;
+function particleEvents(line: OutputLine, segment: SubtitleSegment, fx: FxLine,
+  binding: SubtitleEffectBinding): BuiltEvent[] {
+  const { glyphs, text: sourceText } = fx;
   const cueDuration = Math.max(.01, segment.t1 - segment.t0);
   const staggerMs = Math.max(0, param(binding, "staggerMs", 80));
   const enterMs = Math.max(50, param(binding, "enterMs", 300));
@@ -214,15 +168,19 @@ function particleEvents(line: OutputLine, segment: SubtitleSegment, style: AssSt
     const start = segment.t0 + Math.min(requestedOffset, distributedOffset);
     const remainingMs = Math.max(10, (segment.t1 - start) * 1000);
     const actualEnter = Math.min(enterMs, remainingMs);
-    const startScx = rint(style.scx * scaleFrom / 100);
-    const startScy = rint(style.scy * scaleFrom / 100);
-    const mainTag = `{\\an5\\pos(${rint(glyph.x)},${rint(glyph.y)})`
+    const startScx = rint(glyph.scx * scaleFrom / 100);
+    const startScy = rint(glyph.scy * scaleFrom / 100);
+    const mainTag = `{${glyph.look}\\an5${fx.place(glyph, start)}`
       + `\\fscx${startScx}\\fscy${startScy}\\blur4\\alpha&H80&`
-      + `\\t(0,${rint(actualEnter)},\\fscx${rint(style.scx)}\\fscy${rint(style.scy)}\\blur0\\alpha&H00&)}`;
-    events.push({ layer: 2, t0: start, t1: segment.t1, text: transformTag(line) + mainTag + assTx(glyph.glyph) });
+      + `\\t(0,${rint(actualEnter)},\\fscx${rint(glyph.scx)}\\fscy${rint(glyph.scy)}\\blur${glyph.blur}${glyph.alpha})`
+      + `${fx.transforms(glyph, start)}}`;
+    events.push({ layer: fx.layer + 2, t0: start, t1: segment.t1, text: fx.head(start) + mainTag + assTx(glyph.glyph),
+      name: fx.name });
 
     const particleEnd = Math.min(segment.t1, start + particleDurationMs / 1000);
     const actualParticleMs = Math.max(10, (particleEnd - start) * 1000);
+    const from = fx.drift(start);
+    const gx = glyph.x + from.dx, gy = glyph.y + from.dy;
     for (let index = 0; index < count; index++) {
       const random = particleRandom(line, segment, sourceText, glyph.order, index);
       const angle = random() * Math.PI * 2;
@@ -232,11 +190,11 @@ function particleEvents(line: OutputLine, segment: SubtitleSegment, style: AssSt
       const rotation = rint(random() * 720 - 360);
       const targetRotation = rotation + rint(random() * 1440 - 720);
       const particleScale = rint(35 + random() * 45);
-      const particleTag = `{\\an5\\move(${rint(glyph.x)},${rint(glyph.y)},${rint(glyph.x + dx)},${rint(glyph.y + dy)},0,${rint(actualParticleMs)})`
+      const particleTag = `{\\an5\\move(${rint(gx)},${rint(gy)},${rint(gx + dx)},${rint(gy + dy)},0,${rint(actualParticleMs)})`
         + `\\bord1\\shad0\\blur2\\fscx${particleScale}\\fscy${particleScale}\\frz${rotation}`
         + `\\t(0,${rint(actualParticleMs)},\\fscx10\\fscy10\\frz${targetRotation})`
         + `\\fad(0,${rint(Math.min(250, actualParticleMs))})\\p1}m 0 0 l 4 5 l 0 10 l 5 5 l 10 10 l 6 5 l 10 0 l 5 4`;
-      events.push({ layer: 1, t0: start, t1: particleEnd, text: particleTag });
+      events.push({ layer: fx.layer + 1, t0: start, t1: particleEnd, text: particleTag, name: fx.name });
     }
   }
   return events;
@@ -253,11 +211,9 @@ function particleEvents(line: OutputLine, segment: SubtitleSegment, style: AssSt
  * - 同一个字的碎片错峰生成、但**一起**在「音节结束 + 粒子余生」处散尽，
  *   于是长音节的碎片自然飘得更久。
  */
-function karaokeParticleEvents(line: OutputLine, segment: SubtitleSegment, style: AssStyle,
-  sheet: StyleSheet, binding: SubtitleEffectBinding): BuiltEvent[] {
-  const prepared = glyphTimeline(line, segment, style, sheet);
-  if (!prepared) return [];
-  const { sourceText, glyphs, timeline } = prepared;
+function karaokeParticleEvents(line: OutputLine, segment: SubtitleSegment, fx: FxLine,
+  binding: SubtitleEffectBinding): BuiltEvent[] {
+  const { glyphs, timeline, text: sourceText } = fx;
   const entryStagger = Math.max(0, param(binding, "entryStaggerMs", 50)) / 1000;
   const fadeInMs = Math.max(0, param(binding, "fadeInMs", 300));
   const popScale = Math.max(100, param(binding, "popScale", 120));
@@ -288,14 +244,18 @@ function karaokeParticleEvents(line: OutputLine, segment: SubtitleSegment, style
     const popHalf = popCap ? Math.min(rint(popCap), rint(popFull / 2)) : rint(popFull / 2);
     const enter = Math.min(rint(fadeInMs), Math.max(0, popAt));
     // 入场/退场用 \alpha 而不是 \fad：\fad 会盖掉「渐入渐出」绑定加在整行上的那个
-    const mainTag = `{\\an5\\pos(${rint(glyph.x)},${rint(glyph.y)})\\shad0\\blur4`
-      + (enter > 0 ? `\\alpha&HFF&\\t(0,${enter},\\alpha&H00&)` : "")
-      + `\\t(${popAt},${popAt + popHalf},\\fscx${rint(style.scx * popScale / 100)}`
-      + `\\fscy${rint(style.scy * popScale / 100)}\\blur6)`
-      + `\\t(${popAt + popHalf},${popAt + popHalf * 2},\\fscx${rint(style.scx)}\\fscy${rint(style.scy)}\\blur4${swap})}`;
-    events.push({ layer: 2, t0: appear, t1: end, text: transformTag(line) + mainTag + assTx(glyph.glyph) });
+    const mainTag = `{${glyph.look}\\an5${fx.place(glyph, appear)}\\shad0\\blur4`
+      + (enter > 0 ? `\\alpha&HFF&\\t(0,${enter},${glyph.alpha})` : "")
+      + `\\t(${popAt},${popAt + popHalf},\\fscx${rint(glyph.scx * popScale / 100)}`
+      + `\\fscy${rint(glyph.scy * popScale / 100)}\\blur6)`
+      + `\\t(${popAt + popHalf},${popAt + popHalf * 2},\\fscx${rint(glyph.scx)}\\fscy${rint(glyph.scy)}\\blur4${swap})`
+      + `${fx.transforms(glyph, appear)}}`;
+    events.push({ layer: fx.layer + 2, t0: appear, t1: end, text: fx.head(appear) + mainTag + assTx(glyph.glyph),
+      name: fx.name });
 
     const burnOut = unit.t1 + lifeMs / 1000;
+    const from = fx.drift(unit.t0);
+    const gx = glyph.x + from.dx, gy = glyph.y + from.dy;
     for (let index = 0; index < count; index++) {
       const random = particleRandom(line, segment, sourceText, glyph.order, index);
       const spawn = unit.t0 + spawnMs * index / Math.max(1, count - 1) / 1000;
@@ -308,20 +268,20 @@ function karaokeParticleEvents(line: OutputLine, segment: SubtitleSegment, style
       const spin = () => rint(random() * 360);
       const particleTag = `{\\an5\\bord1\\shad0\\blur4${particleColor}\\3a&HAA&`
         + `\\frz${spin()}\\frx${spin()}\\fry${spin()}`
-        + `\\move(${rint(glyph.x)},${rint(glyph.y + 5)},${rint(glyph.x + dx)},${rint(glyph.y + dy)},0,${rint(life)})`
+        + `\\move(${rint(gx)},${rint(gy + 5)},${rint(gx + dx)},${rint(gy + dy)},0,${rint(life)})`
         + `\\fscx${from}\\fscy${from}`
         + `\\t(0,${rint(life)},0.2,\\fscx${to}\\fscy${to}`
         + `\\frx${rint(random() * 9000 - 4500)}\\fry${rint(random() * 12000 - 6000)}\\frz${rint(random() * 9000 - 4500)})`
         + `\\fad(0,200)\\p1}${PARTICLE_SHAPE}`;
-      events.push({ layer: 1, t0: spawn, t1: burnOut, text: particleTag });
+      events.push({ layer: fx.layer + 1, t0: spawn, t1: burnOut, text: particleTag, name: fx.name });
     }
   }
   return events;
 }
 
 /** 生成型模板 → 事件展开器 */
-const GENERATORS: Record<string, (line: OutputLine, segment: SubtitleSegment, style: AssStyle,
-  sheet: StyleSheet, binding: SubtitleEffectBinding) => BuiltEvent[]> = {
+const GENERATORS: Record<string, (line: OutputLine, segment: SubtitleSegment, fx: FxLine,
+  binding: SubtitleEffectBinding) => BuiltEvent[]> = {
   "character-particle": particleEvents,
   "karaoke-particle": karaokeParticleEvents,
 };
@@ -331,14 +291,34 @@ export const generatorOf = (line: OutputLine): SubtitleEffectBinding | undefined
   line.effects.find(effect => GENERATORS[effect.templateId]);
 
 /**
- * The ASS binding a cue is laid out with (layoutRich, one event with its own fields), or null
- * for the plain path. A lane with tags always is: per-glyph generators do not read tags yet.
+ * Whether a line takes its track's per-glyph effect: not when it says so (noFx), not a
+ * drawing (it is not words), and not a line with an Effect of its own (Banner, Scroll ...).
+ */
+export const takesFx = (lane: LaneAss | undefined): boolean =>
+  !lane || (!lane.noFx && !lane.effect && !lane.inline?.some(op => op.draw !== undefined));
+
+/**
+ * The ASS binding a cue is laid out with (layoutRich), or null for the plain path. A lane
+ * with tags always is, also under a per-glyph effect (its glyphs are placed the same way).
  */
 export function richLaneOf(segment: SubtitleSegment, line: OutputLine): LaneAss | null {
   if (segment.pos) return null;
   const lane = segment.ass?.[line.lang];
   if (!lane) return null;
-  return hasTags(lane) || lane.noFx || !generatorOf(line) ? lane : null;
+  return hasTags(lane) || !generatorOf(line) || !takesFx(lane) ? lane : null;
+}
+
+/**
+ * A cue's events under its line's per-glyph effect (one event per glyph, plus particles), or
+ * null when no effect applies. `placed` is the layout of a cue placed on screen (SegmentPos).
+ * The segment's times are the cue's (cuesOf may have trimmed them).
+ */
+export function fxEventsOf(line: OutputLine, segment: SubtitleSegment, style: AssStyle, sheet: StyleSheet,
+  placed: PositionedCue | null): BuiltEvent[] | null {
+  const generator = generatorOf(line);
+  if (!generator || !takesFx(segment.ass?.[line.lang])) return null;
+  const fx = fxLineOf(line, segment, style, sheet, placed, fadeOf(line));
+  return fx ? GENERATORS[generator.templateId](line, segment, fx, generator) : [];
 }
 
 /**
@@ -711,20 +691,18 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
   // each track's lanes in turn) because sort is stable.
   const cues: { t0: number; events: string[] }[] = [];
   for (const L of lines) {
-    const generator = generatorOf(L);
     const prefix = transformTag(L);
     for (const e of cuesOf(L, sheet)) {
       const style = sheet.styleMap[e.style];
-      // Positioned cues skip the per-glyph generators for now (those lay glyphs out from margins)
       const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
       const lane = richLaneOf(e.segment, L);
-      const built: BuiltEvent[] = placed
-        ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
-        : style && lane
-          ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
-          : generator && style && !e.segment.pos
-            ? GENERATORS[generator.templateId](L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, generator)
-            : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }];
+      const fx = style ? fxEventsOf(L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, placed) : null;
+      const built: BuiltEvent[] = fx
+        ?? (placed
+          ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
+          : style && lane
+            ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
+            : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }]);
       cues.push({
         t0: e.t0,
         events: built.map(event => {

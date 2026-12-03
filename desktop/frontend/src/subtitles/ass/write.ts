@@ -8,7 +8,7 @@
 // (a split or a line typed next to an imported one); lines made entirely in NNK (new tracks,
 // on-screen text) are built by the usual builder and appended at the end of [Events].
 
-import { buildAssFrom, outputLinesOf, type BuildAssOptions } from '../build.ts';
+import { buildAssFrom, fxEventsOf, outputLinesOf, type BuildAssOptions, type OutputLine } from '../build.ts';
 import { resolveLaneEffects } from '../effects.ts';
 import { assTs } from '../format.ts';
 import {
@@ -22,7 +22,7 @@ import { parseEventText, serializeEventText, type LineTags } from './eventText.t
 import {
   DEFAULT_EVENT_FORMAT, dominantEol, eventLine, splitEventFields, type AssEvent, type AssFile, type AssLine,
 } from './file.ts';
-import { centis, inRanges, parseAssTime } from './import.ts';
+import { centis, FX_OUTPUT, FX_SOURCE, inRanges, parseAssTime } from './import.ts';
 import { layoutRich, richAssText } from './layoutRich.ts';
 import { tag } from './tags.ts';
 
@@ -43,6 +43,7 @@ interface LaneOut {
   lane: LaneAss;
   hidden: boolean;
   style: string;
+  trackId: string;
   effects: SubtitleEffectBinding[];
 }
 
@@ -68,6 +69,7 @@ function lanesOf(source: SubtitleSource, sheet: StyleSheet): { bound: LaneOut[];
           seg, lang, lane,
           hidden: meta[lang].hidden,
           style: named && sheet.styleMap[named] ? named : resolveStyleIn(sheet, meta[lang].style || "", lang),
+          trackId,
           effects: resolveLaneEffects(source.effects, trackId, lang),
         });
       }
@@ -160,6 +162,29 @@ function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: r
 
 function newEventLine(out: LaneOut, format: readonly string[], mode: TextMode): string {
   return eventLine(out.hidden ? "Comment" : "Dialogue", format, fieldsOf(out, mode));
+}
+
+/**
+ * A lane under its track's per-glyph effect, as lines: the lane itself kept as a Comment
+ * (Effect `nnk-fx-src`, its text as the editor holds it, so the file opens again as it was),
+ * then the effect's events (Effect `nnk-fx`). Null when no effect applies.
+ */
+function fxLines(out: LaneOut, format: readonly string[], mode: TextMode): string[] | null {
+  const style = mode.sheet.styleMap[out.style];
+  if (out.hidden || !style || !out.seg[out.lang].trim()) return null;
+  const line: OutputLine = {
+    arr: [], lang: out.lang, style: out.style, name: out.lane.actor ?? "",
+    meta: { hidden: false, style: out.style }, trackId: out.trackId, effects: out.effects,
+  };
+  const built = fxEventsOf(line, out.seg, style, mode.sheet, null);
+  if (!built) return null;
+  const text = serializeEventText({ plain: out.seg[out.lang], line: out.lane.line ?? {}, inline: out.lane.inline ?? [] });
+  const source = eventLine("Comment", format, { ...fieldsOf(out, mode), effect: FX_SOURCE, text });
+  return [source, ...built.map(event => eventLine("Dialogue", format, {
+    layer: String(event.layer), start: assTs(event.t0), end: assTs(event.t1), style: out.style,
+    name: event.name ?? out.lane.actor ?? "", marginl: "0", marginr: "0", marginv: "0", effect: FX_OUTPUT,
+    text: event.text,
+  }))];
 }
 
 /** NNK-built Dialogue lines, re-ordered into the file's own Format */
@@ -282,10 +307,13 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
         used.add((event.fields.style ?? "").trim());
       } else {
         const out = bySrc.get(event.id);
-        if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol || eol });
+        const fx = out && fxLines(written(out), format, mode);
+        if (fx) events.push(...fx.map(text => ({ text, eol: line.eol || eol })));
+        else if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol || eol });
       }
       for (const out of (after.get(event.id) ?? []).sort((a, b) => a.seg.t0 - b.seg.t0)) {
-        events.push({ text: newEventLine(written(out), format, mode), eol });
+        const lines = fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)];
+        events.push(...lines.map(text => ({ text, eol })));
       }
       lastEvent = events.length - 1;
     }
@@ -294,7 +322,8 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
     formatAt = 1;
   }
   const tail = [
-    ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0).map(out => newEventLine(written(out), format, mode)),
+    ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0)
+      .flatMap(out => fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)]),
     ...nativeLines(native, sheet, format, options),
   ].map(text => ({ text, eol }));
   if (tail.length) {

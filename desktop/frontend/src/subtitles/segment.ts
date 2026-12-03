@@ -4,7 +4,6 @@
 // list of known fields; a field missing from one of those lists silently disappears on that
 // path. They all copy the extras through carryExtras, so a new field is added here once.
 
-import { normalizeKaraoke } from './karaoke.ts';
 import { cloneCover, clonePos } from './position.ts';
 import type { Lang, LaneAss, SegmentAss, SegmentCover, SegmentPos, SegmentStyle } from './types.ts';
 
@@ -18,7 +17,6 @@ interface Extras {
 }
 
 const LANGS: readonly Lang[] = ["ja", "zh"];
-const K_TAGS = new Set(["k", "K", "kf", "ko"]);
 
 function normalizeLaneAss(raw: unknown): LaneAss | undefined {
   if (!raw || typeof raw !== "object") return undefined;
@@ -33,9 +31,6 @@ function normalizeLaneAss(raw: unknown): LaneAss | undefined {
   }
   if (value.line && typeof value.line === "object") out.line = value.line as LaneAss["line"];
   if (Array.isArray(value.inline) && value.inline.length) out.inline = value.inline as LaneAss["inline"];
-  if (typeof value.kTag === "string" && K_TAGS.has(value.kTag)) out.kTag = value.kTag as LaneAss["kTag"];
-  const karaoke = normalizeKaraoke(value.k);
-  if (karaoke.length) out.k = karaoke;
   if (value.noFx === true) out.noFx = true;
   return Object.keys(out).length ? out : undefined;
 }

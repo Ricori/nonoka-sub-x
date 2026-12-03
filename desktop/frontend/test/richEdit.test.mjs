@@ -14,6 +14,7 @@ import { parseEventText } from "../src/subtitles/ass/eventText.ts";
 import { tag } from "../src/subtitles/ass/tags.ts";
 import { srtText } from "../src/subtitles/ass/srt.ts";
 import { buildSrtFrom } from "../src/subtitles/build.ts";
+import { kModeOf, resetKaraokeOf, setKaraokeMode, setKaraokeOf } from "../src/editor/lib/karaoke.ts";
 
 // The rich text box: the toolbar, a tag block's editor and source mode, driven through the
 // real stores (the same path the editor takes), plus what SRT makes of the tags.
@@ -118,4 +119,25 @@ test("SRT export writes a line's tags as SRT tags", () => {
   load({ zh: "你好", ass: { zh: tagged("你{\\i1}好") } });
   const out = buildSrtFrom({ segs: docStore.get().segs, tracks: [] }, "zh");
   assert.equal(out, "1\n00:00:01,000 --> 00:00:03,000\n你<i>好</i>\n\n");
+});
+
+test("the source lane's K axis is kept beside the words or written as \\k tags", () => {
+  load({ ja: "あい", k: [{ t0: 1, t1: 2, text: "あ" }, { t0: 2, t1: 3, text: "い" }] });
+  assert.equal(kModeOf(seg0(), "ja"), null);
+  setKaraokeMode(-1, "ja", "kf");
+  assert.equal(sourceOf(seg0(), "ja"), "{\\kf100}あ{\\kf100}い");
+  assert.equal(seg0().k, undefined, "one place only");
+  setKaraokeOf(seg0(), "ja", [{ t0: 1, t1: 1.4, text: "あ" }, { t0: 1.4, t1: 3, text: "い" }]);
+  assert.equal(sourceOf(seg0(), "ja"), "{\\kf40}あ{\\kf160}い", "an edit keeps the kind");
+  setKaraokeMode(-1, "ja", null);
+  assert.equal(sourceOf(seg0(), "ja"), "あい");
+  assert.deepEqual(seg0().k.map(u => [u.text, u.t0, u.t1]), [["あ", 1, 1.4], ["い", 1.4, 3]]);
+  undo();
+  assert.equal(sourceOf(seg0(), "ja"), "{\\kf40}あ{\\kf160}い");
+});
+
+test("the translation lane's K axis is written as \\k tags", () => {
+  load();
+  resetKaraokeOf(seg0(), "zh");
+  assert.equal(sourceOf(seg0(), "zh"), "{\\k50}你{\\k50}好{\\k50}世{\\k50}界");
 });

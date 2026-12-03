@@ -186,9 +186,9 @@ test("buildPlatesAss contains no other \\p1 drawing, even with particle effects 
   });
   const full = buildAssFrom(src, sheet);
   assert.ok(events(full).filter(line => line.includes("\\p1")).length > 1, "particles do draw in the full ASS");
-  const positioned = events(full).filter(line => line.includes("你好"));
-  assert.equal(positioned.length, 1, "positioned cues bypass the particle generator");
-  assert.ok(positioned[0].includes(`\\pos(384,${n2(midY(243))})`));
+  const glyphs = events(full).filter(line => /\}[你好]$/.test(line));
+  assert.equal(glyphs.length, 2, "positioned cues take the per-glyph effect too, glyph by glyph");
+  assert.ok(glyphs.every(line => line.includes("\\fs")), "at the size they are placed at");
   const plates = events(buildPlatesAss(src, sheet));
   assert.deepEqual(plates, [PLATE]);
 });

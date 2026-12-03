@@ -111,6 +111,14 @@ function crowdedStyles(lanes: readonly { style: string; t0: number; t1: number }
 
 const PASSTHROUGH_EFFECT = /^\s*(fx|template|code|karaoke)\b/i;
 
+/**
+ * Lines NNK wrote for a per-glyph effect (ass/write.ts): the line it was made from is kept as
+ * a Comment with Effect `nnk-fx-src` and is read back as an ordinary line; the glyph events
+ * (Effect `nnk-fx`) are made again on the next export and are not read.
+ */
+export const FX_SOURCE = "nnk-fx-src";
+export const FX_OUTPUT = "nnk-fx";
+
 function laneAssOf(lane: Lane): LaneAss {
   return eventLaneAss(lane.event, lane.text);
 }
@@ -124,7 +132,7 @@ export function eventLaneAss(event: AssEvent, text: EventText = parseEventText(e
   const margin: [number, number, number] = [Number(f.marginl) || 0, Number(f.marginr) || 0, Number(f.marginv) || 0];
   if (margin.some(v => v !== 0)) out.margin = margin;
   const effect = (f.effect ?? "").trim();
-  if (effect) out.effect = effect;
+  if (effect && effect !== FX_SOURCE) out.effect = effect;
   const { line, inline } = text;
   if (Object.keys(line).length) out.line = line;
   if (inline.length) out.inline = inline;
@@ -172,7 +180,10 @@ export function importAss(file: AssFile): ImportedAss {
     const f = event.fields;
     const t0 = parseAssTime(f.start ?? "");
     const t1 = parseAssTime(f.end ?? "");
-    if (event.type.toLowerCase() !== "dialogue" || PASSTHROUGH_EFFECT.test(f.effect ?? "")
+    const effect = (f.effect ?? "").trim();
+    if (effect === FX_OUTPUT) return;
+    const fxSource = effect === FX_SOURCE;
+    if ((event.type.toLowerCase() !== "dialogue" && !fxSource) || PASSTHROUGH_EFFECT.test(f.effect ?? "")
       || !Number.isFinite(t0) || !Number.isFinite(t1) || centis(t1) <= centis(t0)) {
       passthrough.push(index);
       return;
