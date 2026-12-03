@@ -463,6 +463,18 @@ func (s *Service) DocumentPeaks(videoID string) (map[string]any, error) {
 	return result, err
 }
 
+// DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
+// The editor patches it on export so untouched lines come out byte for byte.
+func (s *Service) DocumentAss(videoID string) (map[string]any, error) {
+	endpoint, err := documentEndpoint(videoID, "ass")
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
+	return result, err
+}
+
 func (s *Service) SaveDocument(videoID string, document map[string]any) (map[string]any, error) {
 	if document == nil {
 		return nil, errors.New("document is required")

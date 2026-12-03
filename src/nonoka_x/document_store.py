@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import tempfile
@@ -189,6 +190,10 @@ class DocumentStore:
                 styles = current.get("styles", incoming.get("styles"))
                 if styles is not None:
                     incoming["styles"] = styles
+                # An opened ASS file stays the base the export patches: a new run replaces
+                # lines, not the file around them.
+                if "ass_import" in current and "ass_import" not in incoming:
+                    incoming["ass_import"] = copy.deepcopy(current["ass_import"])
                 incoming["rev"] = int(current.get("rev", 0)) + 1
                 incoming["created_at"] = current.get("created_at", incoming["created_at"])
                 self._snapshot(directory, current)
@@ -290,6 +295,64 @@ class DocumentStore:
             updated["updated_at"] = _timestamp()
             _atomic_json(path, updated)
             return updated
+
+    def import_ass(
+        self,
+        video_id: str,
+        projection: Mapping[str, Any],
+        *,
+        text: str,
+        ref: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Make an opened ASS file the video's document, replacing whatever was there.
+
+        The file itself is kept beside the document as `ass/<sha>.ass` (UTF-8), not inside it:
+        it can carry megabytes of attached fonts, and every save would copy them into history.
+        The document holds `ass_import` -- the sha plus `ref` (file name, encoding, BOM,
+        passthrough ranges) -- so the editor can parse the file again and patch it on export.
+        Unlike `create`, nothing of the old document is kept: the file defines the tracks,
+        styles and lines. The old one goes to history.
+        """
+
+        with self._lock(video_id):
+            directory = self.directory(video_id)
+            path = directory / "document.json"
+            sha = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+            source = directory / "ass" / f"{sha}.ass"
+            if not source.is_file():
+                source.parent.mkdir(parents=True, exist_ok=True)
+                temporary = source.with_suffix(".tmp")
+                temporary.write_text(text, encoding="utf-8", newline="")
+                _replace_when_free(temporary, source)
+            incoming = copy.deepcopy(dict(projection))
+            incoming["video_id"] = video_id
+            incoming["ass_import"] = {**copy.deepcopy(dict(ref)), "sha": sha}
+            incoming["updated_at"] = _timestamp()
+            if path.exists():
+                current = self.read(video_id)
+                incoming["rev"] = int(current.get("rev", 0)) + 1
+                incoming["created_at"] = current.get("created_at", _timestamp())
+                self._snapshot(directory, current)
+            else:
+                incoming["rev"] = 0
+                incoming["created_at"] = _timestamp()
+                _atomic_json(directory / "original.json", incoming)
+            _atomic_json(path, incoming)
+            return incoming
+
+    def ass_source(self, video_id: str) -> tuple[str, str] | None:
+        """The opened ASS file the document patches, as (sha, text); None when it has none."""
+
+        with self._lock(video_id):
+            ref = self.read(video_id).get("ass_import")
+            sha = str(ref.get("sha") or "") if isinstance(ref, Mapping) else ""
+            if not sha or not sha.isalnum():
+                return None
+            try:
+                with (self.directory(video_id) / "ass" / f"{sha}.ass").open(encoding="utf-8", newline="") as stream:
+                    return sha, stream.read()
+            except FileNotFoundError:
+                return None
 
     def write_peaks(self, video_id: str, peaks: Mapping[str, Any]) -> None:
         with self._lock(video_id):

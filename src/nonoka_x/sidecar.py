@@ -181,6 +181,8 @@ class SidecarHandler(BaseHTTPRequestHandler):
                 self._json(200, provider.save_document(video_id, self._body()))
             elif self.command == "GET" and parts[3:] == ["peaks"]:
                 self._json(200, provider.document_peaks(video_id))
+            elif self.command == "GET" and parts[3:] == ["ass"]:
+                self._json(200, provider.document_ass(video_id))
             elif self.command == "GET" and parts[3:] == ["axis"]:
                 self._json(200, provider.document_axis(video_id))
             elif self.command == "PUT" and parts[3:] == ["axis"]:

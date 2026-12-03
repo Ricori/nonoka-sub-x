@@ -51,6 +51,14 @@ export function Document(videoID: string): $CancellablePromise<{ [_ in string]?:
     return $Call.ByID(3574782081, videoID);
 }
 
+/**
+ * DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
+ * The editor patches it on export so untouched lines come out byte for byte.
+ */
+export function DocumentAss(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3648221518, videoID);
+}
+
 export function DocumentPeaks(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(439805167, videoID);
 }

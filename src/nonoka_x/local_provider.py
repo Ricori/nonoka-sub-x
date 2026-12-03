@@ -59,6 +59,8 @@ ARTIFACT_NAMES = frozenset(ARTIFACT_SUFFIXES)
 # 每个视频自带一份 [V4+ Styles] 原文（字幕长什么样跟着视频走）。上限与本机默认模板
 # 那份保持一致：样式表就是一行 Format 加几十行 Style，超出这个量级的多半是误粘。
 _MAX_STYLES_BYTES = 1 << 20
+# An ASS file with attached fonts runs to tens of megabytes; this is well past any real one
+_MAX_ASS_CHARS = 256 << 20
 
 # FineSub's own `stages.PIPELINE_STAGE_ORDER`, restated because this process
 # cannot import the engine -- it runs on the bootstrap interpreter, while
@@ -1967,6 +1969,8 @@ class LocalProvider:
         video_id = str(payload.get("video_id") or "")
         if not _safe_component(video_id):
             raise ProviderError("invalid_document", "Invalid document id")
+        if "ass" in payload:
+            return self._import_ass(video_id, payload)
         try:
             axis = normalize_axis(payload.get("axis"))
             if axis is None:
@@ -1992,6 +1996,73 @@ class LocalProvider:
         )
         self._axis_path(video_id).unlink(missing_ok=True)
         return document
+
+    def _import_ass(self, video_id: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Open an ASS file as the video's document.
+
+        The editor parses the file and sends both: `document` (its lines as tracks and segments,
+        its styles) and `ass` (the decoded text, how it was encoded, which events stay in the
+        file only). The text is kept so the export can patch the file instead of rebuilding it.
+        """
+
+        ass = payload.get("ass")
+        document = payload.get("document")
+        if not isinstance(ass, Mapping) or not isinstance(document, Mapping):
+            raise ProviderError("invalid_document", "ASS import needs ass and document")
+        text = ass.get("text")
+        if not isinstance(text, str) or not text:
+            raise ProviderError("invalid_document", "ASS import needs the file's text")
+        if len(text) > _MAX_ASS_CHARS:
+            raise ProviderError("invalid_document", "ASS file is too large")
+        encoding = str(ass.get("encoding") or "utf-8")
+        if encoding not in {"utf-8", "utf-16le", "utf-16be", "gbk"}:
+            raise ProviderError("invalid_document", f"Unknown ASS encoding {encoding!r}")
+        passthrough = ass.get("passthrough") or []
+        if not isinstance(passthrough, list) or not all(
+            isinstance(r, list) and len(r) == 2 and all(isinstance(n, int) and n >= 0 for n in r) for r in passthrough
+        ):
+            raise ProviderError("invalid_document", "ASS passthrough must be [first, last] pairs")
+        styles = document.get("styles")
+        if not isinstance(styles, str) or len(styles.encode("utf-8")) > _MAX_STYLES_BYTES:
+            raise ProviderError("invalid_document", "ASS import needs a styles sheet under the size limit")
+        if not isinstance(document.get("track_meta"), Mapping):
+            raise ProviderError("invalid_document", "ASS import needs track_meta")
+        projection = {
+            "schema": 1,
+            "video_id": video_id,
+            "title": str(payload.get("title") or video_id),
+            "source": str(payload.get("source_path") or ""),
+            "fp": str(payload.get("fingerprint") or "") or None,
+            "subtitles": list(document.get("subtitles") or []),
+            "tracks": list(document.get("tracks") or []),
+            "track_meta": dict(document["track_meta"]),
+            "effects": [],
+            "styles": styles,
+            # The file's lines are final: there is no stable layer to re-derive timings from.
+            "projection": {"schema": 1, "mode": "final"},
+        }
+        ref = {
+            "file": str(ass.get("file") or ""),
+            "encoding": encoding,
+            "bom": bool(ass.get("bom")),
+            "passthrough": passthrough,
+        }
+        result = self.documents.import_ass(video_id, projection, text=text, ref=ref)
+        self._write_optional_peaks(
+            video_id, str(payload.get("source_path") or ""), float(payload.get("duration") or 0)
+        )
+        self._axis_path(video_id).unlink(missing_ok=True)
+        return result
+
+    def document_ass(self, video_id: str) -> dict[str, Any]:
+        """The ASS file the document was opened from (UTF-8 text), for the export to patch."""
+
+        self.document(video_id)
+        found = self.documents.ass_source(video_id)
+        if found is None:
+            raise ProviderError("ass_not_found", "This document was not opened from an ASS file", http_status=404)
+        sha, text = found
+        return {"schema": 1, "video_id": video_id, "sha": sha, "text": text}
 
     def save_document(self, video_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
         if not _safe_component(video_id) or not isinstance(value, Mapping):
