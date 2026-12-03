@@ -523,10 +523,15 @@ def segments_hash(segments: Iterable[Mapping[str, Any]]) -> str:
     for seg in segments:
         pos = seg.get("pos") or {}
         box = (seg.get("cover") or {}).get("box") or []
-        rows.append([
+        row = [
             _round(seg.get("t0"), 2), _round(seg.get("t1"), 2), str(seg.get("ja") or ""), str(seg.get("zh") or ""),
             _round(pos.get("x"), 3), _round(pos.get("y"), 3), [_round(v, 3) for v in box],
-        ])
+        ]
+        # Tags given to a line in the editor are an edit too. Only lines that have them hash
+        # them, so every hash recorded before tags existed stays the same.
+        if seg.get("ass"):
+            row.append(json.dumps(seg["ass"], ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+        rows.append(row)
     canonical = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

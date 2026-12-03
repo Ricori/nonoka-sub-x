@@ -165,15 +165,27 @@ function pyFloatJson(value: number): string {
   return Number.isInteger(normalized) ? `${normalized}.0` : String(normalized);
 }
 
+/** JSON with object keys sorted, as Python's `json.dumps(sort_keys=True, separators=(",", ":"))` */
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(v => (v === undefined ? "null" : sortedJson(v))).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${sortedJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 /** Canonical JSON matching `nonoka_x.screen_text.segments_hash` before SHA-256. */
 export function segmentsHashCanonical(segs: readonly Seg[]): string {
   const rows = segs.map((seg) => {
     const pos = seg.pos;
     const box = seg.cover?.box ?? [];
     const boxStr = box.map((v) => pyFloatJson(pyRound(v, 3))).join(",");
+    const ass = seg.ass && Object.keys(seg.ass).length ? `,${JSON.stringify(sortedJson(seg.ass))}` : "";
     return `[${pyFloatJson(pyRound(seg.t0, 2))},${pyFloatJson(pyRound(seg.t1, 2))},`
       + `${JSON.stringify(String(seg.ja ?? ""))},${JSON.stringify(String(seg.zh ?? ""))},`
-      + `${pyFloatJson(pyRound(pos?.x ?? 0, 3))},${pyFloatJson(pyRound(pos?.y ?? 0, 3))},[${boxStr}]]`;
+      + `${pyFloatJson(pyRound(pos?.x ?? 0, 3))},${pyFloatJson(pyRound(pos?.y ?? 0, 3))},[${boxStr}]${ass}]`;
   });
   return `[${rows.join(",")}]`;
 }

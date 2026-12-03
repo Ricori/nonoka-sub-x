@@ -366,6 +366,14 @@ test("segmentsHash detects whether an ocr* track was edited", async () => {
   assert.equal(await hasEditedOcrTracks([track]), true);
 });
 
+test("segmentsHash counts a line's tags, and matches the sidecar's segments_hash", async () => {
+  const seg = { t0: 1, t1: 2.5, ja: "", zh: "看板", pos: { x: 10, y: 20 } };
+  const tagged = { ...seg, ass: { zh: { margin: [1.5, 0, 0], src: "e1", actor: "", line: { align: { k: "tag", n: "an", v: 8 } } } } };
+  // Digests from nonoka_x.screen_text.segments_hash for the same lines
+  assert.equal(await segmentsHash([tagged]), "9edf6c8b0062f3a46c176bd5a5f0825acfa79af99fe7a6794ec7cd29043fe550");
+  assert.equal(await segmentsHash([seg]), "e1cfcda2f3d225169a7a6fe29e2375da85b1a8e241569ef181dff907ef61363c");
+});
+
 test("buildSrtFrom skips screen-text tracks by default and includes them when opted in", () => {
   const src = {
     segs: [{ t0: 1, t1: 3, ja: "音声", zh: "语音字幕" }],
