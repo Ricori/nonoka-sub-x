@@ -47,21 +47,21 @@ function probeContext(): CanvasRenderingContext2D | null {
  * 量一个字形的「步进 ÷ Fontsize」。字体还没确认可用时一律走兜底比例——
  * 半路量到回退字体会让同一份文档在字体加载前后排出两种版本。
  */
-function ratioOf(font: string, glyph: string): number {
+function ratioOf(font: string, glyph: string, weight = 400, italic = false): number {
   const key = familyKey(font);
   if (!measured.has(key)) return fallbackRatio(glyph);
-  const cacheKey = `${key}\u0000${glyph}`;
+  const cacheKey = `${key}\u0000${weight}\u0000${italic ? 1 : 0}\u0000${glyph}`;
   const cached = ratios.get(cacheKey);
   if (cached !== undefined) return cached;
-  const value = measureRatio(font, glyph) ?? fallbackRatio(glyph);
+  const value = measureRatio(font, glyph, weight, italic) ?? fallbackRatio(glyph);
   ratios.set(cacheKey, value);
   return value;
 }
 
-function measureRatio(font: string, glyph: string): number | null {
+function measureRatio(font: string, glyph: string, weight = 400, italic = false): number | null {
   const ctx = probeContext();
   if (!ctx) return null;
-  ctx.font = `${PROBE_SIZE}px ${cssFamily(font)}`;
+  ctx.font = `${italic ? "italic " : ""}${weight !== 400 ? weight + " " : ""}${PROBE_SIZE}px ${cssFamily(font)}`;
   const metrics = ctx.measureText(glyph);
   const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
   if (!(height > 0) || !Number.isFinite(metrics.width)) return null;
@@ -73,8 +73,14 @@ function measureRatio(font: string, glyph: string): number | null {
  * 字体步进 + Spacing，整体再乘 ScaleX。
  */
 export function glyphAdvancePx(font: string, size: number, spacing: number,
-  scaleX: number, glyph: string): number {
-  return Math.max(1, (ratioOf(font, glyph) * size + spacing) * scaleX / 100);
+  scaleX: number, glyph: string, weight = 400, italic = false): number {
+  return Math.max(1, (ratioOf(font, glyph, weight, italic) * size + spacing) * scaleX / 100);
+}
+
+/** ASS `\b` / Bold → CSS font weight: 1 (or a style's -1) is bold, 100–900 are weights */
+export function weightOf(bold: number): number {
+  if (bold === 1 || bold === -1) return 700;
+  return bold >= 100 && bold <= 900 ? bold : 400;
 }
 
 /** 已经确认可用、正在按实测度量排版的字体族 */

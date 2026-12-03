@@ -50,7 +50,7 @@ export const vGroupOf = (align: number): 1 | 2 | 3 => (Math.ceil(align / 3) as 1
 /** 垂直居中时 libass 根本不看 MarginV——拖动要据此锁死 Y 轴 */
 export const ignoresMarginV = (align: number): boolean => vGroupOf(align) === 2;
 
-const isSpace = (ch: string) => ch === " " || ch === "\t";
+export const isSpace = (ch: string) => ch === " " || ch === "\t";
 /** 拉丁字母/数字等连续成词字符：自动换行时尽量整词落到下一行 */
 const isWordChar = (ch: string) => /[A-Za-z0-9_'\-/.:@#]/.test(ch);
 /** 不宜落到行首的常见中英文标点（简易避头） */
@@ -58,10 +58,13 @@ const NO_LINE_START = new Set("，。、！？；：）》」』】〕〉”’,
 /** 不宜留在行尾的开括号（简易避尾） */
 const NO_LINE_END = new Set("（《「『【〔〈“‘([{");
 
-const isMidWord = (glyphs: string[], cut: number) =>
-  isWordChar(glyphs[cut - 1]) && isWordChar(glyphs[cut]);
+/** `\h`: a space nothing may break at */
+const NBSP = " ";
 
-const canBreakClean = (glyphs: string[], cut: number) =>
+const isMidWord = (glyphs: readonly string[], cut: number) =>
+  (isWordChar(glyphs[cut - 1]) && isWordChar(glyphs[cut])) || glyphs[cut - 1] === NBSP || glyphs[cut] === NBSP;
+
+export const canBreakClean = (glyphs: readonly string[], cut: number) =>
   !isMidWord(glyphs, cut) && !NO_LINE_START.has(glyphs[cut]) && !NO_LINE_END.has(glyphs[cut - 1]);
 
 interface WrappedLine {
@@ -71,16 +74,19 @@ interface WrappedLine {
   width: number;
 }
 
-/** 按容器可用宽度贪心折行（逼近 libass WrapStyle: 1） */
-function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): WrappedLine[] {
-  const glyphs = Array.from(rawLine);
-  if (!glyphs.length) return [{ text: "", glyphs: [], advances: [], width: 0 }];
-  const advances = glyphs.map(glyph =>
-    glyphAdvancePx(style.font, style.size, style.sp, style.scx, glyph));
-  const total = advances.reduce((sum, advance) => sum + advance, 0);
-  if (total <= maxWidth) return [{ text: rawLine, glyphs, advances, width: total }];
+/** One wrapped line of a paragraph: glyphs [start, end) shown, the next line starts at `next` */
+export interface GlyphLine { start: number; end: number; next: number }
 
-  const out: WrappedLine[] = [];
+/**
+ * 按容器可用宽度贪心折行（逼近 libass WrapStyle: 1）。折点处的空格不画：行尾的去掉，
+ * 下一行从第一个非空格字开始。
+ */
+export function wrapGlyphs(glyphs: readonly string[], advances: readonly number[], maxWidth: number): GlyphLine[] {
+  if (!glyphs.length) return [{ start: 0, end: 0, next: 0 }];
+  const total = advances.reduce((sum, advance) => sum + advance, 0);
+  if (total <= maxWidth) return [{ start: 0, end: glyphs.length, next: glyphs.length }];
+
+  const out: GlyphLine[] = [];
   let start = 0;
   while (start < glyphs.length) {
     let end = start;
@@ -92,34 +98,40 @@ function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): Wrap
       end++;
     }
     if (end >= glyphs.length) {
-      const lineGlyphs = glyphs.slice(start);
-      const lineAdvances = advances.slice(start);
-      out.push({ text: lineGlyphs.join(""), glyphs: lineGlyphs, advances: lineAdvances, width });
+      out.push({ start, end: glyphs.length, next: glyphs.length });
       break;
     }
-
-    let cut = -1;
-    for (let i = end; i > start; i--) {
-      if (canBreakClean(glyphs, i)) { cut = i; break; }
-    }
-    if (cut < 0) {
-      for (let i = end; i > start; i--) {
-        if (!isMidWord(glyphs, i)) { cut = i; break; }
-      }
-    }
-    if (cut < 0) cut = end;
-
+    const cut = breakBefore(glyphs, start, end);
     let trimEnd = cut;
     while (trimEnd > start && isSpace(glyphs[trimEnd - 1])) trimEnd--;
-    const lineGlyphs = glyphs.slice(start, trimEnd);
-    const lineAdvances = advances.slice(start, trimEnd);
-    const lineWidth = lineAdvances.reduce((sum, advance) => sum + advance, 0);
-    out.push({ text: lineGlyphs.join(""), glyphs: lineGlyphs, advances: lineAdvances, width: lineWidth });
-
-    start = cut;
-    while (start < glyphs.length && isSpace(glyphs[start])) start++;
+    let next = cut;
+    while (next < glyphs.length && isSpace(glyphs[next])) next++;
+    out.push({ start, end: trimEnd, next });
+    start = next;
   }
   return out;
+}
+
+/** Where to break a line that overflows at `end`: the last clean break after `start` */
+export function breakBefore(glyphs: readonly string[], start: number, end: number): number {
+  for (let i = end; i > start; i--) if (canBreakClean(glyphs, i)) return i;
+  for (let i = end; i > start; i--) if (!isMidWord(glyphs, i)) return i;
+  return end;
+}
+
+function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): WrappedLine[] {
+  const glyphs = Array.from(rawLine);
+  if (!glyphs.length) return [{ text: "", glyphs: [], advances: [], width: 0 }];
+  const advances = glyphs.map(glyph =>
+    glyphAdvancePx(style.font, style.size, style.sp, style.scx, glyph));
+  return wrapGlyphs(glyphs, advances, maxWidth).map(line => {
+    const lineGlyphs = glyphs.slice(line.start, line.end);
+    const lineAdvances = advances.slice(line.start, line.end);
+    return {
+      text: lineGlyphs.join(""), glyphs: lineGlyphs, advances: lineAdvances,
+      width: lineAdvances.reduce((sum, advance) => sum + advance, 0),
+    };
+  });
 }
 
 export function layoutBlock(text: string, style: AssStyle, sheet: StyleSheet): BlockRect {
