@@ -11,6 +11,7 @@ import { fxLineOf, type FxLine } from './fxLine.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
 import { inkMetricsOf } from './metrics.ts';
 import { anchorOnBox } from './position.ts';
+import { cachedLines, idOf, inBuild } from './eventCache.ts';
 import type { BlockRect, PlacedPos } from './layout.ts';
 import { assHeadOf, resolveStyleIn } from './styles.ts';
 import type { StyleSheet } from './styles.ts';
@@ -683,6 +684,10 @@ function wrappedAssText(raw: string, style: AssStyle | undefined, sheet: StyleSh
  * end up under every piece of text without renumbering any existing layer.
  */
 export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions = {}): string {
+  return inBuild(() => buildAssBody(source, sheet, options));
+}
+
+function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions): string {
   const lines = outputLinesOf(source, sheet);
   const evs: string[] = options.plates === "omit" ? []
     : plateEvents(lines, sheet, true, options.plates === "unerased");
@@ -692,25 +697,30 @@ export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options:
   const cues: { t0: number; events: string[] }[] = [];
   for (const L of lines) {
     const prefix = transformTag(L);
+    const lineKey = `${L.trackId}\u0001${L.lang}\u0001${L.style}\u0001${L.name}\u0001${JSON.stringify(L.effects)}`;
     for (const e of cuesOf(L, sheet)) {
-      const style = sheet.styleMap[e.style];
-      const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
-      const lane = richLaneOf(e.segment, L);
-      const fx = style ? fxEventsOf(L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, placed) : null;
-      const built: BuiltEvent[] = fx
-        ?? (placed
-          ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
-          : style && lane
-            ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
-            : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }]);
-      cues.push({
-        t0: e.t0,
-        events: built.map(event => {
+      const make = () => {
+        const style = sheet.styleMap[e.style];
+        const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
+        const lane = richLaneOf(e.segment, L);
+        const fx = style ? fxEventsOf(L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, placed) : null;
+        const built: BuiltEvent[] = fx
+          ?? (placed
+            ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
+            : style && lane
+              ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
+              : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }]);
+        return built.map(event => {
           const [ml, mr, mv] = event.margin ?? [0, 0, 0];
           return `Dialogue: ${event.layer},${assTs(event.t0)},${assTs(event.t1)},${e.style},`
             + `${assNm(event.name ?? L.name)},${ml},${mr},${mv},${event.effect ?? ""},${event.text}`;
-        }),
-      });
+        });
+      };
+      // A placed cue's layout depends on the other lines (fit and stacking): always built
+      const events = e.segment.pos ? make()
+        : cachedLines(sheet, `${lineKey}\u0001${e.style}\u0001${e.t0}\u0001${e.t1}\u0001`
+          + `${idOf(e.segment.ass)}\u0001${idOf(e.segment.k)}\u0001${e.segment[L.lang]}`, make);
+      cues.push({ t0: e.t0, events });
     }
   }
   cues.sort((a, b) => a.t0 - b.t0);

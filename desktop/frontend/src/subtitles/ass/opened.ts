@@ -11,7 +11,9 @@ import type { Lang, LaneAss, SubtitleSource } from '../types.ts';
 import {
   DEFAULT_EVENT_FORMAT, eventLine, parseAssFile, serializeAssFile, type AssFile, type DecodedText,
 } from './file.ts';
-import { eventLaneAss, importAss, importedStyles, parseAssTime, ranges, type ImportedAss } from './import.ts';
+import {
+  eventLaneAss, importAss, importedStyles, parseAssTime, ranges, type ImportedAss, type ImportOptions,
+} from './import.ts';
 import { parseEventText } from './eventText.ts';
 import { retimeEventText } from './retime.ts';
 import { writeImportedAss } from './write.ts';
@@ -30,9 +32,9 @@ export interface AssOpenPlan {
 }
 
 /** Parses a decoded file into the document it opens as */
-export function planAssOpen(name: string, decoded: DecodedText): AssOpenPlan {
+export function planAssOpen(name: string, decoded: DecodedText, options: ImportOptions = {}): AssOpenPlan {
   const file = parseAssFile(decoded.text);
-  const imported = importAss(file);
+  const imported = importAss(file, options);
   // Row heights are left out: the editor gives a track without them the default
   const tracks = imported.tracks.map(track => ({ ...track, id: track.id ?? "" }) as unknown as EditTrack);
   return {

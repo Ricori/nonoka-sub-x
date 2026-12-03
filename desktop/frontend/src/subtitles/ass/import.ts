@@ -33,8 +33,21 @@ export interface ImportedAss {
   styles: string;
   /** Events kept only in the file, as [first, last] index ranges (ids are "e" + index) */
   passthrough: [number, number][];
-  stats: { events: number; editable: number; passthrough: number; paired: number };
+  /** comments: plain Comment lines in the file (in the comment track only if asked for) */
+  stats: { events: number; editable: number; passthrough: number; paired: number; comments: number };
 }
+
+export interface ImportOptions {
+  /**
+   * Put plain Comment lines (no template or code Effect) in a track named 注释 whose lanes are
+   * hidden: shown on the timeline, not drawn, written back as Comment. Otherwise they are kept
+   * only in the file.
+   */
+  comments?: boolean;
+}
+
+/** The name of the track the file's Comment lines open in */
+export const COMMENT_TRACK = "注释";
 
 interface Lane {
   event: AssEvent;
@@ -46,6 +59,8 @@ interface Lane {
   name: string;
   text: EventText;
   group: string;
+  /** a Comment line (see ImportOptions.comments) */
+  comment?: boolean;
 }
 
 const JA_TOKEN = String.raw`(?:jp|ja|jpn|jap|japanese|日|日文|日语|原文)`;
@@ -173,9 +188,10 @@ export function importedStyles(file: AssFile): string {
   return `[Script Info]\nPlayResX: ${x}\nPlayResY: ${y}\n\n${body}\n`;
 }
 
-export function importAss(file: AssFile): ImportedAss {
+export function importAss(file: AssFile, options: ImportOptions = {}): ImportedAss {
   const passthrough: number[] = [];
   const candidates: Omit<Lane, "group">[] = [];
+  let comments = 0;
   file.events.forEach((event, index) => {
     const f = event.fields;
     const t0 = parseAssTime(f.start ?? "");
@@ -183,8 +199,12 @@ export function importAss(file: AssFile): ImportedAss {
     const effect = (f.effect ?? "").trim();
     if (effect === FX_OUTPUT) return;
     const fxSource = effect === FX_SOURCE;
-    if ((event.type.toLowerCase() !== "dialogue" && !fxSource) || PASSTHROUGH_EFFECT.test(f.effect ?? "")
-      || !Number.isFinite(t0) || !Number.isFinite(t1) || centis(t1) <= centis(t0)) {
+    const type = event.type.toLowerCase();
+    const timed = Number.isFinite(t0) && Number.isFinite(t1) && centis(t1) > centis(t0);
+    const comment = type === "comment" && !fxSource && timed && !PASSTHROUGH_EFFECT.test(f.effect ?? "");
+    if (comment) comments++;
+    if ((type !== "dialogue" && !fxSource && !(comment && options.comments)) || PASSTHROUGH_EFFECT.test(f.effect ?? "")
+      || !timed) {
       passthrough.push(index);
       return;
     }
@@ -194,12 +214,14 @@ export function importAss(file: AssFile): ImportedAss {
       lang: langOf((f.style ?? "").trim(), text.plain),
       style: (f.style ?? "").trim(),
       name: (f.name ?? "").trim(),
+      ...(comment ? { comment } : {}),
     });
   });
 
-  const crowded = crowdedStyles(candidates);
+  const crowded = crowdedStyles(candidates.filter(lane => !lane.comment));
   const lanes: Lane[] = [];
   for (const lane of candidates) {
+    if (lane.comment) { lanes.push({ ...lane, group: COMMENT_TRACK }); continue; }
     if (crowded.has(lane.style)) { passthrough.push(lane.index); continue; }
     const layer = Number(lane.event.fields.layer) || 0;
     lanes.push({ ...lane, group: isTypeset(lane, layer) ? `排版·${lane.style || "Default"}` : speakerOf(lane.style) });
@@ -233,7 +255,7 @@ export function importAss(file: AssFile): ImportedAss {
     list.push(draft);
     groups.set(group, list);
   }
-  interface Built { name: string; drafts: Draft[]; duration: number; typeset: boolean }
+  interface Built { name: string; drafts: Draft[]; duration: number; typeset: boolean; comment: boolean }
   const built: Built[] = [];
   for (const [group, list] of groups) {
     list.sort((a, b) => a.t0 - b.t0 || a.first - b.first);
@@ -249,11 +271,13 @@ export function importAss(file: AssFile): ImportedAss {
       drafts: sub.drafts,
       duration: sub.drafts.reduce((sum, d) => sum + (d.t1 - d.t0), 0),
       typeset: group.startsWith("排版·"),
+      comment: group === COMMENT_TRACK,
     }));
   }
   // The busiest dialogue track opens as the default one; the rest keep the file's first-seen order
   const order = [...built].sort((a, b) => a.drafts[0].first - b.drafts[0].first);
-  const main = [...built].sort((a, b) => Number(a.typeset) - Number(b.typeset) || b.duration - a.duration)[0];
+  const main = built.filter(b => !b.comment)
+    .sort((a, b) => Number(a.typeset) - Number(b.typeset) || b.duration - a.duration)[0];
 
   const toTrack = (b: Built) => {
     const styleOf = (lang: Lang) => mostCommon(b.drafts.map(d => d[lang]?.style).filter((s): s is string => !!s));
@@ -269,7 +293,7 @@ export function importAss(file: AssFile): ImportedAss {
       return seg;
     });
     const meta = (lang: Lang): LaneMeta => ({
-      hidden: false,
+      hidden: b.comment,
       style: laneStyle[lang] ?? (lang === "ja" ? ORIGIN_STYLE : CN_STYLE),
     });
     return { name: b.name, ja: meta("ja"), zh: meta("zh"), segs };
@@ -290,6 +314,7 @@ export function importAss(file: AssFile): ImportedAss {
       editable: lanes.length,
       passthrough: passthrough.length,
       paired,
+      comments,
     },
   };
 }

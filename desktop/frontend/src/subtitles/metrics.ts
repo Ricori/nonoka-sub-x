@@ -32,6 +32,9 @@ const PROBE_SIZE = 400;
 const ratios = new Map<string, number>();
 const measured = new Set<string>();
 const listeners = new Set<() => void>();
+/** Bumped whenever measurements change: layouts cached before then are stale */
+let generation = 0;
+export const metricsGeneration = (): number => generation;
 
 let context: CanvasRenderingContext2D | null | undefined;
 
@@ -119,7 +122,10 @@ export async function loadFontMetrics(fonts: Iterable<string>,
     measured.add(familyKey(name));
     changed = true;
   }
-  if (changed) for (const listener of listeners) listener();
+  if (changed) {
+    generation++;
+    for (const listener of listeners) listener();
+  }
   return changed;
 }
 
@@ -170,6 +176,7 @@ function measureInk(font: string): InkMetrics | null {
 
 /** 测试用：清空实测缓存，回到兜底比例 */
 export function resetFontMetrics() {
+  generation++;
   ratios.clear();
   inks.clear();
   measured.clear();

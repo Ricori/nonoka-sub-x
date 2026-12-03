@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { askStore, closeAsk, setAskValue } from '../../store/uiStore';
+import { askStore, closeAsk, setAskCheck, setAskValue } from '../../store/uiStore';
 
 /**
  * 通用输入/确认弹窗：window.prompt() 在这类壳里直接抛错（不受支持），
@@ -31,6 +31,10 @@ export function AskModal() {
         <div className="hint" id="ask-hint" hidden={!dialog?.hint}>{dialog?.hint}</div>
         <input id="ask-input" ref={inputRef} spellCheck={false} hidden={!isInput}
           value={isInput ? dialog!.value! : ""} onChange={e => setAskValue(e.target.value)} />
+        {dialog?.check && <label className="ask-check">
+          <input type="checkbox" checked={dialog.check.on} onChange={e => setAskCheck(e.target.checked)} />
+          {dialog.check.label}
+        </label>}
         <div className="foot">
           <button className="btn" id="ask-cancel" onClick={() => closeAsk(false)}>取消</button>
           <button ref={okRef} id="ask-ok"

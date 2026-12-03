@@ -16,15 +16,16 @@ import {
   type StyleSheet,
 } from '../styles.ts';
 import type {
-  Lang, LaneAss, LaneMeta, SubtitleEffectBinding, SubtitleSegment, SubtitleSource,
+  AssStyle, Lang, LaneAss, LaneMeta, SubtitleEffectBinding, SubtitleSegment, SubtitleSource,
 } from '../types.ts';
 import { parseEventText, serializeEventText, type LineTags } from './eventText.ts';
 import {
-  DEFAULT_EVENT_FORMAT, dominantEol, eventLine, splitEventFields, type AssEvent, type AssFile, type AssLine,
+  DEFAULT_EVENT_FORMAT, dominantEol, eventLine, playResOf, splitEventFields, type AssEvent, type AssFile, type AssLine,
 } from './file.ts';
 import { centis, FX_OUTPUT, FX_SOURCE, inRanges, parseAssTime } from './import.ts';
 import { layoutRich, richAssText } from './layoutRich.ts';
 import { tag } from './tags.ts';
+import { cachedLines, idOf, inBuild } from '../eventCache.ts';
 
 /** [Script Info] WrapStyle; libass reads a missing or odd value as 0 */
 export function fileWrapStyle(file: AssFile): number {
@@ -104,13 +105,23 @@ interface TextMode {
   wrapStyle?: number;
 }
 
+/** What a lane's output depends on besides the sheet (see eventCache) */
+const laneKey = (out: LaneOut, mode: TextMode): string =>
+  [out.trackId, out.lang, out.style, out.hidden ? 1 : 0, mode.wrapStyle ?? "", JSON.stringify(out.effects),
+    out.seg.t0, out.seg.t1, idOf(out.lane), idOf(out.seg.k), out.seg[out.lang]].join("\u0001");
+
 function textOf(out: LaneOut, mode: TextMode): string {
   const plain = out.seg[out.lang];
   const lane = { ...out.lane, line: lineTagsOf(out) };
   const style = mode.sheet.styleMap[out.style];
-  if (mode.wrapStyle !== undefined && style && plain.trim()) {
-    const layout = layoutRich(plain, lane, style, mode.sheet, { wrapStyle: mode.wrapStyle });
-    if (layout.textLines.length > 1) return richAssText(plain, lane, layout);
+  const wrapStyle = mode.wrapStyle;
+  if (wrapStyle !== undefined && style && plain.trim()) {
+    // Laying a line out is the slow part: kept per lane
+    return cachedLines(mode.sheet, "text\u0001" + laneKey(out, mode), () => {
+      const layout = layoutRich(plain, lane, style, mode.sheet, { wrapStyle });
+      return [layout.textLines.length > 1 ? richAssText(plain, lane, layout)
+        : serializeEventText({ plain, line: lane.line, inline: out.lane.inline ?? [] })];
+    })[0];
   }
   return serializeEventText({ plain, line: lane.line, inline: out.lane.inline ?? [] });
 }
@@ -172,6 +183,13 @@ function newEventLine(out: LaneOut, format: readonly string[], mode: TextMode): 
 function fxLines(out: LaneOut, format: readonly string[], mode: TextMode): string[] | null {
   const style = mode.sheet.styleMap[out.style];
   if (out.hidden || !style || !out.seg[out.lang].trim()) return null;
+  // Empty means no effect applies (an effect always writes its source line)
+  const lines = cachedLines(mode.sheet, `fx\u0001${format.join(",")}\u0001${laneKey(out, mode)}`,
+    () => fxLinesOf(out, style, format, mode) ?? []);
+  return lines.length ? lines : null;
+}
+
+function fxLinesOf(out: LaneOut, style: AssStyle, format: readonly string[], mode: TextMode): string[] | null {
   const line: OutputLine = {
     arr: [], lang: out.lang, style: out.style, name: out.lane.actor ?? "",
     meta: { hidden: false, style: out.style }, trackId: out.trackId, effects: out.effects,
@@ -197,6 +215,20 @@ function nativeLines(native: SubtitleSource, sheet: StyleSheet, format: readonly
     .filter(line => line.startsWith("Dialogue:"))
     .map(line => eventLine("Dialogue", format, splitEventFields(line.slice("Dialogue:".length).trimStart(),
       DEFAULT_EVENT_FORMAT)));
+}
+
+/** [Script Info] with PlayResX/PlayResY set (the lines rewritten where they are, else added under the header) */
+function withPlayRes(body: readonly AssLine[], playRes: { x: number; y: number }, eol: string): AssLine[] {
+  const out = body.map(line =>
+    /^\s*playresx\s*:/i.test(line.text) ? { ...line, text: `PlayResX: ${playRes.x}` }
+      : /^\s*playresy\s*:/i.test(line.text) ? { ...line, text: `PlayResY: ${playRes.y}` }
+        : line);
+  const add: AssLine[] = [];
+  if (!body.some(line => /^\s*playresx\s*:/i.test(line.text))) add.push({ text: `PlayResX: ${playRes.x}`, eol });
+  if (!body.some(line => /^\s*playresy\s*:/i.test(line.text))) add.push({ text: `PlayResY: ${playRes.y}`, eol });
+  if (add.length && out.length && !out[0].eol) out[0] = { ...out[0], eol };
+  out.splice(out.length ? 1 : 0, 0, ...add);
+  return out;
 }
 
 function sameStyle(orig: StyleFields, cur: StyleFields, format: readonly string[]): boolean {
@@ -267,6 +299,11 @@ function canonOf(event: AssEvent): string {
  */
 export function writeImportedAss(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
   sheet: StyleSheet, options: BuildAssOptions = {}): string {
+  return inBuild(() => writeImported(file, ref, source, docStyles, sheet, options));
+}
+
+function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
+  sheet: StyleSheet, options: BuildAssOptions): string {
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
   const { bound, native } = lanesOf(source, sheet);
@@ -333,11 +370,17 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
     events.splice(at, 0, ...tail);
   }
 
-  // Assemble: every section as it was, except the two the editor rewrites
+  // Assemble: every section as it was, except the ones the editor rewrites
   const stylesSection = file.sections.find(s => s.name === "v4+ styles" || s.name === "v4 styles");
+  const infoSection = file.sections.find(s => s.name === "script info");
+  const filePlayRes = playResOf(file);
+  const resampled = sheet.playRes.x !== filePlayRes.x || sheet.playRes.y !== filePlayRes.y;
   const out: AssLine[] = [];
   for (let i = 0; i < file.lines.length;) {
-    if (stylesSection && i === stylesSection.start) {
+    if (resampled && infoSection && i === infoSection.start) {
+      out.push(...withPlayRes(file.lines.slice(infoSection.start, infoSection.end), sheet.playRes, eol));
+      i = infoSection.end;
+    } else if (stylesSection && i === stylesSection.start) {
       out.push(...writeStyles(file.lines.slice(stylesSection.start, stylesSection.end), docStyles, used, sheet, eol));
       i = stylesSection.end;
     } else if (eventsSection && i === eventsSection.start) {

@@ -72,7 +72,7 @@ test("dialogue pairs into one segment per line; signs and leftovers go elsewhere
   assert.deepEqual(imported.tracks.map(t => t.name), ["排版·Sign"]);
   // template comment, fx output and the note stay in the file only
   assert.deepEqual(imported.passthrough, [[0, 0], [6, 7]]);
-  assert.deepEqual(imported.stats, { events: 8, editable: 5, passthrough: 3, paired: 2 });
+  assert.deepEqual(imported.stats, { events: 8, editable: 5, passthrough: 3, paired: 2, comments: 1 });
   assert.match(imported.styles, /^\[Script Info\]\nPlayResX: 1280\nPlayResY: 720\n\n\[V4\+ Styles\]/);
 });
 

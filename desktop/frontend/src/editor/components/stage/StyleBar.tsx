@@ -27,6 +27,7 @@ import {
 } from '../../lib/lineEdit';
 import { anchorOf } from '../../lib/stageDrag';
 import { TransformPanel } from './TransformPanel';
+import { resamplePlayRes } from '../../lib/playRes';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
 import { tag, type Clip } from '../../../subtitles/ass/tags';
 import { drawScale, formatDrawing, parseDrawing, rectPath } from '../../../subtitles/ass/drawing';
@@ -382,9 +383,14 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       {lineOk && box.seg && <TransformPanel box={box} seg={box.seg} />}
 
       <div className="sd-foot">
-        <span className="sb-meta">
-          {media?.videoWidth ? `视频 ${media.videoWidth}×${media.videoHeight}` : ""}
+        <span className="sb-meta" title="画布（PlayRes）：位置、字号、边距都按这个尺寸算">
+          画布 {play.x}×{play.y}{media?.videoWidth ? ` · 视频 ${media.videoWidth}×${media.videoHeight}` : ""}
         </span>
+        {!!media?.videoWidth && (media.videoWidth !== play.x || media.videoHeight !== play.y) && (
+          <button type="button" className="side-text-btn"
+            title="把画布改成视频的尺寸，样式和每句的位置、字号、描边、遮罩、绘图跟着缩放"
+            onClick={() => resamplePlayRes({ x: media.videoWidth, y: media.videoHeight })}>改成视频尺寸</button>
+        )}
         <button type="button" className="side-text-btn" onClick={() => modalStore.set({ tplOpen: true })}>用文本编辑样式表…</button>
       </div>
     </div>

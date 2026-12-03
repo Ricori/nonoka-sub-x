@@ -1,6 +1,7 @@
 import { documents } from '../../bridge/documents.ts';
 import { mediaLibrary } from '../../bridge/library.ts';
 import { readSubtitleFile } from '../../subtitles/ass/file.ts';
+import { COMMENT_TRACK } from '../../subtitles/ass/import.ts';
 import { planAssOpen } from '../../subtitles/ass/opened.ts';
 import { getVid } from '../session';
 import { docStore } from '../store/docStore';
@@ -29,20 +30,26 @@ export async function openAssFile() {
   const file = await pickFile(".ass,.ssa");
   if (!file) return;
   try {
-    const plan = planAssOpen(file.name, await readSubtitleFile(file));
+    const decoded = await readSubtitleFile(file);
+    let plan = planAssOpen(file.name, decoded);
     const { stats } = plan.imported;
     if (!stats.events) {
       toast("这个文件里没有字幕行");
       return;
     }
     const kept = stats.passthrough ? `，另有 ${stats.passthrough} 行（注释、特效生成的行等）原样保留` : "";
-    const ok = await askModal({
+    const answer = await askModal({
       title: "用这个文件替换当前字幕？",
       hint: `${file.name}：${stats.editable} 行可编辑${kept}。现在的字幕会存进历史。`,
       okLabel: "替换",
       danger: true,
+      // Notes kept as Comment lines can be shown in a track of their own
+      check: stats.comments
+        ? { label: `把 ${stats.comments} 行注释放进「${COMMENT_TRACK}」轨（只显示在时间轴上，不画出来）`, on: false }
+        : null,
     });
-    if (!ok) return;
+    if (!answer) return;
+    if (answer !== true && answer.checked) plan = planAssOpen(file.name, decoded, { comments: true });
     await flushSave();
     if (saveStore.get().conflicted) {
       toast("当前字幕还没保存上，先处理保存冲突再打开");

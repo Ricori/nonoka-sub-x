@@ -269,3 +269,66 @@ export function uniqueStyleName(base: string, taken: Iterable<string>): string {
   }
   return `${stem} ${Date.now()}`;
 }
+
+/** Writes PlayResX/PlayResY into the sheet's [Script Info], adding them (or the section) if missing */
+export function setPlayResText(sheetText: string, x: number, y: number): string {
+  const lines = (sheetText || "").split("\n");
+  const limit = eventsAt(lines);
+  let sawX = false, sawY = false;
+  for (let i = 0; i < limit; i++) {
+    const cr = lines[i].endsWith("\r") ? "\r" : "";
+    if (/^\s*playresx\s*:/i.test(lines[i])) { lines[i] = `PlayResX: ${x}${cr}`; sawX = true; }
+    else if (/^\s*playresy\s*:/i.test(lines[i])) { lines[i] = `PlayResY: ${y}${cr}`; sawY = true; }
+  }
+  const missing = [...(sawX ? [] : [`PlayResX: ${x}`]), ...(sawY ? [] : [`PlayResY: ${y}`])];
+  if (!missing.length) return lines.join("\n");
+  const info = lines.findIndex((line, i) => i < limit && /^\s*\[script info\]/i.test(line));
+  if (info >= 0) lines.splice(info + 1, 0, ...missing);
+  else lines.unshift("[Script Info]", ...missing, "");
+  return lines.join("\n");
+}
+
+const scaled = (value: string | undefined, by: number, whole = false): string | undefined => {
+  const n = Number(value);
+  if (value === undefined || value.trim() === "" || !Number.isFinite(n)) return undefined;
+  const out = whole ? Math.round(n * by) : Math.round(n * by * 1000) / 1000;
+  return String(Object.is(out, -0) ? 0 : out);
+};
+
+/**
+ * The sheet resampled from `from` to `to` (Aegisub's stretch): sizes, borders and shadows by
+ * the height, spacing and side margins by the width, MarginV and line spacing by the height,
+ * ScaleX by the change of aspect. Each style line is patched in place; PlayRes is rewritten.
+ * `builtins`: built-in styles (origin/cn) the document draws with but the sheet lacks; they
+ * are written into the sheet, scaled like the rest.
+ */
+export function resampleStyleText(sheetText: string, from: { x: number; y: number },
+  to: { x: number; y: number }, builtins: readonly string[] = []): { text: string; normalised: boolean } {
+  const rx = to.x / from.x, ry = to.y / from.y;
+  const aspect = Math.abs(rx / ry - 1) < 1e-6 ? 1 : rx / ry;
+  const sheet = parseSheet(sheetText);
+  let text = sheetText;
+  let normalisedAny = false;
+  for (const name of [...sheet.order, ...builtins.filter(name => !sheet.fields[name])]) {
+    const fields = sheet.fields[name] ?? styleFieldsOf(sheetText, name);
+    const patch: StylePatch = {};
+    const put = (key: string, value: string | undefined) => {
+      if (value !== undefined && key in fields && value !== fields[key]) patch[key] = value;
+    };
+    put("fontsize", scaled(fields.fontsize, ry));
+    put("outline", scaled(fields.outline, ry));
+    put("shadow", scaled(fields.shadow, ry));
+    put("spacing", scaled(fields.spacing, rx));
+    put("marginl", scaled(fields.marginl, rx, true));
+    put("marginr", scaled(fields.marginr, rx, true));
+    put("marginv", scaled(fields.marginv, ry, true));
+    if (aspect !== 1) put("scalex", scaled(fields.scalex, aspect));
+    const spacing = styleLineSpacingOf(text, name);
+    if (spacing > 0) patch.linespacing = Math.round(spacing * ry);
+    if (!Object.keys(patch).length) continue;
+    const result = patchStyleText(text, name, patch);
+    text = result.text;
+    normalisedAny ||= result.normalised;
+  }
+  return { text: setPlayResText(text, to.x, to.y), normalised: normalisedAny };
+}

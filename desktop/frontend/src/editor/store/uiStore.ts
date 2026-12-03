@@ -38,6 +38,8 @@ export interface AskState {
   value: string | null;
   okLabel: string;
   danger: boolean;
+  /** A box to tick under the hint; the answer is then `{ checked }` (or false) */
+  check: { label: string; on: boolean } | null;
 }
 
 export const askStore = createStore<{ dialog: AskState | null }>({ dialog: null });
@@ -46,14 +48,18 @@ let askResolve: ((v: any) => void) | null = null;
 
 export function askModal(opts: {
   title: string; hint?: string; value?: string | null; okLabel?: string; danger?: boolean;
+  check?: { label: string; on: boolean } | null;
 }): Promise<any> {
-  const { title, hint = "", value = null, okLabel = "确定", danger = false } = opts;
-  askStore.set({ dialog: { title, hint, value, okLabel, danger } });
+  const { title, hint = "", value = null, okLabel = "确定", danger = false, check = null } = opts;
+  askStore.set({ dialog: { title, hint, value, okLabel, danger, check } });
   return new Promise(res => { askResolve = res; });
 }
 
 export const setAskValue = (value: string) =>
   askStore.set(s => ({ dialog: s.dialog ? { ...s.dialog, value } : null }));
+
+export const setAskCheck = (on: boolean) =>
+  askStore.set(s => ({ dialog: s.dialog?.check ? { ...s.dialog, check: { ...s.dialog.check, on } } : s.dialog }));
 
 export function closeAsk(ok: boolean) {
   const dialog = askStore.get().dialog;
@@ -62,6 +68,7 @@ export function closeAsk(ok: boolean) {
   askStore.set({ dialog: null });
   if (!resolve || !dialog) return;
   const isInput = dialog.value !== null;
+  if (dialog.check) { resolve(ok ? { checked: dialog.check.on } : false); return; }
   resolve(ok ? (isInput ? dialog.value : true) : (isInput ? null : false));
 }
 
@@ -95,7 +102,7 @@ interface ModalState {
   karaokeOpen: boolean;    // K 轴（逐字时间）面板
   bootDone: boolean;       // 加载遮罩是否撤掉
   /** 右侧工作区当前标签；放在 store 里，顶栏和快捷入口也能直接切换。 */
-  sideTab: "subtitle" | "style" | "effects" | "track" | "screen-text";
+  sideTab: "subtitle" | "style" | "effects" | "track" | "screen-text" | "check";
 }
 
 export const modalStore = createStore<ModalState>({

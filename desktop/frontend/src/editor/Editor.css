@@ -5254,3 +5254,94 @@ html.wails-fullscreen .professional-editor .topbar {
 .professional-editor .sd-reset:hover {
   box-shadow: 0 0 0 3px var(--accent-dim);
 }
+
+/* ── 检查页 ── */
+.professional-editor .chk-sum {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.professional-editor .chk-toggle input {
+  margin: 0;
+}
+
+.professional-editor .chk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px 12px;
+}
+
+.professional-editor .chk-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.professional-editor .chk-row:hover:not(.static) {
+  background: var(--line-soft);
+}
+
+.professional-editor .chk-row.static {
+  cursor: default;
+}
+
+.professional-editor .chk-kind {
+  grid-row: span 2;
+  align-self: start;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--faint);
+  background: var(--line-soft);
+  white-space: nowrap;
+}
+
+.professional-editor .chk-row.warn .chk-kind {
+  color: var(--warn);
+}
+
+.professional-editor .chk-where {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.professional-editor .chk-msg {
+  grid-column: 2;
+  line-height: 1.45;
+}
+
+.professional-editor .chk-more,
+.professional-editor .chk-empty {
+  padding: 12px 8px;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.professional-editor .modal .box.confirm .ask-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.professional-editor .modal .box.confirm .ask-check input {
+  flex: none;
+  width: auto;
+  margin: 2px 0 0;
+  padding: 0;
+}

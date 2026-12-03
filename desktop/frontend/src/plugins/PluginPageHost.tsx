@@ -4,6 +4,7 @@ import { assStyles } from "../bridge/assStyles.ts";
 import { desktopPlugins } from "../bridge/plugins.ts";
 import type { EngineTaskRequest, LLMRequest, MountedPluginTool } from "../bridge/plugins.ts";
 import { documentAss, documentSrt } from "../subtitles/document.ts";
+import { mergeAssBack } from "../subtitles/ass/mergeBack.ts";
 import { openedAss } from "../subtitles/ass/opened.ts";
 import { documents } from "../bridge/documents.ts";
 import type { SubtitleRange } from "../subtitles/document.ts";
@@ -78,7 +79,13 @@ export function PluginPageHost({ mounted, theme, onOpenManager, onOpenLibrary, o
       "state.set": async (params) => desktopPlugins.stateSet(plugin, text(params.key), stateValue(params.value)),
       "state.keys": () => desktopPlugins.stateKeys(plugin),
       "document.read": readDocument,
-      "document.save": (params) => desktopPlugins.saveDocument(plugin, text(params.mediaId), params.document),
+      // Lines the plugin sent without their ASS fields get them back (see mergeBack.ts)
+      // (a plugin that may write but not read saves what it sent)
+      "document.save": async (params) => {
+        const stored = await readDocument(params).catch(() => null);
+        return desktopPlugins.saveDocument(plugin, text(params.mediaId),
+          stored ? mergeAssBack(stored, params.document) : params.document);
+      },
       "subtitle.ass": async (params) => {
         const [document, styles] = await Promise.all([readDocument(params), storedStyles()]);
         const opened = document.ass_import
