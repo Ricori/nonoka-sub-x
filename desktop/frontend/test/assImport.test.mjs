@@ -158,3 +158,30 @@ test("a track fade applies only to lines without their own fade", () => {
   assert.ok(out.includes(",,{\\fad(200,200)}おはよう"));
   assert.ok(out.includes(",,{\\fad(300,300)}元気？"));
 });
+
+test("a cut export keeps the file around the events and moves them with the pieces", async () => {
+  const { retimeAssFile } = await import("../src/subtitles/ass/opened.ts");
+  // keep 0–2 s and 5–20 s: the 2–5 s gap closes up
+  const out = retimeAssFile(FILE, [{ t0: 0, t1: 2 }, { t0: 5, t1: 20 }]);
+  const lines = out.split("\r\n");
+  // its fade-out fell in the cut
+  assert.ok(lines.includes("Dialogue: 0,0:00:01.00,0:00:02.00,Haru-JP,Haru,0,0,0,,{\\fad(200,0)}おはよう"));
+  // 4–6 s maps to 2–3 s (its first second was cut)
+  assert.ok(lines.includes("Dialogue: 0,0:00:02.00,0:00:03.00,Haru-JP,Haru,0,0,0,,元気？"));
+  // the template comment has no length and stays as it was
+  assert.ok(lines.includes("Comment: 0,0:00:00.00,0:00:00.00,Haru-JP,,0,0,0,template syl,{\\fad(100,100)}"));
+  assert.ok(out.endsWith("[Fonts]\r\nfontname: x.ttf\r\nM+&8:?C!@D\r\n"));
+  // nothing cut: byte for byte
+  assert.equal(retimeAssFile(FILE, [{ t0: 0, t1: 100 }]), FILE);
+});
+
+test("opening a file sends its lines, its styles and how it was stored", async () => {
+  const { planAssOpen } = await import("../src/subtitles/ass/opened.ts");
+  const plan = planAssOpen("ep01.ass", { text: FILE, encoding: "gbk", bom: false });
+  assert.deepEqual({ ...plan.ass, text: plan.ass.text.length },
+    { text: FILE.length, file: "ep01.ass", encoding: "gbk", bom: false, passthrough: [[0, 0], [6, 7]] });
+  assert.equal(plan.document.subtitles.length, 2);
+  assert.deepEqual(plan.document.tracks.map(t => t.id), ["ass1"]);
+  assert.equal(plan.document.track_meta.zh.style, "Haru-CN");
+  assert.match(plan.document.styles, /Style: Sign,/);
+});

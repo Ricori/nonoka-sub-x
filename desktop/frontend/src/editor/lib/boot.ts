@@ -1,4 +1,5 @@
-import { documents } from "../../bridge/documents.ts";
+import { documents, type Peaks } from "../../bridge/documents.ts";
+import type { EditDocument } from "../../documents/types.ts";
 import { mediaLibrary } from "../../bridge/library.ts";
 import { backHome, getVid, setLoadedDocument } from "../session";
 import { bumpDoc, docStore } from "../store/docStore";
@@ -12,6 +13,7 @@ import { ensureBlkWin, relayout, setDuration, syncZoomRange, viewStore } from ".
 import { playStore } from "../store/playStore";
 import { errText } from "../utils";
 import { unknownStyles } from "./assBuild";
+import { loadOpenedAss } from "./assBase";
 import { machineDefaultStyles, setDocStyles } from "./styleEdit";
 import { DEFAULT_EFFECT_TRACK_ID, normalizeEffectBindings } from "../../subtitles/effects";
 import { CN_STYLE, ORIGIN_STYLE } from "../../subtitles/styles";
@@ -67,6 +69,69 @@ function openStyleTabAt(missing: string[]) {
   if (hit) selectLane({ trackId: hit.trackId, lang: hit.lang });
 }
 
+/**
+ * 把读回的文档装进各个 store：打开编辑器时，以及「打开 ASS」整份换掉文档之后。
+ * 视频、播放器和渲染器不在这里，换文档用不着重来一遍。
+ */
+async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks | null) {
+  setLoadedDocument(data);
+  setSaveBaseline(data);
+  await loadOpenedAss(videoID, data);
+  // 样式表跟着视频走。老文档和云端投影下来的那些没有这个字段，拿本机默认模板当种子——
+  // 只装进内存不标脏：只看不改就关掉的文档不该平白 bump 一次 rev、多出一份历史快照。
+  const styles = data.styles?.trim() ? data.styles : await machineDefaultStyles();
+
+  const segs = mapSegs(data.subtitles);
+  const tracks = mapDocumentTracks(data.tracks);
+  const sourceMeta = data.track_meta ?? {
+    name: "默认轨",
+    ja: { hidden: false, style: ORIGIN_STYLE },
+    zh: { hidden: false, style: CN_STYLE },
+  };
+  const trackMeta = {
+    name: sourceMeta.name || "默认轨",
+    ja: { hidden: !!sourceMeta.ja?.hidden, style: sourceMeta.ja?.style || ORIGIN_STYLE },
+    zh: { hidden: !!sourceMeta.zh?.hidden, style: sourceMeta.zh?.style || CN_STYLE },
+  };
+  const effects = normalizeEffectBindings(data.effects);
+
+  docStore.set({
+    rev: data.rev || 0,
+    title: data.title || videoID,
+    videoFp: data.fp || null,
+    segs,
+    tracks,
+    trackMeta,
+    effects,
+    knowledgeBase: "",
+    canLearnKnowledge: false,
+    knowledgeLearning: { status: "idle" },
+    correctOnly: data.projection?.correct_only === true,
+    peaks,
+  });
+  setDocStyles(styles, { dirty: false });
+  resetAutoGain();
+  return { segs };
+}
+
+/** 文档在后端被整份换掉之后（打开 ASS）：重新读回来，撤销历史清空 */
+export async function reloadDocument() {
+  const videoID = getVid();
+  const [data, peaks] = await Promise.all([documents.read(videoID), documents.peaks(videoID)]);
+  resetHistory();
+  resetScreenTextStore();
+  selStore.set({ curTrack: -1, sel: -1, selSet: new Set(), preview: null });
+  saveStore.set({ dirty: false, saving: false, conflicted: false });
+  const { segs } = await applyDocument(videoID, data, peaks);
+  bumpDoc();
+  void refreshFontMetrics();
+  relayout();
+  syncZoomRange();
+  ensureBlkWin(true);
+  if (segs.length) select(0);
+  setLoadedState();
+}
+
 export async function runBootSequence() {
   resetTransientState();
   const videoID = getVid();
@@ -77,42 +142,7 @@ export async function runBootSequence() {
       documents.read(videoID),
       documents.peaks(videoID),
     ]);
-    setLoadedDocument(data);
-    setSaveBaseline(data);
-    // 样式表跟着视频走。老文档和云端投影下来的那些没有这个字段，拿本机默认模板当种子——
-    // 只装进内存不标脏：只看不改就关掉的文档不该平白 bump 一次 rev、多出一份历史快照。
-    const styles = data.styles?.trim() ? data.styles : await machineDefaultStyles();
-
-    const segs = mapSegs(data.subtitles);
-    const tracks = mapDocumentTracks(data.tracks);
-    const sourceMeta = data.track_meta ?? {
-      name: "默认轨",
-      ja: { hidden: false, style: ORIGIN_STYLE },
-      zh: { hidden: false, style: CN_STYLE },
-    };
-    const trackMeta = {
-      name: sourceMeta.name || "默认轨",
-      ja: { hidden: !!sourceMeta.ja?.hidden, style: sourceMeta.ja?.style || ORIGIN_STYLE },
-      zh: { hidden: !!sourceMeta.zh?.hidden, style: sourceMeta.zh?.style || CN_STYLE },
-    };
-    const effects = normalizeEffectBindings(data.effects);
-
-    docStore.set({
-      rev: data.rev || 0,
-      title: data.title || videoID,
-      videoFp: data.fp || null,
-      segs,
-      tracks,
-      trackMeta,
-      effects,
-      knowledgeBase: "",
-      canLearnKnowledge: false,
-      knowledgeLearning: { status: "idle" },
-      correctOnly: data.projection?.correct_only === true,
-      peaks,
-    });
-    setDocStyles(styles, { dirty: false });
-    resetAutoGain();
+    const { segs } = await applyDocument(videoID, data, peaks);
     const entry = await mediaLibrary.get(videoID).catch(() => null);
     videoStore.set({ audioOnly: !!entry?.audioOnly, erasedFrom: entry?.erasedFrom ?? "" });
     // 视频轨片段存在本地媒体库里。打开时总是完整片：剪辑都在完整片里做，成片只供预览，要看再切过去

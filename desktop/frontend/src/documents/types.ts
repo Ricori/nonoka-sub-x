@@ -34,6 +34,16 @@ export interface EditTrack {
   segs: EditSegment[];
 }
 
+export interface AssImportRef {
+  sha: string;
+  /** 打开时的文件名 */
+  file: string;
+  encoding: "utf-8" | "utf-16le" | "utf-16be" | "gbk";
+  bom: boolean;
+  /** 只存不编辑的事件（下标区间，id 为 "e" + 下标） */
+  passthrough: [number, number][];
+}
+
 export interface EditDocument {
   schema: 1;
   video_id: string;
@@ -49,6 +59,8 @@ export interface EditDocument {
   styles?: string;
   /** correct_only：中文素材只纠错，subtitles 的 ja 是忠实转写、zh 是润色稿（成品字幕） */
   projection: { schema: 1; mode: "stable" | "final"; correct_only?: boolean };
+  /** 从 ASS 文件打开的文档：原文件存在文档旁边，导出时以它为底只改动过的行 */
+  ass_import?: AssImportRef;
   created_at?: string;
   updated_at?: string;
 }

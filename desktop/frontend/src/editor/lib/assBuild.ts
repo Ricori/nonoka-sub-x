@@ -8,6 +8,8 @@ import type { BuildAssOptions } from '../../subtitles/build';
 import type { Piece } from '../../subtitles/pieces.ts';
 import type { OutputLine } from '../../subtitles/build';
 import type { SubtitleSegment, SubtitleSource } from '../../subtitles/types';
+import { retimeAssFile, writeOpenedAss } from '../../subtitles/ass/opened.ts';
+import { getOpenedAss } from './assBase';
 
 /**
  * 编辑器这一侧的入口：把 docStore 里那份就地可变的文档喂给 src/subtitles 的拼装管线，
@@ -27,9 +29,16 @@ export const outputLines = (): OutputLine[] => outputLinesOf(docSource(), getSty
  */
 export const unknownStyles = (): string[] => unknownStylesOf(docSource(), getStyleSheet());
 
-/** options.plates: "draw" (default), "omit" (burn export erases the text instead) or "unerased" */
-export const buildAss = (options: BuildAssOptions = {}): string =>
-  buildAssFrom(docSource(), getStyleSheet(), options);
+/**
+ * options.plates: "draw" (default), "omit" (burn export erases the text instead) or "unerased".
+ * 从 ASS 文件打开的文档以那份文件为底写出：没改过的行原样保留。
+ */
+export const buildAss = (options: BuildAssOptions = {}): string => {
+  const opened = getOpenedAss();
+  return opened
+    ? writeOpenedAss(opened, docSource(), docStore.get().styles, getStyleSheet(), options)
+    : buildAssFrom(docSource(), getStyleSheet(), options);
+};
 
 /** 画面里的原字已经被 LaMa 抹掉了：底板没有要盖的东西 */
 export const videoErased = (): boolean => !!videoStore.get().erasedFrom;
@@ -51,7 +60,7 @@ export const unerasedCount = (): number => maskedSegs().filter(seg => seg.cover?
 
 /** 成片 ASS：在整片那份外面包一层，按视频轨片段映射到成片时间 */
 export const buildPiecesAss = (pieces: readonly Piece[], options: BuildAssOptions = {}): string =>
-  piecesAss(buildAss(options), pieces);
+  (getOpenedAss() ? retimeAssFile : piecesAss)(buildAss(options), pieces);
 
 /** buildPlates mapped to the edited cut's timeline */
 export const buildPiecesPlates = (pieces: readonly Piece[]): string => piecesAss(buildPlates(), pieces);

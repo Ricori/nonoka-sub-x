@@ -14,7 +14,8 @@ import {
   AXIS_KIND_HINT, AXIS_KIND_LABEL, AXIS_KIND_SHORT, parseAxisFile, recolumn,
   type AxisKind, type AxisParse,
 } from "../subtitles/assAxis.ts";
-import { readSubtitleFile } from "../subtitles/ass/file.ts";
+import { readSubtitleFile, type DecodedText } from "../subtitles/ass/file.ts";
+import { axisAssBinding, planAssOpen, type AssOpenPlan } from "../subtitles/ass/opened.ts";
 import { routeForTaskGroup, routeServesMedia, routeServesNativeSearch, type MediaCapability } from "./llmRouting.ts";
 import "./TranscriptionDialog.css";
 
@@ -34,7 +35,8 @@ interface TranscriptionDialogProps {
   onClose: () => void;
   onOpenSettings: (anchor: SettingsAnchor) => void;
   onOpenAccount: () => void;
-  onImport: (axis: TaskAxis) => Promise<void>;
+  /** opened：ASS 文件走「打开 ASS」的完整导入（保留标签和原文件），不再只取时间和文字 */
+  onImport: (axis: TaskAxis, opened?: AssOpenPlan) => Promise<void>;
   onStart: (engine: ExecutionMode, request: TaskRequest, axis: TaskAxis | null) => Promise<void>;
 }
 
@@ -194,6 +196,8 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const [axisKind, setAxisKind] = useState<AxisKind>("empty");
   const [axisIssue, setAxisIssue] = useState("");
   const [axisReading, setAxisReading] = useState(false);
+  // ASS 文件的原文：导入走完整解析，跑任务时结果按行写回原事件
+  const [axisDecoded, setAxisDecoded] = useState<DecodedText | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const primaryAction = useRef<HTMLButtonElement>(null);
 
@@ -205,6 +209,13 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   );
   // 中文轴 / 双语轴什么都不必算，连运行环境都不用问；日文轴不跑识别，只在本机补译文。
   const importOnly = axis !== null && (axis.kind === "zh" || axis.kind === "bi");
+  // 空轴 / 日文轴的 ASS：每行记下写回哪条事件，原文件随轴一起交给投影
+  const runAxis: TaskAxis | null = useMemo(() => {
+    if (!axis || !axisDecoded || (axis.kind !== "empty" && axis.kind !== "ja")) return axis;
+    if (!axis.rows.some(row => row.src)) return axis;
+    const bound = axisAssBinding(axis.filename, axisDecoded, axis.rows, axis.kind);
+    return { ...axis, rows: bound.rows, ass: bound.file };
+  }, [axis, axisDecoded]);
   const translateOnly = axis?.kind === "ja";
   const axisBlocked = axisOn && axisParse === null;
   const totalSteps = importOnly ? 1 : 2;
@@ -445,10 +456,13 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const readAxisFile = async (file: File) => {
     setAxisFile(file.name);
     setAxisParse(null);
+    setAxisDecoded(null);
     setAxisIssue("");
     setAxisReading(true);
     try {
-      const parsed = parseAxisFile((await readSubtitleFile(file)).text, file.name);
+      const decoded = await readSubtitleFile(file);
+      const parsed = parseAxisFile(decoded.text, file.name);
+      if (parsed.rows.some(row => row.src)) setAxisDecoded(decoded);
       if (parsed.rows.length === 0) {
         setAxisIssue("这个文件里没有解析出任何时间轴，换一份试试");
         return;
@@ -766,9 +780,9 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
         <footer className="transcription-actions">
           <button disabled={busy} onClick={back}>{step === "axis" ? "取消" : "上一步"}</button>
           {step === "axis" && (axis && importOnly
-            ? <button ref={primaryAction} className="primary-button" disabled={busy} onClick={() => void onImport(axis)}>{busy ? "正在导入…" : "导入"}</button>
+            ? <button ref={primaryAction} className="primary-button" disabled={busy} onClick={() => void onImport(axis, axisDecoded ? planAssOpen(axisFile, axisDecoded) : undefined)}>{busy ? "正在导入…" : "导入"}</button>
             : <button ref={primaryAction} className="primary-button" disabled={busy || axisBlocked} onClick={() => setStep("settings")}>下一步</button>)}
-          {step === "settings" && <button ref={primaryAction} className="primary-button" disabled={startBlocked} onClick={() => void onStart(runsOn, translateOnly && axis ? { ...startRequest, axis } : startRequest, axis)}>{busy ? uploadingCloudAudio ? "上传中…" : "正在启动…" : "开始任务"}</button>}
+          {step === "settings" && <button ref={primaryAction} className="primary-button" disabled={startBlocked} onClick={() => void onStart(runsOn, translateOnly && axis ? { ...startRequest, axis } : startRequest, runAxis)}>{busy ? uploadingCloudAudio ? "上传中…" : "正在启动…" : "开始任务"}</button>}
         </footer>
       </section>
     </div>

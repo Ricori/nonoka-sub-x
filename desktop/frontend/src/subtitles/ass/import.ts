@@ -112,15 +112,20 @@ function crowdedStyles(lanes: readonly { style: string; t0: number; t1: number }
 const PASSTHROUGH_EFFECT = /^\s*(fx|template|code|karaoke)\b/i;
 
 function laneAssOf(lane: Lane): LaneAss {
-  const f = lane.event.fields;
-  const out: LaneAss = { src: lane.event.id, actor: (f.name ?? "").trim() };
+  return eventLaneAss(lane.event, lane.text);
+}
+
+/** How a lane bound to `event` must write it: its id, Name, Layer, margins, Effect and tags */
+export function eventLaneAss(event: AssEvent, text: EventText = parseEventText(event.fields.text ?? "")): LaneAss {
+  const f = event.fields;
+  const out: LaneAss = { src: event.id, actor: (f.name ?? "").trim() };
   const layer = Number(f.layer);
   if (Number.isFinite(layer) && layer !== 0) out.layer = layer;
   const margin: [number, number, number] = [Number(f.marginl) || 0, Number(f.marginr) || 0, Number(f.marginv) || 0];
   if (margin.some(v => v !== 0)) out.margin = margin;
   const effect = (f.effect ?? "").trim();
   if (effect) out.effect = effect;
-  const { line, inline } = lane.text;
+  const { line, inline } = text;
   if (Object.keys(line).length) out.line = line;
   if (inline.length) out.inline = inline;
   return out;
@@ -138,7 +143,8 @@ function mostCommon(values: readonly string[]): string | null {
   return best;
 }
 
-function ranges(indices: readonly number[]): [number, number][] {
+/** Sorted indices → [first, last] runs */
+export function ranges(indices: readonly number[]): [number, number][] {
   const out: [number, number][] = [];
   for (const i of [...indices].sort((a, b) => a - b)) {
     const last = out[out.length - 1];

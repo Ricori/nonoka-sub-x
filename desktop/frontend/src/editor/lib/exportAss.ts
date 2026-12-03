@@ -3,6 +3,7 @@ import { docStore } from '../store/docStore';
 import { toast } from '../store/uiStore';
 import { errText } from '../utils';
 import { buildAss, buildPiecesAss } from './assBuild';
+import { getOpenedAss } from './assBase';
 import { EDIT_SUFFIX, exportPieces } from './videoEdit';
 import { mediaLibrary } from '../../bridge/library.ts';
 
@@ -23,9 +24,20 @@ export async function exportAss() {
     } else {
       content = buildAss();
     }
-    const path = await mediaLibrary.saveSubtitle(name + ".ass", content);
-    if (!path) return;
-    toast("已导出 " + path + " · 点此打开所在文件夹",
+    // 从 ASS 打开的：按原文件的编码和 BOM 存回去
+    const ref = getOpenedAss()?.ref;
+    let path: string;
+    let note = "";
+    if (ref) {
+      const saved = await mediaLibrary.saveSubtitleAs(name + ".ass", content, ref.encoding, ref.bom);
+      if (!saved) return;
+      path = saved.path;
+      if (saved.encoding !== ref.encoding) note = "（有 GBK 存不下的字，已改存为 UTF-8）";
+    } else {
+      path = await mediaLibrary.saveSubtitle(name + ".ass", content);
+      if (!path) return;
+    }
+    toast("已导出 " + path + note + " · 点此打开所在文件夹",
       true, () => void mediaLibrary.revealInFolder(path), 5000, true);
   } catch (e) {
     toast("导出失败：" + errText(e));

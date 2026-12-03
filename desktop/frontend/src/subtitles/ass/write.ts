@@ -8,7 +8,7 @@
 // (a split or a line typed next to an imported one); lines made entirely in NNK (new tracks,
 // on-screen text) are built by the usual builder and appended at the end of [Events].
 
-import { buildAssFrom, outputLinesOf } from '../build.ts';
+import { buildAssFrom, outputLinesOf, type BuildAssOptions } from '../build.ts';
 import { resolveLaneEffects } from '../effects.ts';
 import { assTs } from '../format.ts';
 import {
@@ -20,7 +20,7 @@ import type {
 } from '../types.ts';
 import { parseEventText, serializeEventText, type LineTags } from './eventText.ts';
 import {
-  DEFAULT_EVENT_FORMAT, dominantEol, splitEventFields, type AssEvent, type AssFile, type AssLine,
+  DEFAULT_EVENT_FORMAT, dominantEol, eventLine, splitEventFields, type AssEvent, type AssFile, type AssLine,
 } from './file.ts';
 import { centis, inRanges, parseAssTime } from './import.ts';
 import { tag } from './tags.ts';
@@ -118,9 +118,6 @@ function sameField(key: string, prev: string, next: string): boolean {
   return a !== "" && b !== "" && Number.isFinite(na) && na === nb;
 }
 
-const eventLine = (type: string, format: readonly string[], fields: Record<string, string>) =>
-  `${type}: ${format.map(key => fields[key] ?? "").join(",")}`;
-
 /** The event's line as it must now be written: the original when nothing changed */
 function rewriteEvent(event: AssEvent, original: string, out: LaneOut, format: readonly string[]): string {
   const type = out.hidden ? "Comment" : "Dialogue";
@@ -143,11 +140,12 @@ function newEventLine(out: LaneOut, format: readonly string[]): string {
 }
 
 /** NNK-built Dialogue lines, re-ordered into the file's own Format */
-function nativeLines(native: SubtitleSource, sheet: StyleSheet, format: readonly string[]): string[] {
+function nativeLines(native: SubtitleSource, sheet: StyleSheet, format: readonly string[],
+  options: BuildAssOptions): string[] {
   const hasText = (segs: SubtitleSegment[]) => segs.some(seg => seg.ja.trim() || seg.zh.trim());
   if (!hasText(native.segs) && !native.tracks.some(track => hasText(track.segs))) return [];
   if (!outputLinesOf(native, sheet).length) return [];
-  return buildAssFrom(native, sheet).split("\n")
+  return buildAssFrom(native, sheet, options).split("\n")
     .filter(line => line.startsWith("Dialogue:"))
     .map(line => eventLine("Dialogue", format, splitEventFields(line.slice("Dialogue:".length).trimStart(),
       DEFAULT_EVENT_FORMAT)));
@@ -220,7 +218,7 @@ function canonOf(event: AssEvent): string {
  * sheet text; `sheet` the composed sheet the editor renders with.
  */
 export function writeImportedAss(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
-  sheet: StyleSheet): string {
+  sheet: StyleSheet, options: BuildAssOptions = {}): string {
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
   const { bound, native } = lanesOf(source, sheet);
@@ -273,7 +271,7 @@ export function writeImportedAss(file: AssFile, ref: ImportRef, source: Subtitle
   }
   const tail = [
     ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0).map(out => newEventLine(written(out), format)),
-    ...nativeLines(native, sheet, format),
+    ...nativeLines(native, sheet, format, options),
   ].map(text => ({ text, eol }));
   if (tail.length) {
     for (const lineOut of outputLinesOf(native, sheet)) used.add(lineOut.style);

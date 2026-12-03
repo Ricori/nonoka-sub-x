@@ -131,7 +131,10 @@ export interface CloudSource {
 export interface TaskAxis {
   kind: "empty" | "ja" | "zh" | "bi";
   filename: string;
-  rows: Array<{ t0: number; t1: number; ja: string; zh: string; spk: string }>;
+  /** src：ASS 轴里对应的事件；bind：结果写回那条事件的哪个 lane（见 subtitles/ass/opened.ts） */
+  rows: Array<{ t0: number; t1: number; ja: string; zh: string; spk: string; src?: string; bind?: unknown }>;
+  /** ASS 轴的原文件：只随 setAxis 存到本机，投影出的文档以它为底写出 */
+  ass?: unknown;
 }
 
 export const GPU_TIERS = ["auto", "cpu", "entry", "standard", "standard_large_vram", "high"] as const;

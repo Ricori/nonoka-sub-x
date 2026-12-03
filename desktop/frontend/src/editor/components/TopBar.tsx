@@ -6,6 +6,7 @@ import { exportSrt } from '../lib/exportSrt';
 import type { SrtLang } from '../lib/srtBuild';
 import { docStore, laneNames } from '../store/docStore';
 import { openExport } from '../lib/openExport';
+import { openAssFile } from '../lib/openAss';
 import { manualSave, saveStore } from '../store/saveStore';
 import { showCtx } from '../store/uiStore';
 import { videoStore } from '../store/videoStore';
@@ -44,6 +45,8 @@ export function TopBar() {
           <button className="btn" id="themebtn" title="切换亮/暗主题" onClick={toggleTheme}>
             {theme === "light" ? "☀" : "☾"}
           </button>
+          <button className="btn" id="btn-open-ass" title="打开 ASS 文件，替换当前字幕" disabled={expBusy}
+            onClick={() => void runExport(openAssFile)}>打开 ASS</button>
           <button className="btn" id="btn-export" title="导出字幕或内嵌字幕的视频" disabled={expBusy}
             onClick={e => showCtx(e, [
               { label: "导出 ASS 字幕", onClick: () => void runExport(exportAss) },

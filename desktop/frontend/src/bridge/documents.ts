@@ -1,5 +1,5 @@
 import { Service as ProviderService } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
-import type { EditDocument } from "../documents/types.ts";
+import type { AssImportRef, EditDocument } from "../documents/types.ts";
 import type { TaskAxis } from "../providers/types.ts";
 
 
@@ -40,5 +40,26 @@ export const documents = {
       fingerprint: input.fingerprint ?? "",
       duration: input.duration ?? 0,
     }) as unknown as EditDocument;
+  },
+  /** 打开 ASS：编辑器解析好的句子和样式，连同原文件一起存下；整份替换现有文档 */
+  async importAss(input: {
+    videoID: string; title: string; sourcePath: string; fingerprint?: string; duration?: number;
+    ass: Omit<AssImportRef, "sha"> & { text: string };
+    document: Pick<EditDocument, "subtitles" | "tracks" | "track_meta" | "styles">;
+  }): Promise<EditDocument> {
+    return await ProviderService.ImportDocument({
+      video_id: input.videoID,
+      title: input.title,
+      source_path: input.sourcePath,
+      fingerprint: input.fingerprint ?? "",
+      duration: input.duration ?? 0,
+      ass: input.ass as unknown as Record<string, unknown>,
+      document: input.document as unknown as Record<string, unknown>,
+    }) as unknown as EditDocument;
+  },
+  /** 文档打开时用的那份 ASS 原文（UTF-8） */
+  async assSource(videoID: string): Promise<{ sha: string; text: string }> {
+    const result = await ProviderService.DocumentAss(videoID) as unknown as { sha: string; text: string };
+    return { sha: result.sha, text: result.text };
   },
 };

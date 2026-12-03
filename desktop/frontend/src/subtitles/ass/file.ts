@@ -144,6 +144,10 @@ export function parseAssFile(text: string): AssFile {
   return { lines, sections, info, eventFormat, events };
 }
 
+/** An event line in the given Format: `Dialogue: a,b,...` */
+export const eventLine = (type: string, format: readonly string[], fields: Record<string, string>) =>
+  `${type}: ${format.map(key => fields[key] ?? "").join(",")}`;
+
 export function serializeAssFile(file: AssFile): string {
   return file.lines.map(line => line.text + line.eol).join("");
 }

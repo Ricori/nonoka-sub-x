@@ -4,6 +4,8 @@ import { assStyles } from "../bridge/assStyles.ts";
 import { desktopPlugins } from "../bridge/plugins.ts";
 import type { EngineTaskRequest, LLMRequest, MountedPluginTool } from "../bridge/plugins.ts";
 import { documentAss, documentSrt } from "../subtitles/document.ts";
+import { openedAss } from "../subtitles/ass/opened.ts";
+import { documents } from "../bridge/documents.ts";
 import type { SubtitleRange } from "../subtitles/document.ts";
 import type { SrtLang } from "../subtitles/build.ts";
 import "./plugins.css";
@@ -79,7 +81,10 @@ export function PluginPageHost({ mounted, theme, onOpenManager, onOpenLibrary, o
       "document.save": (params) => desktopPlugins.saveDocument(plugin, text(params.mediaId), params.document),
       "subtitle.ass": async (params) => {
         const [document, styles] = await Promise.all([readDocument(params), storedStyles()]);
-        return { text: documentAss(document, styles, range(params)), rev: document.rev };
+        const opened = document.ass_import
+          ? openedAss((await documents.assSource(text(params.mediaId))).text, document.ass_import)
+          : null;
+        return { text: documentAss(document, styles, range(params), {}, opened), rev: document.rev };
       },
       "subtitle.srt": async (params) => {
         const language = params.lang === "ja" || params.lang === "zh" ? params.lang : "both";

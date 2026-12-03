@@ -18,6 +18,8 @@
 // （"放了一大堆グッピーw"），日文字幕里也有整行没假名的（全汉字短句），逐行猜语种必然把
 // 它们塞错列——而单语轴根本不需要猜。
 
+import { parseAssFile } from './ass/file.ts';
+
 export type AxisKind = "empty" | "ja" | "zh" | "bi";
 
 export interface AxisRow {
@@ -27,6 +29,8 @@ export interface AxisRow {
   zh: string;
   /** 说话人（取自 ASS 的 Style 名，一人一个样式）；"" = 这份轴没标 */
   spk: string;
+  /** ASS 轴：这一行对应的事件（"e" + 序号）。几条事件并成一行时取文件里最先出现的那条 */
+  src?: string;
 }
 
 export interface AxisParse {
@@ -74,45 +78,22 @@ function cleanAssText(raw: string): string {
     .join("\n");
 }
 
-interface RawEvent { t0: number; t1: number; text: string; style: string }
+interface RawEvent { t0: number; t1: number; text: string; style: string; index?: number }
 
 function parseAssEvents(text: string): { events: RawEvent[]; skipped: number } {
   const events: RawEvent[] = [];
   let skipped = 0;
-  // Format 行决定各字段的下标：不同工具导出的列顺序并不一致，写死下标迟早出错。
-  let fields: string[] = ["layer", "start", "end", "style", "name",
-    "marginl", "marginr", "marginv", "effect", "text"];
-  let inEvents = false;
-  for (const line of text.split(/\r?\n/)) {
-    const head = line.trim();
-    if (head.startsWith("[")) {
-      inEvents = head.toLowerCase().startsWith("[events]");
-      continue;
-    }
-    if (!inEvents) continue;
-    if (/^format\s*:/i.test(head)) {
-      fields = head.slice(head.indexOf(":") + 1).split(",").map(s => s.trim().toLowerCase());
-      continue;
-    }
-    if (!/^dialogue\s*:/i.test(head)) continue;   // Comment: 行是被注释掉的，不算产物
-    // 正文里可能有逗号，所以只按字段数 - 1 切，最后一段全归 Text
-    const body = head.slice(head.indexOf(":") + 1);
-    const parts = body.split(",");
-    const cells = parts.length > fields.length
-      ? [...parts.slice(0, fields.length - 1), parts.slice(fields.length - 1).join(",")]
-      : parts;
-    const at = (name: string) => {
-      const i = fields.indexOf(name);
-      return i >= 0 && i < cells.length ? cells[i].trim() : "";
-    };
-    const style = at("style");
+  // 走 ass/file.ts 的解析：Format 行决定各字段的下标，事件序号与「打开 ASS」的 id 一致
+  parseAssFile(text).events.forEach((event, index) => {
+    if (event.type.toLowerCase() !== "dialogue") return;   // Comment: 行是被注释掉的，不算产物
+    const style = (event.fields.style ?? "").trim();
     // 注释轨是给打轴人自己看的排版说明，不是台词——整条丢掉
-    if (NOTE_STYLES.has(style.toLowerCase()) || NOTE_STYLES.has(style)) { skipped++; continue; }
-    const t0 = parseTime(at("start"));
-    const t1 = parseTime(at("end"));
-    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { skipped++; continue; }
-    events.push({ t0, t1, text: cleanAssText(at("text")), style });
-  }
+    if (NOTE_STYLES.has(style.toLowerCase()) || NOTE_STYLES.has(style)) { skipped++; return; }
+    const t0 = parseTime(event.fields.start ?? "");
+    const t1 = parseTime(event.fields.end ?? "");
+    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { skipped++; return; }
+    events.push({ t0, t1, text: cleanAssText(event.fields.text ?? ""), style, index });
+  });
   return { events, skipped };
 }
 
@@ -169,7 +150,7 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   events.sort((x, y) => x.t0 - y.t0 || x.t1 - y.t1);
 
   // 先只收「这一行有哪几段文字」，语种归列等判完类型再说（见文件头最后一段）
-  interface Draft { t0: number; t1: number; spk: string; parts: string[] }
+  interface Draft { t0: number; t1: number; spk: string; parts: string[]; first?: number }
   const drafts: Draft[] = [];
   for (const ev of events) {
     const spk = spkOf(ev);
@@ -178,6 +159,7 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
       && Math.abs(prev.t0 - ev.t0) < 1e-6 && Math.abs(prev.t1 - ev.t1) < 1e-6;
     const draft = same && prev ? prev : { t0: ev.t0, t1: ev.t1, spk, parts: [] };
     if (draft !== prev) drafts.push(draft);
+    if (ev.index !== undefined && (draft.first === undefined || ev.index < draft.first)) draft.first = ev.index;
     for (const chunk of ev.text.split("\n")) {
       if (chunk) draft.parts.push(chunk);
     }
@@ -209,19 +191,20 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   else if (jaRatio >= 0.3) kind = "ja";
   else if (zhRatio >= 0.6 && zhUnique >= 0.7) kind = "zh";
 
-  const frame = drafts.map(d => ({ t0: d.t0, t1: d.t1, spk: d.spk }));
+  const frame = drafts.map(d => ({ t0: d.t0, t1: d.t1, spk: d.spk, ...(d.first !== undefined ? { src: "e" + d.first } : {}) }));
   const parts = drafts.map(d => d.parts);
   return { rows: columnize(frame, parts, kind), kind, parts, speakers, overlaps, skipped };
 }
 
 /** 把每行的几段文字分进原文/译文两列。空轴清空：留下的都是打轴批注，不是台词。 */
 function columnize(
-  frame: readonly { t0: number; t1: number; spk: string }[],
+  frame: readonly { t0: number; t1: number; spk: string; src?: string }[],
   parts: readonly string[][],
   kind: AxisKind,
 ): AxisRow[] {
   return frame.map((at, index) => {
     const row: AxisRow = { t0: at.t0, t1: at.t1, ja: "", zh: "", spk: at.spk };
+    if (at.src) row.src = at.src;
     if (kind === "empty") return row;
     for (const chunk of parts[index] ?? []) {
       // 单语轴整行进自己那一列，不猜语种；双语轴才按语种分，认不出的（纯英文/数字/符号）

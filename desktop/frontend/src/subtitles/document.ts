@@ -5,6 +5,7 @@ import type { BuildAssOptions, SrtLang } from './build.ts';
 import { composeSheet } from './styles.ts';
 import type { SubtitleSource } from './types.ts';
 import type { EditDocument } from '../documents/types.ts';
+import { retimeAssFile, writeOpenedAss, type OpenedAss } from './ass/opened.ts';
 
 /**
  * 服务端读回的 EditDocument → 拼装管线的输入。编辑器把文档摊进 docStore 再拼，
@@ -32,11 +33,18 @@ export interface SubtitleRange { t0: number; t1: number }
 /**
  * 文档 → ASS，与编辑器导出的那份逐字相同。
  * fallback 是「本机默认模板」，只在文档还没有自己那份样式表时才用得上。
+ * opened：文档从 ASS 文件打开时的那份文件，以它为底写出。
  */
 export function documentAss(document: EditDocument, fallback?: string, range?: SubtitleRange,
-  options: BuildAssOptions = {}): string {
-  const sheet = composeSheet(styleSheetText(document.styles, fallback));
-  const full = buildAssFrom(sourceOfDocument(document), sheet, options);
+  options: BuildAssOptions = {}, opened?: OpenedAss | null): string {
+  const styles = styleSheetText(document.styles, fallback);
+  const sheet = composeSheet(styles);
+  const source = sourceOfDocument(document);
+  if (opened) {
+    const full = writeOpenedAss(opened, source, styles, sheet, options);
+    return range ? retimeAssFile(full, [range]) : full;
+  }
+  const full = buildAssFrom(source, sheet, options);
   return range ? clipAss(full, range.t0, range.t1) : full;
 }
 
