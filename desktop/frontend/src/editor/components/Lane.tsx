@@ -22,7 +22,7 @@ interface BlockProps {
 const Block = memo(function Block({ ti, i, left, width, text, sel, bg, bc, own, note }: BlockProps) {
   return (
     <div className={"blk" + (sel ? " sel" : "") + (own ? " own-style" : "") + (note ? " note" : "")} data-i={i} data-ti={ti}
-      title={[note ? "注释：不画在画面上" : "", own ? "专属样式：" + own : ""].filter(Boolean).join("\n") || undefined}
+      title={[note ? "注释：不画在画面上" : "", own ? "这句样式：" + own : ""].filter(Boolean).join("\n") || undefined}
       style={{ left: left + "px", width: width + "px", background: bg, borderColor: bc }}>
       {width >= BLK_DETAIL_W && <>
         <div className="h l" data-h="l" />

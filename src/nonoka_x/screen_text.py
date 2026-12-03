@@ -399,7 +399,79 @@ def styles_from(document: Mapping[str, Any]) -> str:
     return "[V4+ Styles]\n" + ASS_STYLE_FORMAT + "\n" + "\n".join(_style_line(name) for name in names) + "\n"
 
 
-def merge_missing_styles(existing: str, incoming: str) -> str:
+_V4P_STYLE_FIELDS: tuple[str, ...] = (
+    "name", "fontname", "fontsize", "primarycolour", "secondarycolour", "outlinecolour", "backcolour",
+    "bold", "italic", "underline", "strikeout", "scalex", "scaley", "spacing", "angle", "borderstyle",
+    "outline", "shadow", "alignment", "marginl", "marginr", "marginv", "encoding",
+)
+_V4P_FALLBACK: dict[str, str] = {
+    "fontname": "Arial", "fontsize": "48", "primarycolour": "&H00FFFFFF", "secondarycolour": "&H000000FF",
+    "outlinecolour": "&H00000000", "backcolour": "&H00000000", "bold": "0", "italic": "0", "underline": "0",
+    "strikeout": "0", "scalex": "100", "scaley": "100", "spacing": "0", "angle": "0", "borderstyle": "1",
+    "outline": "2", "shadow": "0", "alignment": "2", "marginl": "10", "marginr": "10", "marginv": "10",
+    "encoding": "1",
+}
+
+
+def _style_format_cols(text: str) -> list[str]:
+    in_styles = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            in_styles = line.lower() in ("[v4+ styles]", "[v4 styles]")
+            continue
+        if in_styles and line.lower().startswith("format:"):
+            return [col.strip().lower() for col in line[7:].split(",") if col.strip()]
+    return list(_V4P_STYLE_FIELDS)
+
+
+def _extract_playres(text: str) -> tuple[str | None, str | None]:
+    rx = ry = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        low = line.lower()
+        if low.startswith("[") and low != "[script info]":
+            break
+        if low.startswith("playresx:"):
+            rx = line.split(":", 1)[1].strip()
+        elif low.startswith("playresy:"):
+            ry = line.split(":", 1)[1].strip()
+    return rx, ry
+
+
+def _set_playres(text: str, rx: str | None, ry: str | None) -> str:
+    if not rx and not ry:
+        return text
+    lines = text.splitlines()
+    saw_x = saw_y = False
+    out: list[str] = []
+    in_info = False
+    for raw in lines:
+        low = raw.strip().lower()
+        if low.startswith("["):
+            in_info = low == "[script info]"
+            out.append(raw)
+            continue
+        if in_info and rx and low.startswith("playresx:"):
+            out.append(f"PlayResX: {rx}")
+            saw_x = True
+            continue
+        if in_info and ry and low.startswith("playresy:"):
+            out.append(f"PlayResY: {ry}")
+            saw_y = True
+            continue
+        out.append(raw)
+    missing = ([f"PlayResX: {rx}"] if rx and not saw_x else []) + ([f"PlayResY: {ry}"] if ry and not saw_y else [])
+    if missing:
+        info_idx = next((i for i, l in enumerate(out) if l.strip().lower() == "[script info]"), -1)
+        if info_idx >= 0:
+            out[info_idx + 1 : info_idx + 1] = missing
+        else:
+            out = ["[Script Info]", *missing, ""] + out
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def merge_missing_styles(existing: str, incoming: str, *, sync_playres: bool = False) -> str:
     """Append styles from `incoming` whose names are not yet defined in `existing` (never overwrite user styles).
 
     A new track's style (`文字识别 3`) starts as a copy of the document's `文字识别` when there is one,
@@ -409,6 +481,13 @@ def merge_missing_styles(existing: str, incoming: str) -> str:
     if not incoming or not incoming.strip():
         return existing or ""
     existing_text = existing or ""
+    if not existing_text.strip():
+        return incoming if incoming.endswith("\n") else incoming + "\n"
+    if sync_playres:
+        rx, ry = _extract_playres(incoming)
+        existing_text = _set_playres(existing_text, rx, ry)
+    existing_cols = _style_format_cols(existing_text)
+    incoming_cols = _style_format_cols(incoming)
     existing_names: set[str] = set()
     base_fields: str | None = None
     for raw in existing_text.splitlines():
@@ -426,19 +505,24 @@ def merge_missing_styles(existing: str, incoming: str) -> str:
         line = raw.strip()
         if not line.lower().startswith("style:"):
             continue
-        parts = line[6:].split(",")
-        name = parts[0].strip() if parts else ""
+        parts = [p.strip() for p in line[6:].split(",")]
+        row = {col: parts[i] if i < len(parts) else "" for i, col in enumerate(incoming_cols)}
+        name = row.get("name", "")
         if name and name not in existing_names:
             existing_names.add(name)
             if base_fields is not None and name.startswith(f"{STYLE_NAME} "):
                 line = f"Style: {name},{base_fields}"
+            elif incoming_cols != existing_cols:
+                values = [
+                    name if col == "name" else (row.get(col) or _V4P_FALLBACK.get(col, ""))
+                    for col in existing_cols
+                ]
+                line = "Style: " + ",".join(values)
             to_add.append(line)
     if not to_add:
         return existing_text
-    if not existing_text.strip():
-        return "[V4+ Styles]\n" + ASS_STYLE_FORMAT + "\n" + "\n".join(to_add) + "\n"
     sep = "" if existing_text.endswith("\n") else "\n"
-    if "[v4+ styles]" not in existing_text.lower():
+    if "[v4+ styles]" not in existing_text.lower() and "[v4 styles]" not in existing_text.lower():
         return existing_text + sep + "\n[V4+ Styles]\n" + ASS_STYLE_FORMAT + "\n" + "\n".join(to_add) + "\n"
     return existing_text + sep + "\n".join(to_add) + "\n"
 

@@ -56,3 +56,15 @@ test("a merge resets the look at the seam and keeps the first line's tags", () =
   // b had its own style: the seam switches to it
   assert.equal(write("ab", mergeLaneAss(undefined, "a", { src: "e2" }, "Alt")), "a{\\rAlt}b");
 });
+
+test("rebaseInline never splits UTF-16 surrogate pairs and splitLaneAss does not copy \\t to the tail", () => {
+  const ev = parseEventText("😀{\\b1}x");
+  const rebased = rebaseInline(ev.plain, "😁", ev.inline);
+  const out = serializeEventText({ plain: "😁", line: {}, inline: rebased });
+  assert.equal(out, "{\\b1}😁", "tag moves before the emoji, never into the middle of its surrogate pair");
+
+  const anim = lane("{\\t(0,500,\\fs80)\\b1}前半后半");
+  const [, tail] = splitLaneAss(anim.ass, 2, 2);
+  const tailText = write("后半", tail);
+  assert.ok(tailText.includes("\\b1") && !tailText.includes("\\t("), tailText);
+});

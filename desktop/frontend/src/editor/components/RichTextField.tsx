@@ -29,10 +29,11 @@ export function RichTextField({ id, seg, lang, value, source, textareaRef, onFoc
   const [draft, setDraft] = useState<string | null>(null);
   const [block, setBlock] = useState<{ index: number; text: string } | null>(null);
 
-  // Another line, or the other mode: drop the draft and any open block editor
-  useEffect(() => { setDraft(null); setBlock(null); }, [seg, source]);
-
   const blocks = seg && !source ? blocksOf(seg, lang) : [];
+  const blocksSig = seg?.ass?.[lang]?.inline;
+  // Another line, mode change, or inline ops mutated externally: drop stale draft/block popover
+  useEffect(() => { setDraft(null); setBlock(null); }, [seg, source]);
+  useEffect(() => { setBlock(null); }, [blocksSig]);
   const shown = source ? (draft ?? (seg ? sourceOf(seg, lang) : "")) : value;
 
   // The mirror scrolls with the textarea

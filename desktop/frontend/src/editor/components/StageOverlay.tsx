@@ -157,7 +157,8 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
   const grabScale = (event: React.PointerEvent) => {
     const seg = box.seg;
     const line = seg && outputLineOf(box.trackId, box.lang);
-    if (!seg || !line || !stageRef.current) return;
+    const stage = stageRef.current;
+    if (!seg || !line || !stage) return;
     const base = baseFieldsOf(seg, line);
     const lane0 = laneAssOf(seg, box.lang);
     const own = lineOverrides(lane0, base);
@@ -165,10 +166,27 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
     const sy0 = Number(own.scaley ?? base.scaley ?? 100) || 100;
     const { content } = box.block;
     const cx = content.left + content.width / 2, cy = content.top + content.height / 2;
-    const hx = Math.max(1, content.width / 2), hy = Math.max(1, content.height / 2);
-    beginPointDrag(event, stageRef.current, (point, moveEvent) => {
-      const fx = Math.abs(point.x - cx) / hx, fy = Math.abs(point.y - cy) / hy;
-      const f = Math.hypot(point.x - cx, point.y - cy) / Math.hypot(hx, hy);
+    const rect = stage.getBoundingClientRect();
+    const toLocal = (pt: { x: number; y: number }) => {
+      if (!angle) return pt;
+      const rad = angle * Math.PI / 180;
+      const dx = pt.x - anchor.x, dy = pt.y - anchor.y;
+      return {
+        x: anchor.x + dx * Math.cos(rad) - dy * Math.sin(rad),
+        y: anchor.y + dx * Math.sin(rad) + dy * Math.cos(rad),
+      };
+    };
+    const startPt = toLocal({
+      x: ((event.clientX - rect.left) / rect.width) * X,
+      y: ((event.clientY - rect.top) / rect.height) * Y,
+    });
+    const hx0 = Math.max(1, Math.abs(startPt.x - cx));
+    const hy0 = Math.max(1, Math.abs(startPt.y - cy));
+    const r0 = Math.max(1, Math.hypot(startPt.x - cx, startPt.y - cy));
+    beginPointDrag(event, stage, (point, moveEvent) => {
+      const local = toLocal(point);
+      const fx = Math.abs(local.x - cx) / hx0, fy = Math.abs(local.y - cy) / hy0;
+      const f = Math.hypot(local.x - cx, local.y - cy) / r0;
       const scalex = Math.max(1, Math.round(sx0 * (moveEvent.altKey ? fx : f)));
       const scaley = Math.max(1, Math.round(sy0 * (moveEvent.altKey ? fy : f)));
       writeLaneAss(seg, box.lang, setLineFields(lane0, { scalex, scaley }, base));

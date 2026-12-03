@@ -51,8 +51,10 @@ export async function openAssFile() {
     if (!answer) return;
     if (answer !== true && answer.checked) plan = planAssOpen(file.name, decoded, { comments: true });
     await flushSave();
-    if (saveStore.get().conflicted) {
-      toast("当前字幕还没保存上，先处理保存冲突再打开");
+    if (saveStore.get().conflicted || saveStore.get().dirty) {
+      toast(saveStore.get().conflicted
+        ? "当前字幕还没保存上，先处理保存冲突再打开"
+        : "当前字幕还没保存成功，已取消替换以免丢失改动");
       return;
     }
     const videoID = getVid();

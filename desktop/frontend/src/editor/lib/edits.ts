@@ -16,6 +16,7 @@ import { CN_STYLE, ORIGIN_STYLE } from '../../subtitles/styles';
 import { cloneCover, clonePos, unionCover } from '../../subtitles/position';
 import { carryExtras } from '../../subtitles/segment';
 import { mergeLaneAss, setLaneText, splitLaneAss } from '../../subtitles/richText';
+import { writeLaneAss } from './lineEdit';
 
 /**
  * 改了句子就必须带上 syncSubs：预览是 libass 按整份 ASS 渲染的，只重画当前帧
@@ -152,8 +153,8 @@ export function splitAtPlayhead() {
     if (!lane || !cut) continue;
     const [whole, [head, tail]] = cut;
     const [h, rest] = splitLaneAss(lane, head.length, whole.length - tail.length);
-    s.ass = { ...s.ass, [lang]: h };
-    b.ass = { ...b.ass, [lang]: rest };
+    writeLaneAss(s, lang, h);
+    writeLaneAss(b, lang, rest);
   }
   if (zh) s.zh = zh[0];
   s.t1 = t;

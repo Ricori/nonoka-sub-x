@@ -364,6 +364,22 @@ func (m *Manager) DoJSON(
 	requestBody any,
 	responseBody any,
 ) error {
+	return m.DoJSONWithLimit(ctx, method, endpoint, requestBody, responseBody, maxResponseBytes)
+}
+
+// DoJSONWithLimit is DoJSON with an explicit response byte cap (used for large
+// ASS files with embedded fonts that exceed the default 16 MB JSON limit).
+func (m *Manager) DoJSONWithLimit(
+	ctx context.Context,
+	method string,
+	endpoint string,
+	requestBody any,
+	responseBody any,
+	limit int64,
+) error {
+	if limit <= 0 {
+		limit = maxResponseBytes
+	}
 	if err := validateEndpoint(endpoint); err != nil {
 		return err
 	}
@@ -403,11 +419,11 @@ func (m *Manager) DoJSON(
 		return fmt.Errorf("call sidecar: %w", err)
 	}
 	defer response.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	payload, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
 		return fmt.Errorf("read sidecar response: %w", err)
 	}
-	if len(payload) > maxResponseBytes {
+	if int64(len(payload)) > limit {
 		return errors.New("sidecar response exceeds size limit")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

@@ -14,13 +14,30 @@ import type { Lang, LaneAss, SegmentAss } from './types.ts';
  * in length, ops inside it gather at its start. Typing, pasting, IME composition and a
  * replace are all one such span.
  */
+const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
 export function rebaseInline(prev: string, next: string, ops: readonly InlineOp[]): InlineOp[] {
   if (prev === next) return [...ops];
   let head = 0;
   while (head < prev.length && head < next.length && prev[head] === next[head]) head++;
+  // Never split a UTF-16 surrogate pair when two non-BMP characters share a high surrogate
+  if (head > 0 && isHigh(prev.charCodeAt(head - 1))
+    && ((head < prev.length && isLow(prev.charCodeAt(head)))
+      || (head < next.length && isLow(next.charCodeAt(head))))) {
+    head--;
+  }
   let tail = 0;
   while (tail < prev.length - head && tail < next.length - head
     && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  if (tail > 0) {
+    const pAt = prev.length - tail;
+    const nAt = next.length - tail;
+    if ((pAt > 0 && isHigh(prev.charCodeAt(pAt - 1)) && isLow(prev.charCodeAt(pAt)))
+      || (nAt > 0 && isHigh(next.charCodeAt(nAt - 1)) && isLow(next.charCodeAt(nAt)))) {
+      tail--;
+    }
+  }
   const oldEnd = prev.length - tail;
   const delta = next.length - prev.length;
   return ops.map(op => {
@@ -39,11 +56,19 @@ export function setLaneText(seg: { ja: string; zh: string; ass?: SegmentAss }, l
   seg[lang] = value;
 }
 
-const KARAOKE = new Set(["k", "K", "kf", "ko", "kt"]);
+const NOT_CARRIED = new Set(["k", "K", "kf", "ko", "kt", "t", "p", "pbo"]);
 
-/** The tags that set how text looks from here on (karaoke timing and notes are not state) */
+/** The tags that set how text looks from here on (karaoke, animations, drawings and notes are not state) */
 function stateTags(ops: readonly InlineOp[]): TagToken[] {
-  return ops.flatMap(op => op.tags.filter(t => t.k === "tag" && !KARAOKE.has(t.n)));
+  let out: TagToken[] = [];
+  for (const op of ops) {
+    for (const t of op.tags) {
+      if (t.k !== "tag" || NOT_CARRIED.has(t.n)) continue;
+      if (t.n === "r") out = t.v ? [t] : [];
+      else out.push(t);
+    }
+  }
+  return out;
 }
 
 function splitFade(line: LineTags | undefined, part: "head" | "tail"): LineTags | undefined {

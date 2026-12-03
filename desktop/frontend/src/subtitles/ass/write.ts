@@ -24,6 +24,7 @@ import {
 } from './file.ts';
 import { centis, FX_OUTPUT, FX_SOURCE, inRanges, parseAssTime } from './import.ts';
 import { layoutRich, richAssText } from './layoutRich.ts';
+import { rescaleEventText, resampleOf, type Resample } from './rescale.ts';
 import { tag } from './tags.ts';
 import { cachedLines, idOf, inBuild } from '../eventCache.ts';
 
@@ -51,12 +52,34 @@ interface LaneOut {
 const LANGS: readonly Lang[] = ["zh", "ja"];
 const DEFAULT_TRACK_ID = "default";
 
+/** Strips characters that would break ASS comma-separated columns or split a line */
+const cleanCol = (value: string | undefined): string => (value ?? "").replace(/[,\r\n]/g, " ");
+
+/** Whether `name` matches an existing style in the file/sheet (exact, case-insensitive, or `*` prefix) */
+function hasStyleName(sheet: StyleSheet, fileStyleNames: ReadonlySet<string>, name: string): boolean {
+  if (!name) return false;
+  if (sheet.styleMap[name]) return true;
+  const norm = name.replace(/^\*/, "").toLowerCase();
+  return fileStyleNames.has(norm);
+}
+
 /** Every lane of every segment, with what the document says about how it is shown */
-function lanesOf(source: SubtitleSource, sheet: StyleSheet): { bound: LaneOut[]; native: SubtitleSource } {
+function lanesOf(source: SubtitleSource, sheet: StyleSheet, file: AssFile): { bound: LaneOut[]; native: SubtitleSource } {
+  const fileStyleNames = new Set<string>();
+  const stylesSec = file.sections.find(s => s.name === "v4+ styles" || s.name === "v4 styles");
+  if (stylesSec) {
+    for (const name of parseSheet(file.lines.slice(stylesSec.start, stylesSec.end).map(l => l.text).join("\n")).order) {
+      fileStyleNames.add(name.replace(/^\*/, "").toLowerCase());
+    }
+  }
+  const eventStyleById = new Map<string, string>();
+  for (const ev of file.events) eventStyleById.set(ev.id, (ev.fields.style ?? "").trim());
+
   const bound: LaneOut[] = [];
   const visit = (segs: SubtitleSegment[], meta: { ja: LaneMeta; zh: LaneMeta }, trackId: string) => {
     for (const seg of segs) {
-      if (!seg.ass) continue;
+      // Positioned (OCR) segments belong to the native builder so they keep \pos/\fs and plates
+      if (!seg.ass || seg.pos) continue;
       for (const lang of LANGS) {
         const own = seg.ass[lang];
         // A lane the editor added beside an imported one is written next to it
@@ -66,10 +89,20 @@ function lanesOf(source: SubtitleSource, sheet: StyleSheet): { bound: LaneOut[];
           : undefined);
         if (!lane) continue;
         const named = seg.style?.[lang];
+        const metaStyle = meta[lang].style || "";
+        const origStyle = lane.src ? eventStyleById.get(lane.src) : undefined;
+        let style: string;
+        if (named && (hasStyleName(sheet, fileStyleNames, named) || named === origStyle)) {
+          style = named;
+        } else if (metaStyle && (hasStyleName(sheet, fileStyleNames, metaStyle) || metaStyle === origStyle)) {
+          style = metaStyle;
+        } else {
+          style = resolveStyleIn(sheet, metaStyle, lang);
+        }
         bound.push({
           seg, lang, lane,
           hidden: meta[lang].hidden,
-          style: named && sheet.styleMap[named] ? named : resolveStyleIn(sheet, meta[lang].style || "", lang),
+          style,
           trackId,
           effects: resolveLaneEffects(source.effects, trackId, lang),
         });
@@ -78,8 +111,8 @@ function lanesOf(source: SubtitleSource, sheet: StyleSheet): { bound: LaneOut[];
   };
   if (source.trackMeta) visit(source.segs, source.trackMeta, DEFAULT_TRACK_ID);
   source.tracks.forEach((track, index) => visit(track.segs, track, track.id || `track-${index + 1}`));
-  // Segments with no ASS binding at all are NNK's own: the usual builder writes them
-  const plain = (segs: SubtitleSegment[]) => segs.filter(seg => !seg.ass);
+  // Segments with no ASS binding (or positioned OCR segments) are NNK's own: the usual builder writes them
+  const plain = (segs: SubtitleSegment[]) => segs.filter(seg => !seg.ass || !!seg.pos);
   const native: SubtitleSource = {
     ...source,
     segs: plain(source.segs),
@@ -133,15 +166,20 @@ function fieldsOf(out: LaneOut, mode: TextMode): Record<string, string> {
     layer: String(out.lane.layer ?? 0),
     start: assTs(out.seg.t0),
     end: assTs(out.seg.t1),
-    style: out.style,
-    name: out.lane.actor ?? "",
+    style: cleanCol(out.style),
+    name: cleanCol(out.lane.actor),
     marginl: String(margin[0]),
     marginr: String(margin[1]),
     marginv: String(margin[2]),
-    effect: out.lane.effect ?? "",
+    effect: cleanCol(out.lane.effect),
     text: textOf(out, mode),
   };
 }
+
+const NUMERIC_FIELDS = new Set([
+  "layer", "marginl", "marginr", "marginv", "fontsize", "bold", "italic", "underline", "strikeout",
+  "scalex", "scaley", "spacing", "angle", "borderstyle", "outline", "shadow", "alignment", "encoding", "alphalevel",
+]);
 
 /** Whether a field written as `next` says the same as the event's `prev` */
 function sameField(key: string, prev: string, next: string): boolean {
@@ -149,6 +187,7 @@ function sameField(key: string, prev: string, next: string): boolean {
   if (key === "text") return prev === next || serializeEventText(parseEventText(prev)) === next;
   const a = prev.trim(), b = next.trim();
   if (a === b) return true;
+  if (!NUMERIC_FIELDS.has(key)) return false;
   const na = Number(a), nb = Number(b);
   return a !== "" && b !== "" && Number.isFinite(na) && na === nb;
 }
@@ -199,17 +238,20 @@ function fxLinesOf(out: LaneOut, style: AssStyle, format: readonly string[], mod
   const text = serializeEventText({ plain: out.seg[out.lang], line: out.lane.line ?? {}, inline: out.lane.inline ?? [] });
   const source = eventLine("Comment", format, { ...fieldsOf(out, mode), effect: FX_SOURCE, text });
   return [source, ...built.map(event => eventLine("Dialogue", format, {
-    layer: String(event.layer), start: assTs(event.t0), end: assTs(event.t1), style: out.style,
-    name: event.name ?? out.lane.actor ?? "", marginl: "0", marginr: "0", marginv: "0", effect: FX_OUTPUT,
+    layer: String(event.layer), start: assTs(event.t0), end: assTs(event.t1), style: cleanCol(out.style),
+    name: cleanCol(event.name ?? out.lane.actor), marginl: "0", marginr: "0", marginv: "0", effect: FX_OUTPUT,
     text: event.text,
   }))];
 }
 
+const hasDrawing = (seg: SubtitleSegment) =>
+  !!seg.ass?.ja?.inline?.some(op => op.draw !== undefined) || !!seg.ass?.zh?.inline?.some(op => op.draw !== undefined);
+
 /** NNK-built Dialogue lines, re-ordered into the file's own Format */
 function nativeLines(native: SubtitleSource, sheet: StyleSheet, format: readonly string[],
   options: BuildAssOptions): string[] {
-  const hasText = (segs: SubtitleSegment[]) => segs.some(seg => seg.ja.trim() || seg.zh.trim());
-  if (!hasText(native.segs) && !native.tracks.some(track => hasText(track.segs))) return [];
+  const hasContent = (segs: SubtitleSegment[]) => segs.some(seg => seg.ja.trim() || seg.zh.trim() || hasDrawing(seg));
+  if (!hasContent(native.segs) && !native.tracks.some(track => hasContent(track.segs))) return [];
   if (!outputLinesOf(native, sheet).length) return [];
   return buildAssFrom(native, sheet, options).split("\n")
     .filter(line => line.startsWith("Dialogue:"))
@@ -218,7 +260,8 @@ function nativeLines(native: SubtitleSource, sheet: StyleSheet, format: readonly
 }
 
 /** [Script Info] with PlayResX/PlayResY set (the lines rewritten where they are, else added under the header) */
-function withPlayRes(body: readonly AssLine[], playRes: { x: number; y: number }, eol: string): AssLine[] {
+function withPlayRes(body: readonly AssLine[], playRes: { x: number; y: number }, eol: string,
+  scaledBorders: boolean): AssLine[] {
   const out = body.map(line =>
     /^\s*playresx\s*:/i.test(line.text) ? { ...line, text: `PlayResX: ${playRes.x}` }
       : /^\s*playresy\s*:/i.test(line.text) ? { ...line, text: `PlayResY: ${playRes.y}` }
@@ -228,8 +271,18 @@ function withPlayRes(body: readonly AssLine[], playRes: { x: number; y: number }
   if (!body.some(line => /^\s*playresy\s*:/i.test(line.text))) add.push({ text: `PlayResY: ${playRes.y}`, eol });
   if (add.length && out.length && !out[0].eol) out[0] = { ...out[0], eol };
   out.splice(out.length ? 1 : 0, 0, ...add);
+  // When resampling scaled borders/shadows on a file that omitted ScaledBorderAndShadow
+  // (libass defaults omitted to "no"), record "yes" at the end of [Script Info] so libass scales them.
+  if (scaledBorders && !body.some(line => /^\s*scaledborderandshadow\s*:/i.test(line.text))) {
+    let at = out.length;
+    while (at > 0 && out[at - 1].text.trim() === "") at--;
+    if (at > 0 && !out[at - 1].eol) out[at - 1] = { ...out[at - 1], eol };
+    out.splice(at, 0, { text: "ScaledBorderAndShadow: yes", eol });
+  }
   return out;
 }
+
+const STANDARD_STYLE_FORMAT = Object.keys(FIELD_FALLBACK);
 
 function sameStyle(orig: StyleFields, cur: StyleFields, format: readonly string[]): boolean {
   return format.every(key => sameField(key, orig[key] ?? "", cur[key] ?? orig[key] ?? ""));
@@ -241,9 +294,20 @@ function writeStyles(body: readonly AssLine[], docStyles: string, used: Set<stri
   const orig = parseSheet(body.map(l => l.text).join("\n"));
   const cur = parseSheet(docStyles);
   const formatLine = body.find(l => /^\s*format\s*:/i.test(l.text));
-  const format = formatLine
+  const origFormat = formatLine
     ? formatLine.text.slice(formatLine.text.indexOf(":") + 1).split(",").map(s => s.trim().toLowerCase())
-    : Object.keys(FIELD_FALLBACK);
+    : STANDARD_STYLE_FORMAT;
+  const origFormatSet = new Set(origFormat);
+  // If an edited style changed a standard V4+ column absent from the file's original Format
+  // (e.g. an SSA [V4 Styles] file), upgrade Format to standard V4+ 23 fields so the edit isn't dropped.
+  const needsUpgrade = orig.order.some(name => {
+    const now = cur.fields[name];
+    if (!now) return false;
+    const before = orig.fields[name];
+    return STANDARD_STYLE_FORMAT.some(key => !origFormatSet.has(key)
+      && (now[key] ?? "") !== "" && !sameField(key, before[key] ?? FIELD_FALLBACK[key] ?? "", now[key]));
+  });
+  const format = needsUpgrade ? STANDARD_STYLE_FORMAT : origFormat;
   const styleText = (name: string, fields: StyleFields) =>
     "Style: " + format.map(key => (key === "name" ? name : fields[key] ?? FIELD_FALLBACK[key] ?? "")).join(",");
 
@@ -251,12 +315,23 @@ function writeStyles(body: readonly AssLine[], docStyles: string, used: Set<stri
   let lastStyle = -1;
   for (const line of body) {
     if (parseStyleExtLine(line.text)) continue;   // written fresh below
-    const one = /^\s*style\s*:/i.test(line.text) ? parseSheet(`Format: ${format.join(",")}\n${line.text}`) : null;
+    if (needsUpgrade && /^\s*\[v4 styles\]\s*$/i.test(line.text)) {
+      out.push({ text: "[V4+ Styles]", eol: line.eol || eol });
+      continue;
+    }
+    if (needsUpgrade && /^\s*format\s*:/i.test(line.text)) {
+      out.push({ text: "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding", eol: line.eol || eol });
+      continue;
+    }
+    const one = /^\s*style\s*:/i.test(line.text) ? parseSheet(`Format: ${origFormat.join(",")}\n${line.text}`) : null;
     if (one && one.order.length) {
       const name = one.order[0];
       const now = cur.fields[name];
       if (!now) continue;   // deleted in the editor
-      out.push(sameStyle(one.fields[name], now, format) ? line : { text: styleText(name, now), eol: line.eol || eol });
+      // Compare against the parsed sheet's original fields so untouched duplicate Style lines stay verbatim
+      const edited = !sameStyle(orig.fields[name] ?? one.fields[name], now, format);
+      out.push(!edited && !needsUpgrade ? line
+        : { text: styleText(name, edited ? now : { ...FIELD_FALLBACK, ...one.fields[name] }), eol: line.eol || eol });
       lastStyle = out.length - 1;
       continue;
     }
@@ -277,9 +352,27 @@ function writeStyles(body: readonly AssLine[], docStyles: string, used: Set<stri
     if (text) added.push({ text, eol });
   }
   const at = lastStyle >= 0 ? lastStyle + 1 : out.length;
-  if (at > 0 && !out[at - 1].eol) out[at - 1] = { ...out[at - 1], eol };
+  if (added.length && at > 0 && !out[at - 1].eol) out[at - 1] = { ...out[at - 1], eol };
   out.splice(at, 0, ...added);
   return out;
+}
+
+/** Rescales a passthrough Dialogue line's tags and margins when PlayRes changed */
+function rescalePassthrough(event: AssEvent, original: string, format: readonly string[], s: Resample): string {
+  if (event.type.toLowerCase() !== "dialogue") return original;
+  const fields: Record<string, string> = { ...event.fields };
+  let changed = false;
+  const prevText = fields.text ?? "";
+  const nextText = rescaleEventText(prevText, s);
+  if (nextText !== prevText) { fields.text = nextText; changed = true; }
+  for (const [key, factor] of [["marginl", s.x], ["marginr", s.x], ["marginv", s.y]] as const) {
+    const n = Number(fields[key]);
+    if (Number.isFinite(n) && n !== 0) {
+      const scaled = String(Math.round(n * factor));
+      if (scaled !== (fields[key] ?? "").trim()) { fields[key] = scaled; changed = true; }
+    }
+  }
+  return changed ? eventLine(event.type, format, fields) : original;
 }
 
 /** What an event's text says, ignoring how its tags were laid out (cached per parsed file) */
@@ -306,8 +399,12 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   sheet: StyleSheet, options: BuildAssOptions): string {
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
-  const { bound, native } = lanesOf(source, sheet);
+  const { bound, native } = lanesOf(source, sheet, file);
   const mode: TextMode = { sheet, wrapStyle: options.render ? fileWrapStyle(file) : undefined };
+  const filePlayRes = playResOf(file);
+  const resampled = sheet.playRes.x !== filePlayRes.x || sheet.playRes.y !== filePlayRes.y;
+  const scaledBorders = file.info.get("scaledborderandshadow")?.trim().toLowerCase() !== "no";
+  const resample = resampled ? resampleOf(filePlayRes, sheet.playRes, scaledBorders) : null;
   const bySrc = new Map<string, LaneOut>();
   const after = new Map<string, LaneOut[]>();
   const orphans: LaneOut[] = [];
@@ -340,17 +437,24 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
       }
       const { event, index } = hit;
       if (inRanges(ref.passthrough, index)) {
-        events.push(line);
+        const text = resample ? rescalePassthrough(event, line.text, format, resample) : line.text;
+        events.push(text === line.text ? line : { text, eol: line.eol });
         used.add((event.fields.style ?? "").trim());
       } else {
         const out = bySrc.get(event.id);
         const fx = out && fxLines(written(out), format, mode);
-        if (fx) events.push(...fx.map(text => ({ text, eol: line.eol || eol })));
-        else if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol || eol });
+        if (fx) events.push(...fx.map((text, idx) => ({ text, eol: idx < fx.length - 1 ? eol : line.eol })));
+        else if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol });
       }
-      for (const out of (after.get(event.id) ?? []).sort((a, b) => a.seg.t0 - b.seg.t0)) {
-        const lines = fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)];
-        events.push(...lines.map(text => ({ text, eol })));
+      const afterList = (after.get(event.id) ?? []).sort((a, b) => a.seg.t0 - b.seg.t0);
+      if (afterList.length) {
+        if (events.length && !events[events.length - 1].eol) {
+          events[events.length - 1] = { ...events[events.length - 1], eol };
+        }
+        for (const out of afterList) {
+          const lines = fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)];
+          events.push(...lines.map(text => ({ text, eol })));
+        }
       }
       lastEvent = events.length - 1;
     }
@@ -373,22 +477,39 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   // Assemble: every section as it was, except the ones the editor rewrites
   const stylesSection = file.sections.find(s => s.name === "v4+ styles" || s.name === "v4 styles");
   const infoSection = file.sections.find(s => s.name === "script info");
-  const filePlayRes = playResOf(file);
-  const resampled = sheet.playRes.x !== filePlayRes.x || sheet.playRes.y !== filePlayRes.y;
+  const missingStyles = !stylesSection ? writeStyles([], docStyles, used, sheet, eol) : [];
   const out: AssLine[] = [];
+  if (resampled && !infoSection) {
+    out.push({ text: "[Script Info]", eol }, { text: `PlayResX: ${sheet.playRes.x}`, eol },
+      { text: `PlayResY: ${sheet.playRes.y}`, eol });
+    if (scaledBorders) out.push({ text: "ScaledBorderAndShadow: yes", eol });
+    out.push({ text: "", eol });
+  }
   for (let i = 0; i < file.lines.length;) {
     if (resampled && infoSection && i === infoSection.start) {
-      out.push(...withPlayRes(file.lines.slice(infoSection.start, infoSection.end), sheet.playRes, eol));
+      out.push(...withPlayRes(file.lines.slice(infoSection.start, infoSection.end), sheet.playRes, eol, scaledBorders));
       i = infoSection.end;
     } else if (stylesSection && i === stylesSection.start) {
       out.push(...writeStyles(file.lines.slice(stylesSection.start, stylesSection.end), docStyles, used, sheet, eol));
       i = stylesSection.end;
     } else if (eventsSection && i === eventsSection.start) {
+      if (missingStyles.length) {
+        if (out.length && !out[out.length - 1].eol) out[out.length - 1] = { ...out[out.length - 1], eol };
+        out.push({ text: "[V4+ Styles]", eol },
+          { text: "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding", eol },
+          ...missingStyles, { text: "", eol });
+      }
       out.push(...events);
       i = eventsSection.end;
     } else out.push(file.lines[i++]);
   }
   if (!eventsSection) {
+    if (missingStyles.length) {
+      if (out.length && !out[out.length - 1].eol) out[out.length - 1] = { ...out[out.length - 1], eol };
+      out.push({ text: "[V4+ Styles]", eol },
+        { text: "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding", eol },
+        ...missingStyles, { text: "", eol });
+    }
     if (out.length && !out[out.length - 1].eol) out[out.length - 1] = { ...out[out.length - 1], eol };
     out.push(...events);
   }

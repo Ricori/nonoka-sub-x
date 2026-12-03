@@ -75,6 +75,56 @@ test("a positioned cue is written with \\an, \\pos and \\fs in PlayRes units", (
     + `{\\an5\\pos(384,${n2(midY(243))})\\fs${n2(SIZE)}}你好`);
 });
 
+test("a positioned cue takes its line's look but not its placement; layout follows the look", () => {
+  const tag = (n, v) => ({ k: "tag", n, v });
+  const ass = {
+    zh: {
+      layer: 3, actor: "店员", effect: "x",
+      line: { fade: tag("fad", [100, 200]), position: tag("pos", [1, 2]) },
+      inline: [{ at: 0, tags: [tag("c", "#ff0000"), tag("fscx", 150), tag("fs", 99), tag("an", 1)] }],
+    },
+  };
+  const seg = ocrSeg({ ass });
+  const text = events(buildAssFrom(source([seg]), sheet)).find(line => !line.includes("fo-fx|plate"));
+  assert.match(text, /^Dialogue: 3,0:00:01\.00,0:00:03\.00,cn,店员,0,0,0,x,/, "the line's Layer, Name and Effect");
+  assert.match(text, new RegExp(`\\{\\\\an5\\\\pos\\(384,[\\d.]+\\)\\\\fs${n2(SIZE)}\\\\fad\\(100,200\\)\\\\c&H0000FF&\\\\fscx150\\}你好$`),
+    "look tags after the placement; \\pos, \\an and \\fs of the line left out");
+  const lines = outputLinesOf(source([seg]), sheet);
+  const wide = positionedCueOf(seg, lines[2], lines, sheet);
+  const plain = positionedCueOf(ocrSeg(), lines[2], outputLinesOf(source([ocrSeg()]), sheet), sheet);
+  assert.ok(wide.block.width > plain.block.width * 1.4, "\\fscx150 is laid out wider");
+});
+
+test("positioned cue own \\fad suppresses track fade; commenting it hides its plate; opened ASS keeps pos & plate", async () => {
+  const tag = (n, v) => ({ k: "tag", n, v });
+  const fade = { id: "f", templateId: "fade", enabled: true, target: { scope: "all" }, params: { inMs: 250, outMs: 250 } };
+  const seg = ocrSeg({
+    ass: {
+      zh: {
+        line: { fade: tag("fad", [80, 90]) },
+        inline: [{ at: 0, tags: [tag("c", "#00ff00")] }, { at: 1, tags: [tag("b", 1)] }],
+      },
+    },
+  });
+  const built = events(buildAssFrom({ ...source([seg]), effects: [fade] }, sheet))
+    .find(line => !line.includes("fo-fx|plate"));
+  assert.ok(!built.includes("\\fad(250,250)"), "track fade must not precede line's own \\fad");
+  assert.match(built, /\\fad\(80,90\)\\c&H00FF00&\}你\{\\b1\}好$/);
+
+  const commented = ocrSeg({ ass: { zh: { comment: true } } });
+  assert.equal(events(buildAssFrom(source([commented]), sheet)).length, 0, "commented OCR cue drops both text and plate");
+
+  const { parseAssFile } = await import("../src/subtitles/ass/file.ts");
+  const { writeImportedAss } = await import("../src/subtitles/ass/write.ts");
+  const baseAss = "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\n"
+    + "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+    + "Style: cn,Arial,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,30,1\n\n"
+    + "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+  const written = writeImportedAss(parseAssFile(baseAss), { passthrough: [] }, source([seg]), baseAss, sheet);
+  assert.ok(written.includes("fo-fx|plate"), "opened ASS keeps OCR cue plate even when seg.ass is set");
+  assert.match(written, /\\pos\(384,/, "opened ASS keeps OCR cue \\pos even when seg.ass is set");
+});
+
 test("fs is the glyph height: the Fontsize is scaled by the font's ink share", () => {
   const style = sheet.styleMap.cn;
   assert.ok(Math.abs(fontSizeForFs(0.05, style, sheet) - SIZE) < 1e-9);

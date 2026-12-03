@@ -88,9 +88,10 @@ export function PluginPageHost({ mounted, theme, onOpenManager, onOpenLibrary, o
       },
       "subtitle.ass": async (params) => {
         const [document, styles] = await Promise.all([readDocument(params), storedStyles()]);
-        const opened = document.ass_import
-          ? openedAss((await documents.assSource(text(params.mediaId))).text, document.ass_import)
+        const assText = document.ass_import
+          ? await documents.assSource(text(params.mediaId)).then(res => res.text).catch(() => null)
           : null;
+        const opened = document.ass_import && assText !== null ? openedAss(assText, document.ass_import) : null;
         return { text: documentAss(document, styles, range(params), {}, opened), rev: document.rev };
       },
       "subtitle.srt": async (params) => {

@@ -35,6 +35,14 @@ export function mergeSegsBack(stored: readonly SubtitleSegment[], incoming: unkn
   const lost = incoming.map(item => !!item && typeof item === "object" && !("ass" in item));
   if (!lost.some(Boolean)) return incoming;
   const used = new Set<SubtitleSegment>();
+  // Pre-mark stored segments whose ASS binding was already preserved on an incoming line
+  const storedBySrc = new Map<string, SubtitleSegment>();
+  for (const seg of stored) {
+    for (const lang of LANGS) {
+      const src = seg.ass?.[lang]?.src;
+      if (src) storedBySrc.set(src, seg);
+    }
+  }
   const byTime = new Map<string, SubtitleSegment[]>();
   for (const seg of stored) {
     if (!seg.ass) continue;
@@ -42,12 +50,34 @@ export function mergeSegsBack(stored: readonly SubtitleSegment[], incoming: unkn
     list.push(seg);
     byTime.set(keyOf(seg as unknown as Seg), list);
   }
+  incoming.forEach((item, index) => {
+    if (lost[index] || !item || typeof item !== "object") return;
+    const ass = (item as { ass?: SegmentAss | null }).ass;
+    if (!ass || typeof ass !== "object") return;
+    let matched = false;
+    for (const lang of LANGS) {
+      const src = ass[lang]?.src;
+      const owner = src ? storedBySrc.get(src) : undefined;
+      if (owner) { used.add(owner); matched = true; }
+    }
+    if (!matched) {
+      const key = keyOf(item as Seg);
+      const candidates = byTime.get(key);
+      const hit = candidates?.find(seg => !used.has(seg)
+        && LANGS.some(lang => textOf(item as Seg, lang).trim() && seg[lang] === textOf(item as Seg, lang)))
+        ?? candidates?.find(seg => !used.has(seg));
+      if (hit) used.add(hit);
+    }
+  });
+  const sameWords = (a: SubtitleSegment, b: Seg) =>
+    LANGS.some(lang => textOf(b, lang).trim() && a[lang] === textOf(b, lang));
   const match = (next: Seg, index: number): SubtitleSegment | undefined => {
-    const timed = byTime.get(keyOf(next))?.find(seg => !used.has(seg));
+    const candidates = byTime.get(keyOf(next));
+    const timed = candidates?.find(seg => !used.has(seg) && sameWords(seg, next))
+      ?? candidates?.find(seg => !used.has(seg));
     if (timed) return timed;
     const there = stored[index];
-    return there?.ass && !used.has(there) && LANGS.some(lang => textOf(next, lang).trim() && there[lang] === textOf(next, lang))
-      ? there : undefined;
+    return there?.ass && !used.has(there) && sameWords(there, next) ? there : undefined;
   };
   return incoming.map((item, index) => {
     if (!lost[index]) return item;
@@ -69,10 +99,15 @@ export function mergeAssBack(stored: DocLike, incoming: unknown): unknown {
   const doc = { ...(incoming as Record<string, unknown>) };
   doc.subtitles = mergeSegsBack(stored.subtitles ?? [], doc.subtitles);
   if (Array.isArray(doc.tracks)) {
-    const tracks = new Map((stored.tracks ?? []).map(track => [track.id, track.segs ?? []]));
-    doc.tracks = doc.tracks.map(track => {
+    const storedTracks = stored.tracks ?? [];
+    const tracks = new Map<string, SubtitleSegment[]>();
+    storedTracks.forEach(track => {
+      if (track.id) tracks.set(track.id, track.segs ?? []);
+    });
+    doc.tracks = doc.tracks.map((track, index) => {
       if (!track || typeof track !== "object") return track;
-      const segs = tracks.get((track as { id?: string }).id);
+      const id = (track as { id?: string }).id;
+      const segs = id ? tracks.get(id) : storedTracks[index]?.segs;
       return segs ? { ...track, segs: mergeSegsBack(segs, (track as { segs?: unknown }).segs) } : track;
     });
   }

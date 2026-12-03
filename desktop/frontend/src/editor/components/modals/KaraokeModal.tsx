@@ -22,6 +22,7 @@ const MODES: { value: KMode; label: string; title: string }[] = [
   { value: null, label: "不写进字幕", title: "K 轴只给逐字特效用，字幕里没有卡拉 OK 效果" },
   { value: "k", label: "\\k", title: "唱到的字一下子变成主要颜色；没唱到的是次要颜色" },
   { value: "kf", label: "\\kf", title: "唱到的字从左到右填上主要颜色" },
+  { value: "K", label: "\\K", title: "同 \\kf（大写写法）：从左到右填上主要颜色" },
   { value: "ko", label: "\\ko", title: "唱到时描边出现" },
 ];
 
@@ -53,18 +54,21 @@ function Wave({ t0, t1 }: { t0: number; t1: number }) {
  */
 function KaraokeStrip({ seg, lang, units }: { seg: Seg; lang: Lang; units: KaraokeUnit[] }) {
   const strip = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
   const span = Math.max(0.01, seg.t1 - seg.t0);
   const pct = (t: number) => ((t - seg.t0) / span) * 100;
 
   const drag = (index: number, event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    cleanupRef.current?.();
     const box = strip.current?.getBoundingClientRect();
-    if (!box) return;
+    if (!box || box.width <= 0) return;
     const base = units.map(u => ({ ...u }));
     const joined = index + 1 < base.length && Math.abs(base[index + 1].t0 - base[index].t1) < 0.005;
     const lo = base[index].t0;
-    const hi = index + 1 < base.length ? base[index + 1].t1 : seg.t1;
+    const hi = Math.max(lo, index + 1 < base.length ? base[index + 1].t1 : seg.t1);
     let first = true;
     const move = (e: PointerEvent) => {
       const t = Math.min(hi, Math.max(lo, seg.t0 + ((e.clientX - box.left) / box.width) * span));
@@ -78,9 +82,13 @@ function KaraokeStrip({ seg, lang, units }: { seg: Seg; lang: Lang; units: Karao
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      cleanupRef.current = null;
     };
+    cleanupRef.current = up;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
 
   const splitOrMerge = (index: number) => {
@@ -106,7 +114,10 @@ function KaraokeStrip({ seg, lang, units }: { seg: Seg; lang: Lang; units: Karao
         onDoubleClick={() => splitOrMerge(index)}>
         <b>{unit.text.trim() || "·"}</b>
         <i>{ms(unit.t1 - unit.t0)}</i>
-        <span className="kx-edge" title="拖动改这个音节的结束时间" onPointerDown={event => drag(index, event)} />
+        <span className="kx-edge" title="拖动改这个音节的结束时间"
+          onClick={event => event.stopPropagation()}
+          onDoubleClick={event => event.stopPropagation()}
+          onPointerDown={event => drag(index, event)} />
       </div>
     ))}
   </div>;

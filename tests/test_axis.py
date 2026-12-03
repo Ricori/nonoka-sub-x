@@ -374,6 +374,33 @@ class SidecarAxisRouteTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 400)
         self.assertEqual(json.load(raised.exception)["error"]["code"], "invalid_axis")
 
+    def test_multispeaker_ja_ass_axis_keeps_source_visible_and_preserves_inline_across_newlines(self) -> None:
+        from nonoka_x.axis import conform_to_axis
+
+        rows = [
+            {
+                "t0": 0.0, "t1": 2.0, "ja": "こん にちは", "zh": "", "spk": "A",
+                "bind": {
+                    "lang": "ja", "style": "A-JP", "plain": "こん\nにちは",
+                    "lane": {"src": "e0", "inline": [{"at": 2, "tags": [{"k": "tag", "n": "b", "v": 1}]}]},
+                },
+            },
+            {
+                "t0": 2.0, "t1": 3.0, "ja": "やあ", "zh": "", "spk": "B",
+                "bind": {"lang": "ja", "style": "B-JP", "plain": "やあ", "lane": {"src": "e1"}},
+            },
+        ]
+        projection = {
+            "subtitles": [
+                {"t0": 0.0, "t1": 2.0, "ja": "こん にちは", "zh": "你好"},
+                {"t0": 2.0, "t1": 3.0, "ja": "やあ", "zh": "嗨"},
+            ]
+        }
+        out = conform_to_axis(projection, rows)
+        self.assertEqual(out["subtitles"][0]["ja"], "こん\nにちは")
+        self.assertIn("inline", out["subtitles"][0]["ass"]["ja"])
+        self.assertEqual(out["tracks"][0]["ja"]["hidden"], False)
+
 
 if __name__ == "__main__":
     unittest.main()

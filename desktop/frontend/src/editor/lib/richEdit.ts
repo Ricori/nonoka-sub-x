@@ -75,7 +75,12 @@ export function setBlockSource(seg: Seg, lang: Lang, index: number, text: string
   const line = { ...lane?.line };
   for (const [slot, token] of Object.entries(parsed.line)) line[slot as LineSlot] = token;
   const tags = parsed.inline.flatMap(o => o.tags);
-  const next = ops.map((o, i) => (i === index ? { ...o, tags } : o));
+  // Deleting an op that carried a drawing drops `draw` too (otherwise `{}` + raw drawing commands renders as text)
+  const next = ops.map((o, i) => {
+    if (i !== index) return o;
+    if (!tags.length && !body) return { at: o.at, tags: [] };
+    return { ...o, tags };
+  });
   writeLaneAss(seg, lang, { ...lane, line, inline: normalizeOps(next) });
   refreshLines();
 }

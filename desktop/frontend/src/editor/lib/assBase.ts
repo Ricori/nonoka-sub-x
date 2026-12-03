@@ -11,6 +11,7 @@ import { errText } from '../utils';
 let opened: OpenedAss | null = null;
 
 export const getOpenedAss = (): OpenedAss | null => opened;
+export const clearOpenedAss = () => { opened = null; };
 
 /** 打开文档时调用：读回原文件。读不到就退回 NNK 拼装，并提示一句 */
 export async function loadOpenedAss(videoID: string, data: EditDocument): Promise<void> {

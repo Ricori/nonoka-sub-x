@@ -217,3 +217,20 @@ test("a native lane with its own tags is written with them, the track fade only 
     "Dialogue: 0,0:00:05.00,0:00:06.00,cn,默认轨,0,0,0,,{\\fad(100,100)}照旧",
   ]);
 });
+
+test("lineSpacing preserves head \\t across lines 2+ and does not duplicate \\fs+10 at breaks; \\frz0 overrides style Angle", () => {
+  const spacedStyle = styleAt(2, { lineSpacing: 10 });
+  const ev1 = parseEventText("{\\t(0,500,\\fs80)}第一行\\N第二行");
+  const lay1 = layoutRich(ev1.plain, ev1, spacedStyle, sheet, { wrapStyle: 1 });
+  const text1 = richAssText(ev1.plain, ev1, lay1);
+  assert.match(text1, /\\N\{\\r\\t\(0,500,\\fs80\)\}第二行$/, "line 2 restores \\t after spacer \\r");
+
+  const ev2 = parseEventText("第一行\\N{\\fs+10}第二行");
+  const lay2 = layoutRich(ev2.plain, ev2, spacedStyle, sheet, { wrapStyle: 1 });
+  const text2 = richAssText(ev2.plain, ev2, lay2);
+  assert.equal((text2.match(/\\fs\+10/g) ?? []).length, 1, "\\fs+10 is not emitted twice at the break");
+
+  const ev3 = parseEventText("{\\frz0}水平");
+  const lay3 = layoutRich(ev3.plain, ev3, spacedStyle, sheet, { angle: 30 });
+  assert.equal(lay3.rotation?.deg, 0, "\\frz0 explicitly overrides non-zero style Angle");
+});

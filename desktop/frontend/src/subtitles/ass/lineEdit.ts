@@ -200,11 +200,8 @@ export function setLineFields(lane: LaneAss | undefined, patch: FieldPatch, base
     }
     const slot = COLOURS[key];
     if (slot) {
-      // A `\alpha` sets all four alphas: spell it out first so this one can change alone
-      const all = head.find(t => isTag(t, ["alpha"])) as KnownTag | undefined;
-      if (all) {
-        head = head.flatMap(t => (t === all ? [1, 2, 3, 4].map(i => tag(`${i}a`, all.v)) : [t]));
-      }
+      // Any `\alpha` sets all four alphas: spell all of them out first so this one can change alone
+      head = head.flatMap(t => (t.k === "tag" && t.n === "alpha" ? [1, 2, 3, 4].map(i => tag(`${i}a`, t.v)) : [t]));
       head = head.filter(t => !isTag(t, slot === 1 ? ["c", "1c", "1a"] : [`${slot}c`, `${slot}a`]));
       if (value === null) continue;
       const v = String(value);
@@ -215,12 +212,9 @@ export function setLineFields(lane: LaneAss | undefined, patch: FieldPatch, base
     const names = SIMPLE[key];
     if (!names) continue;
     if (key === "scalex" || key === "scaley") {
-      // `\fsc` sets both: keep the other half as its own tag
-      const fsc = head.find(t => isTag(t, ["fsc"])) as KnownTag | undefined;
-      if (fsc) {
-        const other = key === "scalex" ? "fscy" : "fscx";
-        head = head.flatMap(t => (t === fsc ? (fsc.v === null ? [] : [tag(other, fsc.v)]) : [t]));
-      }
+      // Any `\fsc` sets both: keep the other half as its own tag
+      const other = key === "scalex" ? "fscy" : "fscx";
+      head = head.flatMap(t => (t.k === "tag" && t.n === "fsc" ? (t.v === null ? [] : [tag(other, t.v)]) : [t]));
     }
     head = head.filter(t => !isTag(t, names));
     if (value === null || same(key, value)) continue;

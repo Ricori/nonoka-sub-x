@@ -75,19 +75,23 @@ export function retimeAssFile(text: string, pieces: readonly Piece[]): string {
   const drop = new Set<number>();
   const rewrite = new Map<number, string>();
   for (const event of file.events) {
+    // Comments (notes, templates, code) stay verbatim at their original times
+    if (event.type.toLowerCase() !== "dialogue") continue;
     const t0 = parseAssTime(event.fields.start ?? ""), t1 = parseAssTime(event.fields.end ?? "");
     if (!Number.isFinite(t0) || !Number.isFinite(t1)) continue;
     const a = map(t0), b = map(t1);
     if (b - a < 0.01) {
-      // A comment is notes or a template: it stays, at its own times
-      if (event.type.toLowerCase() === "dialogue") drop.add(event.line);
+      drop.add(event.line);
       continue;
     }
+    const prevText = event.fields.text ?? "";
+    const nextText = retimeEventText(prevText, t0, t1, map);
+    const sameTimes = Math.round(t0 * 100) === Math.round(a * 100) && Math.round(t1 * 100) === Math.round(b * 100);
+    if (sameTimes && nextText === prevText) continue;
     rewrite.set(event.line, eventLine(event.type, format, {
       ...event.fields,
-      start: assTs(a),
-      end: assTs(b),
-      text: retimeEventText(event.fields.text ?? "", t0, t1, map),
+      ...(sameTimes ? {} : { start: assTs(a), end: assTs(b) }),
+      text: nextText,
     }));
   }
   const lines = file.lines.flatMap((line, i) => (drop.has(i) ? []
@@ -123,11 +127,11 @@ export interface AxisAssFile extends Omit<AssImportRef, "sha"> {
  * file as they were.
  */
 export function axisAssBinding<R extends AxisRow>(name: string, decoded: DecodedText, rows: readonly R[],
-  kind: "empty" | "ja"): { file: AxisAssFile; rows: (R & { bind?: AxisBind })[] } {
+  kind: "empty" | "ja", targetLang?: Lang): { file: AxisAssFile; rows: (R & { bind?: AxisBind })[] } {
   const file = parseAssFile(decoded.text);
   const byId = new Map(file.events.map((event, index) => [event.id, { event, index }]));
   const bound = new Set<number>();
-  const lang: Lang = kind === "empty" ? "zh" : "ja";
+  const lang: Lang = targetLang ?? (kind === "empty" ? "zh" : "ja");
   const out = rows.map(row => {
     const hit = row.src ? byId.get(row.src) : undefined;
     if (!hit) return { ...row };

@@ -122,8 +122,10 @@ export function breakBefore(glyphs: readonly string[], start: number, end: numbe
 function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): WrappedLine[] {
   const glyphs = Array.from(rawLine);
   if (!glyphs.length) return [{ text: "", glyphs: [], advances: [], width: 0 }];
+  const weight = style.bold ? (style.bold > 1 ? style.bold : 700) : 400;
+  const italic = !!style.italic;
   const advances = glyphs.map(glyph =>
-    glyphAdvancePx(style.font, style.size, style.sp, style.scx, glyph));
+    glyphAdvancePx(style.font, style.size, style.sp, style.scx, glyph, weight, italic));
   return wrapGlyphs(glyphs, advances, maxWidth).map(line => {
     const lineGlyphs = glyphs.slice(line.start, line.end);
     const lineAdvances = advances.slice(line.start, line.end);

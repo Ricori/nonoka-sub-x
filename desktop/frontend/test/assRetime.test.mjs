@@ -46,3 +46,11 @@ test("piecesAss moves timed tags inside the text field only", () => {
   assert.equal(piecesAss(ass, P), "[Events]\nFormat: x\n"
     + "Dialogue: 0,0:00:00.00,0:00:03.00,A,,0,0,0,fx,{\\t(1000,1500,\\fs80)}a,b\n");
 });
+
+test("trimming past an intro \\t or \\move does not collapse to (0,0)", () => {
+  // Cut removes 10–11 s (the whole intro 0..300 ms); keep 11–14 s
+  const cut = [{ t0: 0, t1: 10 }, { t0: 11, t1: 20 }];
+  const m = t => srcToOut(cut, t);
+  assert.equal(retimeEventText("{\\t(0,300,\\alpha&H00&)}x", 10, 14, m), "{\\t(-1,0,\\alpha&H00&)}x");
+  assert.equal(retimeEventText("{\\move(0,0,100,0,0,300)}x", 10, 14, m), "{\\move(0,0,100,0,-1,0)}x");
+});

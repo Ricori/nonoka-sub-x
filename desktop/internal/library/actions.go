@@ -296,8 +296,8 @@ func (s *Service) SaveSubtitle(defaultName, content string) (string, error) {
 // typed in the editor) is written as UTF-8 with a BOM instead; the result says
 // which encoding the file ended up in.
 func (s *Service) SaveSubtitleAs(defaultName, content, encoding string, bom bool) (map[string]any, error) {
-	if len(content) > 64<<20 {
-		return nil, errors.New("subtitle content exceeds 64 MB")
+	if len(content) > 256<<20 {
+		return nil, errors.New("subtitle content exceeds 256 MB")
 	}
 	data, used, err := encodeSubtitle(content, encoding, bom)
 	if err != nil {
@@ -308,6 +308,37 @@ func (s *Service) SaveSubtitleAs(defaultName, content, encoding string, bom bool
 		return nil, err
 	}
 	return map[string]any{"path": path, "encoding": used}, nil
+}
+
+func writeFileAtomically(path string, content []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".nonoka-sub-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (s *Service) saveSubtitleBytes(defaultName string, content []byte) (string, error) {
@@ -335,7 +366,7 @@ func (s *Service) saveSubtitleBytes(defaultName string, content []byte) (string,
 	if !strings.EqualFold(filepath.Ext(path), extension) {
 		path += extension
 	}
-	return path, os.WriteFile(path, content, 0o644)
+	return path, writeFileAtomically(path, content)
 }
 
 func (s *Service) ExportVideo(id, ass string) (string, error) {

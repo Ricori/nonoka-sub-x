@@ -96,7 +96,7 @@ function setTag(st: RunStyle, token: KnownTag, base: RunStyle, sheet: StyleSheet
     case "b": return { ...st, weight: v === null ? base.weight : weightOf(Number(v)) };
     case "i": return { ...st, italic: v === null ? base.italic : Number(v) !== 0 };
     case "r": {
-      const other = v ? sheet.styleMap[String(v)] : undefined;
+      const other = v ? sheet.styleMap[String(v).trim()] : undefined;
       return other ? runStyleOf(other) : { ...base };
     }
     case "p":
@@ -138,7 +138,8 @@ function applyTransform(st: RunStyle, t: Transform, opts: ResolveOptions): RunSt
 /** The runs of a lane's words. Ops must be sorted by offset (as parseEventText gives them). */
 export function resolveRuns(plain: string, ops: readonly InlineOp[] | undefined, style: AssStyle,
   sheet: StyleSheet, opts: ResolveOptions = {}): ResolvedRuns {
-  const base = runStyleOf(style, opts.angle ?? 0);
+  const origBase = runStyleOf(style, opts.angle ?? 0);
+  let base = origBase;
   const flags = { animated: false, drawing: false };
   const runs: Run[] = [];
   let st = base;
@@ -152,7 +153,14 @@ export function resolveRuns(plain: string, ops: readonly InlineOp[] | undefined,
     const at = Math.min(Math.max(op.at, 0), plain.length);
     close(at);
     for (const token of op.tags) {
-      if (token.k === "tag") st = setTag(st, token, base, sheet, opts, flags);
+      if (token.k !== "tag") continue;
+      if (token.n === "r") {
+        const other = token.v ? sheet.styleMap[String(token.v).trim()] : undefined;
+        base = other ? runStyleOf(other) : origBase;
+        st = { ...base };
+      } else {
+        st = setTag(st, token, base, sheet, opts, flags);
+      }
     }
     if (st.frx || st.fry || st.fax || st.fay) skewed = true;
     if (op.draw !== undefined) flags.drawing = true;
@@ -176,12 +184,14 @@ const NOT_STATE = new Set([...KARAOKE, "t", "p", "pbo"]);
  * The inline tags in force at `offset`: written after a `{\r}`, they bring the look back.
  * `\r` itself is folded in (what came before it no longer counts).
  */
-export function stateTagsAt(ops: readonly InlineOp[] | undefined, offset: number): TagToken[] {
+export function stateTagsAt(ops: readonly InlineOp[] | undefined, offset: number,
+  opts: { strict?: boolean; transforms?: boolean } = {}): TagToken[] {
   let out: TagToken[] = [];
   for (const op of ops ?? []) {
-    if (op.at > offset) break;
+    if (opts.strict ? op.at >= offset : op.at > offset) break;
     for (const token of op.tags) {
-      if (token.k !== "tag" || NOT_STATE.has(token.n)) continue;
+      if (token.k !== "tag") continue;
+      if (NOT_STATE.has(token.n) && !(opts.transforms && token.n === "t")) continue;
       if (token.n === "r") out = token.v ? [token] : [];
       else out.push(token);
     }

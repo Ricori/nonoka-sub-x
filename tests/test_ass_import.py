@@ -98,6 +98,39 @@ class AssImportTests(unittest.TestCase):
             with self.assertRaises(ProviderError):
                 self.provider.import_axis(bad)
 
+    def test_switching_ass_file_drops_stale_ass_tracks_and_syncs_playres(self) -> None:
+        self.provider.import_axis(payload())
+        other_text = TEXT.replace("1280", "1920").replace("あ", "い")
+        other_sha = self.provider.documents.store_ass_text("loc_1", other_text)
+        other_styles = (
+            "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour\n"
+            "Style: NewStyle,Arial,55,&H00FFFFFF\n"
+        )
+        doc = self.provider.documents.create(
+            "loc_1",
+            {
+                "title": "片子",
+                "subtitles": [{"t0": 0.0, "t1": 1.0, "ja": "い", "zh": ""}],
+                "tracks": [],
+                "track_meta": {"name": "对白", "ja": {"hidden": False, "style": "origin"}, "zh": {"hidden": False, "style": "cn"}},
+                "styles": other_styles,
+                "ass_import": {"sha": other_sha, "file": "ep02.ass", "encoding": "utf-8", "bom": False, "passthrough": []},
+            },
+            replace_default=True,
+            generated_track_prefixes=("axis", "diar"),
+        )
+        self.assertEqual(doc["tracks"], [], "stale ass1 track from previous ASS file must be dropped")
+        self.assertIn("PlayResX: 1920", doc["styles"])
+        self.assertIn("PlayResY: 1080", doc["styles"])
+        self.assertIn("Style: NewStyle,Arial,55,", doc["styles"])
+
+    def test_ass_source_rejects_windows_device_names(self) -> None:
+        doc = self.provider.import_axis(payload())
+        doc["ass_import"]["sha"] = "CON"
+        self.provider.documents.create("loc_2", doc)
+        self.assertIsNone(self.provider.documents.ass_source("loc_2"))
+
 
 class AssRouteTests(unittest.TestCase):
     def setUp(self) -> None:

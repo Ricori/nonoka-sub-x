@@ -56,6 +56,8 @@ function matchName(text: string, at: number): string {
   return "";
 }
 
+const PAREN_TAGS = new Set(["t", "pos", "move", "org", "fad", "fade", "clip", "iclip"]);
+
 /** Splits the inside of one `{...}` block (braces excluded) into tags and comments */
 export function tokenizeBlock(inner: string): BlockItem[] {
   const items: BlockItem[] = [];
@@ -72,13 +74,19 @@ export function tokenizeBlock(inner: string): BlockItem[] {
     const name = matchName(inner, i + 1);
     i += 1 + name.length;
     // Arguments run to the next backslash outside parentheses: `\t(...\fs20...)` and
-    // `\clip(m 0 0 l ...)` keep their insides. A missing `)` swallows the rest of the block.
+    // `\clip(m 0 0 l ...)` keep their insides. For paren-taking tags, stop once the
+    // outer `)` closes so trailing parenthesized notes are not swallowed.
+    const stopsAtClose = PAREN_TAGS.has(name);
     let depth = 0;
     while (i < inner.length) {
       const c = inner[i];
       if (c === "(") depth++;
-      else if (c === ")") { if (depth > 0) depth--; }
-      else if (c === "\\" && depth === 0) break;
+      else if (c === ")") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && stopsAtClose) { i++; break; }
+        }
+      } else if (c === "\\" && depth === 0) break;
       i++;
     }
     const raw = inner.slice(start, i);

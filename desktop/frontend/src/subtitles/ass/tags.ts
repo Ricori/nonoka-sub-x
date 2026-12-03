@@ -189,7 +189,7 @@ numTag("fay");
 // reset, animation, drawing
 def("r", "inline", "reset", a => a, v => String(v));
 def("t", "inline", "transform", parseTransform, formatTransform);
-def("p", "inline", "drawing", parseInt10, v => String(v));
+def("p", "inline", "drawing", a => (a.trim() === "" ? 0 : parseInt10(a)), v => String(v));
 def("pbo", "inline", "baseline", a => parseNum(a), v => formatNum(v as number));
 
 // karaoke (centiseconds)

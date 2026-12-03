@@ -1,7 +1,8 @@
-import { cuesOf, generatorOf, positionedCueOf, richLaneOf, takesFx } from '../../subtitles/build';
+import { cuesOf, generatorOf, hasDrawingOf, placedLookOf, positionedCueOf, richLaneOf, takesFx } from '../../subtitles/build';
 import { bandBlock, layoutBlock, vGroupOf } from '../../subtitles/layout';
 import type { BlockRect } from '../../subtitles/layout';
-import { layoutRich, type RichLayout } from '../../subtitles/ass/layoutRich';
+import { drawScale, parseDrawing } from '../../subtitles/ass/drawing';
+import { layoutRich, positionAt, type RichLayout } from '../../subtitles/ass/layoutRich';
 import { fileWrapStyle } from '../../subtitles/ass/write';
 import type { LaneAss } from '../../subtitles/types';
 import { getStyleSheet } from '../ass';
@@ -92,6 +93,8 @@ function shift(box: SubtitleBox, dy: number) {
   box.block.top += dy;
   box.block.content.top += dy;
   for (const line of box.block.lines) line.top += dy;
+  // Anchor-based rotation moves with the block; explicit \org stays fixed on screen
+  if (box.rotation && !box.seg?.ass?.[box.lang]?.line?.origin) box.rotation.y += dy;
   box.shifted += dy;
 }
 
@@ -126,6 +129,53 @@ function richLayoutOf(lane: LaneAss | null, text: string, styleName: string, t0:
   });
 }
 
+/** Bounding box for a pure vector drawing (`\p1` with empty plain text) so it can be selected & edited */
+function drawingBlockOf(lane: LaneAss, style: { scx: number; scy: number }, sheet: { playRes: { x: number; y: number } }): BlockRect {
+  const origin = positionAt(lane.line, { atMs: 0 }) ?? { x: 0, y: 0 };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const op of lane.inline ?? []) {
+    if (op.draw === undefined) continue;
+    const path = parseDrawing(op.draw);
+    if (!path) continue;
+    const pTag = [...op.tags].reverse().find(t => t.k === "tag" && t.n === "p");
+    const k = drawScale(pTag && pTag.k === "tag" ? Number(pTag.v) : 1);
+    const sx = (style.scx || 100) / 100 / k;
+    const sy = (style.scy || 100) / 100 / k;
+    for (const c of path) {
+      const pts = [c.start, ...c.segs.flatMap(s => (s.k === "b" ? [s.c1, s.c2, s.to] : [s.to]))];
+      for (const p of pts) {
+        const px = origin.x + p.x * sx, py = origin.y + p.y * sy;
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = origin.x || sheet.playRes.x * 0.4;
+    minY = origin.y || sheet.playRes.y * 0.4;
+    maxX = minX + 40;
+    maxY = minY + 40;
+  }
+  const width = Math.max(16, maxX - minX);
+  const height = Math.max(16, maxY - minY);
+  const content = { left: minX, top: minY, width, height };
+  return { left: minX, top: minY, width, height, content, lineHeight: height, lines: [] };
+}
+
+/** Rotation from a positioned cue's own `\frz`/`\fr` tag (or its style's Angle) */
+function placedRotationOf(lane: LaneAss | undefined, styleName: string, x: number, y: number): SubtitleBox["rotation"] {
+  let deg = angleOf(styleName);
+  const baseDeg = deg;
+  for (const token of placedLookOf(lane)) {
+    if (token.k === "tag" && (token.n === "frz" || token.n === "fr")) {
+      deg = token.v === null ? baseDeg : Number(token.v) || 0;
+    }
+  }
+  return deg || deg !== baseDeg ? { deg, x, y } : null;
+}
+
 /** 当前播放头时刻画面上的所有字幕块，按绘制顺序（后画的在数组后面） */
 export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
   const sheet = getStyleSheet();
@@ -139,12 +189,15 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
       if (!style) continue;
       // 取原始文本：assTx 会把换行转成 \N，layoutBlock 认的是 \n
       const text = (cue.segment[line.lang] || "").trim();
-      if (!text) continue;
-      const placed = cue.segment.pos ? positionedCueOf(cue.segment, line, lines, sheet) : null;
+      const rawLane = cue.segment.ass?.[line.lang];
+      const pureDraw = !text && hasDrawingOf(rawLane);
+      if (!text && !pureDraw) continue;
+      const placed = cue.segment.pos && text ? positionedCueOf(cue.segment, line, lines, sheet) : null;
       // An opened file writes every lane of a bound segment through layoutRich (ass/write.ts)
       const lane = placed ? null
-        : getOpenedAss() && cue.segment.ass ? (cue.segment.ass[line.lang] ?? {}) : richLaneOf(cue.segment, line);
-      const rich = richLayoutOf(lane, cue.segment[line.lang], cue.style, cue.t0, cue.t1, t);
+        : pureDraw ? rawLane!
+          : getOpenedAss() && cue.segment.ass ? (cue.segment.ass[line.lang] ?? {}) : richLaneOf(cue.segment, line);
+      const rich = pureDraw ? null : richLayoutOf(lane, cue.segment[line.lang], cue.style, cue.t0, cue.t1, t);
       boxes.push({
         index,
         trackId: line.trackId,
@@ -155,14 +208,14 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
         trackName: line.name,
         seg: cue.segment as Seg,
         text,
-        block: placed ? placed.block : rich ? rich.block : layoutBlock(text, style, sheet),
+        block: placed ? placed.block : pureDraw ? drawingBlockOf(rawLane!, style, sheet) : rich ? rich.block : layoutBlock(text, style, sheet),
         shifted: 0,
         // Under a per-glyph effect the glyphs come and go and pop: the box is where they rest
-        approximate: (rich?.approximate ?? false) || (!!generatorOf(line) && takesFx(cue.segment.ass?.[line.lang])),
-        positioned: !!placed || !!rich?.positioned,
+        approximate: pureDraw || (rich?.approximate ?? false) || (!!generatorOf(line) && takesFx(cue.segment.ass?.[line.lang])),
+        positioned: !!placed || !!rich?.positioned || (pureDraw && !!rawLane?.line?.position),
         align: placed ? placed.an : rich ? rich.align : style.align,
         tagPlaced: placedByTags(lane),
-        rotation: rich?.rotation ?? null,
+        rotation: placed ? placedRotationOf(rawLane, cue.style, placed.x, placed.y) : rich?.rotation ?? null,
       });
     }
   });

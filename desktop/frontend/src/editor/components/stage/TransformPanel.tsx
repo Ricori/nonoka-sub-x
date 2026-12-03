@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatAssColor, hexOf, parseAssColor } from '../../../subtitles/color';
 import {
   addRow, ANIMATABLE, headTransforms, removeRow, setRowTiming, setRowValue, type TRow,
@@ -73,12 +73,15 @@ function TimeBar({ row, durMs, onTiming }: {
   row: TRow; durMs: number; onTiming(t1: number, t2: number, history: boolean): void;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
   const pct = (ms: number) => `${(Math.min(durMs, Math.max(0, ms)) / Math.max(1, durMs)) * 100}%`;
   const drag = (part: "t1" | "t2" | "both") => (event: React.PointerEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    cleanupRef.current?.();
     const box = track.current?.getBoundingClientRect();
-    if (!box) return;
+    if (!box || box.width <= 0) return;
     const x0 = event.clientX;
     const { t1, t2 } = row;
     let first = true;
@@ -98,9 +101,13 @@ function TimeBar({ row, durMs, onTiming }: {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      cleanupRef.current = null;
     };
+    cleanupRef.current = up;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
   return <div className="tf-track" ref={track} title={`${row.t1}ms → ${row.t2}ms`}>
     <div className="tf-span" style={{ left: pct(row.t1), width: `calc(${pct(row.t2)} - ${pct(row.t1)})` }}

@@ -44,6 +44,8 @@ export interface ImportOptions {
    * they are kept only in the file.
    */
   comments?: boolean;
+  /** Force every editable non-comment event onto one lane (e.g. "zh" for a Chinese-only axis) */
+  forceLang?: Lang;
 }
 
 /** The name of the track the file's Comment lines open in */
@@ -61,15 +63,27 @@ interface Lane {
   group: string;
   /** a Comment line (see ImportOptions.comments) */
   comment?: boolean;
+  /** Re-imported from an `nnk-fx-src` Comment line */
+  fxSource?: boolean;
 }
 
-const JA_TOKEN = String.raw`(?:jp|ja|jpn|jap|japanese|日|日文|日语|原文)`;
-const ZH_TOKEN = String.raw`(?:cn|zh|chs|cht|chn|sc|tc|chinese|中|中文|译文|翻译|简|繁)`;
-const LANG_TOKEN = String.raw`(?:${JA_TOKEN}|${ZH_TOKEN})`;
-const LANG_SUFFIX = new RegExp(String.raw`[\s_\-—·.]*${LANG_TOKEN}$`, "i");
-const LANG_PREFIX = new RegExp(String.raw`^${LANG_TOKEN}[\s_\-—·.]*`, "i");
-const JA_MARK = new RegExp(String.raw`(^|[^a-z])${JA_TOKEN}([^a-z]|$)`, "i");
-const ZH_MARK = new RegExp(String.raw`(^|[^a-z])${ZH_TOKEN}([^a-z]|$)`, "i");
+const JA_ASCII = String.raw`(?:jp|ja|jpn|jap|japanese)`;
+const ZH_ASCII = String.raw`(?:cn|zh|chs|cht|chn|sc|tc|chinese)`;
+const JA_CJK_MULTI = String.raw`(?:日文|日语|原文)`;
+const ZH_CJK_MULTI = String.raw`(?:中文|译文|翻译)`;
+const JA_CJK_ONE = String.raw`日`;
+const ZH_CJK_ONE = String.raw`(?:中|简|繁)`;
+const SEP = String.raw`[\s_\-—·.]`;
+const BOUND_L = String.raw`(?:^|[\s_\-—·.()\[\]【】])`;
+const BOUND_R = String.raw`(?:$|[\s_\-—·.()\[\]【】])`;
+const LANG_ALL = String.raw`(?:${JA_ASCII}|${ZH_ASCII}|${JA_CJK_MULTI}|${ZH_CJK_MULTI}|${JA_CJK_ONE}|${ZH_CJK_ONE})`;
+const LANG_EXACT = new RegExp(String.raw`^${LANG_ALL}$`, "i");
+const LANG_SUFFIX = new RegExp(String.raw`${SEP}+${LANG_ALL}$`, "i");
+const LANG_PREFIX = new RegExp(String.raw`^${LANG_ALL}${SEP}+`, "i");
+const JA_MARK = new RegExp(
+  String.raw`(?:^|[^a-z])${JA_ASCII}(?:[^a-z]|$)|${JA_CJK_MULTI}|${BOUND_L}${JA_CJK_ONE}${BOUND_R}`, "i");
+const ZH_MARK = new RegExp(
+  String.raw`(?:^|[^a-z])${ZH_ASCII}(?:[^a-z]|$)|${ZH_CJK_MULTI}|${BOUND_L}${ZH_CJK_ONE}${BOUND_R}`, "i");
 
 /**
  * Which lane an event belongs to. The style says it when it carries a language marker
@@ -94,7 +108,9 @@ export function parseAssTime(raw: string): number {
 export const centis = (seconds: number) => Math.round(seconds * 100);
 
 function speakerOf(style: string): string {
-  const stripped = style.replace(LANG_SUFFIX, "").replace(LANG_PREFIX, "").trim();
+  const trimmed = style.trim();
+  if (LANG_EXACT.test(trimmed)) return "对白";
+  const stripped = trimmed.replace(LANG_SUFFIX, "").replace(LANG_PREFIX, "").trim();
   return stripped || "对白";
 }
 
@@ -212,18 +228,19 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
     const text = parseEventText(f.text ?? "");
     candidates.push({
       event, index, t0, t1, text,
-      lang: langOf((f.style ?? "").trim(), text.plain),
+      lang: !comment && options.forceLang ? options.forceLang : langOf((f.style ?? "").trim(), text.plain),
       style: (f.style ?? "").trim(),
       name: (f.name ?? "").trim(),
       ...(comment ? { comment } : {}),
+      ...(fxSource ? { fxSource } : {}),
     });
   });
 
-  const crowded = crowdedStyles(candidates.filter(lane => !lane.comment));
+  const crowded = crowdedStyles(candidates.filter(lane => !lane.comment && !lane.fxSource));
   const lanes: Lane[] = [];
   for (const lane of candidates) {
     if (lane.comment) { lanes.push({ ...lane, group: COMMENT_TRACK }); continue; }
-    if (crowded.has(lane.style)) { passthrough.push(lane.index); continue; }
+    if (!lane.fxSource && crowded.has(lane.style)) { passthrough.push(lane.index); continue; }
     const layer = Number(lane.event.fields.layer) || 0;
     lanes.push({ ...lane, group: isTypeset(lane, layer) ? `排版·${lane.style || "Default"}` : speakerOf(lane.style) });
   }

@@ -465,13 +465,21 @@ func (s *Service) DocumentPeaks(videoID string) (map[string]any, error) {
 
 // DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
 // The editor patches it on export so untouched lines come out byte for byte.
+// ASS files with embedded fonts can exceed the default 16 MB sidecar cap.
 func (s *Service) DocumentAss(videoID string) (map[string]any, error) {
 	endpoint, err := documentEndpoint(videoID, "ass")
 	if err != nil {
 		return nil, err
 	}
 	var result map[string]any
-	err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
+	type limitedCaller interface {
+		DoJSONWithLimit(ctx context.Context, method, endpoint string, requestBody, responseBody any, limit int64) error
+	}
+	if lc, ok := s.provider.(limitedCaller); ok {
+		err = lc.DoJSONWithLimit(context.Background(), http.MethodGet, endpoint, nil, &result, 320<<20)
+	} else {
+		err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
+	}
 	return result, err
 }
 

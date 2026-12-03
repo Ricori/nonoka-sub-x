@@ -5,7 +5,7 @@
 import { kFromOps } from './ass/karaokeTags.ts';
 import type { InlineOp } from './ass/eventText.ts';
 import type { TagToken } from './ass/tags.ts';
-import { generatorOf, outputLinesOf } from './build.ts';
+import { generatorOf, hasDrawingOf, outputLinesOf } from './build.ts';
 import { karaokeMatches } from './karaoke.ts';
 import type { StyleSheet } from './styles.ts';
 import type { Lang, LaneAss, SubtitleSegment, SubtitleSource } from './types.ts';
@@ -60,8 +60,8 @@ export function lintDocument(source: SubtitleSource, sheet: StyleSheet): LintIss
     const generator = generatorOf(line);
     for (const seg of line.arr) {
       const text = seg[line.lang] || "";
-      if (!text.trim()) continue;
       const lane = seg.ass?.[line.lang];
+      if (!text.trim() && !hasDrawingOf(lane)) continue;
       if (lane?.comment) continue;     // a note is not drawn
       const add = (kind: LintKind, level: LintIssue["level"], message: string) =>
         issues.push({ kind, level, trackId: line.trackId, lang: line.lang, seg, message });
@@ -70,7 +70,7 @@ export function lintDocument(source: SubtitleSource, sheet: StyleSheet): LintIss
 
       const tagged = kFromOps(text, lane?.inline, seg.t0);
       if (tagged) {
-        const end = tagged[tagged.length - 1]?.t1 ?? seg.t0;
+        const end = tagged.reduce((max, u) => Math.max(max, u.t1), seg.t0);
         if (end > seg.t1 + 0.01) add("k-long", "warn", `K 标签加起来比这句长 ${seconds(end - seg.t1)}，最后几个字唱不到`);
       } else if (line.lang === "ja" && seg.k?.length && !karaokeMatches(seg.k, text)) {
         add("k-text", "warn", "K 轴和文字对不上（字改过），逐字特效不用它");

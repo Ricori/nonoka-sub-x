@@ -31,9 +31,20 @@ export function normalizeOps(ops: readonly InlineOp[]): InlineOp[] {
   return out;
 }
 
+/** Composite tags that write several individual properties at once */
+const EXPAND: Readonly<Record<string, readonly string[]>> = {
+  alpha: ["1a", "2a", "3a", "4a"],
+  fsc: ["fscx", "fscy"],
+};
+
+function expandProps(prop: string): readonly string[] {
+  return prop === "alpha" ? EXPAND.alpha : prop === "scale" ? EXPAND.fsc : [prop];
+}
+
 /**
  * The tag in force for each prop just before `offset` (ops at `offset` not counted):
- * a `\r` drops everything before it. Bare tags (`\b`) count: they say "the style's".
+ * a `\r` drops everything before it (and `\rStyle` is kept under `"reset"` so it can be restored).
+ * Composite tags (`\alpha`, `\fsc`) populate their component props so edits to one channel keep the others.
  */
 function inForce(ops: readonly InlineOp[], offset: number): Map<string, KnownTag> {
   const out = new Map<string, KnownTag>();
@@ -41,8 +52,17 @@ function inForce(ops: readonly InlineOp[], offset: number): Map<string, KnownTag
     if (op.at >= offset) break;
     for (const token of op.tags) {
       if (token.k !== "tag") continue;
-      if (token.n === "r") out.clear();
-      else if (isLook(token)) out.set(propOf(token.n), token);
+      if (token.n === "r") {
+        out.clear();
+        if (token.v) out.set("reset", token);
+      } else if (isLook(token)) {
+        const sub = EXPAND[token.n];
+        if (sub) {
+          for (const name of sub) out.set(propOf(name), tag(name, token.v));
+        } else {
+          out.set(propOf(token.n), token);
+        }
+      }
     }
   }
   return out;
@@ -53,7 +73,10 @@ function setAt(ops: readonly InlineOp[], offset: number): Set<string> {
   const out = new Set<string>();
   for (const op of ops) {
     if (op.at !== offset) continue;
-    for (const token of op.tags) if (isLook(token)) out.add(propOf(token.n));
+    for (const token of op.tags) {
+      if (token.k === "tag" && token.n === "r") out.add("reset");
+      else if (isLook(token)) for (const p of expandProps(propOf(token.n))) out.add(p);
+    }
   }
   return out;
 }
@@ -65,27 +88,55 @@ function setAt(ops: readonly InlineOp[], offset: number): Set<string> {
 export function applyRange(plain: string, ops: readonly InlineOp[], start: number, end: number,
   tokens: readonly KnownTag[]): InlineOp[] {
   const sorted = normalizeOps(ops);
-  const props = new Set(tokens.map(t => propOf(t.n)));
+  const props = new Set<string>();
+  for (const t of tokens) for (const p of expandProps(propOf(t.n))) props.add(p);
   // What the words after the stretch had, before this change
   const before = inForce(sorted, end);
   const already = setAt(sorted, end);
   const restore: KnownTag[] = [];
   if (end < plain.length) {
     for (const t of tokens) {
-      const prop = propOf(t.n);
-      if (already.has(prop) || restore.some(r => propOf(r.n) === prop)) continue;
-      restore.push(before.get(prop) ?? tag(t.n, null));
+      const sub = EXPAND[t.n];
+      if (sub) {
+        for (const name of sub) {
+          const prop = propOf(name);
+          if (already.has(prop) || restore.some(r => propOf(r.n) === prop)) continue;
+          restore.push(before.get(prop) ?? tag(name, null));
+        }
+      } else {
+        const prop = propOf(t.n);
+        if (already.has(prop) || restore.some(r => propOf(r.n) === prop)) continue;
+        restore.push(before.get(prop) ?? tag(t.n, null));
+      }
     }
   }
-  // Tags of the same kind inside the stretch would cut it short
-  const kept = sorted.map(op => (op.at >= start && op.at < end
-    ? { ...op, tags: op.tags.filter(t => !(isLook(t) && props.has(propOf(t.n)))) }
-    : op));
+  // Tags of the same kind inside the stretch would cut it short; a `\r` inside (start, end)
+  // would also cut the new formatting short, so re-apply `tokens` right after any inner `\r`.
+  const kept = sorted.map(op => {
+    if (op.at < start || op.at >= end) return op;
+    const nextTags: TagToken[] = [];
+    for (const t of op.tags) {
+      if (isLook(t)) {
+        const sub = EXPAND[t.n];
+        if (sub) {
+          const remaining = sub.filter(name => !props.has(propOf(name)));
+          if (remaining.length === sub.length) nextTags.push(t);
+          else for (const name of remaining) nextTags.push(tag(name, t.v));
+          continue;
+        }
+        if (props.has(propOf(t.n))) continue;
+      }
+      nextTags.push(t);
+      if (t.k === "tag" && t.n === "r" && op.at > start) nextTags.push(...tokens);
+    }
+    return { ...op, tags: nextTags };
+  });
+  // Keep existing ops at `start` in their original order so `\p1...{\p0}` is never reordered
   return normalizeOps([
-    ...kept.filter(op => op.at < start || (op.at === start && op.draw === undefined)),
+    ...kept.filter(op => op.at <= start),
     { at: start, tags: [...tokens] },
     ...(restore.length ? [{ at: end, tags: restore }] : []),
-    ...kept.filter(op => op.at > start || (op.at === start && op.draw !== undefined)),
+    ...kept.filter(op => op.at > start),
   ]);
 }
 
@@ -95,12 +146,18 @@ export function applyRange(plain: string, ops: readonly InlineOp[], start: numbe
  */
 export function clearRange(plain: string, ops: readonly InlineOp[], start: number, end: number): InlineOp[] {
   const sorted = normalizeOps(ops);
-  const after = end < plain.length ? [...inForce(sorted, end).values()] : [];
+  const beforeEnd = end < plain.length ? inForce(sorted, end) : new Map<string, KnownTag>();
+  const afterReset = beforeEnd.get("reset");
+  const after = [...beforeEnd.entries()].filter(([k]) => k !== "reset").map(([, v]) => v);
   const kept = sorted.map(op => (op.at >= start && op.at < end
     ? { ...op, tags: op.tags.filter(t => !(t.k === "tag" && (t.n === "r" || isLook(t)))) }
     : op));
   const head = start > 0 && inForce(kept, start).size > 0 ? [{ at: start, tags: [tag("r", "")] }] : [];
-  const restore = after.filter(t => !setAt(sorted, end).has(propOf(t.n)));
+  const endSet = setAt(sorted, end);
+  const restore: KnownTag[] = [
+    ...(afterReset && !endSet.has("reset") ? [afterReset] : []),
+    ...after.filter(t => !endSet.has(propOf(t.n))),
+  ];
   return normalizeOps([
     ...kept.filter(op => op.at < start),
     ...head,
@@ -117,7 +174,7 @@ export function clearRange(plain: string, ops: readonly InlineOp[], start: numbe
 export function lookAt(ops: readonly InlineOp[], offset: number): Map<string, unknown> {
   const out = new Map<string, unknown>();
   for (const [prop, token] of inForce(normalizeOps(ops), offset + 1)) {
-    if (token.v !== null) out.set(prop, token.v);
+    if (prop !== "reset" && token.v !== null) out.set(prop, token.v);
   }
   return out;
 }

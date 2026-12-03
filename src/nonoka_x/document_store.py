@@ -6,12 +6,15 @@ import copy
 import hashlib
 import json
 import os
+import re
 import tempfile
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
+
+_ASS_SHA_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
 class DocumentError(RuntimeError):
@@ -164,11 +167,24 @@ class DocumentStore:
                 current = self.read(video_id)
                 current_tracks = copy.deepcopy(current.get("tracks", []))
                 current_meta = copy.deepcopy(current.get("track_meta", incoming.get("track_meta")))
-                if generated_track_prefixes:
+                prev_sha = (current.get("ass_import") or {}).get("sha") if isinstance(current.get("ass_import"), Mapping) else None
+                next_sha = (incoming.get("ass_import") or {}).get("sha") if isinstance(incoming.get("ass_import"), Mapping) else None
+                replacing_ass_file = bool(next_sha and prev_sha and next_sha != prev_sha)
+                drop_prefixes = tuple(generated_track_prefixes) + (("ass",) if replacing_ass_file else ())
+                if drop_prefixes:
                     kept = [
                         track for track in current_tracks
-                        if not str(track.get("id") or "").startswith(generated_track_prefixes)
+                        if not str(track.get("id") or "").startswith(drop_prefixes)
                     ]
+                    if replacing_ass_file:
+                        # Strip stale event-id bindings from kept user tracks so old `eN` ids cannot collide with the new ASS file
+                        for track in kept:
+                            for seg in track.get("segs") or ():
+                                if isinstance(seg, dict) and isinstance(seg.get("ass"), dict):
+                                    for lane in seg["ass"].values():
+                                        if isinstance(lane, dict):
+                                            lane.pop("src", None)
+                                            lane.pop("after", None)
                     incoming["tracks"] = kept + list(incoming.get("tracks") or [])
                     # The main lane's styles are the person's; its name says
                     # whose lines it now holds.
@@ -188,12 +204,12 @@ class DocumentStore:
                 incoming["effects"] = copy.deepcopy(current.get("effects", incoming.get("effects", [])))
                 # 样式表跟着视频走，重新投影只换字幕内容，不该把用户调好的样式冲掉
                 styles = current.get("styles", incoming.get("styles"))
-                # A run on an ASS axis brings the file's styles: its events are written in
-                # them, so they join the person's sheet (theirs win on a shared name).
+                # A run on an ASS axis brings the file's styles and PlayRes: its events are written
+                # in them, so missing styles join the person's sheet and PlayRes matches the ASS file.
                 if "ass_import" in incoming and styles is not None and incoming.get("styles"):
                     from .screen_text import merge_missing_styles
 
-                    styles = merge_missing_styles(str(styles), str(incoming["styles"]))
+                    styles = merge_missing_styles(str(styles), str(incoming["styles"]), sync_playres=True)
                 if styles is not None:
                     incoming["styles"] = styles
                 # An opened ASS file stays the base the export patches: a new run replaces
@@ -348,9 +364,16 @@ class DocumentStore:
             source = self.directory(video_id) / "ass" / f"{sha}.ass"
             if not source.is_file():
                 source.parent.mkdir(parents=True, exist_ok=True)
-                temporary = source.with_suffix(".tmp")
-                temporary.write_text(text, encoding="utf-8", newline="")
-                _replace_when_free(temporary, source)
+                fd, temporary_name = tempfile.mkstemp(prefix=f".{sha}.", suffix=".tmp", dir=source.parent)
+                temporary = Path(temporary_name)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                        stream.write(text)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    _replace_when_free(temporary, source)
+                finally:
+                    temporary.unlink(missing_ok=True)
             return sha
 
     def ass_source(self, video_id: str) -> tuple[str, str] | None:
@@ -359,7 +382,7 @@ class DocumentStore:
         with self._lock(video_id):
             ref = self.read(video_id).get("ass_import")
             sha = str(ref.get("sha") or "") if isinstance(ref, Mapping) else ""
-            if not sha or not sha.isalnum():
+            if not _ASS_SHA_RE.match(sha):
                 return None
             try:
                 with (self.directory(video_id) / "ass" / f"{sha}.ass").open(encoding="utf-8", newline="") as stream:
@@ -376,6 +399,37 @@ class DocumentStore:
         history = directory / "history"
         _atomic_json(history / f"{revision:08d}.json", document)
         snapshots = sorted(history.glob("*.json"))
+        pruned = False
         for stale in snapshots[: -self.history_limit]:
             stale.unlink()
+            pruned = True
+        if pruned:
+            self._prune_ass_blobs(directory)
+
+    def _prune_ass_blobs(self, directory: Path) -> None:
+        ass_dir = directory / "ass"
+        if not ass_dir.is_dir():
+            return
+        referenced: set[str] = set()
+        candidates = [directory / "document.json", directory / "original.json", directory / "axis.json"]
+        history_dir = directory / "history"
+        if history_dir.is_dir():
+            candidates.extend(history_dir.glob("*.json"))
+        for record_path in candidates:
+            if not record_path.is_file():
+                continue
+            try:
+                data = _read_json_when_free(record_path)
+            except (OSError, ValueError):
+                return  # abort pruning if any record cannot be read safely
+            if not isinstance(data, Mapping):
+                continue
+            for ref in (data.get("ass_import"), (data.get("ass") if isinstance(data.get("ass"), Mapping) else None)):
+                if isinstance(ref, Mapping):
+                    sha = str(ref.get("sha") or "")
+                    if _ASS_SHA_RE.match(sha):
+                        referenced.add(sha)
+        for blob in ass_dir.glob("*.ass"):
+            if blob.stem not in referenced:
+                blob.unlink(missing_ok=True)
 

@@ -11,7 +11,7 @@ import { selStore } from '../store/selectionStore';
 import type { LaneAss } from '../../subtitles/types';
 import type { Lang, Seg } from '../types';
 import { outputLines } from './assBuild';
-import { pushHistory } from './history';
+import { historyGeneration, pushHistory } from './history';
 import { styleFields } from './styleEdit';
 import { syncSubs } from './subtitles';
 
@@ -24,17 +24,25 @@ import { syncSubs } from './subtitles';
  */
 
 const COALESCE_MS = 800;
-let lastEdit = { key: "", at: 0 };
+let lastEdit = { key: "", at: 0, gen: -1 };
+const segIds = new WeakMap<Seg, number>();
+let nextSegId = 1;
+const segTag = (segs: readonly Seg[]) => segs.map(s => {
+  let id = segIds.get(s);
+  if (!id) { id = nextSegId++; segIds.set(s, id); }
+  return id;
+}).join(",");
 
 /** One undo step per burst of edits with the same key */
 export function rememberLine(key: string) {
   const now = Date.now();
-  if (lastEdit.key !== key || now - lastEdit.at > COALESCE_MS) pushHistory();
-  lastEdit = { key, at: now };
+  const gen = historyGeneration();
+  if (lastEdit.key !== key || lastEdit.gen !== gen || now - lastEdit.at > COALESCE_MS) pushHistory();
+  lastEdit = { key, at: now, gen };
 }
 
 /** The next edit starts a new undo step (a drag pushes its own) */
-export const forgetLine = () => { lastEdit = { key: "", at: 0 }; };
+export const forgetLine = () => { lastEdit = { key: "", at: 0, gen: -1 }; };
 
 export const laneAssOf = (seg: Seg, lang: Lang): LaneAss | undefined => seg.ass?.[lang];
 
@@ -85,7 +93,7 @@ export function lineFieldsOf(seg: Seg, lang: Lang, line: OutputLine): Partial<Re
 /** Panel entry: style fields onto these lines (null = back to the style's value) */
 export function patchLines(segs: readonly Seg[], lang: Lang, line: OutputLine, patch: FieldPatch) {
   if (!segs.length) return;
-  rememberLine("fields:" + lang + ":" + Object.keys(patch).sort().join(","));
+  rememberLine("fields:" + segTag(segs) + ":" + lang + ":" + Object.keys(patch).sort().join(","));
   for (const seg of segs) {
     writeLaneAss(seg, lang, setLineFields(laneAssOf(seg, lang), patch, baseFieldsOf(seg, line)));
   }
@@ -94,7 +102,7 @@ export function patchLines(segs: readonly Seg[], lang: Lang, line: OutputLine, p
 
 /** A line tag on one line; the caller has pushed history (drags) or passes a key to coalesce */
 export function setLineTag(seg: Seg, lang: Lang, slot: LineSlot, token: KnownTag | null, key?: string) {
-  if (key) rememberLine(key);
+  if (key) rememberLine(key + ":" + segTag([seg]));
   writeLaneAss(seg, lang, withLineTag(laneAssOf(seg, lang), slot, token));
   refreshLines();
 }
@@ -110,7 +118,7 @@ export function setComment(segs: readonly Seg[], lang: Lang, on: boolean) {
 /** Event fields of one line (Layer, margins, Effect, Name, no per-glyph effects) */
 export function setLaneFields(seg: Seg, lang: Lang,
   patch: Partial<Pick<LaneAss, "layer" | "margin" | "effect" | "actor" | "noFx">>) {
-  rememberLine("event:" + lang + ":" + Object.keys(patch).sort().join(","));
+  rememberLine("event:" + segTag([seg]) + ":" + lang + ":" + Object.keys(patch).sort().join(","));
   writeLaneAss(seg, lang, { ...laneAssOf(seg, lang), ...patch });
   refreshLines();
 }

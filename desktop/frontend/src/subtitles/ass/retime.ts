@@ -36,12 +36,22 @@ export function retimeEventText(raw: string, t0: number, t1: number, map: TimeMa
     switch (token.n) {
       case "t": {
         const v = token.v as Transform;
-        if (v.t1 !== undefined && v.t2 !== undefined) next = { ...v, t1: fromStart(v.t1), t2: fromStart(v.t2) };
+        if (v.t1 !== undefined && v.t2 !== undefined) {
+          let a = fromStart(v.t1), b = fromStart(v.t2);
+          // In libass, \t(0,0,...) means "over the whole event". If an explicit non-zero interval
+          // was cut past its end so both times collapse to 0, use (-1,0) so it evaluates as done at t=0.
+          if ((v.t1 !== 0 || v.t2 !== 0) && a === 0 && b === 0) { a = -1; b = 0; }
+          next = { ...v, t1: a, t2: b };
+        }
         break;
       }
       case "move": {
         const v = token.v as number[];
-        if (v.length === 6) next = [...v.slice(0, 4), fromStart(v[4]), fromStart(v[5])];
+        if (v.length === 6) {
+          let a = fromStart(v[4]), b = fromStart(v[5]);
+          if ((v[4] !== 0 || v[5] !== 0) && a === 0 && b === 0) { a = -1; b = 0; }
+          next = [...v.slice(0, 4), a, b];
+        }
         break;
       }
       case "fad": {

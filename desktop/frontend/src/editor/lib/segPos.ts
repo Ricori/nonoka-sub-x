@@ -1,7 +1,7 @@
 import { DEFAULT_EFFECT_TRACK_ID } from '../../subtitles/effects';
 import { bumpDoc, docStore } from '../store/docStore';
 import { markDirty } from '../store/saveStore';
-import { pushHistory } from './history';
+import { historyGeneration, pushHistory } from './history';
 import { stylesInUse } from './styleEdit';
 import { syncSubs } from './subtitles';
 import { DEFAULT_PLATE_FILL, posFromCover } from '../../subtitles/position';
@@ -16,12 +16,13 @@ import type { Seg, SegmentPos } from '../types';
  */
 
 const COALESCE_MS = 800;
-let lastEdit: { seg: Seg | null; at: number } = { seg: null, at: 0 };
+let lastEdit: { seg: Seg | null; at: number; gen: number } = { seg: null, at: 0, gen: -1 };
 
 function remember(seg: Seg) {
   const now = Date.now();
-  if (lastEdit.seg !== seg || now - lastEdit.at > COALESCE_MS) pushHistory();
-  lastEdit = { seg, at: now };
+  const gen = historyGeneration();
+  if (lastEdit.seg !== seg || lastEdit.gen !== gen || now - lastEdit.at > COALESCE_MS) pushHistory();
+  lastEdit = { seg, at: now, gen };
 }
 
 /** Repaint after an in-place seg change (no history, no coalescing) */
@@ -102,7 +103,7 @@ export function setPlates(segs: readonly Seg[], on: boolean) {
   const changing = segs.filter(seg => seg.cover && plateOn(seg) !== on);
   if (!changing.length) return;
   pushHistory();
-  lastEdit = { seg: null, at: 0 };
+  lastEdit = { seg: null, at: 0, gen: -1 };
   for (const seg of changing) writeFill(seg, on ? plateColourOf(seg) : null);
   refreshSegPos();
 }
@@ -111,7 +112,7 @@ export function setPlates(segs: readonly Seg[], on: boolean) {
 export function resetSegPos(seg: Seg) {
   if (!seg.pos || !seg.cover) return;
   pushHistory();
-  lastEdit = { seg: null, at: 0 };
+  lastEdit = { seg: null, at: 0, gen: -1 };
   Object.assign(seg.pos, posFromCover(seg.cover, seg.pos));
   refreshSegPos();
 }

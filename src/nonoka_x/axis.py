@@ -22,6 +22,7 @@ the speakers do the engine's diarization labels decide (`split_diarized_tracks`)
 from __future__ import annotations
 
 import json
+import re
 from bisect import bisect_left
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -49,10 +50,11 @@ class AxisError(ValueError):
     """The axis payload cannot be used without guessing."""
 
 
-#: An ASS axis row's binding is a handful of fields and line tags; anything far
-#: past this is not one.
-MAX_BIND_CHARS = 16_384
+#: An ASS axis row's binding is a handful of fields and line tags; complex vector
+#: clips or dense karaoke lines expand in JSON, so allow up to 128 KB per row.
+MAX_BIND_CHARS = 131_072
 ASS_ENCODINGS = ("utf-8", "utf-16le", "utf-16be", "gbk")
+_ASS_SHA_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
 def _bind(raw: Any, index: int) -> dict[str, Any] | None:
@@ -101,7 +103,7 @@ def _ass_ref(raw: Any) -> dict[str, Any] | None:
     }
     sha = str(raw.get("sha") or "")
     if sha:
-        if not sha.isalnum():
+        if not _ASS_SHA_RE.match(sha):
             raise AxisError("axis.ass.sha is invalid")
         ref["sha"] = sha
     return ref
@@ -375,6 +377,12 @@ def _join(parts: Iterable[str]) -> str:
     return "\n".join(part for part in parts if part)
 
 
+def _norm_plain(text: str) -> str:
+    """Normalize line breaks and whitespace the same way assAxis.ts cleanAssText does."""
+
+    return " ".join(text.replace("\u2028", " ").replace("\u00a0", " ").split())
+
+
 def _bind_to_event(item: dict[str, Any], row: Mapping[str, Any]) -> None:
     """Write an ASS axis row's result back to its event: the bound lane takes the event.
 
@@ -388,8 +396,15 @@ def _bind_to_event(item: dict[str, Any], row: Mapping[str, Any]) -> None:
         return
     lang = bind["lang"]
     lane = dict(bind["lane"])
-    if item.get(lang, "") != bind.get("plain", ""):
-        lane.pop("inline", None)
+    plain = bind.get("plain", "")
+    current = item.get(lang, "")
+    if current != plain:
+        if _norm_plain(current) == _norm_plain(plain):
+            # Words did not change (only \N/\n/\h/spaces were flattened for LLM input): restore
+            # original plain text so inline tag offsets and line breaks stay exact.
+            item[lang] = plain
+        else:
+            lane.pop("inline", None)
     item["ass"] = {lang: lane}
     if bind.get("style"):
         item["style"] = {lang: bind["style"]}
@@ -486,7 +501,10 @@ def conform_to_axis(projection: Mapping[str, Any], rows: Sequence[Mapping[str, A
 
     if not axis_speakers(rows):
         return split_diarized_tracks({**projection, "subtitles": projected})
-    subtitles, tracks, meta = split_speaker_tracks(projected, rows)
+    # When an ASS axis binds source events (`ja`) directly (Japanese axis or raw-srt empty axis),
+    # keep `ja` visible on secondary speaker tracks so their original Dialogue lines do not turn into Comments.
+    ja_bound = any(isinstance(r.get("bind"), Mapping) and r["bind"].get("lang") == "ja" for r in rows)
+    subtitles, tracks, meta = split_speaker_tracks(projected, rows, source_hidden=not ja_bound)
     conformed = dict(projection)
     conformed["subtitles"] = subtitles
     if tracks:

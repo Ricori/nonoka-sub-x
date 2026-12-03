@@ -55,6 +55,7 @@ function editablesOf(box: SubtitleBox, lane: LaneAss | undefined): Editable[] {
     });
   }
 
+  if (box.seg?.pos) return out;
   const sheet = getStyleSheet();
   const style = sheet.styleMap[box.styleName];
   const ops = lane?.inline ?? [];
@@ -68,16 +69,17 @@ function editablesOf(box: SubtitleBox, lane: LaneAss | undefined): Editable[] {
     const runs = resolveRuns(plain, ops, style, sheet, {}).runs;
     const st = runAt(runs, op.at).style;
     const where = positionAt(lane?.line, { atMs: 0 });
+    const sx = st.scx / 100 / k, sy = st.scy / 100 / k;
     const reason = !where || alignOf(lane?.line, style) !== 7 ? "只有用 \\an7 加 \\pos 定位的绘图能在画面上改"
       : op.at !== 0 || index !== ops.findIndex(o => o.draw !== undefined) ? "只有句首的绘图能在画面上改"
         : st.frz || st.frx || st.fry || st.fax || st.fay ? "转过或斜切过的绘图只能看"
-          : op.tags.some(t => t.k === "tag" && t.n === "pbo") ? "带 \\pbo 的绘图只能看" : undefined;
+          : op.tags.some(t => t.k === "tag" && t.n === "pbo") ? "带 \\pbo 的绘图只能看"
+            : !(sx && sy) ? "缩放为 0 的绘图只能看" : undefined;
     const origin = where ?? { x: 0, y: 0 };
-    const sx = st.scx / 100 / k, sy = st.scy / 100 / k;
     out.push({
       key: "draw" + index, kind: "draw", path,
       map: p => ({ x: origin.x + p.x * sx, y: origin.y + p.y * sy }),
-      unmap: p => ({ x: (p.x - origin.x) / sx, y: (p.y - origin.y) / sy }),
+      unmap: p => ({ x: sx ? (p.x - origin.x) / sx : 0, y: sy ? (p.y - origin.y) / sy : 0 }),
       write: (lane0, next) => ({
         ...lane0,
         inline: (lane0?.inline ?? []).map((o: InlineOp, i) => (i === index ? { ...o, draw: formatDrawing(next) } : o)),
@@ -108,7 +110,7 @@ export function PathEditor({ box, stage, X, Y }: {
   box: SubtitleBox; stage: HTMLElement | null; X: number; Y: number;
 }) {
   const seg = box.seg;
-  if (!seg || seg.pos || !stage) return null;
+  if (!seg || !stage) return null;
   const lang = box.lang;
   const lane = laneAssOf(seg, lang);
   const items = editablesOf(box, lane);
@@ -132,6 +134,7 @@ export function PathEditor({ box, stage, X, Y }: {
           <path className="path-shape" d={d} />
           {!item.readOnly && <path className="path-hit" d={d}
             onPointerDown={event => event.stopPropagation()}
+            onClick={event => event.stopPropagation()}
             onDoubleClick={event => {
               event.stopPropagation();
               event.preventDefault();
@@ -164,8 +167,10 @@ export function PathEditor({ box, stage, X, Y }: {
           if (event.altKey && !handle) {
             event.stopPropagation();
             event.preventDefault();
+            const next = deletePoint(item.path, ref);
+            if (!next) return;
             pushHistory();
-            commit(item, deletePoint(item.path, ref));
+            commit(item, next);
             return;
           }
           const lane0 = laneAssOf(seg, lang);

@@ -13,7 +13,7 @@ import { markDirty } from '../store/saveStore';
 import { toast } from '../store/uiStore';
 import { docSource } from './assBuild';
 import { bindStyle, refreshAll } from './edits';
-import { pushHistory } from './history';
+import { historyGeneration, pushHistory } from './history';
 import { refreshFontMetrics, syncSubs } from './subtitles';
 import type { Lang, Seg } from '../types';
 
@@ -44,13 +44,14 @@ export function patchStyle(name: string, patch: StylePatch) {
 // 属性条上连续调整（拖着标签改数值、拖取色器）算一步撤销：
 // 同一个样式、间隔不超过这么久的改动并进上一步
 const PANEL_COALESCE_MS = 800;
-let panelEdit = { name: "", at: 0 };
+let panelEdit = { name: "", at: 0, gen: -1 };
 
 /** 属性条的写入口：与 patchStyle 相同，外加撤销（连续调整合成一步） */
 export function patchStyleFromPanel(name: string, patch: StylePatch) {
   const now = Date.now();
-  if (panelEdit.name !== name || now - panelEdit.at > PANEL_COALESCE_MS) pushHistory();
-  panelEdit = { name, at: now };
+  const gen = historyGeneration();
+  if (panelEdit.name !== name || panelEdit.gen !== gen || now - panelEdit.at > PANEL_COALESCE_MS) pushHistory();
+  panelEdit = { name, at: now, gen };
   patchStyle(name, patch);
 }
 
@@ -62,7 +63,7 @@ export const styleLineSpacing = (name: string) => styleLineSpacingOf(docStore.ge
 
 /**
  * 哪些 lane 正用着这个样式。大于一条就意味着拖一个会动一片，
- * 调用方据此给警示和「复制一份专属样式」。
+ * 调用方据此给警示和「给这条轨复制一份」。
  */
 export const stylesInUse = (name: string): StyleBinding[] =>
   lanesUsingStyle(docSource(), getStyleSheet(), name);
@@ -82,7 +83,7 @@ const laneMetaOf = (trackId: string, lang: Lang) => {
 };
 
 /**
- * 为某条 lane 复制一份专属样式并改绑。共用样式被拖动时的出路：
+ * 为某条 lane 复制一份样式并改绑。共用样式被拖动时的出路：
  * 复制 + 改绑合成一个撤销步，之后改这条轨就只动这条轨。
  */
 export function cloneStyleForLane(trackId: string, lang: Lang): string | null {
@@ -98,48 +99,27 @@ export function cloneStyleForLane(trackId: string, lang: Lang): string | null {
   return name;
 }
 
-/**
- * 为单句的某条 lane 复制一份专属样式并改绑：从这一句当前实际用的样式复制，
- * 复制 + 改绑合成一个撤销步。base 是新名字的词干，默认沿用原名。
- */
-export function cloneStyleForSeg(seg: Seg, lang: Lang, current: string, base = current): string | null {
-  if (!getStyleNames().includes(current)) return null;
-  const name = uniqueStyleName(base, getStyleNames());
-  pushHistory();
-  setDocStyles(cloneStyleText(docStore.get().styles, current, name).text);
-  seg.style = { ...seg.style, [lang]: name };
-  refreshAll();
-  return name;
-}
-
-// 「跟随轨道样式」开关关掉时自动复制出来的专属样式，名字都带这个前缀（专属样式_你好世界、
-// 撞名时 专属样式_你好世界 2…）。开关重新打开、这份样式又没人用了，就靠它认出来顺手删掉，
-// 免得来回拨几下样式表里堆满副本；用户自己建的样式不会带这个前缀，不会被误删。
+// 以前「跟随轨道」开关关掉时给单句复制出来的样式，名字都带这个前缀（专属样式_你好世界…）。
+// 这个功能已经去掉（单句改样子用「仅这句」写 ASS 标签）；老文档里还有的，句子改回轨道样式、
+// 这份样式又没人用了，就顺手从样式表里删掉。用户自己建的样式不会带这个前缀，不会被误删。
 const SEG_COPY_PREFIX = "专属样式_";
 const isSegCopy = (name: string) => name.startsWith(SEG_COPY_PREFIX);
 
 /**
- * 专属样式的名字：前缀 + 这一句的前 4 个字。空白和逗号先去掉——逗号会截断 Style 行，
- * 末尾的「空格+数字」又会被 uniqueStyleName 当成撞名序号削掉。
+ * 这一句的 Style 字段：用哪个样式（null 跟随轨道），一个撤销步。改回轨道样式时，
+ * 老文档留下的单句副本（见上）没人用了就一起删掉。
  */
-const segCopyName = (seg: Seg, lang: Lang) =>
-  SEG_COPY_PREFIX + Array.from((seg[lang] || "").replace(/[\s,]/g, "")).slice(0, 4).join("");
-
-/** 「跟随轨道样式」关：从这一句眼下的样式（即轨道样式）复制一份专属样式并改绑 */
-export const detachSegStyle = (seg: Seg, lang: Lang, current: string): string | null =>
-  cloneStyleForSeg(seg, lang, current, segCopyName(seg, lang));
-
-/**
- * 「跟随轨道样式」开：取消这一句的专属样式。那份样式是开关自动复制出来的、
- * 又没有别的轨道或句子用着，就从样式表里一起删掉（同一个撤销步）。
- */
-export function followTrackStyle(seg: Seg, lang: Lang) {
+export function setSegStyle(seg: Seg, lang: Lang, name: string | null) {
   const own = seg.style?.[lang];
-  if (!own) return;
+  if ((own ?? null) === name) return;
   pushHistory();
-  delete seg.style![lang];
-  if (!seg.style!.ja && !seg.style!.zh) delete seg.style;
-  if (isSegCopy(own) && !stylesInUse(own).some(b => b.direct) && !segsUsingStyle(docSource(), own)) {
+  if (name) {
+    seg.style = { ...seg.style, [lang]: name };
+  } else if (own) {
+    delete seg.style![lang];
+    if (!seg.style!.ja && !seg.style!.zh) delete seg.style;
+  }
+  if (own && isSegCopy(own) && !stylesInUse(own).some(b => b.direct) && !segsUsingStyle(docSource(), own)) {
     setDocStyles(removeStyleText(docStore.get().styles, own));
   } else {
     markDirty();

@@ -147,3 +147,25 @@ test("an opened file under an effect keeps its line as a comment and reads back 
   assert.equal(again.segs[0].ass.ja.effect, undefined, "the marker is not the line's Effect");
   assert.equal(again.stats.passthrough, 0, "the glyph events are dropped, to be made again");
 });
+
+test("\\kt-only line does not crash kFromOps; pure drawing survives build & lint; translucent shadow alpha is restored", async () => {
+  const ktOnly = parseEventText("{\\kt50}Hello");
+  assert.equal(kFromOps(ktOnly.plain, ktOnly.inline, 0), null);
+
+  const drawEv = parseEventText("{\\an7\\pos(10,20)\\p1}m 0 0 l 10 0 10 10{\\p0}");
+  assert.equal(drawEv.plain, "");
+  const drawSeg = { t0: 1, t1: 2, ja: "", zh: "", ass: { zh: { line: drawEv.line, inline: drawEv.inline } } };
+  const built = dialogues(buildAssFrom(sourceOf(drawSeg, [fxBinding("character-particle")]), sheet));
+  assert.equal(built.length, 1, "pure drawing is not dropped by cuesOf/buildAssFrom");
+  assert.ok(built[0].includes("m 0 0 l 10 0 10 10"));
+  const { lintDocument } = await import("../src/subtitles/lint.ts");
+  const issues = lintDocument(sourceOf(drawSeg, [fxBinding("character-particle")]), sheet);
+  assert.ok(issues.some(i => i.kind === "no-fx"), "pure drawing triggers no-fx lint info");
+
+  const shadowSheet = composeSheet(SHEET.replace(
+    "Style: cn,Arial,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,",
+    "Style: cn,Arial,60,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,",
+  ));
+  const fxEvents = dialogues(buildAssFrom(sourceOf({ t0: 1, t1: 2, ja: "", zh: "好" }, [fxBinding("character-particle")]), shadowSheet));
+  assert.match(fxEvents[0], /\\alpha&H00&\\4a&H80&/, "translucent shadow alpha is restored after FX entry");
+});

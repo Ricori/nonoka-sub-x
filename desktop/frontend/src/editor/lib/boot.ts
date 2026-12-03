@@ -7,13 +7,13 @@ import { setLoadedState, saveStore, setSaveBaseline } from "../store/saveStore";
 import { resetScreenTextStore } from "../store/screenTextStore";
 import { select, selStore } from "../store/selectionStore";
 import { askStore, ctxStore, modalStore, toast, toastStore } from "../store/uiStore";
-import { selectLane } from "../store/stageStore";
+import { selectLane, stageStore } from "../store/stageStore";
 import { videoStore } from "../store/videoStore";
 import { ensureBlkWin, relayout, setDuration, syncZoomRange, viewStore } from "../store/viewStore";
 import { playStore } from "../store/playStore";
 import { errText } from "../utils";
 import { unknownStyles } from "./assBuild";
-import { loadOpenedAss } from "./assBase";
+import { clearOpenedAss, loadOpenedAss } from "./assBase";
 import { machineDefaultStyles, setDocStyles } from "./styleEdit";
 import { DEFAULT_EFFECT_TRACK_ID, normalizeEffectBindings } from "../../subtitles/effects";
 import { CN_STYLE, ORIGIN_STYLE } from "../../subtitles/styles";
@@ -32,7 +32,9 @@ export { mapSegs };
 function resetTransientState() {
   resetHistory();
   resetScreenTextStore();
+  clearOpenedAss();
   setSaveBaseline(null);
+  stageStore.set({ sel: null, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null });
   modalStore.set({
     bootDone: false, closeOpen: false, tplOpen: false, effectsOpen: false, karaokeOpen: false,
     sideTab: "subtitle",
@@ -120,6 +122,7 @@ export async function reloadDocument() {
   const [data, peaks] = await Promise.all([documents.read(videoID), documents.peaks(videoID)]);
   resetHistory();
   resetScreenTextStore();
+  stageStore.set({ sel: null, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null });
   selStore.set({ curTrack: -1, sel: -1, selSet: new Set(), preview: null });
   saveStore.set({ dirty: false, saving: false, conflicted: false });
   const { segs } = await applyDocument(videoID, data, peaks);

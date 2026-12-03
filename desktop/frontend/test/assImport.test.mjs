@@ -198,3 +198,40 @@ test("opening a file sends its lines, its styles and how it was stored", async (
   assert.equal(plan.document.track_meta.zh.style, "Haru-CN");
   assert.match(plan.document.styles, /Style: Sign,/);
 });
+
+test("round-trip preserves *Default, no trailing EOF newline, speaker names like Jane/School/今日, and sanitizes actor commas", () => {
+  const raw = [
+    "[Script Info]", "PlayResX: 1280", "PlayResY: 720", "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    "Style: *Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1",
+    "Style: Jane,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1",
+    "Style: 今日,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1",
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    "Dialogue: 0,0:00:01.00,0:00:02.00,Default,007,0,0,0,,你好",
+    "Dialogue: 0,0:00:03.00,0:00:04.00,Jane,,0,0,0,,hi",
+    "Dialogue: 0,0:00:05.00,0:00:06.00,今日,,0,0,0,,今天不错",
+  ].join("\n"); // no trailing newline
+  const f = parseAssFile(raw);
+  const imp = importAss(f);
+  const src = { segs: imp.segs, tracks: imp.tracks, trackMeta: imp.trackMeta, effects: [] };
+  assert.equal(writeImportedAss(f, { passthrough: imp.passthrough }, src, imp.styles, composeSheet(imp.styles)), raw);
+  const names = [imp.trackMeta.name, ...imp.tracks.map(t => t.name)];
+  assert.ok(names.includes("Jane"), "Jane must not be stripped to ne");
+  assert.ok(names.includes("今日"), "今日 must not be misclassified as ja");
+  // Numeric-looking actor change ("007" -> "7") and comma sanitization
+  const defSeg = [imp.segs, ...imp.tracks.map(t => t.segs)].flat().find(s => s.zh === "你好");
+  defSeg.ass.zh = { ...defSeg.ass.zh, actor: "7" };
+  const out7 = writeImportedAss(f, { passthrough: imp.passthrough }, src, imp.styles, composeSheet(imp.styles));
+  assert.ok(out7.includes("Dialogue: 0,0:00:01.00,0:00:02.00,Default,7,0,0,0,,你好"));
+  defSeg.ass.zh = { ...defSeg.ass.zh, actor: "A,B\nC" };
+  const outClean = writeImportedAss(f, { passthrough: imp.passthrough }, src, imp.styles, composeSheet(imp.styles));
+  assert.ok(outClean.includes("Dialogue: 0,0:00:01.00,0:00:02.00,Default,A B C,0,0,0,,你好"));
+  // forceLang: "zh" keeps kana-containing lines in zh
+  const kanaAss = raw + "\nDialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,好多グッピーw\n";
+  const forced = importAss(parseAssFile(kanaAss), { forceLang: "zh" });
+  const allSegs = [...forced.segs, ...forced.tracks.flatMap(t => t.segs)];
+  assert.ok(allSegs.some(s => s.zh === "好多グッピーw" && s.ja === ""));
+});

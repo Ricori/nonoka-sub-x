@@ -1,9 +1,10 @@
 import { HISTORY_MAX } from '../constants';
 import { setStyleSheet } from '../ass';
-import { bumpDoc, docStore } from '../store/docStore';
+import { bumpDoc, docStore, locateSeg } from '../store/docStore';
 import { playStore } from '../store/playStore';
 import { markDirty } from '../store/saveStore';
 import { curSegs, restoreSelection, select, selStore } from '../store/selectionStore';
+import { stageStore } from '../store/stageStore';
 import { toast } from '../store/uiStore';
 import { seek } from './playback';
 import { syncSubs } from './subtitles';
@@ -21,11 +22,19 @@ const redoStack: Snapshot[] = [];
 
 /** 文本编辑：聚焦时暂存的编辑前状态，首次 input 才真正入栈 */
 let pendingSnap: Snapshot | null = null;
+/** Whether a text input is currently focused (so typing after a toolbar push still pushes once) */
+let pendingArmed = false;
+/** Bumped on undo/redo/reset so burst-coalescing timers do not merge across an undo boundary */
+let generation = 0;
+
+export const historyGeneration = () => generation;
 
 export function resetHistory() {
   history.length = 0;
   redoStack.length = 0;
   pendingSnap = null;
+  pendingArmed = false;
+  generation++;
 }
 
 export function cloneSegs(arr: Seg[]): Seg[] {
@@ -68,22 +77,38 @@ function pushSnap(snap?: Snapshot) {
   history.push(snap || snapshot());
   if (history.length > HISTORY_MAX) history.shift();
   redoStack.length = 0;   // 有了新改动，原来的重做分支作废
+  // An explicit push (e.g. RichToolbar click while textarea stays focused) invalidates the
+  // pre-focus snapshot; keeping `pendingArmed` ensures subsequent typing snapshots post-toolbar state.
+  if (!snap) pendingSnap = null;
 }
 
 /** 改动前调用：记录当前状态供撤销 */
 export const pushHistory = () => pushSnap();
 
 /** 文本框聚焦时暂存编辑前状态（每个聚焦会话只落一次栈） */
-export const armPending = () => { pendingSnap = snapshot(); };
-export const disarmPending = () => { pendingSnap = null; };
+export const armPending = () => { pendingSnap = snapshot(); pendingArmed = true; };
+export const disarmPending = () => { pendingSnap = null; pendingArmed = false; };
 
 /** 文本编辑：首次 input 时把暂存的编辑前状态落栈 */
 export function commitPending() {
-  if (pendingSnap) { pushSnap(pendingSnap); pendingSnap = null; }
+  if (pendingSnap) {
+    const snap = pendingSnap;
+    pendingSnap = null;
+    pendingArmed = false;
+    pushSnap(snap);
+  } else if (pendingArmed) {
+    pendingArmed = false;
+    pushSnap();
+  }
 }
 
 // 撤销与重做只差「从哪个栈弹、把当前状态压进哪个栈」，共用一个还原过程
 function applySnap(snap: Snapshot) {
+  generation++;
+  pendingSnap = null;
+  // Remap stageStore's picked seg by (track, index) before docStore replaces the Seg objects
+  const prevStageSel = stageStore.get().sel;
+  const prevLoc = prevStageSel?.seg ? locateSeg(prevStageSel.seg) : null;
   docStore.set({
     segs: snap.segs,
     tracks: snap.tracks || [],
@@ -91,6 +116,15 @@ function applySnap(snap: Snapshot) {
     effects: snap.effects ?? [],
     styles: snap.styles,
   });
+  if (prevStageSel || stageStore.get().edit) {
+    let nextSel = prevStageSel;
+    if (prevStageSel?.seg) {
+      const list = prevLoc ? (prevLoc.ti < 0 ? snap.segs : snap.tracks[prevLoc.ti]?.segs) : undefined;
+      const mapped = prevLoc && list ? list[prevLoc.i] : undefined;
+      nextSel = mapped ? { ...prevStageSel, seg: mapped } : { trackId: prevStageSel.trackId, lang: prevStageSel.lang };
+    }
+    stageStore.set({ sel: nextSel, edit: null, drag: null, guides: { x: [], y: [] }, hint: null });
+  }
   // 渲染读的是 ass.ts 的单例：必须赶在下面 syncSubs 之前换回去，否则重画用的还是新样式
   setStyleSheet(snap.styles);
   restorePieces(snap.pieces ?? null);

@@ -210,12 +210,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 中文轴 / 双语轴什么都不必算，连运行环境都不用问；日文轴不跑识别，只在本机补译文。
   const importOnly = axis !== null && (axis.kind === "zh" || axis.kind === "bi");
   // 空轴 / 日文轴的 ASS：每行记下写回哪条事件，原文件随轴一起交给投影
-  const runAxis: TaskAxis | null = useMemo(() => {
-    if (!axis || !axisDecoded || (axis.kind !== "empty" && axis.kind !== "ja")) return axis;
-    if (!axis.rows.some(row => row.src)) return axis;
-    const bound = axisAssBinding(axis.filename, axisDecoded, axis.rows, axis.kind);
-    return { ...axis, rows: bound.rows, ass: bound.file };
-  }, [axis, axisDecoded]);
+  // Note: `request` is initialized below; `runAxis` is built once `request` is in scope.
   const translateOnly = axis?.kind === "ja";
   const axisBlocked = axisOn && axisParse === null;
   const totalSteps = importOnly ? 1 : 2;
@@ -276,6 +271,14 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const supportsVideo = localCapabilities?.features.video_multimodal === true;
   const supportsKnowledge = localCapabilities?.features.knowledge === true;
   const finalOutput = request.target === "final-srt";
+  // 空轴 / 日文轴的 ASS：每行记下写回哪条事件；空轴只跑原始转写（raw-srt）时没有译文，写回原文轨
+  const runAxis: TaskAxis | null = useMemo(() => {
+    if (!axis || !axisDecoded || (axis.kind !== "empty" && axis.kind !== "ja")) return axis;
+    if (!axis.rows.some(row => row.src)) return axis;
+    const targetLang = axis.kind === "empty" && !finalOutput ? "ja" : undefined;
+    const bound = axisAssBinding(axis.filename, axisDecoded, axis.rows, axis.kind, targetLang);
+    return { ...axis, rows: bound.rows, ass: bound.file };
+  }, [axis, axisDecoded, finalOutput]);
   // 引擎对中文素材只纠错、不翻译（日文轴另说，它只有翻译这一件事）。选项留在 state 里不动，
   // 改回别的语言时还在；发请求时才收掉。选「自动检测」事先判断不了，交给引擎，编辑器按实际结果显示。
   const chineseSource = request.language === "zh" && !translateOnly;
@@ -780,7 +783,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
         <footer className="transcription-actions">
           <button disabled={busy} onClick={back}>{step === "axis" ? "取消" : "上一步"}</button>
           {step === "axis" && (axis && importOnly
-            ? <button ref={primaryAction} className="primary-button" disabled={busy} onClick={() => void onImport(axis, axisDecoded ? planAssOpen(axisFile, axisDecoded) : undefined)}>{busy ? "正在导入…" : "导入"}</button>
+            ? <button ref={primaryAction} className="primary-button" disabled={busy} onClick={() => void onImport(axis, axisDecoded ? planAssOpen(axisFile, axisDecoded, axis.kind === "zh" ? { forceLang: "zh" } : {}) : undefined)}>{busy ? "正在导入…" : "导入"}</button>
             : <button ref={primaryAction} className="primary-button" disabled={busy || axisBlocked} onClick={() => setStep("settings")}>下一步</button>)}
           {step === "settings" && <button ref={primaryAction} className="primary-button" disabled={startBlocked} onClick={() => void onStart(runsOn, translateOnly && axis ? { ...startRequest, axis } : startRequest, runAxis)}>{busy ? uploadingCloudAudio ? "上传中…" : "正在启动…" : "开始任务"}</button>}
         </footer>

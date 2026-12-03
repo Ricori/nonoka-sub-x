@@ -110,3 +110,30 @@ test("an opened file resampled writes the new PlayRes and the scaled lines", () 
   assert.match(out, /Style: Default,Arial,75,/);
   assert.match(out, /Dialogue: 0,0:00:04\.00,0:00:05\.00,Default,,0,0,0,,不动/);
 });
+
+test("resampling rescales passthrough Dialogue events, respects ScaledBorderAndShadow: no, and handles scientific paths", () => {
+  const sNoBorder = resampleOf({ x: 384, y: 288 }, { x: 1920, y: 1080 }, false);
+  assert.equal(scaled("\\bord2", sNoBorder), "\\bord2", "ScaledBorderAndShadow: no keeps \\bord unscaled");
+  assert.equal(scaled("\\fs20", sNoBorder), "\\fs75", "font size still scales");
+  assert.equal(rescalePath("m 1e-2 2 l 10 20", 2, 3), "m 0.02 6 l 20 60");
+
+  const FILE = [
+    "[Script Info]", "PlayResX: 1280", "PlayResY: 720", "ScaledBorderAndShadow: yes", "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    "Style: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1",
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,10,20,30,fx,{\\pos(100,200)\\fs40}pass",
+    "Comment: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,template,{\\pos(100,200)}tpl",
+    "",
+  ].join("\n");
+  const f = parseAssFile(FILE);
+  const imported = importAss(f);
+  const styles = resampleStyleText(imported.styles, { x: 1280, y: 720 }, { x: 1920, y: 1080 }).text;
+  const source = { segs: imported.segs, tracks: imported.tracks, trackMeta: imported.trackMeta, effects: [] };
+  const out = writeImportedAss(f, { passthrough: imported.passthrough }, source, styles, composeSheet(styles));
+  assert.ok(out.includes("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,15,30,45,fx,{\\pos(150,300)\\fs60}pass"));
+  assert.ok(out.includes("Comment: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,template,{\\pos(100,200)}tpl"));
+});

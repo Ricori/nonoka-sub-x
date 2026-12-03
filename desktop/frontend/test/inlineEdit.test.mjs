@@ -43,3 +43,18 @@ test("the look at a character counts tags written at it, aliases folded", () => 
   assert.deepEqual([...lookAt(inline, 1)], [["b", 1], ["1c", "#ff0000"], ["frz", 15]]);
   assert.deepEqual([...lookAt(inline, 2)], []);
 });
+
+test("applyRange preserves drawing op order, clearRange preserves \\rStyle, and composite \\alpha interacts cleanly with \\1a", () => {
+  assert.equal(
+    run("{\\p1}m 0 0 l 10 0 10 10{\\p0}Hello", (p, ops) => applyRange(p, ops, 0, 5, [tag("b", 1)])),
+    "{\\p1}m 0 0 l 10 0 10 10{\\p0\\b1}Hello",
+  );
+  assert.equal(
+    run("{\\rAlt}Hello World", (p, ops) => clearRange(p, ops, 0, 5)),
+    "Hello{\\rAlt} World",
+  );
+  assert.equal(
+    run("{\\alpha&H80&}Hello World", (p, ops) => applyRange(p, ops, 0, 5, [tag("1a", 0)])),
+    "{\\2a&H80&\\3a&H80&\\4a&H80&\\1a&H00&}Hello{\\1a&H80&} World",
+  );
+});

@@ -8,7 +8,7 @@ type StyleMap = Readonly<Record<string, AssStyle>>;
 
 const BLOCK = /\{([^}]*)\}/g;
 const FN = /\\fn([^\\}]*)/g;
-const RESET = /\\r([^\\}]*)/g;
+const RESET = /\\r([^\\})]*)/g;
 
 function add(out: Set<string>, name: string | undefined) {
   const font = name?.trim();
@@ -33,7 +33,7 @@ export function fontsInOps(ops: readonly InlineOp[] | undefined, styles: StyleMa
     for (const token of op.tags) {
       if (token.k !== "tag") continue;
       if (token.n === "fn" && token.v) add(out, String(token.v));
-      else if (token.n === "r" && token.v) add(out, styles[String(token.v)]?.font);
+      else if (token.n === "r" && token.v) add(out, styles[String(token.v).trim()]?.font);
     }
   }
   return out;

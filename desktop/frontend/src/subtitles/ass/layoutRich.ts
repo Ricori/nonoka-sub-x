@@ -205,8 +205,9 @@ export function layoutRich(plain: string, lane: LaneShape | undefined, style: As
 
   const first = runs[0]?.style;
   const deg = first?.frz ?? 0;
+  const styleDeg = opts.angle ?? 0;
   let rotation: RichLayout["rotation"] = null;
-  if (deg) {
+  if (deg || deg !== styleDeg) {
     const org = line?.origin?.v as number[] | undefined;
     rotation = org ? { deg, x: org[0], y: org[1] } : {
       deg,
@@ -254,7 +255,10 @@ export function richAssText(plain: string, lane: LaneShape | undefined, layout: 
     const spacer: TagToken[] = [tag("fs", gap), tag("fscy", 100), tag("bord", 0), tag("shad", 0), tag("alpha", 0xff)];
     for (let i = 1; i < textLines.length; i++) {
       placed.push({ op: { at: starts[i] - 2, tags: spacer }, first: true });
-      placed.push({ op: { at: starts[i], tags: [tag("r", ""), ...stateTagsAt(ops, textLines[i].start)] }, first: true });
+      placed.push({
+        op: { at: starts[i], tags: [tag("r", ""), ...stateTagsAt(ops, textLines[i - 1].end, { strict: true, transforms: true })] },
+        first: true,
+      });
     }
   }
   placed.sort((a, b) => a.op.at - b.op.at || Number(b.first) - Number(a.first));

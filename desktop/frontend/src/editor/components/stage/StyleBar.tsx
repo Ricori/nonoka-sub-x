@@ -8,8 +8,8 @@ import { video } from '../../lib/media';
 import { boxForLane } from '../../lib/stageHit';
 import type { LaneRef } from '../../lib/stageHit';
 import {
-  cloneStyleForLane, cloneStyleForSeg, detachSegStyle, followTrackStyle, materializeMissingStyle,
-  patchStyleFromPanel, segsUsingStyleCount, stylesInUse, styleFields, styleLineSpacing,
+  cloneStyleForLane, materializeMissingStyle, patchStyleFromPanel, segsUsingStyleCount, setSegStyle,
+  stylesInUse, styleFields, styleLineSpacing,
 } from '../../lib/styleEdit';
 import { DEFAULT_EFFECT_TRACK_ID } from '../../../subtitles/effects';
 import { bindStyle } from '../../lib/edits';
@@ -98,9 +98,9 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const bindings = useMemo(() => (name ? stylesInUse(name) : []), [name, styles, version]);
   const blockUses = useMemo(() => (name ? segsUsingStyleCount(name) : 0), [name, styles, version]);
   // "This line only": the panel shows the style with the line's own tags over it, and writes
-  // tags. Positioned on-screen text (seg.pos) is drawn without tags, so it has no such scope
+  // tags. Positioned on-screen text (seg.pos) takes the ones about how it looks
   const outLine = box ? outputLineOf(box.trackId, box.lang) : undefined;
-  const lineOk = !!box?.seg && !box.seg.pos && !!outLine;
+  const lineOk = !!box?.seg && !!outLine;
   const selected = lineOk && box ? selectedOnTrack(box.trackId) : [];
   const mode: Scope = !lineOk ? "style" : scope === "sel" && selected.length < 2 ? "line" : scope;
   const own = mode !== "style" && box?.seg && outLine ? lineFieldsOf(box.seg, box.lang, outLine) : {};
@@ -166,10 +166,12 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const positioned = !!box.seg?.pos || isOcrTrack(docStore.get().tracks
     .find((track, index) => (track.id || `track-${index + 1}`) === box.trackId));
   const scale = Math.round((num(fields, "scalex", 100) + num(fields, "scaley", 100)) / 2);
-  // 底板跟着样式走：跟随轨道时管整个样式下的字，用专属样式时只管这一句
-  const plateSegs = positioned ? plateSegsOfStyle(name, box.ownStyle === name ? box.seg : null) : [];
+  // 底板：改整个样式时管这个样式下的字，仅这句 / 选中几句时只管它们
+  const plateSegs = !positioned ? []
+    : lineMode ? targets.filter(seg => seg.cover)
+    : plateSegsOfStyle(name, box.ownStyle === name ? box.seg : null);
   const plated = plateSegs.length > 0 && plateSegs.every(plateOn);
-  // 画面上这一块用的是它自己绑的样式（不是轨道样式）：下面的改动改的就是那个样式
+  // 这一句的 Style 字段写的是别的样式（不是轨道样式）：下面的改动改的就是那个样式
   const ownActive = !!box.ownStyle && box.ownStyle === name;
   // 绑定写的名字这份样式表里没有：轨道的按 origin/cn 顶着用，句子的跟随轨道
   const ownMissing = box.ownStyle && !ownActive ? box.ownStyle : null;
@@ -209,40 +211,31 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
         {lineMode && <div className="sd-shared">
           <span>{mode === "sel" ? `只改选中的 ${targets.length} 句` : "只改这一句"}，写成 ASS 标签；带圆点的是这句自己设的值</span>
         </div>}
-        {!lineMode && <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；「跟随轨道样式」开着时，下面的改动改的就是它">
+        {!lineMode && <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；选「整个样式」时，下面的改动改的就是它">
           <StyleSelect lang={box.lang} value={box.boundStyle}
             onPick={value => bindStyle(box.lang, value, laneTarget)} />
-        </PropRow>}
-        {/* 默认开；画面上这一刻没有字幕（空隙里）时没有句子可脱离轨道，开着置灰 */}
-        {!lineMode && <PropRow label="跟随轨道"
-          title={ownActive
-            ? `关：下面的改动只改这一句的专属样式`
-            : "开：下面的改动改的是轨道样式，整条轨一起变"}>
-          <Switch on={!ownActive} disabled={!box.seg}
-            title={!box.seg ? "画面上这一刻没有字幕，改动作用于轨道样式"
-              : ownActive ? "改回跟随轨道样式" : "为这一句复制专属样式"}
-            onToggle={() => {
-              const seg = box.seg;
-              if (!seg) return;
-              if (ownActive) { followTrackStyle(seg, box.lang); return; }
-              const created = detachSegStyle(seg, box.lang, name);
-              if (created) toast("已为这一句复制专属样式「" + created + "」");
-            }} />
         </PropRow>}
         {!lineMode && users > 1 && (
           <div className="sd-shared">
             <span title={sharedTitle}>{sharedText}在用这个样式，改了会一起变</span>
-            <button type="button" className="side-text-btn"
-              title={ownActive ? "复制一份只给这一句用" : "改成只作用于这条轨道，之后拖动不再影响别人"}
+            {!ownActive && <button type="button" className="side-text-btn"
+              title="复制一份给这条轨单独用，之后改它不再影响别人"
               onClick={() => {
-                const created = ownActive && box.seg
-                  ? cloneStyleForSeg(box.seg, box.lang, name)
-                  : cloneStyleForLane(box.trackId, box.lang);
-                if (created) toast("已复制专属样式「" + created + "」并改绑");
-              }}>复制专属样式</button>
+                const created = cloneStyleForLane(box.trackId, box.lang);
+                if (created) toast("已复制样式「" + created + "」给这条轨");
+              }}>给这条轨复制一份</button>}
           </div>
         )}
       </SideSection>
+
+      {/* The line's Style field names another style (an opened ASS's own lines): say so */}
+      {ownActive && box.seg && (
+        <div className="sb-note">
+          <span>这一句用样式「{name}」{lineMode ? "" : "，下面改的是它"}</span>
+          <button type="button" className="side-text-btn" title="这一句改用轨道样式"
+            onClick={() => setSegStyle(box.seg!, box.lang, null)}>改用轨道样式</button>
+        </div>
+      )}
 
       {ownMissing && (
         <div className="sb-note">
@@ -268,8 +261,10 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
         </PropRow>
         {positioned
           ? <>
-            <SliderField label="大小" value={scale} min={20} max={400} rangeMax={250} suffix="%"
-              title="按原文大小的百分比，所有用这个样式的文字一起变"
+            <SliderField label={mark("大小", "scalex", "scaley")} value={scale} min={20} max={400} rangeMax={250} suffix="%"
+              title={lineMode
+                ? "按原文大小的百分比，只改这一句（写成 \\fscx \\fscy）"
+                : "按原文大小的百分比，所有用这个样式的文字一起变"}
               onInput={value => set({ scalex: value, scaley: value })} />
             <PropRow label="底板" title="盖住画面原文的色块，颜色取自原文周围；关掉后不画，导出时仍可抹掉原文">
               <Switch on={plated} disabled={!plateSegs.length}
@@ -379,7 +374,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
           onInput={value => set({ marginv: value })} />
       </SideSection>}
 
-      {lineOk && box.seg && <LineSection box={box} seg={box.seg} />}
+      {lineOk && box.seg && <LineSection box={box} seg={box.seg} positioned={!!box.seg.pos} />}
       {lineOk && box.seg && <TransformPanel box={box} seg={box.seg} />}
 
       <div className="sd-foot">
@@ -402,8 +397,13 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
  * own fade) and the line tags that place it (fixed position, rotation centre, clip). The
  * position, centre and clip are then dragged on the stage.
  */
-function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
+function LineSection({ box, seg, positioned }: { box: SubtitleBox; seg: Seg; positioned: boolean }) {
   const lang = box.lang;
+  const own = seg.style?.[lang] ?? "";
+  const styleOptions = [
+    { value: "", label: "跟随轨道" },
+    ...[...new Set([...getStyleNames(), ...(own ? [own] : [])])].map(value => ({ value, label: value })),
+  ];
   const lane = laneAssOf(seg, lang);
   const line = lane?.line ?? {};
   const fade = line.fade;
@@ -426,13 +426,19 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
     setLineTag(seg, lang, "fade", fadeIn || fadeOut ? tag("fad", [fadeIn, fadeOut]) : null, "fade:" + lang);
 
   return (
-    <SideSection title="这一句" collapsible defaultOpen={!!lane}>
+    <SideSection title="这一句" collapsible defaultOpen={!!lane || !!own}>
+      <PropRow label="样式" title="ASS 的 Style 字段：这一句用哪个样式。只想改这一句的样子，用上面的「仅这句」">
+        <CustomSelect className="sd-select" ariaLabel="这一句的样式" value={own} options={styleOptions}
+          onChange={value => setSegStyle(seg, lang, value || null)} />
+      </PropRow>
       <SliderField label="淡入" value={fad?.[0] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
         disabled={!!fade && !fad} title={fade && !fad ? "这句用的是七参数渐变，暂时只能在源码里改" : "只作用于这一句，优先于轨道的淡入淡出"}
         onInput={value => setFade(value, fad?.[1] ?? 0)} />
       <SliderField label="淡出" value={fad?.[1] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
         disabled={!!fade && !fad}
         onInput={value => setFade(fad?.[0] ?? 0, value)} />
+      {/* Positioned text sits where the original text was: it has no placement of its own */}
+      {!positioned && <>
       <PropRow label="固定位置" title="开：这句钉在画面上的一个点，在画面里拖它；关：按边距排">
         <Switch on={!!line.position}
           title={line.position ? "回到按边距排" : "钉在现在的位置"}
@@ -467,6 +473,7 @@ function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
         <Switch on={!!line.origin}
           onToggle={on => setLineTag(seg, lang, "origin", on ? tag("org", point()) : null, "org:" + lang)} />
       </PropRow>
+      </>}
       <PropRow label="遮罩" title="只显示框里的部分；反向则只显示框外。在画面里拖四条边">
         <Switch on={!!clip}
           onToggle={on => setLineTag(seg, lang, "clip", on ? tag("clip", {

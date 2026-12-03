@@ -24,7 +24,7 @@ import type { AssStyle, Lang, Seg, SegmentPos } from '../types';
 /**
  * 预览画面里的拖动：移动改三个 Margin（保持文本框宽度不变）、拖左右柄改 MarginL/MarginR
  * 调整文本框宽度（文字按字号自动换行、框高随行数自适应）、拖顶上的柄改 Angle。
- * 写回的都是**样式**，所以同一个样式绑在几条轨上就一起动（调用方给「复制一份专属样式」的出路）。
+ * 写回的都是**样式**，所以同一个样式绑在几条轨上就一起动（样式页有「给这条轨复制一份」）。
  *
  * 几条从 laneDrag.ts 沿用的约定：pointer capture 挂在稳定祖先（.stage）上，因为框每帧
  * 重渲染；pushHistory 在第一次 pointermove 才懒触发，于是纯点击不进撤销栈；
@@ -296,10 +296,12 @@ export function beginDrag(
     ? { ...box.block, top: box.block.top - box.shifted }
     : box.block;
 
-  // Placed by its own tags: a drag writes the tags (the style would not move it); no resizing
-  const tagLine = tagLineOf(box, block0);
+  // Placed by its own tags: a drag writes the tags (the style would not move it); no resizing.
+  // Use the visible (possibly collision-shifted) box.block so converting to \pos does not jump.
+  const tagLine = tagLineOf(box, box.block);
   if (box.tagPlaced && (!tagLine || kind === "resize")) return;
-  const pivot = box.rotation ? { x: box.rotation.x, y: box.rotation.y } : anchorOf(block0, box.align);
+  const pivot = box.rotation ? { x: box.rotation.x, y: box.rotation.y }
+    : anchorOf(box.tagPlaced ? box.block : block0, box.align);
 
   session = {
     kind, handle, styleName: box.styleName, style0, block0, pivot, tagLine,

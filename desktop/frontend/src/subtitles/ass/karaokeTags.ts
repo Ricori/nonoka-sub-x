@@ -52,6 +52,7 @@ export function kFromOps(plain: string, ops: readonly InlineOp[] | undefined, t0
       }
     }
   }
+  if (!syllables.length) return null;
   const units: KaraokeUnit[] = [];
   const lead = plain.slice(0, syllables[0].at);
   if (karaokeGlyphs(lead).length) units.push({ t0, t1: t0, text: lead });

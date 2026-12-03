@@ -154,11 +154,14 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   const drafts: Draft[] = [];
   for (const ev of events) {
     const spk = spkOf(ev);
-    const prev: Draft | null = drafts.length ? drafts[drafts.length - 1] : null;
-    const same = !!prev && prev.spk === spk
-      && Math.abs(prev.t0 - ev.t0) < 1e-6 && Math.abs(prev.t1 - ev.t1) < 1e-6;
-    const draft = same && prev ? prev : { t0: ev.t0, t1: ev.t1, spk, parts: [] };
-    if (draft !== prev) drafts.push(draft);
+    let hit: Draft | null = null;
+    for (let i = drafts.length - 1; i >= 0; i--) {
+      const d = drafts[i];
+      if (Math.abs(d.t0 - ev.t0) >= 1e-6) break;
+      if (d.spk === spk && Math.abs(d.t1 - ev.t1) < 1e-6) { hit = d; break; }
+    }
+    const draft = hit ?? { t0: ev.t0, t1: ev.t1, spk, parts: [] };
+    if (!hit) drafts.push(draft);
     if (ev.index !== undefined && (draft.first === undefined || ev.index < draft.first)) draft.first = ev.index;
     for (const chunk of ev.text.split("\n")) {
       if (chunk) draft.parts.push(chunk);

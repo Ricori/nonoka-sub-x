@@ -17,7 +17,7 @@ export function TagHandles({ box, stage, X, Y }: {
   box: SubtitleBox; stage: HTMLElement | null; X: number; Y: number;
 }) {
   const seg = box.seg;
-  if (!seg || seg.pos || !stage) return null;
+  if (!seg || !stage) return null;
   const lang = box.lang;
   const line = laneAssOf(seg, lang)?.line;
   if (!line) return null;
@@ -32,8 +32,9 @@ export function TagHandles({ box, stage, X, Y }: {
       });
     };
 
-  const move = line.position?.n === "move" ? line.position.v as number[] : null;
-  const org = line.origin?.v as number[] | undefined;
+  // Positioned cues (`seg.pos`) have no \move or \org of their own, only \clip
+  const move = !seg.pos && line.position?.n === "move" ? line.position.v as number[] : null;
+  const org = !seg.pos ? line.origin?.v as number[] | undefined : undefined;
   const clip = line.clip;
   const rect = clip && "rect" in (clip.v as Clip) ? (clip.v as { rect: number[] }).rect : null;
 
@@ -71,7 +72,12 @@ export function TagHandles({ box, stage, X, Y }: {
         style={{ left: pct(x, X), top: pct(y, Y) }}
         onPointerDown={drag("clip", point => {
           const next = [...rect] as [number, number, number, number];
-          next[index] = round(vertical ? point.x : point.y);
+          const val = round(vertical ? point.x : point.y);
+          // Prevent inverted rectangles (x1 > x2 or y1 > y2), which libass treats as empty
+          if (index === 0) next[0] = Math.min(val, next[2]);
+          else if (index === 2) next[2] = Math.max(val, next[0]);
+          else if (index === 1) next[1] = Math.min(val, next[3]);
+          else next[3] = Math.max(val, next[1]);
           return tag(clip.n, { rect: next });
         })} />;
     })}

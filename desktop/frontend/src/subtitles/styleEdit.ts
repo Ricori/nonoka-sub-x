@@ -303,7 +303,8 @@ const scaled = (value: string | undefined, by: number, whole = false): string | 
  * are written into the sheet, scaled like the rest.
  */
 export function resampleStyleText(sheetText: string, from: { x: number; y: number },
-  to: { x: number; y: number }, builtins: readonly string[] = []): { text: string; normalised: boolean } {
+  to: { x: number; y: number }, builtins: readonly string[] = [],
+  scaledBorders = true): { text: string; normalised: boolean } {
   const rx = to.x / from.x, ry = to.y / from.y;
   const sheet = parseSheet(sheetText);
   let text = sheetText;
@@ -315,8 +316,10 @@ export function resampleStyleText(sheetText: string, from: { x: number; y: numbe
       if (value !== undefined && key in fields && value !== fields[key]) patch[key] = value;
     };
     put("fontsize", scaled(fields.fontsize, ry));
-    put("outline", scaled(fields.outline, ry));
-    put("shadow", scaled(fields.shadow, ry));
+    if (scaledBorders) {
+      put("outline", scaled(fields.outline, ry));
+      put("shadow", scaled(fields.shadow, ry));
+    }
     put("spacing", scaled(fields.spacing, ry));
     put("marginl", scaled(fields.marginl, rx, true));
     put("marginr", scaled(fields.marginr, rx, true));

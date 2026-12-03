@@ -4,8 +4,9 @@ import { assColorFromHex, assNm, assSec, assTs, assTx, srtTs } from './format.ts
 import { srcToOut } from './pieces.ts';
 import { retimeEventText } from './ass/retime.ts';
 import { layoutRich, richAssText } from './ass/layoutRich.ts';
+import { SOFT_BREAK, type InlineOp } from './ass/eventText.ts';
 import { srtText } from './ass/srt.ts';
-import { tag } from './ass/tags.ts';
+import { formatToken, tag, type TagToken } from './ass/tags.ts';
 import type { Piece } from './pieces.ts';
 import { fxLineOf, type FxLine } from './fxLine.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
@@ -115,7 +116,9 @@ function richEvent(lane: LaneAss, text: string, line: OutputLine, style: AssStyl
   const fade = fadeOf(line);
   const own = lane.line ?? {};
   const shaped: LaneAss = { ...lane, line: fade && !own.fade ? { ...own, fade: tag("fad", fade) } : own };
-  const layout = layoutRich(text, shaped, style, sheet, { wrapStyle: 1, durationMs: (t1 - t0) * 1000 });
+  // assHeadOf writes WrapStyle: 2 (where \n is a hard break); match that when the line uses \n
+  const wrapStyle = !own.wrap && text.includes(SOFT_BREAK) ? 2 : 1;
+  const layout = layoutRich(text, shaped, style, sheet, { wrapStyle, durationMs: (t1 - t0) * 1000 });
   return {
     layer: lane.layer ?? 0, t0, t1, text: richAssText(text, shaped, layout),
     margin: lane.margin, effect: lane.effect, name: lane.actor,
@@ -347,12 +350,18 @@ export const cueStyleIn = (sheet: StyleSheet, segment: SubtitleSegment, line: Ou
   return own && sheet.styleMap[own] ? own : line.style;
 };
 
+/** Whether a lane carries a vector drawing (`\p1..`) even if its plain text is empty */
+export const hasDrawingOf = (lane: LaneAss | undefined): boolean =>
+  !!lane?.inline?.some(op => op.draw !== undefined);
+
 /** 会真的出现在画面上的样式名（轨道的 + 句子自己绑的），查缺字、量度量用 */
 export function usedStylesOf(source: SubtitleSource, sheet: StyleSheet): Set<string> {
   const names = new Set<string>();
   for (const line of outputLinesOf(source, sheet)) {
     names.add(line.style);
-    for (const s of line.arr) if ((s[line.lang] || "").trim()) names.add(cueStyleIn(sheet, s, line));
+    for (const s of line.arr) {
+      if ((s[line.lang] || "").trim() || hasDrawingOf(s.ass?.[line.lang])) names.add(cueStyleIn(sheet, s, line));
+    }
   }
   return names;
 }
@@ -374,8 +383,9 @@ export interface BuiltCue {
  */
 export function cuesOf(line: OutputLine, sheet: StyleSheet): BuiltCue[] {
   // 组内按时间排：全片一起排会让晚开口的高优先级线被挤走
-  // Notes (Comment lines) are not drawn
-  const cues = line.arr.filter(s => (s[line.lang] || "").trim() && !s.ass?.[line.lang]?.comment)
+  // Notes (Comment lines) are not drawn; pure drawings (plain === "", op.draw !== undefined) are
+  const cues = line.arr
+    .filter(s => ((s[line.lang] || "").trim() || hasDrawingOf(s.ass?.[line.lang])) && !s.ass?.[line.lang]?.comment)
     .map(s => ({
       segment: s, t0: s.t0, t1: s.t1, text: transformTag(line) + assTx(s[line.lang]),
       style: cueStyleIn(sheet, s, line),
@@ -383,11 +393,11 @@ export function cuesOf(line: OutputLine, sheet: StyleSheet): BuiltCue[] {
     .sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
   // 同一条线内相邻句的毫秒级重叠（ASR 数据自带）会被当成碰撞，
   // 把后一句整句顶离贴边位——前句出点一律钳到后句入点。
-  // Positioned cues are left alone: on-screen text overlaps on purpose and \pos never collides.
-  // So are lanes read from an ASS file: their times are the file's and are written as they are
+  // Positioned cues (\pos / \move / seg.pos) never collide and imported ASS lines keep their times
   let previous: BuiltCue | null = null;
   for (const cue of cues) {
-    if (cue.segment.pos || cue.segment.ass?.[line.lang]) continue;
+    const lane = cue.segment.ass?.[line.lang];
+    if (cue.segment.pos || lane?.src !== undefined || lane?.line?.position) continue;
     if (previous && previous.t1 > cue.t0) previous.t1 = cue.t0;
     previous = cue;
   }
@@ -406,6 +416,56 @@ export interface PositionedCue {
   x: number;
   y: number;
   an: Align;
+  /** The line's own look ("this line only" tags), written after the placement */
+  look?: string;
+  /** Filtered mid-line inline ops (at > 0) for positioned cues */
+  inline?: InlineOp[];
+  /** Leading whitespace trimmed from the segment text before layout */
+  trimStart?: number;
+}
+
+/**
+ * Tags a positioned cue takes from its line: how it looks. Where it sits, how big its text is
+ * and where it breaks come from the original text (SegmentPos), so those tags are left out.
+ */
+export const PLACED_SKIP: ReadonlySet<string> = new Set(["pos", "move", "an", "a", "org", "fs", "r", "q"]);
+
+export function placedLookOf(lane: LaneAss | undefined): TagToken[] {
+  const head = (lane?.inline ?? []).filter(op => op.at === 0).flatMap(op => op.tags);
+  const slots = [lane?.line?.fade, lane?.line?.clip].filter((token): token is NonNullable<typeof token> => !!token);
+  return [...slots, ...head].filter(token => token.k === "tag" && !PLACED_SKIP.has(token.n));
+}
+
+function placedInlineOf(lane: LaneAss | undefined): InlineOp[] {
+  const out: InlineOp[] = [];
+  for (const op of lane?.inline ?? []) {
+    if (op.at <= 0) continue;
+    const tags = op.tags.filter(token => token.k === "tag" && !PLACED_SKIP.has(token.n));
+    if (tags.length) out.push({ at: op.at, tags });
+  }
+  return out;
+}
+
+/** The style with the line's look over it, for laying the text out the way libass will draw it */
+export function placedStyleOf(style: AssStyle, look: readonly TagToken[]): AssStyle {
+  let out = style;
+  for (const token of look) {
+    if (token.k !== "tag") continue;
+    const v = token.v;
+    const n = typeof v === "number" ? v : null;
+    switch (token.n) {
+      case "fn": out = { ...out, font: v === null ? style.font : String(v) }; break;
+      case "b": out = { ...out, bold: n ?? style.bold }; break;
+      case "i": out = { ...out, italic: n ?? style.italic }; break;
+      case "fscx": out = { ...out, scx: n ?? style.scx }; break;
+      case "fscy": out = { ...out, scy: n ?? style.scy }; break;
+      case "fsc": out = { ...out, scx: n ?? style.scx, scy: n ?? style.scy }; break;
+      case "fsp": out = { ...out, sp: n ?? style.sp }; break;
+      case "bord": out = { ...out, outline: n ?? style.outline }; break;
+      case "shad": out = { ...out, shadow: n ?? style.shadow }; break;
+    }
+  }
+  return out;
 }
 
 /**
@@ -448,11 +508,17 @@ export function placedPosOf(segment: SubtitleSegment, style: AssStyle, sheet: St
 }
 
 function layoutCue(segment: SubtitleSegment, lang: Lang, styleName: string, sheet: StyleSheet) {
-  const style = sheet.styleMap[styleName];
-  const text = (segment[lang] || "").trim();
-  const place = style ? placedPosOf(segment, style, sheet) : null;
-  if (!style || !place || !text) return null;
-  return { place, laid: layoutPositioned(text, style, sheet, place) };
+  const base = sheet.styleMap[styleName];
+  const raw = segment[lang] || "";
+  const text = raw.trim();
+  if (!base || !text) return null;
+  const trimStart = raw.length - raw.trimStart().length;
+  const look = placedLookOf(segment.ass?.[lang]);
+  const inline = placedInlineOf(segment.ass?.[lang]);
+  const style = look.length ? placedStyleOf(base, look) : base;
+  const place = placedPosOf(segment, style, sheet);
+  if (!place) return null;
+  return { place, look, inline, trimStart, laid: layoutPositioned(text, style, sheet, place) };
 }
 
 /**
@@ -464,7 +530,7 @@ export function positionedCueOf(segment: SubtitleSegment, line: OutputLine,
   lines: readonly OutputLine[], sheet: StyleSheet): PositionedCue | null {
   const own = layoutCue(segment, line.lang, cueStyleIn(sheet, segment, line), sheet);
   if (!own) return null;
-  const { place, laid } = own;
+  const { place, laid, look, inline, trimStart } = own;
   let dy = 0;
   if (line.lang === "ja") {
     const sibling = lines.find(other => other.trackId === line.trackId && other.lang === "zh");
@@ -472,7 +538,11 @@ export function positionedCueOf(segment: SubtitleSegment, line: OutputLine,
     if (below) dy = below.laid.block.top - (laid.block.top + laid.block.height);
   }
   const block = dy ? shiftBlock(laid.block, dy) : laid.block;
-  return { block, size: laid.size, overflow: laid.overflow, x: place.x, y: place.y + dy, an: place.an as Align };
+  return {
+    block, size: laid.size, overflow: laid.overflow, x: place.x, y: place.y + dy, an: place.an as Align,
+    ...(look.length ? { look: look.map(formatToken).join("") } : {}),
+    ...(inline.length ? { inline, trimStart } : {}),
+  };
 }
 
 function shiftBlock(block: BlockRect, dy: number): BlockRect {
@@ -484,13 +554,53 @@ function shiftBlock(block: BlockRect, dy: number): BlockRect {
   };
 }
 
+/** A positioned cue's event, with the line's own Layer, Name and Effect */
+const placedEvent = (lane: LaneAss | undefined, t0: number, t1: number, text: string): BuiltEvent => ({
+  layer: lane?.layer ?? 0, t0, t1, text,
+  ...(lane?.actor !== undefined ? { name: lane.actor } : {}),
+  ...(lane?.effect ? { effect: lane.effect } : {}),
+});
+
 /** Up to two decimals, no trailing zeros (`\pos` / `\fs` values) */
 const num2 = (value: number) => String(Math.round(value * 100) / 100);
 
+/** Splices mid-line inline ops into wrapped lines of a positioned cue */
+function splicedLineTexts(cue: PositionedCue): { lines: string[]; carried: string[] } {
+  const rawLines = cue.block.lines.map(item => item.text);
+  const inline = cue.inline;
+  if (!inline?.length) return { lines: rawLines.map(assTx), carried: rawLines.map(() => "") };
+  const trimStart = cue.trimStart ?? 0;
+  const ops = inline.map(op => ({ at: Math.max(0, op.at - trimStart), text: op.tags.map(formatToken).join("") }))
+    .filter(op => op.text);
+  const out: string[] = [];
+  const carried: string[] = [];
+  let cursor = 0;
+  let opIdx = 0;
+  let active = "";
+  for (let li = 0; li < rawLines.length; li++) {
+    const lineText = rawLines[li];
+    const end = cursor + lineText.length;
+    carried.push(active);
+    let piece = "";
+    let pos = 0;
+    while (opIdx < ops.length && ops[opIdx].at <= end) {
+      const rel = Math.max(0, Math.min(lineText.length, ops[opIdx].at - cursor));
+      if (rel > pos) { piece += assTx(lineText.slice(pos, rel)); pos = rel; }
+      piece += `{${ops[opIdx].text}}`;
+      active += ops[opIdx].text;
+      opIdx++;
+    }
+    if (pos < lineText.length) piece += assTx(lineText.slice(pos));
+    out.push(piece);
+    cursor = end + 1; // skip the space/newline between wrapped lines
+  }
+  return { lines: out, carried };
+}
+
 /** ASS text for a positioned cue: `{\anN\pos(X,Y)\fsF}` + the wrapped lines joined by \N */
 export function positionedAssText(cue: PositionedCue): string {
-  const text = assTx(cue.block.lines.map(item => item.text).join("\n"));
-  return `{\\an${cue.an}\\pos(${num2(cue.x)},${num2(cue.y)})\\fs${num2(cue.size)}}${text}`;
+  const { lines } = splicedLineTexts(cue);
+  return `{\\an${cue.an}\\pos(${num2(cue.x)},${num2(cue.y)})\\fs${num2(cue.size)}${cue.look ?? ""}}${lines.join("\\N")}`;
 }
 
 /**
@@ -504,8 +614,9 @@ export function positionedAssEvents(cue: PositionedCue): string[] {
     return [positionedAssText(cue)];
   }
   const an = 6 + (((cue.an - 1) % 3) + 1);
-  return lines.map(line =>
-    `{\\an${an}\\pos(${num2(cue.x)},${num2(line.top)})\\fs${num2(cue.size)}}${assTx(line.text)}`);
+  const spliced = splicedLineTexts(cue);
+  return lines.map((line, i) =>
+    `{\\an${an}\\pos(${num2(cue.x)},${num2(line.top)})\\fs${num2(cue.size)}${cue.look ?? ""}${spliced.carried[i]}}${spliced.lines[i]}`);
 }
 
 // ── Plates (FlowOCR-compatible `fo-fx|plate` events) ───────────
@@ -576,7 +687,7 @@ function plateEvents(lines: readonly OutputLine[], sheet: StyleSheet, requireFil
   for (const line of lines) {
     for (const segment of line.arr) {
       const cover = segment.cover;
-      if (!cover || seen.has(segment)) continue;
+      if (!cover || seen.has(segment) || segment.ass?.[line.lang]?.comment) continue;
       // only text known to be left in the erased copy (`erased: false`) still needs its plate
       if (skipErased && cover.erased !== false) continue;
       const color = assColorFromHex(cover.fill);
@@ -705,9 +816,10 @@ function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildA
         const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
         const lane = richLaneOf(e.segment, L);
         const fx = style ? fxEventsOf(L, { ...e.segment, t0: e.t0, t1: e.t1 }, style, sheet, placed) : null;
+        const placedPrefix = e.segment.ass?.[L.lang]?.line?.fade ? "" : prefix;
         const built: BuiltEvent[] = fx
           ?? (placed
-            ? positionedAssEvents(placed).map(text => ({ layer: 0, t0: e.t0, t1: e.t1, text: prefix + text }))
+            ? positionedAssEvents(placed).map(text => placedEvent(e.segment.ass?.[L.lang], e.t0, e.t1, placedPrefix + text))
             : style && lane
               ? [richEvent(lane, e.segment[L.lang], L, style, sheet, e.t0, e.t1)]
               : [{ layer: 0, t0: e.t0, t1: e.t1, text: prefix + wrappedAssText(e.segment[L.lang], style, sheet) }]);
