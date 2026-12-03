@@ -64,7 +64,7 @@ export function NumField({ label, value, min, max, step = 1, suffix, disabled, t
  * 字号能填到 400，但滑杆拉满到 400 的话常用的 30–120 只剩一小截。
  */
 export function SliderField({ label, value, min, max, step = 1, rangeMax, suffix, disabled, title, onInput }: {
-  label: string;
+  label: React.ReactNode;
   value: number;
   min: number;
   max: number;
@@ -127,7 +127,7 @@ export function SideSection({ title, extra, collapsible, defaultOpen = true, chi
 }
 
 /** 侧栏里的「标签 · 控件」一行 */
-export function PropRow({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
+export function PropRow({ label, title, children }: { label: React.ReactNode; title?: string; children: React.ReactNode }) {
   return (
     <div className="sd-prop" title={title}>
       <span className="sd-label">{label}</span>

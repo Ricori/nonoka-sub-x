@@ -8,6 +8,7 @@ import { docStore, laneNames, trackName } from '../store/docStore';
 import { findStore } from '../store/findStore';
 import { curSegs, selStore, setActiveTrack } from '../store/selectionStore';
 import { selectLane, stageStore } from '../store/stageStore';
+import { sameLane } from '../lib/stageHit';
 import { modalStore } from '../store/uiStore';
 import { listedIdx, viewStore } from '../store/viewStore';
 import type { Lang } from '../types';
@@ -94,7 +95,10 @@ function SideStylePanel() {
           onClick={() => pickLang(item)}>{names[item]}</button>)}
       </div>}
     </div>
-    <div className="side-panel"><StyleBar lane={laneRef(curTrack, shown)} /></div>
+    <div className="side-panel"><StyleBar lane={{
+      ...laneRef(curTrack, shown),
+      seg: stageSelection && sameLane(stageSelection, laneRef(curTrack, shown)) ? stageSelection.seg : undefined,
+    }} /></div>
   </div>;
 }
 

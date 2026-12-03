@@ -178,6 +178,9 @@ export function boxForLane(lane: LaneRef, t = playStore.get().t): SubtitleBox | 
   // A positioned pick stays on its own seg; while that seg is off screen there is no box
   // (a margin band means nothing for text that carries its own position)
   if (lane.seg?.pos) return onLane.find(box => box.seg === lane.seg) ?? null;
+  // A line placed by its own pos stays picked while it is on screen
+  const picked = lane.seg ? onLane.find(box => box.seg === lane.seg) : undefined;
+  if (picked) return picked;
   const live = onLane.find(box => !box.positioned) ?? onLane[0];
   if (live) return live;
 

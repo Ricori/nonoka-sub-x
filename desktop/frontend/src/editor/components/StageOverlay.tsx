@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
 import { getPlayRes, getStyleSheet } from '../ass';
-import { anchorOf, beginDrag, nudgeSelection, openInlineEditForBox, styleAngle } from '../lib/stageDrag';
+import {
+  anchorOf, beginDrag, beginPointDrag, nudgeSelection, openInlineEditForBox, styleAngle,
+} from '../lib/stageDrag';
+import { baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss } from '../lib/lineEdit';
+import { lineOverrides, setLineFields } from '../../subtitles/ass/lineEdit';
+import { TagHandles } from './stage/TagHandles';
 import { boxForLane } from '../lib/stageHit';
 import type { SubtitleBox } from '../lib/stageHit';
 import { setSegText } from '../lib/edits';
@@ -135,8 +140,8 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
   // Tags turn a line about their own origin; otherwise the style's Angle turns it about its anchor
   const angle = box.rotation ? box.rotation.deg : styleAngle(box.styleName);
   const anchor = box.rotation ?? anchorOf(box.block, box.align);
-  // Placed by its own tags: a style drag would not move it (P3 drags the tags themselves)
-  const fixed = box.tagPlaced;
+  // Placed by its own tags: dragging writes its \pos and \frz; no margins to resize
+  const tagged = box.tagPlaced && !box.seg.pos;
   const grab = (kind: "move" | "resize" | "rotate", handle?: Handle) =>
     (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -145,7 +150,30 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
     };
 
   // Positioned text moves by \pos, so MarginV and the margin handles do not apply
-  const lockedVertically = !box.positioned && !!style && ignoresMarginV(style.align);
+  const lockedVertically = !box.positioned && !tagged && !!style && ignoresMarginV(style.align);
+
+  /** The corner of a tag-placed line scales it (\fscx, \fscy); Alt scales each way on its own */
+  const grabScale = (event: React.PointerEvent) => {
+    const seg = box.seg;
+    const line = seg && outputLineOf(box.trackId, box.lang);
+    if (!seg || !line || !stageRef.current) return;
+    const base = baseFieldsOf(seg, line);
+    const lane0 = laneAssOf(seg, box.lang);
+    const own = lineOverrides(lane0, base);
+    const sx0 = Number(own.scalex ?? base.scalex ?? 100) || 100;
+    const sy0 = Number(own.scaley ?? base.scaley ?? 100) || 100;
+    const { content } = box.block;
+    const cx = content.left + content.width / 2, cy = content.top + content.height / 2;
+    const hx = Math.max(1, content.width / 2), hy = Math.max(1, content.height / 2);
+    beginPointDrag(event, stageRef.current, (point, moveEvent) => {
+      const fx = Math.abs(point.x - cx) / hx, fy = Math.abs(point.y - cy) / hy;
+      const f = Math.hypot(point.x - cx, point.y - cy) / Math.hypot(hx, hy);
+      const scalex = Math.max(1, Math.round(sx0 * (moveEvent.altKey ? fx : f)));
+      const scaley = Math.max(1, Math.round(sy0 * (moveEvent.altKey ? fy : f)));
+      writeLaneAss(seg, box.lang, setLineFields(lane0, { scalex, scaley }, base));
+      refreshLines();
+    });
+  };
 
   return (
     <div className="stage-edit">
@@ -164,7 +192,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
               + `${((anchor.y - box.block.top) / box.block.height) * 100}%`
             : "center",
         }}
-        onPointerDown={fixed ? undefined : grab("move")}
+        onPointerDown={grab("move")}
         onClick={event => event.stopPropagation()}
         onDoubleClick={event => {
           event.stopPropagation();
@@ -175,11 +203,15 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
           {box.trackName} · {laneNames()[box.lang]} · {box.styleName}
         </span>
 
-        {!box.positioned && !fixed && <span className="sel-rotate" title="拖动旋转（按住 Shift 吸附 15°）"
+        {!box.seg.pos && <span className="sel-rotate" title="拖动旋转（按住 Shift 吸附 15°）"
           onPointerDown={grab("rotate")} onClick={event => event.stopPropagation()}
           onDoubleClick={event => event.stopPropagation()} />}
 
-        {!box.positioned && !fixed && HANDLES.map(handle => (
+        {tagged && <span className="sel-handle h-se" title="拖动缩放这一句（按住 Alt 横竖分开缩放）"
+          onPointerDown={grabScale} onClick={event => event.stopPropagation()}
+          onDoubleClick={event => event.stopPropagation()} />}
+
+        {!box.positioned && !tagged && HANDLES.map(handle => (
           <span key={handle} className={"sel-handle h-" + handle}
             style={{ cursor: "ew-resize" }}
             title="拖动调整文本框宽度（按住 Alt 取消吸附）"
@@ -192,11 +224,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
       {lockedVertically && hint === "middle-v" && (
         <MiddleHint box={box} align={style!.align} playResY={Y} />
       )}
-      {fixed && (
-        <div className="stage-note" style={{ top: pct(box.block.top + box.block.height, Y) }}>
-          这句的位置由 ASS 标签决定，暂时不能拖
-        </div>
-      )}
+      <TagHandles box={box} stage={stageRef.current} X={X} Y={Y} />
       {!!box.shifted && !dragging && (
         <div className="stage-note" style={{ top: pct(box.block.top, Y) }}>
           这条被同一侧的别的字幕挤开了，所以没停在边距说的位置

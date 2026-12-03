@@ -14,7 +14,12 @@ import { boxForLane, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './sta
 import type { SubtitleBox } from './stageHit';
 import { patchStyle, styleFields } from './styleEdit';
 import { writeSegPos } from './segPos';
-import type { AssStyle, Seg, SegmentPos } from '../types';
+import {
+  baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss,
+} from './lineEdit';
+import { movedLane, setLineFields } from '../../subtitles/ass/lineEdit';
+import type { LaneAss } from '../../subtitles/types';
+import type { AssStyle, Lang, Seg, SegmentPos } from '../types';
 
 /**
  * 预览画面里的拖动：移动改三个 Margin（保持文本框宽度不变）、拖左右柄改 MarginL/MarginR
@@ -50,6 +55,28 @@ interface Session {
   /** Positioned seg being dragged: moves write seg.pos instead of the style's margins */
   seg: Seg | null;
   pos0: SegmentPos | null;
+  /** A line placed by its own tags: moves write `\pos` / `\move`, rotation writes `\frz` */
+  tagLine: TagLine | null;
+}
+
+interface TagLine {
+  seg: Seg;
+  lang: Lang;
+  lane0: LaneAss | undefined;
+  /** Where the line is anchored now (its `\pos` when it has none yet) */
+  anchor0: { x: number; y: number };
+  /** The fields of the style it is drawn in */
+  base: Record<string, string>;
+}
+
+function tagLineOf(box: SubtitleBox, block: BlockRect): TagLine | null {
+  if (!box.tagPlaced || !box.seg || box.seg.pos) return null;
+  const line = outputLineOf(box.trackId, box.lang);
+  if (!line) return null;
+  return {
+    seg: box.seg, lang: box.lang, lane0: laneAssOf(box.seg, box.lang),
+    anchor0: anchorOf(block, box.align), base: baseFieldsOf(box.seg, line),
+  };
 }
 
 let session: Session | null = null;
@@ -161,8 +188,22 @@ function movePosTo(session: Session, point: { x: number; y: number }, alt: boole
   });
 }
 
+/** A tag-placed line: its `\pos` (or both `\move` points) follows the snapped block */
+function moveTagTo(session: Session, point: { x: number; y: number }, alt: boolean) {
+  const t = session.tagLine!;
+  const want = applySnap(session, {
+    left: session.block0.left + point.x - session.origin.x,
+    top: session.block0.top + point.y - session.origin.y,
+    width: session.block0.width, height: session.block0.height,
+  }, alt);
+  writeLaneAss(t.seg, t.lang, movedLane(t.lane0, t.anchor0, want.left - session.block0.left,
+    want.top - session.block0.top));
+  refreshLines();
+}
+
 function moveTo(session: Session, point: { x: number; y: number }, alt: boolean) {
   if (session.seg) { movePosTo(session, point, alt); return; }
+  if (session.tagLine) { moveTagTo(session, point, alt); return; }
   const dx = point.x - session.origin.x;
   // 垂直居中时 libass 忽略 MarginV：锁死 Y 轴，并在框上挂个一键切换的提示
   const locked = ignoresMarginV(session.style0.align);
@@ -210,6 +251,12 @@ function rotateTo(session: Session, point: { x: number; y: number }, shift: bool
   const delta = screenAngleAt(session.pivot, point.x, point.y) - session.screenAngle0;
   let angle = normaliseAngle(session.angle0 - delta);
   if (shift) angle = Math.round(angle / 15) * 15;
+  const t = session.tagLine;
+  if (t) {
+    writeLaneAss(t.seg, t.lang, setLineFields(t.lane0, { angle }, t.base));
+    refreshLines();
+    return;
+  }
   patchStyle(session.styleName, { angle });
 }
 
@@ -237,8 +284,7 @@ export function beginDrag(
 ) {
   const sheet = getStyleSheet();
   const style0 = sheet.styleMap[box.styleName];
-  // Placed by its own ASS tags: moving the style would not move it
-  if (!style0 || box.tagPlaced) return;
+  if (!style0) return;
   const seg = box.positioned && box.seg?.pos ? box.seg : null;
   // Positioned text has no margins to resize or style angle of its own: move only
   if (seg && kind !== "move") return;
@@ -250,11 +296,14 @@ export function beginDrag(
     ? { ...box.block, top: box.block.top - box.shifted }
     : box.block;
 
-  const pivot = anchorOf(block0, box.align);
+  // Placed by its own tags: a drag writes the tags (the style would not move it); no resizing
+  const tagLine = tagLineOf(box, block0);
+  if (box.tagPlaced && (!tagLine || kind === "resize")) return;
+  const pivot = box.rotation ? { x: box.rotation.x, y: box.rotation.y } : anchorOf(block0, box.align);
 
   session = {
-    kind, handle, styleName: box.styleName, style0, block0, pivot,
-    angle0: styleAngle(box.styleName),
+    kind, handle, styleName: box.styleName, style0, block0, pivot, tagLine,
+    angle0: box.rotation?.deg ?? styleAngle(box.styleName),
     screenAngle0: screenAngleAt(pivot, origin.x, origin.y),
     origin, sx, sy, rect, pushed: false,
     seg, pos0: seg?.pos ? { ...seg.pos } : null,
@@ -362,8 +411,19 @@ export function nudgeSelection(dx: number, dy: number) {
   const box = boxForLane(lane);
   const sheet = getStyleSheet();
   const style = box && sheet.styleMap[box.styleName];
-  // 空隙里没字、也不画框，不该被看不见地挪动；标签定位的句挪样式也没用
-  if (!box?.seg || !style || box.tagPlaced) return;
+  // 空隙里没字、也不画框，不该被看不见地挪动
+  if (!box?.seg || !style) return;
+  // 标签定位的句：挪它自己的 \pos（还没有就按现在的位置加一个）
+  if (box.tagPlaced && !box.seg.pos) {
+    if (!dx && !dy) return;
+    const now = Date.now();
+    const previous = stageStore.get().nudgeAt;
+    if (!previous || now - previous > NUDGE_COALESCE_MS) pushHistory();
+    stageStore.set({ nudgeAt: now });
+    writeLaneAss(box.seg, box.lang, movedLane(laneAssOf(box.seg, box.lang), anchorOf(box.block, box.align), dx, dy));
+    refreshLines();
+    return;
+  }
   if (box.positioned && box.seg.pos) {
     if (!dx && !dy) return;
     const now = Date.now();
@@ -389,4 +449,48 @@ export function nudgeSelection(dx: number, dy: number) {
   patchStyle(box.styleName, marginsForBlock({
     left: block.left + dx, top: block.top + dy, width: block.width, height: block.height,
   }, style, sheet));
+}
+
+/**
+ * Drags a point of a line's tags (a `\move` end, `\org`, a `\clip` edge, a scale corner):
+ * `onPoint` gets the pointer in PlayRes units each frame. One undo step, pushed on the first
+ * move so a plain click is not one.
+ */
+export function beginPointDrag(event: React.PointerEvent, stage: HTMLElement,
+  onPoint: (point: { x: number; y: number }, event: PointerEvent) => void) {
+  event.stopPropagation();
+  event.preventDefault();
+  const sheet = getStyleSheet();
+  const rect = stage.getBoundingClientRect();
+  const sx = rect.width / sheet.playRes.x, sy = rect.height / sheet.playRes.y;
+  let pushed = false;
+  let raf = 0;
+  let last: PointerEvent | null = null;
+  const run = (moveEvent: PointerEvent) => {
+    if (!pushed) { pushHistory(); pushed = true; }
+    onPoint(toPlayRes(rect, sx, sy, moveEvent.clientX, moveEvent.clientY), moveEvent);
+  };
+  const onMove = (moveEvent: PointerEvent) => {
+    last = moveEvent;
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (last) run(last);
+      last = null;
+    });
+  };
+  const done = () => {
+    stage.removeEventListener("pointermove", onMove);
+    stage.removeEventListener("pointerup", done);
+    stage.removeEventListener("pointercancel", done);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (last) { run(last); last = null; }
+    stageStore.set({ drag: null });
+  };
+  stageStore.set({ drag: { kind: "move" } });
+  swallowClick = true;
+  stage.setPointerCapture(event.pointerId);
+  stage.addEventListener("pointermove", onMove);
+  stage.addEventListener("pointerup", done);
+  stage.addEventListener("pointercancel", done);
 }

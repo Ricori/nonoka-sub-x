@@ -12,6 +12,7 @@ import { patchStyle } from "../src/editor/lib/styleEdit.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import { parseSheet } from "../src/subtitles/styles.ts";
 import { parseEventText } from "../src/subtitles/ass/eventText.ts";
+import { lineFieldsOf, outputLineOf, patchLines } from "../src/editor/lib/lineEdit.ts";
 
 // 预览里点选和拖动字幕。这里直接驱动真实的 store，走的就是编辑器跑的那条路：
 // docStore → outputLines → layoutBlock → 命中盒，以及反过来 patchStyle → 样式表原文。
@@ -228,7 +229,37 @@ test("a line placed by its own tags gets its box there, turned about its origin,
   selectLane({ trackId: "default", lang: "zh" });
   const before = docStore.get().styles;
   nudgeSelection(10, 0);
-  assert.equal(docStore.get().styles, before, "a style nudge would not move it");
+  assert.equal(docStore.get().styles, before, "the style is not touched");
+  assert.deepEqual(docStore.get().segs[0].ass.zh.line.position.v, [110, 200], "its \\pos moves");
+  undo();
+  assert.deepEqual(docStore.get().segs[0].ass.zh.line.position.v, [100, 200]);
+});
+
+test("nudging a line placed by \\an alone pins it with a \\pos where it was", () => {
+  load({ segs: [{ t0: 1, t1: 3, ja: "", zh: "你好", ass: { zh: tagged("{\\an8}你好") } }] });
+  const [box] = subtitleBoxesAt(2);
+  assert.equal(box.tagPlaced, true);
+  const x = box.block.left + box.block.width / 2, y = box.block.top;
+  selectLane({ trackId: "default", lang: "zh" });
+  nudgeSelection(0, 5);
+  const position = docStore.get().segs[0].ass.zh.line.position;
+  assert.equal(position.n, "pos");
+  assert.deepEqual(position.v, [Math.round(x), Math.round(y + 5)]);
+  const [moved] = subtitleBoxesAt(2);
+  near(moved.block.content.left + moved.block.content.width / 2, Math.round(x), "same centre");
+});
+
+test("\"this line only\" writes tags, and the style stays as it was", () => {
+  load();
+  const seg = docStore.get().segs[0];
+  const line = outputLineOf("default", "zh");
+  patchLines([seg], "zh", line, { fontsize: 90, primarycolour: "&H000000FF" });
+  assert.equal(field("cn", "fontsize"), "70");
+  assert.deepEqual(lineFieldsOf(seg, "zh", line), { fontsize: "90", primarycolour: "&H000000FF" });
+  assert.match(buildAss(), /,\{\\fs90\\1c&H0000FF&\}你好$/m);
+  near(subtitleBoxesAt(2)[0].block.lineHeight, 90, "the box grows with it");
+  patchLines([seg], "zh", line, { fontsize: null, primarycolour: null });
+  assert.equal(seg.ass, undefined, "nothing left: the binding goes");
 });
 
 test("a \\move box is where the move is at the playhead, and is not pushed by collisions", () => {

@@ -22,6 +22,18 @@ import { StyleSelect } from '../SideTrackPanel';
 import { ignoresMarginV } from '../../../subtitles/layout';
 import { isOcrTrack } from '../../lib/screenTextDoc';
 import { plateOn, plateSegsOfStyle, setPlates } from '../../lib/segPos';
+import {
+  laneAssOf, lineFieldsOf, outputLineOf, patchLines, selectedOnTrack, setLaneFields, setLineTag,
+} from '../../lib/lineEdit';
+import { anchorOf } from '../../lib/stageDrag';
+import { isLineField } from '../../../subtitles/ass/lineEdit';
+import { generatorOf } from '../../../subtitles/build';
+import { tag } from '../../../subtitles/ass/tags';
+import type { SubtitleBox } from '../../lib/stageHit';
+import type { Seg } from '../../types';
+import { selStore } from '../../store/selectionStore';
+
+type Scope = "style" | "line" | "sel";
 
 /**
  * 右栏「样式」页：覆盖 ASS 的全部 23 个字段，按 CapCut 的分节排版
@@ -61,10 +73,12 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
     s => ({ styles: s.styles, version: s.version }), shallowEqual);
   const [missing, setMissing] = useState<string[]>([]);
   const [installed, setInstalled] = useState<string[]>([]);
+  const [scope, setScope] = useState<Scope>("style");
+  selStore.use(s => s.selSet.size);
 
-  const box = trackId ? boxForLane({ trackId, lang }) : null;
+  const box = trackId ? boxForLane({ trackId, lang, seg: lane.seg }) : null;
   const name = box?.styleName ?? "";
-  const fields = useMemo(() => (name ? styleFields(name) : null), [name, styles, version]);
+  const styleOwn = useMemo(() => (name ? styleFields(name) : null), [name, styles, version]);
   const lineSpacing = useMemo(() => (name ? styleLineSpacing(name) : 0), [name, styles, version]);
 
   /** 这份样式表里出现过的所有颜色，给取色器当调色板 */
@@ -81,6 +95,15 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
 
   const bindings = useMemo(() => (name ? stylesInUse(name) : []), [name, styles, version]);
   const blockUses = useMemo(() => (name ? segsUsingStyleCount(name) : 0), [name, styles, version]);
+  // "This line only": the panel shows the style with the line's own tags over it, and writes
+  // tags. Positioned on-screen text (seg.pos) is drawn without tags, so it has no such scope
+  const outLine = box ? outputLineOf(box.trackId, box.lang) : undefined;
+  const lineOk = !!box?.seg && !box.seg.pos && !!outLine;
+  const selected = lineOk && box ? selectedOnTrack(box.trackId) : [];
+  const mode: Scope = !lineOk ? "style" : scope === "sel" && selected.length < 2 ? "line" : scope;
+  const own = mode !== "style" && box?.seg && outLine ? lineFieldsOf(box.seg, box.lang, outLine) : {};
+  const fields: Record<string, string> | null = styleOwn ? { ...styleOwn, ...own as Record<string, string> } : null;
+
   // 缺字检测是异步的（@font-face 懒加载，没先 load 一遍量到的是回退字体）
   const fontName = fields?.fontname ?? "";
   useEffect(() => {
@@ -116,14 +139,28 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
     return <div className="side-empty">在画面里点选一行字幕，或在上方切换轨道</div>;
   }
 
-  const set = (patch: Record<string, string | number>) => patchStyleFromPanel(name, patch);
+  const targets: Seg[] = mode === "line" && box.seg ? [box.seg] : mode === "sel" ? selected : [];
+  const set = (patch: Record<string, string | number>) => {
+    if (mode === "style" || !outLine) { patchStyleFromPanel(name, patch); return; }
+    const linePatch = Object.fromEntries(Object.entries(patch).filter(([key]) => isLineField(key)));
+    if (Object.keys(linePatch).length) patchLines(targets, box.lang, outLine, linePatch);
+  };
+  /** A label with a dot when the line sets the value itself; the dot puts the style's back */
+  const mark = (label: string, ...keys: string[]): React.ReactNode =>
+    mode !== "style" && outLine && keys.some(key => key in own)
+      ? <span className="sd-own">{label}
+        <button type="button" className="sd-reset" title="这句自己设了这个值，点一下恢复样式值"
+          onClick={() => patchLines(targets, box.lang, outLine, Object.fromEntries(keys.map(key => [key, null])))} />
+      </span>
+      : label;
+  const lineMode = mode !== "style";
   const align = num(fields, "alignment", 2);
   const hAlign = (align - 1) % 3;
   const vAlign = Math.floor((align - 1) / 3);
   const play = getPlayRes();
   const media = video();
   // 文字识别这类逐句定位的文字：位置、字号、对齐跟着画面原文走（seg.pos），样式只管长相和整体大小
-  const positioned = box.positioned || isOcrTrack(docStore.get().tracks
+  const positioned = !!box.seg?.pos || isOcrTrack(docStore.get().tracks
     .find((track, index) => (track.id || `track-${index + 1}`) === box.trackId));
   const scale = Math.round((num(fields, "scalex", 100) + num(fields, "scaley", 100)) / 2);
   // 底板跟着样式走：跟随轨道时管整个样式下的字，用专属样式时只管这一句
@@ -155,12 +192,27 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   return (
     <div className="style-bar">
       <SideSection title="样式">
-        <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；「跟随轨道样式」开着时，下面的改动改的就是它">
+        {lineOk && <PropRow label="改动范围" title="改整个样式，还是只给这句（或选中的几句）写 ASS 标签">
+          <Segmented<Scope> value={mode}
+            options={[
+              { value: "style" as Scope, label: "整个样式", title: "改样式本身，用它的字幕一起变" },
+              { value: "line" as Scope, label: "仅这句", title: "写进这句开头的 ASS 标签，样式不变" },
+              ...(selected.length > 1
+                ? [{ value: "sel" as Scope, label: `选中 ${selected.length} 句`, title: "写进选中的这几句的 ASS 标签" }]
+                : []),
+            ]}
+            onPick={setScope} />
+        </PropRow>}
+        {lineMode && <div className="sd-shared">
+          <span>{mode === "sel" ? `只改选中的 ${targets.length} 句` : "只改这一句"}，写成 ASS 标签；带圆点的是这句自己设的值
+            {outLine && generatorOf(outLine) ? "。带标签的句子暂时不套这条轨的逐字特效" : ""}</span>
+        </div>}
+        {!lineMode && <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；「跟随轨道样式」开着时，下面的改动改的就是它">
           <StyleSelect lang={box.lang} value={box.boundStyle}
             onPick={value => bindStyle(box.lang, value, laneTarget)} />
-        </PropRow>
+        </PropRow>}
         {/* 默认开；画面上这一刻没有字幕（空隙里）时没有句子可脱离轨道，开着置灰 */}
-        <PropRow label="跟随轨道"
+        {!lineMode && <PropRow label="跟随轨道"
           title={ownActive
             ? `关：下面的改动只改这一句的专属样式`
             : "开：下面的改动改的是轨道样式，整条轨一起变"}>
@@ -174,8 +226,8 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
               const created = detachSegStyle(seg, box.lang, name);
               if (created) toast("已为这一句复制专属样式「" + created + "」");
             }} />
-        </PropRow>
-        {users > 1 && (
+        </PropRow>}
+        {!lineMode && users > 1 && (
           <div className="sd-shared">
             <span title={sharedTitle}>{sharedText}在用这个样式，改了会一起变</span>
             <button type="button" className="side-text-btn"
@@ -207,7 +259,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       )}
 
       <SideSection title="基础">
-        <PropRow label="字体" title={missing.length ? "系统里没装这个字体，预览会用回退字体" : undefined}>
+        <PropRow label={mark("字体", "fontname")} title={missing.length ? "系统里没装这个字体，预览会用回退字体" : undefined}>
           <CustomSelect className={"sd-select" + (missing.length ? " bad" : "")} ariaLabel="字体"
             value={fontName} options={fontOptions} menuMaxHeight={320} searchable
             onChange={value => set({ fontname: value })} />
@@ -224,12 +276,12 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
             </PropRow>
           </>
           : <>
-            <SliderField label="字号" value={num(fields, "fontsize", 70)} min={8} max={400} rangeMax={200}
+            <SliderField label={mark("字号", "fontsize")} value={num(fields, "fontsize", 70)} min={8} max={400} rangeMax={200}
               onInput={value => set({ fontsize: value })} />
-            <SliderField label="行间距" value={lineSpacing} min={0} max={200} rangeMax={80}
-              onInput={value => set({ linespacing: value })} />
+            {!lineMode && <SliderField label="行间距" value={lineSpacing} min={0} max={200} rangeMax={80}
+              onInput={value => set({ linespacing: value })} />}
           </>}
-        <PropRow label="样式">
+        <PropRow label={mark("样式", "bold", "italic", "underline", "strikeout")}>
           <span className="sd-chips">
             <ToggleChip label="B" title="粗体" on={flag(fields, "bold")}
               onToggle={on => set({ bold: flagValue(on) })} />
@@ -241,7 +293,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
               onToggle={on => set({ strikeout: flagValue(on) })} />
           </span>
         </PropRow>
-        {!positioned && <PropRow label="对齐方式">
+        {!positioned && <PropRow label={mark("对齐方式", "alignment")}>
           <span className="sd-align">
             <Segmented value={hAlign} options={H_ALIGN}
               onPick={value => set({ alignment: vAlign * 3 + value + 1 })} />
@@ -252,63 +304,65 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </SideSection>
 
       <SideSection title="颜色">
-        <PropRow label="文字">
+        <PropRow label={mark("文字", "primarycolour")}>
           <ColorField value={fields.primarycolour} palette={palette}
             onInput={value => set({ primarycolour: value })} />
         </PropRow>
-        <PropRow label="卡拉 OK" title="卡拉 OK 里还没唱到的那一截用它——没有 K 轴的话画面上看不出变化">
+        <PropRow label={mark("卡拉 OK", "secondarycolour")} title="卡拉 OK 里还没唱到的那一截用它——没有 K 轴的话画面上看不出变化">
           <ColorField value={fields.secondarycolour} palette={palette}
             onInput={value => set({ secondarycolour: value })} />
         </PropRow>
       </SideSection>
 
       <SideSection title="描边" collapsible>
-        <PropRow label="颜色">
+        <PropRow label={mark("颜色", "outlinecolour")}>
           <ColorField value={fields.outlinecolour} palette={palette}
             onInput={value => set({ outlinecolour: value })} />
         </PropRow>
-        <SliderField label="粗细" value={num(fields, "outline")} min={0} max={40} rangeMax={20} step={0.5}
+        <SliderField label={mark("粗细", "outline")} value={num(fields, "outline")} min={0} max={40} rangeMax={20} step={0.5}
           onInput={value => set({ outline: value })} />
       </SideSection>
 
       <SideSection title="阴影" collapsible>
-        <PropRow label="类型">
+        {!lineMode && <PropRow label="类型">
           <Segmented value={num(fields, "borderstyle", 1)}
             options={[
               { value: 1, label: "投影", title: "BorderStyle 1：描边 + 阴影" },
               { value: 3, label: "底框", title: "BorderStyle 3：阴影色变成整块不透明底框" },
             ]}
             onPick={value => set({ borderstyle: value })} />
-        </PropRow>
-        <PropRow label="颜色" title="阴影色；类型选「底框」时它是底框的颜色">
+        </PropRow>}
+        <PropRow label={mark("颜色", "backcolour")} title="阴影色；类型选「底框」时它是底框的颜色">
           <ColorField value={fields.backcolour} palette={palette}
             onInput={value => set({ backcolour: value })} />
         </PropRow>
-        <SliderField label="距离" value={num(fields, "shadow")} min={0} max={40} rangeMax={20} step={0.5}
+        <SliderField label={mark("距离", "shadow")} value={num(fields, "shadow")} min={0} max={40} rangeMax={20} step={0.5}
           onInput={value => set({ shadow: value })} />
       </SideSection>
 
       <SideSection title="变换" collapsible defaultOpen={false}>
-        <SliderField label="横向缩放" value={num(fields, "scalex", 100)} min={10} max={400} rangeMax={200} suffix="%"
+        <SliderField label={mark("横向缩放", "scalex")} value={num(fields, "scalex", 100)} min={10} max={400} rangeMax={200} suffix="%"
           onInput={value => set({ scalex: value })} />
-        <SliderField label="纵向缩放" value={num(fields, "scaley", 100)} min={10} max={400} rangeMax={200} suffix="%"
+        <SliderField label={mark("纵向缩放", "scaley")} value={num(fields, "scaley", 100)} min={10} max={400} rangeMax={200} suffix="%"
           onInput={value => set({ scaley: value })} />
-        <SliderField label="字间距" value={num(fields, "spacing")} min={-20} max={100} rangeMax={40}
+        <SliderField label={mark("字间距", "spacing")} value={num(fields, "spacing")} min={-20} max={100} rangeMax={40}
           onInput={value => set({ spacing: value })} />
-        <SliderField label="旋转" value={num(fields, "angle")} min={-360} max={360} suffix="°"
+        <SliderField label={mark("旋转", "angle")} value={num(fields, "angle")} min={-360} max={360} suffix="°"
           onInput={value => set({ angle: value })} />
       </SideSection>
 
       {!positioned && <SideSection title="边距" collapsible defaultOpen={false}>
-        <SliderField label="左边距" value={num(fields, "marginl")} min={0} max={play.x - 1}
+        <SliderField label={mark("左边距", "marginl")} value={num(fields, "marginl")} min={0} max={play.x - 1}
           onInput={value => set({ marginl: value })} />
-        <SliderField label="右边距" value={num(fields, "marginr")} min={0} max={play.x - 1}
+        <SliderField label={mark("右边距", "marginr")} value={num(fields, "marginr")} min={0} max={play.x - 1}
           onInput={value => set({ marginr: value })} />
-        <SliderField label="垂直边距" value={num(fields, "marginv")} min={0} max={play.y - 1}
+        <SliderField label={mark("垂直边距", "marginv")} value={num(fields, "marginv")} min={0} max={play.y - 1}
           disabled={ignoresMarginV(align)}
           title={ignoresMarginV(align) ? "垂直居中时 libass 忽略 MarginV" : undefined}
           onInput={value => set({ marginv: value })} />
       </SideSection>}
+
+      {lineOk && box.seg && <LineSection box={box} seg={box.seg} />}
 
       <div className="sd-foot">
         <span className="sb-meta">
@@ -318,4 +372,75 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </div>
     </div>
   );
+}
+
+/**
+ * The line's own event: what an ASS event carries beyond its style (Layer, Effect, Name, its
+ * own fade) and the line tags that place it (fixed position, rotation centre, clip). The
+ * position, centre and clip are then dragged on the stage.
+ */
+function LineSection({ box, seg }: { box: SubtitleBox; seg: Seg }) {
+  const lang = box.lang;
+  const lane = laneAssOf(seg, lang);
+  const line = lane?.line ?? {};
+  const fade = line.fade;
+  const fad = fade?.n === "fad" ? fade.v as number[] : null;
+  const anchor = box.rotation ?? anchorOf(box.block, box.align);
+  const point = (): [number, number] => [Math.round(anchor.x), Math.round(anchor.y)];
+  const content = box.block.content;
+  const clip = line.clip;
+  const setFade = (fadeIn: number, fadeOut: number) =>
+    setLineTag(seg, lang, "fade", fadeIn || fadeOut ? tag("fad", [fadeIn, fadeOut]) : null, "fade:" + lang);
+
+  return (
+    <SideSection title="这一句" collapsible defaultOpen={!!lane}>
+      <SliderField label="淡入" value={fad?.[0] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
+        disabled={!!fade && !fad} title={fade && !fad ? "这句用的是七参数渐变，暂时只能在源码里改" : "只作用于这一句，优先于轨道的淡入淡出"}
+        onInput={value => setFade(value, fad?.[1] ?? 0)} />
+      <SliderField label="淡出" value={fad?.[1] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
+        disabled={!!fade && !fad}
+        onInput={value => setFade(fad?.[0] ?? 0, value)} />
+      <PropRow label="固定位置" title="开：这句钉在画面上的一个点，在画面里拖它；关：按边距排">
+        <Switch on={!!line.position}
+          title={line.position ? "回到按边距排" : "钉在现在的位置"}
+          onToggle={on => setLineTag(seg, lang, "position", on ? tag("pos", point()) : null, "pos:" + lang)} />
+        {line.position?.n === "move" && <span className="sd-hint">移动中</span>}
+      </PropRow>
+      <PropRow label="旋转中心" title="开：旋转绕画面上的十字转，在画面里拖它">
+        <Switch on={!!line.origin}
+          onToggle={on => setLineTag(seg, lang, "origin", on ? tag("org", point()) : null, "org:" + lang)} />
+      </PropRow>
+      <PropRow label="遮罩" title="只显示框里的部分；反向则只显示框外。在画面里拖四条边">
+        <Switch on={!!clip}
+          onToggle={on => setLineTag(seg, lang, "clip", on ? tag("clip", {
+            rect: [Math.floor(content.left), Math.floor(content.top),
+              Math.ceil(content.left + content.width), Math.ceil(content.top + content.height)],
+          }) : null, "clip:" + lang)} />
+        {clip && <ToggleChip label="反向" title="只显示框外" on={clip.n === "iclip"}
+          onToggle={on => setLineTag(seg, lang, "clip", tag(on ? "iclip" : "clip", clip.v), "clip:" + lang)} />}
+      </PropRow>
+      <SliderField label="图层" value={lane?.layer ?? 0} min={0} max={99} rangeMax={10}
+        title="Layer：数大的画在上面，同层的字幕才会互相避让"
+        onInput={value => setLaneFields(seg, lang, { layer: value })} />
+      <PropRow label="说话人" title="ASS 的 Name 字段；空着就用轨道名">
+        <TextInput value={lane?.actor ?? ""} placeholder={box.trackName}
+          onInput={value => setLaneFields(seg, lang, { actor: value || undefined })} />
+      </PropRow>
+      <PropRow label="Effect" title="ASS 的 Effect 字段，原样写出">
+        <TextInput value={lane?.effect ?? ""}
+          onInput={value => setLaneFields(seg, lang, { effect: value })} />
+      </PropRow>
+      <PropRow label="不套逐字特效" title="这条轨的逐字特效跳过这一句">
+        <Switch on={!!lane?.noFx} onToggle={on => setLaneFields(seg, lang, { noFx: on })} />
+      </PropRow>
+    </SideSection>
+  );
+}
+
+/** A text field that writes as you type (one undo step per burst, see lineEdit) */
+function TextInput({ value, placeholder, onInput }: {
+  value: string; placeholder?: string; onInput(value: string): void;
+}) {
+  return <input className="sd-input" value={value} placeholder={placeholder} spellCheck={false}
+    onChange={event => onInput(event.target.value)} />;
 }

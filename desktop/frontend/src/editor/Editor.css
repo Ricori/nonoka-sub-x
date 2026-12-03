@@ -4732,3 +4732,101 @@ html.wails-fullscreen .professional-editor .topbar {
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* ── 整句标签的拖柄：\move 两端、\org 十字、矩形 \clip 的四条边 ── */
+.professional-editor .tag-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.professional-editor .tag-lines line,
+.professional-editor .tag-lines rect {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.professional-editor .tag-dot,
+.professional-editor .tag-org,
+.professional-editor .tag-edge {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+
+.professional-editor .tag-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--raised);
+  border: 2px solid var(--warn);
+  cursor: grab;
+}
+
+.professional-editor .tag-dot.end {
+  background: var(--warn);
+}
+
+.professional-editor .tag-org {
+  width: 15px;
+  height: 15px;
+  cursor: grab;
+  background:
+    linear-gradient(var(--accent), var(--accent)) center / 1px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) center / 100% 1px no-repeat;
+}
+
+.professional-editor .tag-edge {
+  border-radius: 3px;
+  background: var(--warn);
+  border: 1px solid var(--on-accent);
+}
+
+.professional-editor .tag-edge.v {
+  width: 6px;
+  height: 22px;
+  cursor: ew-resize;
+}
+
+.professional-editor .tag-edge.h {
+  width: 22px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.professional-editor .sel-handle.h-se {
+  left: 100%;
+  top: 100%;
+  width: 9px;
+  height: 9px;
+  margin: -5px 0 0 -5px;
+  cursor: nwse-resize;
+}
+
+/* 样式页「仅这句」：这句自己设了值的字段，标签后面挂个圆点，点一下恢复样式值 */
+.professional-editor .sd-own {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+}
+
+.professional-editor .sd-reset {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.professional-editor .sd-reset:hover {
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
