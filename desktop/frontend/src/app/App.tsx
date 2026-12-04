@@ -2208,7 +2208,7 @@ export default function App() {
               <UpdateButton update={selfUpdate} />
               {section === "library" ? (
                 <>
-                <button className="quiet-button" disabled={libraryBusy} title="导入已有的 ASS / SRT 字幕，再选它对应的媒体" onClick={() => void openAssImport()}>导入已有ASS</button>
+                <button className="quiet-button" disabled={libraryBusy} title="导入已有的 ASS / SRT 字幕，再选它对应的媒体" onClick={() => void openAssImport()}>导入字幕文件</button>
                 <button className="primary-button" disabled={libraryBusy} onClick={() => void importMedia()}>
                   {!libraryBusy && (
                     <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
