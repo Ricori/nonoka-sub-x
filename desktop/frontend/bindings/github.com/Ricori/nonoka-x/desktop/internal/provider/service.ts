@@ -54,6 +54,7 @@ export function Document(videoID: string): $CancellablePromise<{ [_ in string]?:
 /**
  * DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
  * The editor patches it on export so untouched lines come out byte for byte.
+ * ASS files with embedded fonts can exceed the default 16 MB sidecar cap.
  */
 export function DocumentAss(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(3648221518, videoID);
