@@ -79,56 +79,6 @@
   overflow: auto;
 }
 
-.execution-card {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 15px;
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 18px;
-  background: color-mix(in srgb, var(--bg) 66%, var(--panel));
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-}
-
-.execution-card:hover:not(:disabled) {
-  border-color: var(--accent-border);
-  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
-}
-
-.execution-card:disabled {
-  cursor: not-allowed;
-  opacity: .58;
-}
-
-.execution-card>span:nth-child(2) {
-  display: grid;
-  gap: 5px;
-}
-
-.execution-card strong {
-  font-size: 14px;
-}
-
-.execution-card small {
-  color: var(--mut);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.execution-card em {
-  border-radius: 999px;
-  padding: 4px 8px;
-  background: var(--raised);
-  color: var(--mut);
-  font-size: 11px;
-  font-style: normal;
-  white-space: nowrap;
-}
-
 .execution-icon {
   display: grid;
   place-items: center;
@@ -145,55 +95,10 @@
   color: var(--ok);
 }
 
-.execution-unavailable {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: -4px 4px 5px;
-  color: var(--faint);
-  font-size: 11px;
-}
-
-.execution-unavailable button {
-  border: 0;
-  padding: 2px 0;
-  background: transparent;
-  color: var(--accent);
-  cursor: pointer;
-}
-
-.transcription-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.step-dots {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.step-dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--line);
-  transition: width .18s ease, background-color .18s ease;
-}
-
-.step-dots i.done {
-  background: var(--accent-line);
-}
-
-.step-dots i.on {
-  width: 16px;
-  background: var(--accent);
-}
-
 .axis-chip {
-  max-width: 240px;
+  display: inline-block;
+  margin-top: 8px;
+  max-width: 320px;
   overflow: hidden;
   border: 1px solid var(--accent-line);
   border-radius: 999px;
@@ -205,23 +110,6 @@
   white-space: nowrap;
 }
 
-.execution-card.chosen:not(:disabled) {
-  border-color: var(--accent-border);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  background: var(--accent-dim);
-}
-
-.execution-icon.axis {
-  background: color-mix(in srgb, var(--accent2) 14%, var(--panel));
-  color: var(--accent2);
-}
-
-.execution-unavailable.note {
-  display: block;
-  margin: -6px 4px 2px;
-  line-height: 1.6;
-}
-
 .axis-panel {
   display: grid;
   gap: 11px;
@@ -230,32 +118,6 @@
   border-radius: 13px;
   padding: 15px;
   background: color-mix(in srgb, var(--bg) 52%, var(--panel));
-}
-
-.axis-browse {
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-  border: 1px dashed var(--line);
-  border-radius: 11px;
-  padding: 20px 14px;
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.axis-browse:hover {
-  border-color: var(--accent-border);
-  background: var(--accent-dim);
-}
-
-.axis-browse strong {
-  font-size: 13px;
-}
-
-.axis-browse small {
-  color: var(--faint);
-  font-size: 11px;
 }
 
 .axis-file-line {
@@ -325,6 +187,13 @@
   font-size: 11px;
 }
 
+/* Checkbox row inside an axis panel: keep it inline, not a stacked field */
+.axis-panel label.cleanup-check {
+  display: flex;
+  gap: 10px;
+  padding: 2px 0 0;
+}
+
 .axis-hint {
   margin: 0;
   color: var(--faint);
@@ -364,11 +233,7 @@
   cursor: pointer;
 }
 
-/* 网格自己有间距，这两块在设置页里带的外边距会在这里叠成一道空档 */
-.execution-picker .transcription-summary {
-  margin-top: 2px;
-}
-
+/* 网格自己有间距，这一块在设置页里带的外边距会在这里叠成一道空档 */
 .execution-picker .transcription-error {
   margin-top: 0;
 }
@@ -776,24 +641,6 @@
   }
 }
 
-.transcription-summary {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  margin-top: 18px;
-  border-radius: 10px;
-  padding: 11px 12px;
-  background: var(--raised);
-  color: var(--mut);
-  font-size: 11px;
-}
-
-.transcription-summary strong {
-  color: var(--text);
-  font-size: 12px;
-  text-align: right;
-}
-
 .transcription-error {
   margin: 12px 0 0;
   border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent);
@@ -1059,4 +906,157 @@
     grid-column: 2 / -1;
     justify-self: start;
   }
+}
+/* 平铺的单选按钮行：语言、处理质量这类两三个选项的设置 */
+.choice-row {
+  display: grid;
+  gap: 7px;
+  color: var(--mut);
+  font-size: 11px;
+}
+
+.choice-row>div {
+  display: flex;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--bg) 72%, var(--panel));
+}
+
+.choice-row button {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.choice-row button:hover:not(:disabled):not(.on) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.choice-row button.on {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 1px 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.choice-row button:disabled {
+  cursor: not-allowed;
+  opacity: .4;
+}
+
+.choice-row button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+
+/* 分区内的「更多选项」折叠 */
+.block-fold {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line-soft);
+  padding-top: 10px;
+}
+
+.block-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.block-fold-toggle:hover {
+  color: var(--text);
+}
+
+.block-fold-toggle small {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-fold-toggle i {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 15px;
+  font-style: normal;
+  line-height: 1;
+  transition: transform .16s ease;
+}
+
+.block-fold.open .block-fold-toggle i {
+  transform: rotate(90deg);
+}
+
+.block-fold-body {
+  margin-top: 12px;
+}
+
+/* 「更新知识库」勾选框与左边的主体下拉同高对齐 */
+.knowledge-subject-picker .knowledge-update-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.knowledge-subject-picker .knowledge-update-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+/* 底栏左侧：一句话说明这次任务会做什么 */
+.transcription-actions .task-plan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 auto 0 0;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.transcription-actions .task-plan em {
+  min-width: 0;
+  overflow: hidden;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcription-actions .task-plan span {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 11px;
 }

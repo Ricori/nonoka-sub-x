@@ -31,6 +31,7 @@ import { documents } from "../bridge/documents.ts";
 import { MediaDialog } from "../components/MediaDialog.tsx";
 import type { NoticeTone } from "../components/Notice.tsx";
 import { TranscriptionDialog } from "../components/TranscriptionDialog.tsx";
+import { AXIS_FILE_ACCEPT, AssImportDialog, pickFile, readAxisSource, type AxisSource } from "../components/AssImportDialog.tsx";
 import { UpdateButton, UpdateOverlay, useSelfUpdate } from "../components/UpdateCenter.tsx";
 import { WindowDropOverlay } from "../components/WindowDropOverlay.tsx";
 import { AccountPage } from "../pages/AccountPage.tsx";
@@ -212,6 +213,11 @@ export default function App() {
   const [transcriptionMedia, setTranscriptionMedia] = useState<MediaEntry | null>(null);
   const [transcriptionBusy, setTranscriptionBusy] = useState(false);
   const [transcriptionError, setTranscriptionError] = useState("");
+  // Home-screen subtitle import, and the axis it hands to the transcription dialog
+  const [assImport, setAssImport] = useState<AxisSource | null>(null);
+  const [assImportBusy, setAssImportBusy] = useState(false);
+  const [assImportError, setAssImportError] = useState("");
+  const [transcriptionAxis, setTranscriptionAxis] = useState<AxisSource | null>(null);
   const selfUpdate = useSelfUpdate();
   const cloudCoverAttempts = useRef(new Map<string, number>());
   const cloudCoversInFlight = useRef(new Set<string>());
@@ -1230,16 +1236,50 @@ export default function App() {
     if (activeTaskByMedia.has(entry.id)) return;
     setLibraryMessage(noNotice);
     setTranscriptionError("");
+    setTranscriptionAxis(null);
     setTranscriptionMedia(entry);
   }, [activeTaskByMedia]);
 
+  const openAssImport = useCallback(async () => {
+    const file = await pickFile(AXIS_FILE_ACCEPT);
+    if (!file) return;
+    try {
+      const source = await readAxisSource(file);
+      setLibraryMessage(noNotice);
+      setAssImportError("");
+      setAssImport(source);
+    } catch (value) {
+      setLibraryMessage(warnNotice(`读取失败：${value instanceof Error ? value.message : String(value)}`));
+    }
+  }, []);
+
+  // Adds media from inside the import dialog and hands back the new entry
+  const addMediaForImport = useCallback(async (): Promise<MediaEntry | null> => {
+    if (mediaDependencyMissing) throw new Error("添加媒体需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」完成基础环境初始化。");
+    const result = await mediaLibrary.pickAndImport();
+    const failures = result.failed ?? [];
+    await loadLibrary();
+    if (failures.length > 0) throw new Error(failures.map((failure) => `${failure.name}: ${failure.message}`).join("；"));
+    return (result.added?.[0] as MediaEntry | undefined) ?? null;
+  }, [loadLibrary, mediaDependencyMissing]);
+
+  const transcribeImport = useCallback((entry: MediaEntry, source: AxisSource) => {
+    setTranscriptionError("");
+    setTranscriptionAxis(source);
+    setTranscriptionMedia(entry);
+  }, []);
+
+  const closeTranscription = useCallback(() => {
+    setTranscriptionMedia(null);
+    setTranscriptionAxis(null);
+    setAssImport(null);
+  }, []);
+
   // 中文轴 / 双语轴：文字已经齐了，什么都不用算，直接落成可编辑文档。
   // ASS 文件走「打开 ASS」的完整导入：标签、样式和原文件都留着，导出时没改过的行原样写回。
-  const importAxis = useCallback(async (axis: TaskAxis, opened?: AssOpenPlan) => {
-    if (!transcriptionMedia) return;
-    const media = transcriptionMedia;
-    setTranscriptionBusy(true);
-    setTranscriptionError("");
+  const importAxis = useCallback(async (media: MediaEntry, axis: TaskAxis, opened?: AssOpenPlan) => {
+    setAssImportBusy(true);
+    setAssImportError("");
     try {
       const target = {
         videoID: media.id,
@@ -1250,7 +1290,9 @@ export default function App() {
       };
       if (opened) await documents.importAss({ ...target, ass: opened.ass, document: opened.document });
       else await documents.importAxis({ ...target, axis });
-      setTranscriptionMedia(null);
+      setAssImport(null);
+      // An editor open on this media reloads the new document
+      void Events.Emit("document:replaced", media.id);
       setMedia((entries) => entries.map((item) => item.id === media.id
         ? { ...item, documentAvailable: true, documentRemoved: false }
         : item));
@@ -1260,11 +1302,11 @@ export default function App() {
         void loadLibrary();
       });
     } catch (value) {
-      setTranscriptionError(value instanceof Error ? value.message : String(value));
+      setAssImportError(value instanceof Error ? value.message : String(value));
     } finally {
-      setTranscriptionBusy(false);
+      setAssImportBusy(false);
     }
-  }, [loadCacheStatus, loadLibrary, transcriptionMedia]);
+  }, [loadCacheStatus, loadLibrary]);
 
   const confirmTranscription = useCallback(async (engine: ExecutionMode, request: TaskRequest, axis: TaskAxis | null) => {
     if (!transcriptionMedia) return;
@@ -1282,7 +1324,7 @@ export default function App() {
       const taskProvider = engine === "local" ? localProvider : cloudProvider;
       const snapshot = await startProviderTask(taskProvider, request, reportStartFailure);
       rememberTask(snapshot, targetMedia);
-      setTranscriptionMedia(null);
+      closeTranscription();
       setSection("tasks");
       void mediaLibrary.cacheMedia(targetMedia.id).then(() => Promise.all([loadLibrary(), loadCacheStatus()])).catch((value) => {
         setLibraryMessage(warnNotice(`任务已启动，但视频缓存创建失败：${value instanceof Error ? value.message : String(value)}`));
@@ -1292,7 +1334,7 @@ export default function App() {
     } finally {
       setTranscriptionBusy(false);
     }
-  }, [cloudProvider, cloudSession?.authenticated, loadCacheStatus, loadLibrary, localProvider, rememberTask, transcriptionMedia]);
+  }, [closeTranscription, cloudProvider, cloudSession?.authenticated, loadCacheStatus, loadLibrary, localProvider, rememberTask, transcriptionMedia]);
 
   const saveCacheLimit = useCallback(async (limit: number) => {
     setCacheBusy(true);
@@ -2165,6 +2207,8 @@ export default function App() {
             <div className="topbar-actions">
               <UpdateButton update={selfUpdate} />
               {section === "library" ? (
+                <>
+                <button className="quiet-button" disabled={libraryBusy} title="导入已有的 ASS / SRT 字幕，再选它对应的媒体" onClick={() => void openAssImport()}>导入已有ASS</button>
                 <button className="primary-button" disabled={libraryBusy} onClick={() => void importMedia()}>
                   {!libraryBusy && (
                     <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -2173,6 +2217,7 @@ export default function App() {
                   )}
                   {libraryBusy ? "正在导入…" : "添加媒体"}
                 </button>
+                </>
               ) : section === "plugins" ? (
                 <button className="primary-button" disabled={pluginBusy !== ""} onClick={() => void installPlugin()}>
                   {pluginBusy !== "install" && (
@@ -2344,6 +2389,18 @@ export default function App() {
       </main>
 
       {dialog && <MediaDialog dialog={dialog} busy={dialogBusy} setDialog={setDialog} onSubmit={submitDialog} />}
+      {assImport && <AssImportDialog
+        source={assImport}
+        media={media}
+        runningMedia={activeTaskByMedia}
+        busy={assImportBusy}
+        error={assImportError}
+        hidden={transcriptionMedia !== null}
+        onClose={() => { if (!assImportBusy) setAssImport(null); }}
+        onAddMedia={addMediaForImport}
+        onImport={importAxis}
+        onTranscribe={transcribeImport}
+      />}
       {transcriptionMedia && <TranscriptionDialog
         entry={transcriptionMedia}
         localReady={runtimeReady}
@@ -2356,10 +2413,11 @@ export default function App() {
         transcriptionEngine={transcriptionEngine}
         busy={transcriptionBusy}
         error={transcriptionError}
-        onClose={() => { if (!transcriptionBusy) setTranscriptionMedia(null); }}
-        onOpenSettings={(anchor) => { setTranscriptionMedia(null); openSettings(anchor); }}
-        onOpenAccount={() => { setTranscriptionMedia(null); setSection("account"); }}
-        onImport={importAxis}
+        onClose={() => { if (!transcriptionBusy) closeTranscription(); }}
+        onOpenSettings={(anchor) => { closeTranscription(); openSettings(anchor); }}
+        onOpenAccount={() => { closeTranscription(); setSection("account"); }}
+        axisSource={transcriptionAxis ?? undefined}
+        onBack={transcriptionAxis ? () => { if (!transcriptionBusy) setTranscriptionMedia(null); } : undefined}
         onStart={confirmTranscription}
       />}
     </div>

@@ -3,6 +3,7 @@ import { Events } from "@wailsio/runtime";
 import { screenTextBridge } from "../../bridge/screenText.ts";
 import { desktopUpdate } from "../../bridge/update.ts";
 import { AUTOSAVE_MS } from "../constants";
+import { reloadDocument } from "../lib/boot";
 import { promptMandatoryUpdate } from "../lib/closeFlow";
 import {
   handleDocumentChanged,
@@ -14,9 +15,9 @@ import { proxyFailed, switchToProxy } from "../lib/videoSource";
 import { getVid, isLeaving, reportBootError } from "../session";
 import { flushLayout } from "../store/layoutStore";
 import { editDirty, saveStore, startAutosave } from "../store/saveStore";
-import { modalStore } from "../store/uiStore";
+import { modalStore, toast } from "../store/uiStore";
 import { videoStore } from "../store/videoStore";
-import { fmt } from "../utils";
+import { errText, fmt } from "../utils";
 
 export function useDesktopEvents() {
   useEffect(() => {
@@ -90,6 +91,19 @@ export function useDesktopEvents() {
 
   useEffect(() => screenTextBridge.onDocumentChanged((event) => {
     void handleDocumentChanged(event);
+  }), []);
+
+  // The home screen imported a subtitle file over this document; unsaved edits stay and will conflict
+  useEffect(() => Events.On("document:replaced", (event) => {
+    if (event.data !== getVid()) return;
+    const state = saveStore.get();
+    if (state.dirty || state.saving || editDirty()) {
+      toast("主界面导入了新字幕。这里还有没保存的改动，保存时会提示冲突", true);
+      return;
+    }
+    void reloadDocument()
+      .then(() => toast("已换成主界面导入的字幕"))
+      .catch((error) => toast("读取导入的字幕失败：" + errText(error), true));
   }), []);
 
   useEffect(() => {

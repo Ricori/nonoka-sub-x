@@ -72,7 +72,7 @@ function openStyleTabAt(missing: string[]) {
 }
 
 /**
- * 把读回的文档装进各个 store：打开编辑器时，以及「打开 ASS」整份换掉文档之后。
+ * 把读回的文档装进各个 store：打开编辑器时，以及主界面导入字幕整份换掉文档之后。
  * 视频、播放器和渲染器不在这里，换文档用不着重来一遍。
  */
 async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks | null) {
@@ -116,7 +116,7 @@ async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks |
   return { segs };
 }
 
-/** 文档在后端被整份换掉之后（打开 ASS）：重新读回来，撤销历史清空 */
+/** 文档在后端被整份换掉之后（主界面导入字幕）：重新读回来，撤销历史清空 */
 export async function reloadDocument() {
   const videoID = getVid();
   const [data, peaks] = await Promise.all([documents.read(videoID), documents.peaks(videoID)]);
