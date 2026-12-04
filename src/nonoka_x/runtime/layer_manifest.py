@@ -98,8 +98,10 @@ def layer_model_spec(layer: str, model_id: str, spec: dict[str, Any]) -> dict[st
     copied["files"] = files
     return copied
 
+#: Tools installed on their own (`runtime.standalone_tools`), so a bump does not re-download the tool layer.
+STANDALONE_TOOLS = ("yt-dlp",)
 #: Tool-manifest ids the tool layer leaves out: uv only builds the Python layer (4.2 item 14).
-TOOLS_LEFT_OUT = ("uv",)
+TOOLS_LEFT_OUT = ("uv", *STANDALONE_TOOLS)
 
 #: Inside the model layer: the directories `finesub_bootstrap.model_caches.managed_model_dirs` names
 #: under a models root, the Hugging Face hub under the first, and the two marker kinds the engine reads.
@@ -153,7 +155,7 @@ class LayerManifest:
     def from_dict(cls, data: dict[str, Any]) -> "LayerManifest":
         if data.get("schema") != SCHEMA:
             raise LayerError(f"unknown layer manifest schema: {data.get('schema')!r}")
-        if data.get("layer") not in LAYERS:
+        if data.get("layer") not in (*LAYERS, *STANDALONE_TOOLS):
             raise LayerError(f"unknown layer: {data.get('layer')!r}")
         files = [LayerFile(check_path(item["path"]), int(item["size"]), str(item["sha256"]))
                  for item in data.get("files", [])]
@@ -365,6 +367,7 @@ __all__ = [
     "SCREEN_TEXT_MODELS_DIR",
     "SCHEMA",
     "SEPARATOR_DIR",
+    "STANDALONE_TOOLS",
     "TOOLS_LEFT_OUT",
     "VERIFIED_SUFFIX",
     "LayerError",

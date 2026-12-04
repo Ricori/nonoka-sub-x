@@ -57,9 +57,14 @@ _PLACEHOLDER_BASE_URL = "https://layers.invalid/"
 
 
 def manifest_tools_version(resources: Any) -> str:
-    """Deterministic 16-hex version derived from the pinned tool manifest entries."""
+    """Deterministic 16-hex version derived from the pinned tool manifest entries.
 
-    canonical = json.dumps(list(resources or ()), ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    Entries the layer leaves out are skipped, so a layer installed while it still carried yt-dlp
+    keeps matching once yt-dlp moved out (no tool layer re-download for that).
+    """
+
+    kept = [item for item in resources or () if not (isinstance(item, Mapping) and item.get("id") in lm.TOOLS_LEFT_OUT)]
+    canonical = json.dumps(kept, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()[:16]
 
 
@@ -199,14 +204,17 @@ class ManifestToolsManager(LayerManager):
             directory = self.paths.layer_version(layer, current)
         except ValueError:
             return LayerState(state="damaged", path=None, problems=(f"current.json names {current!r}",), **base)
-        if current != entry.version:
-            return LayerState(state="outdated", path=directory if directory.is_dir() else None, **base)
         if not directory.is_dir():
-            return LayerState(state="missing", path=None, **base)
+            return LayerState(state="missing" if current == entry.version else "outdated", path=None, **base)
         try:
             manifest, _ = lm.manifest_in(directory)
         except (OSError, ValueError, lm.LayerError) as error:
+            if current != entry.version:
+                return LayerState(state="outdated", path=directory, **base)
             return LayerState(state="damaged", path=directory, problems=(f"manifest: {error}",), **base)
+        # An older directory name whose tools (left-out ones aside) are the wanted ones is this version.
+        if current != entry.version and manifest_tools_version(manifest.sources.get("tools") or ()) != entry.version:
+            return LayerState(state="outdated", path=directory, **base)
         if manifest.layer != layer or manifest.platform != self.platform:
             return LayerState(state="damaged", path=directory, problems=("manifest platform or layer mismatch",), **base)
         if manifest_tools_version(manifest.sources.get("tools") or ()) != entry.version:

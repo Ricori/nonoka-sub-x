@@ -53,7 +53,10 @@ def provisioner(tmp_path: Path, index: Path, *, data: str = "data 数据", insta
                 **options) -> RuntimeProvisioner:
     layer_options = {"routes": lambda: [NetworkRoute("直连", None)], "offline": lambda: None,
                      "in_use": lambda: False, **options}
-    return RuntimeProvisioner(tmp_path / data, VENDOR, install, index_path=index, layer_options=layer_options)
+    # yt-dlp is installed on its own; the fake wheel sits on the same local origin as the layers.
+    base_url = json.loads(index.read_text(encoding="utf-8"))["baseUrl"] if index.is_file() else "http://127.0.0.1:9/"
+    return RuntimeProvisioner(tmp_path / data, VENDOR, install, index_path=index, layer_options=layer_options,
+                              tool_specs={"yt-dlp": fakes.yt_dlp_spec(base_url)})
 
 
 def wait(provisioner: RuntimeProvisioner, seconds: float = 60) -> dict:
@@ -141,7 +144,8 @@ def test_all_installs_the_three_layers_and_workers_find_them(tmp_path, index, bu
     tools = page.paths.layer_version("tools", built["tools"].version)
     assert environment["PATH"].split(os.pathsep)[:2] == [str(tools / "ffmpeg" / "ffmpeg-n9" / "bin"),
                                                          str(tools / "tokcount")]
-    assert environment["PYTHONPATH"].split(os.pathsep)[0] == str(tools / "yt-dlp")
+    # yt-dlp comes from its own install, not the tool layer's old copy.
+    assert environment["PYTHONPATH"].split(os.pathsep)[0] == str(page.paths.layer_version("yt-dlp", fakes.YT_DLP_VERSION))
 
 
 @WINDOWS
@@ -154,6 +158,83 @@ def test_media_installs_the_tool_layer_alone(tmp_path, index, origin):
     assert status["media_ready"] and status["runtime"]["state"] == "missing"
     assert {path for path, _ in origin.archive_requests()} == {"/" + item for item in [
         json.loads(index.read_text())["layers"]["tools"]["archive"]["path"]]}
+
+
+def _yt_dlp_row(page: RuntimeProvisioner) -> dict:
+    return next(item for item in page.status()["resources"] if item["id"] == "yt-dlp")
+
+
+@WINDOWS
+def test_yt_dlp_installs_on_its_own_without_the_tool_layer(tmp_path, index, origin):
+    page = provisioner(tmp_path, index)
+    assert _yt_dlp_row(page)["state"] == "missing"
+
+    page.start("yt-dlp")
+    job = wait(page)
+
+    assert job["state"] == "completed" and job["message"] == provision.DONE_MESSAGES["yt-dlp"]
+    assert origin.archive_requests() == []
+    assert any(path.endswith(fakes.YT_DLP_WHEEL_PATH) for path, _ in origin.requests)
+    row = _yt_dlp_row(page)
+    assert row["state"] == "ready" and row["version"] == fakes.YT_DLP_VERSION
+    assert not page.status()["media_ready"]
+    package = page.paths.layer_version("yt-dlp", fakes.YT_DLP_VERSION)
+    assert (package / "yt_dlp" / "__init__.py").is_file() and (package / lm.MANIFEST_NAME).is_file()
+    pointer = json.loads(page.paths.layer_pointer("yt-dlp").read_text(encoding="utf-8"))
+    assert pointer == {"schema": 1, "layer": "yt-dlp", "version": fakes.YT_DLP_VERSION}
+    assert page.worker_environment()["PYTHONPATH"].split(os.pathsep)[0] == str(package)
+    # The downloaded wheel is gone once installed.
+    assert not any(page.paths.cache.glob("downloads/*-yt-dlp.whl"))
+
+
+@WINDOWS
+def test_a_new_yt_dlp_pin_downloads_only_yt_dlp_and_keeps_the_previous_copy(tmp_path, index, origin):
+    page = provisioner(tmp_path, index)
+    page.start("media")
+    assert wait(page)["state"] == "completed"
+    tools_downloads = len(origin.archive_requests())
+
+    newer = RuntimeProvisioner(page.data_dir, VENDOR, index_path=index,
+                               layer_options={"routes": lambda: [NetworkRoute("直连", None)], "offline": lambda: None,
+                                              "in_use": lambda: False},
+                               tool_specs={"yt-dlp": fakes.yt_dlp_spec(origin.base, version="2099.2.2")})
+    row = _yt_dlp_row(newer)
+    assert row["state"] == "outdated" and "2099.2.2" in row["detail"]
+    # Until it is updated, the older copy keeps serving.
+    assert newer.standalone_dir("yt-dlp") == newer.paths.layer_version("yt-dlp", fakes.YT_DLP_VERSION)
+
+    newer.ensure_required_tools()
+    assert wait(newer)["state"] == "completed"
+    assert _yt_dlp_row(newer)["state"] == "ready"
+    assert len(origin.archive_requests()) == tools_downloads
+    versions = sorted(path.name for path in newer.paths.layer("yt-dlp").iterdir() if path.is_dir())
+    assert versions == sorted(["2099.2.2", fakes.YT_DLP_VERSION])
+
+
+@WINDOWS
+def test_the_copy_in_an_older_tool_layer_counts_as_an_outdated_yt_dlp(tmp_path, index, origin):
+    page = provisioner(tmp_path, index)
+    page.start("media")
+    assert wait(page)["state"] == "completed"
+    page.standalone["yt-dlp"].remove_all()
+
+    legacy = page.paths.layer_version("tools", page.layers.pointer("tools")) / "yt-dlp"
+    assert _yt_dlp_row(page)["state"] == "outdated"
+    assert page.standalone_dir("yt-dlp") == legacy
+    page.ensure_required_tools()
+    assert wait(page)["state"] == "completed" and _yt_dlp_row(page)["state"] == "ready"
+
+
+@WINDOWS
+def test_remove_all_takes_yt_dlp_too(tmp_path, index, origin):
+    page = provisioner(tmp_path, index)
+    page.start("yt-dlp")
+    assert wait(page)["state"] == "completed"
+
+    page.remove_all()
+
+    assert _yt_dlp_row(page)["state"] == "missing"
+    assert not page.paths.layer_pointer("yt-dlp").exists()
 
 
 @WINDOWS
@@ -198,7 +279,10 @@ def test_progress_is_reported_in_bytes_per_layer(tmp_path, index, monkeypatch):
     wait(page)
 
     assert {item["stage"] for item in seen} >= {"manifest", "downloading", "unpacking", "checking"}
-    assert all(item["resource"] == "tools" for item in seen)
+    # The tool layer first, then yt-dlp on its own.
+    resources = [item["resource"] for item in seen]
+    assert set(resources) == {"tools", "yt-dlp"} and resources.index("yt-dlp") > max(
+        index for index, name in enumerate(resources) if name == "tools")
     assert all(item["progress"] is None or item["progress"]["unit"] == "bytes" for item in seen)
 
 

@@ -50,7 +50,8 @@ Nonoka X 是一个本地优先的 AI 字幕生产与编辑桌面应用，核心�
 runtime/layers/
 ├── python/<版本>/   Python 环境层：python-build-standalone 3.12.1 + 锁里的全部包（不建 venv）
 ├── models/<版本>/   模型层：模型清单里钉住 revision 的全部模型
-└── tools/<版本>/    工具层：ffmpeg、ffprobe、tokcount、yt-dlp、aria2c、node、pot-provider
+├── tools/<版本>/    工具层：ffmpeg、ffprobe、tokcount、aria2c、node、pot-provider
+└── yt-dlp/<版本>/   yt-dlp 单独安装（不进工具层，升级只下几 MB；见 runtime-layers.md 1.1）
      每层旁边一个 current.json 指向在用的版本；层在运行时只读
 
 FineSub 转写进程 = Python 环境层的 python.exe -I -B
@@ -390,7 +391,7 @@ FineSub 产物到这些项的对应（final SRT 的时间、annotated 表的纠�
 
 - 选择结果记在数据目录根部的 `storage.json`；字段为空即表示仍用默认位置，因此备份还原到另一台机器不会带着一个不存在的盘符。
 - 迁移运行环境时桌面端会先停掉本地服务（它的 worker 用的 Python 层就在这棵树里），把整个 `runtime/` 搬过去，再用新路径重新拉起。层里不含任何绝对路径，搬完不需要任何修补；层管理器的就绪检查照常通过。
-- 桌面端自己找托管工具（视频编辑、导出用的 FFmpeg，下载器用的 yt-dlp 与 PO Token）也在工具层里找：`layers/tools/current.json` 指向的版本目录下 `<工具 id>/`（`desktop/internal/managedtools`）。
+- 桌面端自己找托管工具（视频编辑、导出用的 FFmpeg，下载器用的 PO Token）也在工具层里找：`layers/tools/current.json` 指向的版本目录下 `<工具 id>/`（`desktop/internal/managedtools`）。yt-dlp 先找 `layers/yt-dlp/current.json` 指向的单独安装，没有再用旧工具层里的那份。
 - 跨盘迁移直接写入目标目录，期间在同级放一个 `<目标>.nonoka-partial` 标记：`storage.json` 才是提交点，所以中途取消或崩溃时目标只是一堆孤立文件，Nonoka X 仍指向原目录。标记让下次迁移认出这是自己没做完的副本并**从中断处续传**（按文件大小跳过已就位的），而不是重新复制几十 GB；标记里记着来源路径，另一个目录的半成品不会被误认领。
 - 失败或取消都不删已复制的部分，也不动原目录——只有目标完整落盘后才删源。
 - 同盘迁移走 rename。Windows 上目录里只要还有打开的句柄（刚写完的 exe/dll 正被杀软扫描），rename 就会报 `Access is denied`，因此 rename 与删源都带退避重试；跨盘的 `ERROR_NOT_SAME_DEVICE` 不可重试，直接转复制路径。

@@ -6,9 +6,14 @@ export interface RuntimeItem {
   state: "missing" | "downloading" | "outdated" | "ready" | "failed";
   detail?: string;
   source?: "managed" | "system";
+  /** 单独安装的工具（yt-dlp）：正在用的版本，没有则为 null。 */
+  current?: string | null;
+  /** 单独安装的工具（yt-dlp）：安装或更新要下载的字节数。 */
+  download_bytes?: number;
 }
 
-/** 每个目标对应它要的运行环境层（`nonoka_x.runtime_install.TARGET_LAYERS`）：装任何一个工具都是装整个工具层。
+/** 每个目标对应它要的运行环境层（`nonoka_x.runtime_install.TARGET_LAYERS`）：装任何一个工具都是装整个工具层，
+    只有 yt-dlp 例外，单独下载（`TARGET_TOOLS`）。
     `repair` 对已装的层做完整核对（逐文件 sha256），有问题的整层重新安装。 */
 export type RuntimeInstallTarget = "media" | "runtime" | "models" | "models-moss" | "screen-text" | "all" | "optional-models" | "repair" | "yt-dlp" | "tokcount" | "aria2c" | "node" | "pot-provider" | "video-tools";
 export type RuntimeLayerId = "python" | "models" | "models-moss" | "tools" | "screen-text";

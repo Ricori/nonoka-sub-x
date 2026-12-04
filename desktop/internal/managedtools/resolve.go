@@ -89,6 +89,22 @@ func toolDirectory(dataDirectory, toolID string) string {
 	return directory
 }
 
+// standaloneDirectory is `<big-file root>\layers\<tool id>\<version>\`: a tool
+// installed outside the tool layer (nonoka_x.runtime.standalone_tools), with
+// its own current.json. "" until installed.
+func standaloneDirectory(dataDirectory, toolID string) string {
+	root := filepath.Join(storage.RuntimeDirectory(dataDirectory), "layers", toolID)
+	version := activeVersion(filepath.Join(root, "current.json"))
+	if version == "" {
+		return ""
+	}
+	directory := filepath.Join(root, version)
+	if info, err := os.Stat(directory); err != nil || !info.IsDir() {
+		return ""
+	}
+	return directory
+}
+
 // activeVersion reads a layer's version pointer, `{"layer", "version"}`.
 func activeVersion(pointer string) string {
 	data, err := os.ReadFile(pointer)
@@ -141,13 +157,20 @@ func FindYTDLP(dataDirectory string) (YTDLP, error) {
 		return YTDLP{Executable: native}, nil
 	}
 	notInstalled := errors.New("Nonoka X yt-dlp is not installed; install it from 运行环境 first")
-	// The tool manifest declares yt_dlp/__init__.py as the resource's required
-	// file, so the layer manager and host agree on what "installed" means.
-	packageRoot := toolDirectory(dataDirectory, "yt-dlp")
-	if packageRoot == "" {
-		return YTDLP{}, notInstalled
+	// yt-dlp is installed on its own (layers\yt-dlp\<version>\); an older tool
+	// layer's copy still serves until that install exists.
+	packageRoot := ""
+	for _, candidate := range []string{standaloneDirectory(dataDirectory, "yt-dlp"), toolDirectory(dataDirectory, "yt-dlp")} {
+		// yt_dlp/__init__.py is the required file the manifest declares.
+		if candidate == "" {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(candidate, "yt_dlp", "__init__.py")); err == nil && info.Mode().IsRegular() {
+			packageRoot = candidate
+			break
+		}
 	}
-	if info, err := os.Stat(filepath.Join(packageRoot, "yt_dlp", "__init__.py")); err != nil || !info.Mode().IsRegular() {
+	if packageRoot == "" {
 		return YTDLP{}, notInstalled
 	}
 	python := findPython(dataDirectory)

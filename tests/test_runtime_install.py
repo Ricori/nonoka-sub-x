@@ -25,11 +25,14 @@ SOURCES = ("provision.py", "runtime_install.py", "model_install.py", "model_spec
 
 def test_every_target_maps_onto_known_layers_in_install_order():
     for target, layers in runtime_install.TARGET_LAYERS.items():
-        assert layers and set(layers) <= set(lm.LAYERS), target
+        assert layers or runtime_install.tools_for(target), target
+        assert set(layers) <= set(lm.LAYERS), target
         assert runtime_install.ordered(layers) == layers, target
     assert runtime_install.layers_for("all") == ("tools", "python", "models")
-    # Every tool is in the one tool layer.
-    assert {runtime_install.layers_for(tool) for tool in ("yt-dlp", "tokcount", "node", "video-tools", "media")} == {("tools",)}
+    # Every other tool is in the one tool layer; yt-dlp is installed on its own.
+    assert {runtime_install.layers_for(tool) for tool in ("tokcount", "node", "video-tools", "media")} == {("tools",)}
+    assert runtime_install.layers_for("yt-dlp") == () and runtime_install.tools_for("yt-dlp") == ("yt-dlp",)
+    assert all("yt-dlp" in runtime_install.tools_for(target) for target in ("media", "runtime", "all", "video-tools"))
 
 
 def test_the_vc_runtime_is_checked_only_for_the_python_layer():
@@ -210,10 +213,10 @@ def test_manifest_tools_manager_installs_verifies_and_repairs(tmp_path):
 
         ffmpeg = mgr.tool_file("ffmpeg")
         ffprobe = mgr.tool_file("ffprobe")
-        yt_dir = mgr.tool_dir("yt-dlp")
         assert ffmpeg is not None and ffmpeg.is_file()
         assert ffprobe is not None and ffprobe.is_file()
-        assert yt_dir is not None and (yt_dir / "yt_dlp" / "__init__.py").is_file()
+        # yt-dlp is a standalone tool now: the tool layer leaves it out.
+        assert mgr.tool_dir("yt-dlp") is None
         if os.name != "nt":
             assert os.access(ffmpeg, os.X_OK)
             assert os.access(ffprobe, os.X_OK)
@@ -236,6 +239,23 @@ def test_manifest_tools_manager_installs_verifies_and_repairs(tmp_path):
         assert rm.component_ready("media")
         assert rm.tool_path("ffmpeg") == ffmpeg
         assert rm.tool_path("ffprobe") == ffprobe
+
+        # A layer installed while it still carried yt-dlp (another directory name) stays ready: no re-download.
+        installed = paths.layer_version("tools", mgr.pointer("tools"))
+        carried, _ = lm.manifest_in(installed)
+        carried.sources = {"tools": [*carried.sources["tools"], {
+            "id": "yt-dlp", "version": "2026.8.19", "directory": "yt-dlp", "archive_type": "zip",
+            "required_files": ["yt_dlp/__init__.py"], "asset": {"url": base + "yt_dlp.whl", "size": yt_size, "sha256": yt_sha},
+        }]}
+        (installed / lm.MANIFEST_NAME).write_bytes(lm.render(carried))
+        older = installed.with_name("0123456789abcdef")
+        os.replace(installed, older)
+        mgr._write_pointer("tools", older.name)
+        mgr.forget("tools")
+        kept = mgr.state("tools", fresh=True)
+        assert kept.ready and kept.path == older
+        assert mgr.install("tools").path == older
+        assert mgr.tool_file("ffmpeg") == older / ffmpeg.relative_to(installed)
     finally:
         server.shutdown()
         server.server_close()

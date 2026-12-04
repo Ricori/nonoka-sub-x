@@ -31,7 +31,8 @@ TARGET_LAYERS: dict[str, tuple[str, ...]] = {
     "optional-models": ("models",),
     "all": ("tools", "python", "models"),
     "repair": INSTALL_ORDER,
-    "yt-dlp": ("tools",),
+    # yt-dlp is installed on its own (`TARGET_TOOLS`), not with the tool layer.
+    "yt-dlp": (),
     "tokcount": ("tools",),
     "aria2c": ("tools",),
     "node": ("tools",),
@@ -39,9 +40,24 @@ TARGET_LAYERS: dict[str, tuple[str, ...]] = {
     "video-tools": ("tools",),
 }
 
+#: The standalone tools (`runtime.standalone_tools`) each target installs after its layers. The base
+#: targets bring yt-dlp along, as the tool layer used to; `repair` only checks the ones installed.
+TARGET_TOOLS: dict[str, tuple[str, ...]] = {
+    "media": ("yt-dlp",),
+    "runtime": ("yt-dlp",),
+    "all": ("yt-dlp",),
+    "repair": ("yt-dlp",),
+    "yt-dlp": ("yt-dlp",),
+    "video-tools": ("yt-dlp",),
+}
+
 
 def layers_for(target: str) -> tuple[str, ...]:
     return TARGET_LAYERS[target]
+
+
+def tools_for(target: str) -> tuple[str, ...]:
+    return TARGET_TOOLS.get(target, ())
 
 
 def ordered(layers: Iterable[str]) -> tuple[str, ...]:
@@ -127,6 +143,25 @@ class LayerDownloadHook:
             context.log(f"layer-download: {layer}")
             state = manager.install(layer, **({"progress": progress} if progress is not None else {}))
             context.log(f"layer-download: {layer} {state.state} ({state.wanted})")
+        if self._open is None:
+            self._install_standalone(context)
+
+    @staticmethod
+    def _install_standalone(context: Any) -> None:
+        """yt-dlp is no longer in the tool layer; a failure here is logged, never fatal (a few MB, retried later)."""
+
+        from nonoka_x.runtime.standalone_tools import STANDALONE_TOOLS, open_standalone
+
+        for tool_id in STANDALONE_TOOLS:
+            try:
+                tool = open_standalone(context.paths, tool_id)
+                if tool is None:
+                    continue
+                state = tool.install()
+                context.log(f"layer-download: {tool_id} {state.state} ({state.wanted})")
+            except Exception as exc:  # noqa: BLE001 - the runtime page offers it again
+                context.log(f"layer-download: {tool_id} skipped ({type(exc).__name__}: {exc})")
 
 
-__all__ = ["INSTALL_ORDER", "TARGET_LAYERS", "LayerDownloadHook", "layers_for", "ordered", "vc_runtime_problem"]
+__all__ = ["INSTALL_ORDER", "TARGET_LAYERS", "TARGET_TOOLS", "LayerDownloadHook", "layers_for", "ordered", "tools_for",
+           "vc_runtime_problem"]

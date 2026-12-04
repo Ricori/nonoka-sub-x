@@ -340,6 +340,24 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     || jobBlocked;
   const removeScreenTextBlocked = migrationBlocked || connectionBlocked || jobBlocked || (!screenTextInstalled ? "还没安装。" : "");
 
+  // 「其他工具」：yt-dlp 不在工具层里，单独安装、单独更新。
+  const ytDlp = (provision?.resources ?? []).find((item) => item.id === "yt-dlp");
+  const ytDlpState = ytDlp?.state ?? "missing";
+  const ytDlpReady = ytDlpState === "ready";
+  const ytDlpWorking = jobRunning && (job?.target === "yt-dlp" || job?.resource === "yt-dlp");
+  const ytDlpBlocked = migrationBlocked || connectionBlocked
+    || (provision && !provision.media_supported ? "当前平台暂不支持。" : "") || jobBlocked;
+  const ytDlpActionLabel = ytDlpState === "outdated" ? "更新" : ytDlpState === "failed" ? "修复" : "安装";
+  const ytDlpVersionText = !ytDlp?.version
+    ? ""
+    : ytDlpReady
+      ? ytDlp.version
+      : ytDlpState === "outdated"
+        ? `${ytDlp.current ?? "旧版"} → ${ytDlp.version}`
+        : ytDlp.download_bytes
+          ? `下载约 ${formatStorageBytes(ytDlp.download_bytes)}`
+          : "";
+
   const installedLayers = (provision?.layers ?? []).filter((layer) => layer.current !== null);
   const repairBlocked = migrationBlocked || connectionBlocked || jobBlocked
     || (provision && provision.layers && installedLayers.length === 0 ? "还没有安装任何运行环境层。" : "");
@@ -451,7 +469,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                     ? job.message
                     : pythonSupported
                       ? `工具层与 Python 环境层${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，可打开配置向导按使用方式一步步安装。`
-                      : `工具层（FFmpeg、FFprobe 与 yt-dlp）${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，安装后即可导入视频、导出字幕与使用云端引擎。`}
+                      : `工具层（FFmpeg、FFprobe）与 yt-dlp ${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，安装后即可导入视频、导出字幕与使用云端引擎。`}
                 </span>
               </div>
               <div className="runtime-wizard-actions">
@@ -525,8 +543,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
               <strong>工具层</strong>
               <InfoTip
                 text={pythonSupported
-                  ? "默认安装，支持更新。包含 FFmpeg、FFprobe、tokcount 与在线视频下载工具（yt-dlp、aria2c、Node.js、PO Token 生成器）。"
-                  : "包含 FFmpeg、FFprobe 与 yt-dlp，用于视频导入、转码导出、在线下载与云端转写。"}
+                  ? "默认安装，支持更新。包含 FFmpeg、FFprobe、tokcount 与在线视频下载用的 aria2c、Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"
+                  : "包含 FFmpeg、FFprobe，用于视频导入、转码导出与云端转写。yt-dlp 在下方「其他工具」单独更新。"}
                 label="工具层"
               />
             </div>
@@ -769,6 +787,40 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
           </div>
         </div>
+
+        {ytDlp && (
+          <div className="runtime-tools-group">
+            <h4 className="runtime-tools-heading">其他工具</h4>
+            <div className="runtime-layer-list">
+              <div className="runtime-layer-row">
+                <div className="runtime-layer-info">
+                  <span className={ytDlpReady ? "layer-dot ready" : "layer-dot"} aria-hidden="true">{ytDlpReady ? "✓" : "↓"}</span>
+                  <strong>yt-dlp</strong>
+                  <InfoTip text="下载在线视频用。有新版时在这里单独更新，只下载几 MB。" label="yt-dlp" />
+                </div>
+                <div className="runtime-layer-actions">
+                  {ytDlpVersionText && <span className="runtime-layer-size">{ytDlpVersionText}</span>}
+                  {!ytDlpReady && !migrationActive && (
+                    <button
+                      type="button"
+                      className="quiet-button runtime-compact-btn"
+                      disabled={ytDlpBlocked !== ""}
+                      title={ytDlpBlocked || ytDlp.detail || ytDlpActionLabel}
+                      onClick={() => void onInstall("yt-dlp")}
+                    >
+                      {ytDlpWorking ? `${ytDlpActionLabel}中…` : ytDlpActionLabel}
+                    </button>
+                  )}
+                  {(ytDlpWorking || !ytDlpReady) && (
+                    <Mark tone={ytDlpWorking ? "accent" : ytDlpState === "missing" ? "neutral" : "caution"}>
+                      {ytDlpWorking ? "处理中" : ytDlpState === "outdated" ? "可更新" : ytDlpState === "failed" ? "需修复" : "未安装"}
+                    </Mark>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* 仅在存在旧版本残留时出现的一键清理 */}
         {hasOldVersions && (

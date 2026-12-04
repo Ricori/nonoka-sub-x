@@ -179,9 +179,35 @@ def index_bytes(layers: dict[str, FakeLayer], base_url: str, *, overrides: dict[
     return json.dumps(body, indent=1).encode("utf-8")
 
 
+#: A made-up yt-dlp wheel (a standalone tool, outside the tool layer), served beside the layers.
+YT_DLP_WHEEL_PATH = "v1/standalone/yt_dlp-fake-py3-none-any.whl"
+YT_DLP_VERSION = "2099.1.1"
+
+
+def yt_dlp_wheel() -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in (("yt_dlp/__init__.py", b"# fake yt-dlp\n"), ("yt_dlp/__main__.py", b"# main\n")):
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), data)
+    return buffer.getvalue()
+
+
+def yt_dlp_spec(base_url: str, *, version: str = YT_DLP_VERSION) -> dict[str, Any]:
+    """The tool-manifest entry for the fake wheel at `base_url` (`RuntimeProvisioner(tool_specs=...)`)."""
+
+    data = yt_dlp_wheel()
+    return {"id": "yt-dlp", "version": version, "required_files": ["yt_dlp/__init__.py"],
+            "asset": {"url": base_url + YT_DLP_WHEEL_PATH, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}}
+
+
 def publish(layers: dict[str, FakeLayer], into: Path) -> Path:
     """The objects of `layers` under their index paths in `into` (an origin's root or an offline package)."""
 
+    (into / YT_DLP_WHEEL_PATH).parent.mkdir(parents=True, exist_ok=True)
+    (into / YT_DLP_WHEEL_PATH).write_bytes(yt_dlp_wheel())
     for item in layers.values():
         manifest_path, archive_path = item.object_paths()
         (into / manifest_path).parent.mkdir(parents=True, exist_ok=True)

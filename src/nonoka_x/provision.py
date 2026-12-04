@@ -10,7 +10,8 @@ The status payload keeps the shape the runtime page reads (`desktop/frontend/src
 `runtime` is the Python layer, `resources` the tools of the tool layer, `models` /
 `optional_models` the model layer's models; `layers` and `unused_layers` are new, for WP-UI's
 "clean up unused". An install target names what the page offers; each maps to the layers it needs
-(`runtime_install.TARGET_LAYERS`), so installing any tool installs the whole tool layer.
+(`runtime_install.TARGET_LAYERS`), so installing any tool installs the whole tool layer. yt-dlp is the
+exception: it is installed on its own (`runtime.standalone_tools`, `runtime_install.TARGET_TOOLS`).
 """
 
 from __future__ import annotations
@@ -61,7 +62,7 @@ START_MESSAGES = {
     "all": "正在准备安装运行时并下载模型",
     OPTIONAL_MODELS_TARGET: "正在准备下载模型层（含说话人分离模型）",
     REPAIR_TARGET: "正在准备完整核对运行环境",
-    "yt-dlp": "正在准备安装工具层（含 yt-dlp）",
+    "yt-dlp": "正在准备下载 yt-dlp",
     "tokcount": "正在准备安装工具层（含 tokcount）",
     "aria2c": "正在准备安装工具层（含 aria2c）",
     "node": "正在准备安装工具层（含 Node.js）",
@@ -77,7 +78,7 @@ DONE_MESSAGES = {
     "all": "运行时与模型已全部准备就绪",
     OPTIONAL_MODELS_TARGET: "模型层已下载并核对完成（含说话人分离模型）",
     REPAIR_TARGET: "运行环境已完整核对，有问题的层已重新安装",
-    "yt-dlp": "工具层已安装并核对完成（含 yt-dlp）",
+    "yt-dlp": "yt-dlp 已就绪",
     "tokcount": "工具层已安装并核对完成（含 tokcount）",
     "aria2c": "工具层已安装并核对完成（含 aria2c）",
     "node": "工具层已安装并核对完成（含 Node.js）",
@@ -107,6 +108,12 @@ LAYER_DETAILS = {
     "missing": "尚未安装{label}（下载约 {size}）",
     "outdated": "这个版本需要新的{label}，更新时整层重新下载（约 {size}）",
     "damaged": "{label}与清单不符，需要修复：{problem}",
+}
+#: A standalone tool's row (`runtime.standalone_tools`): only its own archive is downloaded.
+TOOL_DETAILS = {
+    "missing": "尚未安装（下载约 {size}）",
+    "outdated": "有新版本 {version}，更新只下载约 {size}",
+    "damaged": "文件不完整，需要修复：{problem}",
 }
 
 
@@ -201,6 +208,7 @@ class RuntimeProvisioner:
         *,
         index_path: str | Path | None = None,
         layer_options: dict[str, Any] | None = None,
+        tool_specs: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.data_dir = Path(data_dir).expanduser().resolve()
         self.vendor = Path(vendor).expanduser().resolve()
@@ -229,6 +237,20 @@ class RuntimeProvisioner:
                 self.layers = ManifestToolsManager(self.paths, self._tool_manifest, **(layer_options or {}))
             except Exception as exc:  # noqa: BLE001 - shown on the page instead of failing the sidecar
                 self._bootstrap_error = f"{type(exc).__name__}: {exc}"
+        # Standalone tools (yt-dlp): pinned in the tool manifest, installed outside the tool layer.
+        self.standalone: dict[str, Any] = {}
+        if self._media_supported:
+            from nonoka_x.runtime.standalone_tools import STANDALONE_TOOLS, open_standalone
+
+            routes = (layer_options or {}).get("routes")
+            for tool_id in STANDALONE_TOOLS:
+                try:
+                    tool = open_standalone(self.paths, tool_id, spec=(tool_specs or {}).get(tool_id),
+                                           routes=routes, platform=self.platform)
+                except Exception:  # noqa: BLE001 - an unreadable pin only hides that tool's row
+                    tool = None
+                if tool is not None:
+                    self.standalone[tool_id] = tool
         self._lock = threading.RLock()
         # Set while clear_cache() is deleting, so an install cannot start and download into the
         # directories that are being emptied under it.
@@ -349,6 +371,9 @@ class RuntimeProvisioner:
         items = []
         for resource in manifest.get("resources") or ():
             tool_id = resource["id"]
+            if tool_id in self.standalone:
+                items.append(self._standalone_item(tool_id))
+                continue
             if tool_id in lm.TOOLS_LEFT_OUT:
                 continue
             item = {"id": tool_id, "version": resource.get("version"), "source": "managed", **tools_state}
@@ -358,6 +383,34 @@ class RuntimeProvisioner:
                     item.update(state="ready", source="system", detail=f"使用系统安装：{system_tool}")
             items.append(item)
         return items
+
+    def _standalone_item(self, tool_id: str) -> dict[str, Any]:
+        """A standalone tool's row. The copy still in an older tool layer counts as an outdated one."""
+
+        tool = self.standalone[tool_id]
+        state = tool.state()
+        item: dict[str, Any] = {"id": tool_id, "version": tool.version, "current": state.current,
+                                "source": "managed", "download_bytes": tool.download_bytes}
+        kind = state.state
+        if kind == "missing" and self._legacy_tool_dir(tool_id) is not None:
+            kind = "outdated"
+        if kind == "ready":
+            return item | {"state": "ready"}
+        detail = TOOL_DETAILS[kind].format(version=tool.version, size=_size_label(tool.download_bytes),
+                                           problem=(state.problems or ("?",))[0])
+        return item | {"state": "failed" if kind == "damaged" else kind, "detail": detail}
+
+    def _legacy_tool_dir(self, tool_id: str) -> Path | None:
+        """The copy an older tool layer still carries (before yt-dlp left it), or None."""
+
+        return self.layers.tool_dir(tool_id) if self.layers is not None else None
+
+    def standalone_dir(self, tool_id: str) -> Path | None:
+        """Where a standalone tool's files are: its own install, else the older tool layer's copy."""
+
+        tool = self.standalone.get(tool_id)
+        found = tool.package_dir() if tool is not None else None
+        return found if found is not None else self._legacy_tool_dir(tool_id)
 
     # -- the install job -----------------------------------------------------------------------------------------
 
@@ -373,13 +426,15 @@ class RuntimeProvisioner:
         if target == REPAIR_TARGET:
             if not (self._media_supported or self._runtime_supported):
                 raise RuntimeProvisionError("FineSub managed GPU runtime currently supports Windows x64 only")
-        elif target_layers == ("tools",):
+        elif set(target_layers) <= {"tools"}:
             if not self._media_supported:
                 raise RuntimeProvisionError(f"managed FFmpeg is unavailable on {self.platform}")
         elif not self._runtime_supported:
             raise RuntimeProvisionError("FineSub managed GPU runtime currently supports Windows x64 only")
-        if self.layers is None:
+        if target_layers and self.layers is None:
             raise RuntimeProvisionError(f"运行环境层不可用：{self._bootstrap_error}")
+        if not target_layers and not self.standalone:
+            raise RuntimeProvisionError(f"{target} 在 {self.platform} 上不可用")
         if target == SCREEN_TEXT_TARGET and SCREEN_TEXT_LAYER not in self.layers.index.layers:
             raise RuntimeProvisionError("当前版本没有文字识别层")
         with self._lock:
@@ -448,11 +503,20 @@ class RuntimeProvisioner:
         return self.status()
 
     def ensure_required_tools(self) -> None:
-        """Kept for the sidecar's startup call; nothing to do with layers.
+        """The sidecar's startup call: bring an installed yt-dlp up to the pinned version.
 
-        It used to fetch tokcount for installs that predated the requirement. tokcount is in the tool
-        layer now, which every install of the runtime brings, so there is no separate fetch to start.
+        Only when an older copy is in use (its own older version, or the one an older tool layer
+        carries): a few MB, through the ordinary install job. Nothing installed means nothing started.
         """
+
+        for tool_id in self.standalone:
+            # Each standalone tool is also its own install target; one job at a time, so the first only.
+            if self._standalone_item(tool_id)["state"] == "outdated":
+                try:
+                    self.start(tool_id)
+                except RuntimeProvisionError:
+                    pass
+                return
 
     def cancel(self) -> dict[str, Any]:
         """Ask the running job to stop at its next checkpoint.
@@ -488,13 +552,15 @@ class RuntimeProvisioner:
 
     def _run(self, target: str) -> None:
         from nonoka_x.runtime.layers import LayerBusy, PathTooDeep
-        from nonoka_x.runtime_install import layers_for, ordered, vc_runtime_problem
+        from nonoka_x.runtime_install import layers_for, ordered, tools_for, vc_runtime_problem
 
         try:
-            assert self.layers is not None
             self._stop_if_cancelled()
             needed = ordered(layers_for(target))
-            if target == REPAIR_TARGET:
+            if not needed:
+                pass
+            elif target == REPAIR_TARGET:
+                assert self.layers is not None
                 for layer in needed:
                     self._stop_if_cancelled()
                     if layer not in self.layers.index.layers:
@@ -504,6 +570,7 @@ class RuntimeProvisioner:
                     self._update(resource=layer, stage="checking", message=f"正在完整核对{layer}层", progress=None)
                     self.layers.repair(layer, progress=self._layer_progress, should_pause=self._cancelled)
             else:
+                assert self.layers is not None
                 pending = [layer for layer in needed if not self.layers.state(layer, fresh=True).ready]
                 problem = vc_runtime_problem(pending)
                 if problem:
@@ -513,6 +580,17 @@ class RuntimeProvisioner:
                     state = self.layers.install(layer, progress=self._layer_progress, should_pause=self._cancelled)
                     if not state.ready:
                         raise RuntimeProvisionError(f"{layer} 层安装完成后仍不可用：{'；'.join(state.problems[:3])}")
+            for tool_id in tools_for(target):
+                tool = self.standalone.get(tool_id)
+                if tool is None:
+                    continue
+                self._stop_if_cancelled()
+                if target == REPAIR_TARGET:
+                    tool.repair(progress=self._layer_progress, should_pause=self._cancelled)
+                    continue
+                state = tool.install(progress=self._layer_progress, should_pause=self._cancelled)
+                if not state.ready:
+                    raise RuntimeProvisionError(f"{tool_id} 安装完成后仍不可用：{'；'.join(state.problems[:3])}")
             self._update(state="completed", stage="completed", message=DONE_MESSAGES[target], progress=None)
         except Exception as exc:
             # Whatever surfaces once the user has asked to stop is that request arriving -- our own
@@ -606,7 +684,7 @@ class RuntimeProvisioner:
                 path_dirs.append(str(executable.parent))
         if path_dirs:
             environment["PATH"] = os.pathsep.join([*path_dirs, environment.get("PATH", "")])
-        yt_dlp = self.layers.tool_dir("yt-dlp") if self.layers is not None else None
+        yt_dlp = self.standalone_dir("yt-dlp")
         if yt_dlp is not None:
             environment["PYTHONPATH"] = os.pathsep.join(
                 part for part in (str(yt_dlp), environment.get("PYTHONPATH", "")) if part
@@ -630,6 +708,8 @@ class RuntimeProvisioner:
             raise RuntimeProvisionError(f"运行环境层不可用：{self._bootstrap_error}")
         self._refuse_while_busy("删除环境")
         failures = self.layers.remove_all()
+        for tool in self.standalone.values():
+            failures += tool.remove_all()
         for entry in self._cache_entries():
             if os.path.lexists(entry):
                 for child in list(entry.iterdir()):

@@ -80,6 +80,19 @@
   gap: 8px;
 }
 
+/* 「其他工具」：独立于各层、单独更新的小工具（目前是 yt-dlp） */
+.runtime-tools-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.runtime-tools-heading {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .runtime-layer-size {
   color: var(--faint);
   font-size: 12px;

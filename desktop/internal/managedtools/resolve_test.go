@@ -142,6 +142,45 @@ func TestFindYTDLPRunsWheelThroughManagedPython(t *testing.T) {
 	}
 }
 
+// writeStandaloneYTDLP lays out yt-dlp's own install, `runtime\layers\yt-dlp\<version>\`
+// with current.json beside it, and returns the version directory.
+func writeStandaloneYTDLP(t *testing.T, root, version string) string {
+	t.Helper()
+	layer := filepath.Join(root, "runtime", "layers", "yt-dlp")
+	directory := filepath.Join(layer, version)
+	module := filepath.Join(directory, "yt_dlp", "__init__.py")
+	if err := os.MkdirAll(filepath.Dir(module), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(module, []byte("# fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pointer := `{"layer":"yt-dlp","schema":1,"version":"` + version + `"}`
+	if err := os.WriteFile(filepath.Join(layer, "current.json"), []byte(pointer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return directory
+}
+
+// yt-dlp's own install wins over the copy an older tool layer still carries.
+func TestFindYTDLPPrefersItsOwnInstallOverTheToolLayer(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", "")
+	t.Setenv(PythonEnvironment, "")
+	t.Setenv("PYTHONPATH", "")
+	writeYTDLPWheel(t, root, fixtureVersion)
+	standalone := writeStandaloneYTDLP(t, root, "2026.11.23")
+	writeBootstrapPython(t, root)
+
+	ytDLP, err := FindYTDLP(root)
+	if err != nil {
+		t.Fatalf("FindYTDLP returned %v", err)
+	}
+	if want := []string{"PYTHONPATH=" + standalone}; !slices.Equal(ytDLP.Environment, want) {
+		t.Fatalf("environment = %q, want %q", ytDLP.Environment, want)
+	}
+}
+
 // An inherited PYTHONPATH is kept behind the wheel instead of being dropped,
 // so a developer pointing at a checkout keeps whatever else they had on it.
 func TestFindYTDLPKeepsInheritedPythonPath(t *testing.T) {
