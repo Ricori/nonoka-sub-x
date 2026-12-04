@@ -3119,6 +3119,22 @@ body.ctx-open .professional-editor .topbar {
   pointer-events: none;
 }
 
+.professional-editor .rt-tools .side-text-btn.on {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+/* 收起时只剩一个小按钮 */
+.professional-editor .rt-toggle {
+  height: 24px;
+  padding: 0 8px 0 6px;
+  color: var(--mut);
+}
+
+.professional-editor .rt-collapse {
+  margin-left: auto;
+}
+
 .professional-editor .rt-inserts {
   display: inline-flex;
   gap: 2px;

@@ -5,6 +5,7 @@ import { HARD_SPACE, SOFT_BREAK } from '../../subtitles/ass/eventText';
 import { lookAt } from '../../subtitles/ass/inlineEdit';
 import { tag, type KnownTag } from '../../subtitles/ass/tags';
 import { laneAssOf } from '../lib/lineEdit';
+import { layoutStore, saveLayout } from '../store/layoutStore';
 import { clearFormat, formatRange, insertText } from '../lib/richEdit';
 import type { Lang, Seg } from '../types';
 import { ColorField } from './ui/ColorField';
@@ -56,12 +57,24 @@ export function RichToolbar({ seg, lang, textareaRef, base, source, onSource }: 
 }) {
   const [, setTick] = useState(0);
   const [more, setMore] = useState(false);
+  const open = layoutStore.use(s => s.lineTools);
+  const setOpen = (lineTools: boolean) => { layoutStore.set({ lineTools }); saveLayout(); };
   // Follow the caret: the buttons show the look of the selected words
   useEffect(() => {
     const onChange = () => { if (document.activeElement === textareaRef.current) setTick(t => t + 1); };
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
   }, [textareaRef]);
+
+  // Collapsed: one small button; it stays lit while the boxes show ASS source
+  if (!open) return (
+    <div className="rt-tools">
+      <button type="button" className={"side-text-btn rt-toggle" + (source ? " on" : "")}
+        title={source ? "展开行样式工具（现在是源码模式）" : "展开行样式工具"} onClick={() => setOpen(true)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5l3 3 3-3" /></svg>行样式调整
+      </button>
+    </div>
+  );
 
   const textarea = textareaRef.current;
   const start = textarea?.selectionStart ?? 0;
@@ -139,6 +152,10 @@ export function RichToolbar({ seg, lang, textareaRef, base, source, onSource }: 
       </span>
       <button type="button" className={"side-text-btn" + (source ? " on" : "")} disabled={!seg}
         title="直接编辑这句的 ASS 原文，所有标签都能改" onClick={() => onSource(!source)}>源码</button>
+      <button type="button" className="side-icon-btn rt-collapse" title="收起行样式工具"
+        onClick={() => setOpen(false)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9.5l3-3 3 3" /></svg>
+      </button>
       {more && !off && <div className="rt-more">
         <label className="rt-num rt-font" title="字体">
           <span>字体</span>
