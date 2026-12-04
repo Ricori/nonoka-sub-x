@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+// mweb never goes alone: under SABR it yields no URLs, so the signed-in
+// defaults ride along; without session and token yt-dlp keeps its own choice.
+func TestYouTubeClientsKeepADefaultFallbackBesideMweb(t *testing.T) {
+	want := []string{"--extractor-args", "youtube:player_client=mweb,default"}
+	if got := youtubeClientArgs(true, true); !slices.Equal(got, want) {
+		t.Fatalf("with cookies and token = %q, want %q", got, want)
+	}
+	for _, ready := range [][2]bool{{false, false}, {true, false}, {false, true}} {
+		if got := youtubeClientArgs(ready[0], ready[1]); got != nil {
+			t.Fatalf("cookies=%v token=%v forced clients %q", ready[0], ready[1], got)
+		}
+	}
+}
+
 func TestDownloaderReportsWhichToolsAreStillMissing(t *testing.T) {
 	// A data directory with no optional tools installed: the page has to be able
 	// to name what to install, not just learn that the token path is unavailable.

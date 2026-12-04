@@ -178,9 +178,11 @@ YouTube 按顺序设了四道关卡，**缺任何一道，失败都会在更早�
 | 已登录会话 | `--cookies`（用户在插件页粘贴） | 只剩 `android_vr` 兜底客户端 |
 | GVS PO token | PO Token 插件 + 服务地址 | `mweb` 报 “requires a GVS PO Token” |
 | n challenge | `--js-runtimes` + `--remote-components ejs:github` | 「n challenge solving failed」，格式残缺 |
-| 客户端 | `youtube:player_client=mweb` | 前三样齐了才该切；否则 `mweb` 一个格式都不给 |
+| 客户端 | `youtube:player_client=mweb,default` | 前三样齐了才该切；否则 `mweb` 一个格式都不给 |
 
 四样齐备后，实测可以完整下载先前一直失败的长视频。凑不齐时宿主不会强切 `mweb`：没有 cookies 和 token 时 `android_vr` 至少还能列出格式，短视频仍下得动。
+
+**`mweb` 不单独用**（2026-12-04）：账号被 YouTube 分进 SABR 实验后，`mweb` 的视频格式全部没有下载地址（日志里是 “Some mweb client https formats have been skipped … SABR”），最后只剩缩略图，报 `Requested format is not available`。所以后面跟上 `default`：带 cookies 时它展开成 yt-dlp 为登录会话选的客户端（2026.11.23 是 `tv_samsung`、`web_embedded`、`web`），各客户端的格式合并在一起，`mweb` 拿不到时由它们补上，一次运行就够，不用失败重试。
 
 几条容易走弯路的地方，都实测过：
 

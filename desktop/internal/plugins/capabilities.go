@@ -269,12 +269,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		args = append(args, runtimeArgs...)
 		args = append(args, "--remote-components", "ejs:github")
 	}
-	if cookies != "" && potReady {
-		// Only worth forcing once the session and the token are both in hand:
-		// without them mweb returns no formats at all, while the default
-		// android_vr fallback at least lists some.
-		args = append(args, "--extractor-args", "youtube:player_client=mweb")
-	}
+	args = append(args, youtubeClientArgs(cookies != "", potReady)...)
 	// Always spelled out, "" included: that is yt-dlp's "direct", and the PO
 	// token generator and JS runtime it spawns follow the same variables.
 	proxy := downloadProxy()
@@ -362,6 +357,19 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		return DownloadedMedia{}, fmt.Errorf("video was downloaded to %s but could not be found in the media library", output)
 	}
 	return DownloadedMedia{Platform: platform, OutputPath: output, Media: entrySummary}, nil
+}
+
+// youtubeClientArgs picks YouTube's player clients. mweb is only worth asking
+// for once the session and the PO token are both in hand: without them it
+// returns no formats, while yt-dlp's defaults at least list some. Even then it
+// is not asked for alone: an account in YouTube's SABR-only experiment gets
+// mweb formats without URLs, leaving only storyboards. "default" adds the
+// clients yt-dlp picks for a signed-in session, whose formats are merged in.
+func youtubeClientArgs(cookies, potReady bool) []string {
+	if !cookies || !potReady {
+		return nil
+	}
+	return []string{"--extractor-args", "youtube:player_client=mweb,default"}
 }
 
 // jsRuntimeArgs points yt-dlp at a JavaScript engine so the EJS solver can run.
