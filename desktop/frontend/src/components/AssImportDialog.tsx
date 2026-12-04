@@ -187,7 +187,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
       <section className="transcription-dialog" role="dialog" aria-modal="true" aria-labelledby="ass-import-title">
         <header className="transcription-head">
           <div>
-            <h2 id="ass-import-title">导入已有字幕</h2>
+            <h2 id="ass-import-title">导入字幕文件</h2>
             <p title={filename}>{filename}</p>
           </div>
           <button type="button" className="transcription-close" aria-label="关闭" disabled={working} onClick={onClose}>×</button>

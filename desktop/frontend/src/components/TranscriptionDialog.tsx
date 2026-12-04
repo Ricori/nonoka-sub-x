@@ -32,7 +32,7 @@ interface TranscriptionDialogProps {
   onClose: () => void;
   onOpenSettings: (anchor: SettingsAnchor) => void;
   onOpenAccount: () => void;
-  /** Axis imported on the home screen ("导入已有字幕"): the run fills it in */
+  /** Axis imported on the home screen ("导入字幕文件"): the run fills it in */
   axisSource?: AxisSource;
   /** Back to the import dialog; without it the left button cancels */
   onBack?: () => void;
