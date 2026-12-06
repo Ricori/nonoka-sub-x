@@ -42,11 +42,18 @@ MERGE_GAP = 0.8
 #: MAI2's lines start this much earlier and end this much later (`widened`; owner 2026-11-03): its lines start late
 #: (in zh, en and ja alike) and end early -- every CJK character it times lasts the same 79 ms.
 MAI2_EDGE_PAD = 0.1
+#: In Chinese, a word ending in a clause mark carries CLAUSE_BONUS of sentence-end evidence (`clause_bonus`; FineSub
+#: 0.7.1-0.7.2). Human Chinese subtitles break at nearly every comma; evidence, not a seam: a seam's bonus would also
+#: cut a lone 「呃，」 off as its own line. Nonoka applies it to the MOSS lines (`segment_lines`) only so far.
+CLAUSE_MARKS = frozenset("，。？！；：,.?!;:")
+CLAUSE_BONUS = 2.0
 
 #: The field this module adds to every line.
 LINE_SPEAKER = line_groups.LINE_SPEAKER
 _WORD_SCRATCH = ("speaker", "seam", seg.SENTENCE_END_BONUS_KEY)
 
+#: Hiragana and katakana, without the middle dot and the long-vowel mark (Chinese text uses them in names).
+_KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 _LATIN = re.compile(r"[0-9A-Za-zÀ-ɏ]")
 _TOKEN = re.compile(r"\S+")
 _PIECE = re.compile(r"[A-Za-z0-9]+(?:['.\-][A-Za-z0-9]+)*|.", re.S)
@@ -64,10 +71,21 @@ def dp_words(units: Iterable[dict], *, duration: float, keep_order: bool = False
     word before it, `space_before` between Latin words. Sorted by start unless `keep_order`."""
     raw = list(units) if keep_order else sorted(units, key=lambda w: w["start"])
     words: list[dict] = []
+    kept: dict | None = None  # the unit before this one, if it was kept
     for w in raw:
         text = (w.get("text") or "").strip()
-        if not text or w["start"] >= duration:
+        if not text:
             continue
+        if w["start"] >= duration:
+            # past the cut, only a mark or symbol with no time of its own, at the end of the kept unit before it,
+            # stays (FineSub 0.7.2: a unit given no time takes that unit's end, maybe the audio's very end)
+            if (kept is not None and w["start"] == w["end"] == kept["end"]
+                    and all(unicodedata.category(ch)[0] in "PSZ" for ch in text)):
+                words[-1]["word"] += text
+            else:
+                kept = None
+            continue
+        kept = w
         if all(unicodedata.category(ch)[0] in "PZ" for ch in text) and words:
             words[-1]["word"] += text
             continue
@@ -76,6 +94,11 @@ def dp_words(units: Iterable[dict], *, duration: float, keep_order: bool = False
         words.append({"start": round(w["start"], 3), "end": round(end, 3), "word": text,
                       "space_before": spaced(prev, text), "speaker": w.get("speaker")})
     return words
+
+
+def japanese(text: str) -> bool:
+    """A segment with any kana is Japanese (judged per segment, so a task without a language is judged too)."""
+    return bool(_KANA.search(text))
 
 
 def ungrid(words: Sequence[dict]) -> list[dict]:
@@ -102,6 +125,18 @@ def mark_seams(words: list[dict], *, pause: float = SEAM_PAUSE) -> list[dict]:
     """`seam` on the first word, every speaker change and every pause over `pause`."""
     return [{**w, "seam": i == 0 or w.get("speaker") != words[i - 1].get("speaker")
              or w["start"] - words[i - 1]["end"] > pause} for i, w in enumerate(words)]
+
+
+def clause_bonus(language: str | None) -> float | None:
+    """The clause evidence the line DP takes for a task in `language`: CLAUSE_BONUS in Chinese, else none."""
+    return CLAUSE_BONUS if (language or "").lower().startswith("zh") else None
+
+
+def clause_ends(words: Iterable[dict], bonus: float = CLAUSE_BONUS) -> None:
+    """At least `bonus` of sentence-end evidence on every word ending in a CLAUSE_MARKS mark."""
+    for w in words:
+        if w["word"][-1:] in CLAUSE_MARKS:
+            w[seg.SENTENCE_END_BONUS_KEY] = max(float(w.get(seg.SENTENCE_END_BONUS_KEY) or 0.0), bonus)
 
 
 def _input_segments(words: Sequence[dict]) -> list[dict]:
@@ -294,14 +329,18 @@ def widened(lines: Sequence[dict], *, pad: float, duration: float, end_pad: floa
 
 
 def segment_lines(timed: Sequence[dict], *, duration: float, params: seg.SplitParams,
-                  language: str | None) -> tuple[list[dict], list[dict]]:
-    """MOSS Pro: segments with their timed `units` (`moss_timing.timed`) -> (lines, derived VAD). Short
-    segments merge on MOSS Pro's own edges; each merged line is a turn, one input segment of its own DP."""
+                  language: str | None, clauses: float | None = None) -> tuple[list[dict], list[dict]]:
+    """MOSS Pro and local MOSS: segments with their timed `units` (`moss_timing.timed`) -> (lines, derived VAD).
+    Short segments merge on MOSS's own edges; each merged line is a turn, one input segment of its own DP.
+    `clauses`: `clause_bonus(language)`, over every turn's words (FineSub 0.7.2: as for the other backends)."""
     vad = derived_vad(sorted((u for s in timed for u in s["units"]), key=lambda u: u["start"]))
     turns = [[{**w, "seam": k == 0} for k, w in enumerate(ungrid(dp_words(m["units"], duration=duration,
                                                                           keep_order=True)))]
              for m in merge_short(timed, params=params, duration=duration)]
-    return split([words for words in turns if words], params=params, duration=duration, language=language), vad
+    turns = [words for words in turns if words]
+    if clauses:
+        clause_ends((w for words in turns for w in words), clauses)
+    return split(turns, params=params, duration=duration, language=language), vad
 
 
 def summary(lines: Sequence[dict]) -> dict[str, Any]:

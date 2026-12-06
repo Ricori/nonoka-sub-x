@@ -5,13 +5,13 @@ and the owner's answers of 2026-11-12 (WP-R4):
 
 * **Carried**: the settings and keys Nonoka knows. Keys -- the settings page's
   twelve (`settings.KEY_SPECS`), the Nonoka Cloud key, and the cloud ASR
-  engines' `MOSS_PRO`, `OPENROUTER_STT_KEY`, `AZURE_SPEECH_KEY`,
+  engines' `MOSS_PRO`, `VERCEL_STT_KEY`, `OPENROUTER_STT_KEY`, `AZURE_SPEECH_KEY`,
   `AZURE_SPEECH_ENDPOINT` -- go to `secrets.json`; the provider endpoints
   (`settings.BASE_URL_SPECS`) and the Nonoka Cloud LLM address go to
   `settings.json`; so do the model routes of `[nonoka_models]`, after
   `settings.migrate_model_config` (an old `planning` route moves to
   `research`, renamed providers and models move on).
-* **Renamed**: three of FineSub's names for the engines' keys
+* **Renamed**: four of FineSub's names for the engines' keys
   (`LEGACY_RENAMES`). When the new name is in the file too, it wins and the
   old one is reported as superseded.
 * **Derived, not carried**: `[llm.preferred_targets]` for the groups Nonoka
@@ -74,7 +74,7 @@ KEYRING_NAME = legacy.KEYRING_NAME
 LEGACY_RENAMES: Mapping[str, str] = legacy.LEGACY_KEY_RENAMES
 
 #: The cloud ASR engines' keys (`transcription.keys.KEY_SPECS`; a test keeps the two lists equal).
-ENGINE_KEY_NAMES = ("MOSS_PRO", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT", "ELEVENLABS")
+ENGINE_KEY_NAMES = ("MOSS_PRO", "VERCEL_STT_KEY", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT", "ELEVENLABS")
 
 #: Task groups `[llm.preferred_targets]` pins, now or before (`settings.TASK_GROUPS_BY_ROUTE`, `LEGACY_ROUTES`).
 DERIVED_PREFERRED_GROUPS = frozenset(

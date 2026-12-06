@@ -21,6 +21,12 @@ MODEL_ID = "speaker-embedding"
 PLDA_FILES = ("plda/plda.npz", "plda/xvec_transform.npz")
 MODEL_FILES = ("wespeaker-cpu.ts", *PLDA_FILES)
 
+
+def embedding_file(device: str) -> str:
+    """The voiceprint TorchScript for `device`: a traced graph keeps the device it was traced on (FineSub 0.7.2,
+    `nemotron3_backend.embedding_file`; both files are in the model's manifest entry)."""
+    return "wespeaker-cuda.ts" if str(device).startswith("cuda") else "wespeaker-cpu.ts"
+
 #: The checkpoint's own front-end settings (`WeSpeakerResNet34.__init__` defaults).
 FBANK = {
     "num_mel_bins": 80,

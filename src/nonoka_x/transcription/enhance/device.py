@@ -37,6 +37,8 @@ own modules. Nonoka maintains this copy; FineSub's original is left as it is.
 
 from __future__ import annotations
 
+import contextlib
+
 import ctypes
 import os
 from pathlib import Path
@@ -584,3 +586,34 @@ def warn_if_another_amd_card_is_larger() -> None:
         impact="集成显卡可能被当成主显卡，速度与档位都按它来",
         action=f"设置 HIP_VISIBLE_DEVICES={index} 后重跑，只让程序看见那张卡",
     )
+
+
+@contextlib.contextmanager
+def jit_fusion_disabled():
+    """TorchScript's texpr fuser off for the duration (copied from FineSub's `diarizen_runtime`): fusing changes the
+    arithmetic after a shape's first call. Process-wide, so scoped and restored."""
+    import torch
+
+    previous = torch._C._jit_texpr_fuser_enabled()
+    torch._C._jit_set_texpr_fuser_enabled(False)
+    try:
+        yield
+    finally:
+        torch._C._jit_set_texpr_fuser_enabled(previous)
+
+
+@contextlib.contextmanager
+def tf32_disabled():
+    """TF32 off for the duration, then back as it was (copied from FineSub's `diarizen_runtime`): the voiceprints
+    were measured without it."""
+    import torch
+
+    matmul = torch.backends.cuda.matmul.allow_tf32
+    cudnn = torch.backends.cudnn.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    try:
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = matmul
+        torch.backends.cudnn.allow_tf32 = cudnn

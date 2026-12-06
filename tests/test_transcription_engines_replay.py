@@ -73,6 +73,10 @@ class Speech:
     def voiced(self, a, b):
         return self._inner.voiced(a, b)
 
+    def spans(self):
+        # The launcher-only engines cut without Silero: no pauses, every cut its nominal point (`cuts`).
+        return []
+
 
 def replay(name: str):
     case = json.loads((FIXTURES / "cases" / name / "case.json").read_text(encoding="utf-8"))

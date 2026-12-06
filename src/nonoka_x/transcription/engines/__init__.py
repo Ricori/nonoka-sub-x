@@ -1,12 +1,15 @@
 """The transcription engines. This package imports none of its modules: each is imported where it is used.
 
 - `finesub`: FineSub's recognition chain (WP4a).
-- `mai2` (MAI-Transcribe-2), `gemini` (Gemini 3.5 Transcribe, "35t"), `moss_pro` (MOSS Pro): the three cloud API
+- `mai2` (MAI-Transcribe-2.5), `gemini` (Gemini 3.5 Transcribe, "35t"), `moss_pro` (MOSS Pro): the three cloud API
   engines Nonoka maintains (WP3), each a backend moved out of FineSub's `speech/joint/` (WP1) plus its
   `TranscriptionEngine`; what they share is `cloud.py`. They run in the launcher's environment only.
 - `scribe` (ElevenLabs Scribe v3): a fourth, ported the same way from FineSub 0.7.1's `speech/joint/scribe.py`
   and `scribe_keys.py`.
-- `moss_local`: local MOSS, moved with them; not registered, not an engine yet (plan 4.1 item 8).
+- `moss_local`: local MOSS, moved with them; an engine of the Python environment layer (MOSS 0.9B).
+
+All of them follow FineSub 0.7.2's `speech/joint/` where the launcher (or, for local MOSS, the Python layer) can:
+each module's docstring says what it took and what it left.
 
 Each backend turns the source audio into a `units.Transcript` -- the provider's words (or, for the two MOSS, its
 segments) grouped into speaker turns in the order the provider emitted them. The cloud ones cache every call's

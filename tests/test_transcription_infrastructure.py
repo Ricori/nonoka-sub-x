@@ -38,38 +38,44 @@ class Recorder:
 
 
 def test_windows_overlap_and_cover_the_source() -> None:
-    assert stitch.windows(0.0, 100.0, None, 10.0) == [(0.0, 100.0)]
-    assert stitch.windows(0.0, 100.0, 200.0, 10.0) == [(0.0, 100.0)]
-    assert stitch.windows(0.0, 250.0, 100.0, 20.0) == [(0.0, 100.0), (80.0, 180.0), (160.0, 250.0)]
+    from nonoka_x.transcription import cuts
+
+    assert cuts.windows(0.0, 100.0, 200.0, ()) == [(0.0, 100.0)]
+    assert cuts.windows(0.0, 250.0, 100.0, (), overlap=(20.0, 30.0), reach=10.0) == [
+        (0.0, 100.0), (80.0, 180.0), (160.0, 250.0)]
 
 
 def _w(start, end, text, speaker):
     return {"start": start, "end": end, "text": text, "speaker": speaker}
 
 
-def test_stitch_links_speakers_across_windows_and_keeps_each_word_once() -> None:
-    # Window 0 hears A as "1" and B as "2"; window 1 numbers them the other way round, and adds C.
+def test_stitch_keeps_each_window_s_speakers_apart_and_each_word_once() -> None:
+    # Window 0 hears A as "1" and B as "2"; window 1 numbers them the other way round, and adds C. Who is who across
+    # windows is the speaker judge's (FineSub 0.7.2): no link by co-speaking seconds.
     left = [_w(0.0, 1.0, "a1", "1"), _w(50.0, 51.0, "b1", "2"), _w(85.0, 86.0, "a2", "1"), _w(92.0, 93.0, "b2", "2")]
     right = [_w(85.0, 86.0, "a2", "2"), _w(92.0, 93.0, "b2", "1"), _w(110.0, 111.0, "c1", "3"),
              _w(120.0, 121.0, "a3", "2")]
     units = stitch.stitch([(0.0, 100.0, left), (80.0, 180.0, right)], segments=False)
     assert [u["text"] for u in units] == ["a1", "b1", "a2", "b2", "c1", "a3"]
     speakers = {u["text"]: u["speaker"] for u in units}
-    assert speakers["a3"] == speakers["a1"] == "w0:1"
-    assert speakers["b1"] == "w0:2"
-    assert speakers["c1"] == "w1:3"  # unlinked: a new person, its window-local name
+    assert speakers["a1"] == "w0:1" and speakers["b1"] == "w0:2"
+    assert speakers["a3"] == "w1:2" and speakers["c1"] == "w1:3"
+
+
+def test_stitch_keeps_a_unit_no_window_keeps_from_the_first_window_holding_it() -> None:
+    # `orphans`: one set of rows labelled in every window; row 1 lies only in window 0, past its hand-over.
+    left = [dict(_w(10.0, 11.0, "r0", "1"), row=0), dict(_w(95.0, 99.0, "r1", "1"), row=1)]
+    right = [dict(_w(85.0, 86.0, "r2", "2"), row=2), dict(_w(120.0, 121.0, "r3", "2"), row=3)]
+    plain = stitch.stitch([(0.0, 100.0, left), (80.0, 180.0, right)], segments=False)
+    held = stitch.stitch([(0.0, 100.0, left), (80.0, 180.0, right)], segments=False, orphans="row")
+    assert "r1" not in [u["text"] for u in plain]
+    assert sorted(u["row"] for u in held) == [0, 1, 2, 3]
 
 
 def test_handover_falls_in_a_gap_nobody_speaks_in() -> None:
     units = [_w(80.0, 89.0, "x", "1"), _w(91.0, 99.0, "y", "1")]
     assert 89.0 <= stitch.handover(units, 80.0, 100.0, 90.0) <= 91.0
     assert stitch.handover([_w(70.0, 110.0, "z", "1")], 80.0, 100.0, 90.0) == 90.0  # no gap: the target
-
-
-def test_link_is_one_to_one_by_co_speaking_seconds() -> None:
-    prev = {"a": [(0.0, 10.0)], "b": [(10.0, 12.0)]}
-    cur = {"x": [(0.0, 9.0)], "y": [(9.0, 12.0)]}
-    assert stitch.link(prev, cur) == [("a", "x"), ("b", "y")]
 
 
 # --- the call cache -----------------------------------------------------------------------------------------

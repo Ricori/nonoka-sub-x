@@ -53,7 +53,7 @@ const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
   [DEFAULT_TRANSCRIPTION_ENGINE]: "FineSub",
   [CLOUD_TRANSCRIPTION_ENGINE]: "FineSub",
   "moss-local": "MOSS 0.9B",
-  mai2: "MAI-Transcribe-2",
+  mai2: "MAI-Transcribe-2.5",
   "gemini-transcribe": "Gemini 3.5 Transcribe",
   "moss-pro": "MOSS Pro",
   scribe: "ElevenLabs Scribe",

@@ -1,6 +1,6 @@
 """What the three cloud API engines share: readiness, the run around a backend, `transcript.json`.
 
-`docs/transcription-engines-plan.md` WP3 (4.1 items 4, 6). MAI-Transcribe-2 (`mai2`), Gemini 3.5 Transcribe
+`docs/transcription-engines-plan.md` WP3 (4.1 items 4, 6). MAI-Transcribe-2.5 (`mai2`), Gemini 3.5 Transcribe
 (`gemini`) and MOSS Pro (`moss_pro`) each wrap their backend as a `TranscriptionEngine` on top of `CloudEngine`.
 They run in the launcher's environment only -- httpx and the managed ffmpeg/ffprobe (the `media` tools) -- and
 import nothing of `enhance/`, torch, numpy or FineSub: the first version wires no enhancement (4.1 item 6).

@@ -2,8 +2,9 @@
 
 Segment-level times only: each segment is one speaker's turn, segments of
 different speakers overlap and each carries its own words. Up to PART_SECONDS
-per call; a longer source is cut into parts overlapping by PART_OVERLAP and
-stitched by text (`stitch.stitch(segments=True)`). Within a part:
+per call; a longer source is cut into parts overlapping by PART_OVERLAP (`cuts`,
+at nominal points: no Silero here) and stitched by text
+(`stitch.stitch(segments=True)`), each part's labels kept apart. Within a part:
 
 1. an answer that hit the output cap (about 16 384 tokens, reported as
    `SUCCESS` with a broken last segment) is continued from its last good
@@ -20,12 +21,16 @@ them onto the people already heard by voice (owner 2026-10-30; `docs/joint-asr.m
 
 The engine (`MossProEngine`, WP3c) runs without the Python environment layer (plan 4.1 item 6, owner
 2026-11-12): no Silero, so no gap re-requests (2 above; `gaps=False`); no voiceprints, so a continuation's
-speakers are new people (`NewSpeakers`) -- across parts they are still linked by the seconds both parts hear
-them talk (`stitch.link`); unit times inside a segment interpolated by weighted character count
-(`lines.interpolated_timed`). The Silero gate and the voice relink are kept, unreached, for a later phase.
+speakers are new people (`NewSpeakers`), and across parts each part's labels are kept apart (`w<k>:`, FineSub
+0.7.2: no link by co-speaking seconds; the speaker judge merges them); unit times inside a segment interpolated by
+weighted character count (`lines.interpolated_timed`), in Chinese with sentence-end evidence after every clause
+mark (FineSub 0.7.2). The Silero gate and the voice relink are kept, unreached, for a later phase.
+
+From FineSub 0.7.2 it also follows the 402 wording (the free hours are credited at Beijing midnight, no console
+login). Not followed: 0.7.1's key planning (`fill`) and voice merge, which 0.7.2's other MOSS Pro changes build on.
 
 Keys: the `MOSS_PRO` pool. Each key has 1.25 h a day from Beijing midnight
-(refreshed only once the owner logs in to the console); the local account stops
+(credited automatically, no console login needed); the local account stops
 at DAILY_HOURS and counts the way the console does (SERVER_RATIO). With
 `[asr] moss_pro_paid` (default on) the pool's last key has no such stop: once
 the keys before it are spent it goes on, billed to its prepaid balance, until
@@ -47,7 +52,8 @@ from ..cache import CallCache, audio_fingerprint
 from ..http import CONNECT_TIMEOUT_SECONDS, api_http_client
 from ..keys import BEIJING, KeyLedger, QuotaExhausted
 from ..reporting import current_reporter
-from ..stitch import stitch, windows
+from .. import cuts
+from ..stitch import stitch
 from ..units import Transcript, Unit, segment_turns
 from . import MOSS_PRO
 
@@ -180,7 +186,8 @@ class Caller:
                 if self.refused:
                     raise QuotaExhausted(
                         f"{error}; key(s) {', '.join(self.refused)} were refused (HTTP 402) although the local "
-                        "account had room: the day has not refreshed (log in to the MOSI console) or the balance is empty"
+                        "account had room: the server counts today's free hours as used up (the key was likely also used "
+                        "somewhere this account does not see); rerun after Beijing midnight"
                     ) from None
                 raise
             try:
@@ -196,8 +203,7 @@ class Caller:
                     earlier = f"; key(s) {', '.join(self.refused)} were refused (HTTP 402) before it" if self.refused else ""
                     raise QuotaExhausted(
                         f"moss-pro (MOSS_PRO): key {entry.label}, the paid last key of the pool, was refused (HTTP 402): "
-                        "its balance is empty or today's free hours have not refreshed; log in to the MOSI console "
-                        "(that refreshes the day), top up if the balance is 0, and rerun "
+                        "its balance is empty; top up on the MOSI console and rerun "
                         f"(or turn the engine's `paid` option off to stop at the free hours){earlier}"
                     )
                 self.refused.append(entry.label)
@@ -265,10 +271,14 @@ class SpeechSpans:
             self._pcm = np.frombuffer(decode_pcm16k(self._source), np.int16)
         return self._pcm
 
-    def voiced(self, a: float, b: float) -> float:
+    def spans(self) -> list[tuple[float, float]]:
+        """Silero's speech spans, by start."""
         if self._spans is None:
             self._spans = _silero_spans(self.pcm())
-        return sum(max(0.0, min(b, e) - max(a, s)) for s, e in self._spans)
+        return self._spans
+
+    def voiced(self, a: float, b: float) -> float:
+        return sum(max(0.0, min(b, e) - max(a, s)) for s, e in self.spans())
 
 
 def _silero_spans(pcm) -> list[tuple[float, float]]:
@@ -421,7 +431,8 @@ def transcribe(
             segs = segs + extra
         return sorted(segs, key=lambda s: s["start"])
 
-    spans = windows(0.0, total, PART_SECONDS, PART_OVERLAP)
+    # No Silero here: every cut is its nominal point, PART_OVERLAP before the part's end (`cuts`).
+    spans = cuts.windows(0.0, total, PART_SECONDS, (), overlap=(PART_OVERLAP, PART_OVERLAP + 30.0))
     parts = [(lo, hi, part(lo, hi)) for lo, hi in spans]
     segs = parts[0][2] if len(parts) == 1 else stitch(parts, segments=True)
     if len(parts) > 1:
@@ -487,8 +498,9 @@ class MossProEngine(CloudEngine):
 
     def build_lines(self, transcript: Transcript, *, duration: float, params, language: str | None) -> list[dict]:
         """FineSub's joint stage for MOSS Pro, with the units interpolated instead of timed by Silero (S5b):
-        short segments merged on MOSS Pro's own edges, each merged line a DP of its own."""
+        short segments merged on MOSS Pro's own edges, each merged line a DP of its own; in Chinese, sentence-end
+        evidence after every clause mark (FineSub 0.7.2)."""
         units = [u.as_dict() for u in transcript.units()]
         segments, _ = L.segment_lines(L.interpolated_timed(units, duration=duration), duration=duration,
-                                      params=params, language=language)
+                                      params=params, language=language, clauses=L.clause_bonus(language))
         return segments

@@ -1,4 +1,4 @@
-"""MAI-Transcribe-2 as a transcription engine (`docs/transcription-engines-plan.md` WP3a).
+"""MAI-Transcribe-2.5 (MAI2) as a transcription engine (`docs/transcription-engines-plan.md` WP3a).
 
 Offline throughout: the provider's answers are WP1's recorded ones (`tests/fixtures/transcription/cases/`,
 raw answers in the backend's own cache layout, recorded through FineSub's unmodified `speech/joint/`), copied
@@ -138,7 +138,8 @@ def test_the_spec_says_what_the_engine_needs() -> None:
     spec = mai2.SPEC
     assert isinstance(mai2.Mai2Engine(), TranscriptionEngine)
     assert (spec.id, spec.kind, spec.provider) == ("mai2", "cloud-api", "local")
-    assert spec.keys == ("OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT")
+    assert spec.keys == ("VERCEL_STT_KEY", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT")
+    assert spec.label == "MAI-Transcribe-2.5"
     assert spec.environment.components == ("media",) and spec.environment.gpu == "none"
     assert not spec.environment.models and not spec.environment.optional_components
     assert spec.features.speakers and spec.features.word_timestamps and not spec.features.separate
@@ -155,6 +156,8 @@ def test_readiness_names_the_missing_keys(tmp_path: Path) -> None:
     assert mai2.Mai2Engine(store, Runtime()).readiness(ReadinessContext()).ready
     store.pools = {keys.OPENROUTER_STT_KEY: [("", "or")]}
     assert mai2.Mai2Engine(store, Runtime()).readiness(ReadinessContext()).ready
+    store.pools = {keys.VERCEL_STT_KEY: [("", "vc")]}
+    assert mai2.Mai2Engine(store, Runtime()).readiness(ReadinessContext()).ready
 
 
 def test_readiness_needs_the_media_tools_and_a_store(tmp_path: Path) -> None:
@@ -166,9 +169,12 @@ def test_readiness_needs_the_media_tools_and_a_store(tmp_path: Path) -> None:
         "config_unavailable"]
 
 
-def test_the_route_prefers_openrouter_then_the_azure_resource(tmp_path: Path) -> None:
-    store = Store(tmp_path, {keys.OPENROUTER_STT_KEY: [("", "or-key")], keys.AZURE_SPEECH_KEY: [("", "az")],
-                             keys.AZURE_SPEECH_ENDPOINT: [("", "https://r.test")]})
+def test_the_route_prefers_vercel_then_openrouter_then_the_azure_resource(tmp_path: Path) -> None:
+    store = Store(tmp_path, {keys.VERCEL_STT_KEY: [("", "vc-key")], keys.OPENROUTER_STT_KEY: [("", "or-key")],
+                             keys.AZURE_SPEECH_KEY: [("", "az")], keys.AZURE_SPEECH_ENDPOINT: [("", "https://r.test")]})
+    caller = mai2.route(store)
+    assert (caller.via, caller.key) == ("vercel", "vc-key")
+    del store.pools[keys.VERCEL_STT_KEY]
     caller = mai2.route(store)
     assert (caller.via, caller.key) == ("openrouter", "or-key")
     del store.pools[keys.OPENROUTER_STT_KEY]
@@ -200,12 +206,62 @@ def test_both_recorded_answer_formats_are_read() -> None:
                                                          "speaker": f"S{w0['speaker']}", "text": w0["word"]}
 
 
+def test_the_requests_name_mai_transcribe_2_5_on_every_route(tmp_path: Path, monkeypatch) -> None:
+    clip = tmp_path / "clip.mp3"
+    clip.write_bytes(b"mp3")
+    sent = []
+    phrases = {"phrases": [{"speaker": 1, "text": "x", "words": [
+        {"text": "x", "offsetMilliseconds": 500, "durationMilliseconds": 200}]}]}
+
+    def handler(request):
+        sent.append(request)
+        if "vercel" in str(request.url):
+            return httpx.Response(200, json={"text": "x", "providerMetadata": {"azure": phrases}})
+        return httpx.Response(200, json=phrases if "cognitive" in str(request.url) else {"words": []})
+
+    monkeypatch.setattr(mai2, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    got = mai2.Caller("vercel", "vk")(clip, locale="ja")
+    assert got == phrases  # the Azure part alone, the shape the cache keeps
+    assert mai2.answer_words({"providerMetadata": {"azure": phrases}}, 1.0) == mai2.azure_words(phrases, 1.0)
+    request = sent[-1]
+    assert str(request.url) == mai2.VERCEL_API and request.headers["authorization"] == "Bearer vk"
+    assert request.headers["ai-model-id"] == "microsoft/mai-transcribe-2.5"
+    body = json.loads(request.content)
+    assert body["mediaType"] == "audio/mpeg" and body["providerOptions"]["azure"] == {
+        "timestamps": "word", "diarization": {"enabled": True}, "locales": ["ja"]}
+    mai2.Caller("vercel", "vk")(clip, locale=None, model="mai-transcribe-2")  # a task that keeps the older model
+    assert sent[-1].headers["ai-model-id"] == "microsoft/mai-transcribe-2"
+
+    mai2.Caller("openrouter", "ok")(clip, locale="ja")
+    assert json.loads(sent[-1].content)["model"] == "microsoft/mai-transcribe-2.5"
+    mai2.Caller("azure", "ak", "https://r.cognitiveservices.azure.com")(clip, locale="ja")
+    assert b'"model": "MAI-Transcribe-2.5"' in sent[-1].content
+    assert mai2.azure_definition(None, "mai-transcribe-2")["enhancedMode"]["model"] == "MAI-Transcribe-2"
+
+
+def test_a_vercel_answer_without_word_times_is_an_error() -> None:
+    with pytest.raises(mai2.Mai2Error, match="without word times"):
+        mai2.vercel_answer({"providerMetadata": {"azure": {"phrases": [{"text": "hello", "words": []}]}}})
+    with pytest.raises(mai2.Mai2Error, match="without the Azure phrases"):
+        mai2.vercel_answer({"text": "hello"})
+
+
+def test_a_task_keeps_the_model_and_window_its_answers_were_cached_with(tmp_path: Path) -> None:
+    cached = FIXTURES / "cases" / "mai2-openrouter-windows" / "cache"
+    audio_id = mai2.audio_fingerprint(SOURCE)
+    assert (mai2.kept_model(cached, audio_id), mai2.kept_window(cached, audio_id)) == ("mai-transcribe-2", 1800.0)
+    empty = tmp_path / "empty"
+    assert (mai2.kept_model(empty, audio_id), mai2.kept_window(empty, audio_id)) == ("mai-transcribe-2.5", 7140.0)
+    assert mai2.kept_model(cached, "another recording") == "mai-transcribe-2.5"
+
+
 # --- a run ---------------------------------------------------------------------------------------------------
 
 
 def test_windows_stitch_into_the_baselines_lines(engine, tmp_path: Path, monkeypatch) -> None:
-    """Two OpenRouter windows (30 min, 60 s overlap) of a 35-min source: the engine's `transcript.json` holds
-    the lines FineSub's joint stage built from them, line for line, with each line's speaker."""
+    """Two OpenRouter windows (30 min, 60 s overlap) of a 35-min source, cached with MAI-Transcribe-2 before the
+    119-min window: the task keeps both, and `transcript.json` holds the baseline's lines with each line's speaker
+    (each window's labels kept apart, `stitch`)."""
     name = "mai2-openrouter-windows"
     _, expected = load(name)
     with_duration(monkeypatch, name)
@@ -216,14 +272,14 @@ def test_windows_stitch_into_the_baselines_lines(engine, tmp_path: Path, monkeyp
     document = read_transcript(result.transcript_json)
     assert result.transcript_json == tmp_path / "task" / "transcript.json"
     assert (document.engine, document.model, document.language, document.duration) == (
-        "mai2", "mai-transcribe-2", "ja", 2100.0)
+        "mai2", "mai-transcribe-2", "ja", 2100.0)  # the model the cached answers came from
     assert [line.to_dict() for line in document.lines] == baseline_lines(expected, "scale-1.0")
     assert document.metadata["log"] == expected["transcript"]["log"]  # the two windows
     assert document.metadata["via"] == "openrouter" and document.metadata["repair"] == "off"
     assert len({line.speaker for line in document.lines}) > 1
-    # every window cached: nothing to upload, nothing to pay, no upload notice
-    assert [code for code, _ in report.warnings] == ["cloud-asr-cost"]
-    assert "0.00 小时" in report.warnings[0][1]
+    assert {line.speaker.split(":")[0] for line in document.lines} == {"w0", "w1"}
+    # every window cached: nothing to upload, nothing to pay, no estimate and no upload notice
+    assert report.warnings == []
 
 
 def test_without_repair_the_transcript_is_the_baseline_less_what_the_reask_inserted(
@@ -256,25 +312,27 @@ def test_the_estimate_counts_the_windows_still_to_upload(tmp_path: Path) -> None
     case, _ = load("mai2-openrouter-windows")
     empty = tmp_path / "empty"
     seconds = mai2.billable_seconds(SOURCE, cache_root=empty, via="openrouter", language="ja", duration=2100.0)
-    assert seconds == 1800.0 + (2100.0 - 1740.0)  # both windows, the shared minute twice
+    assert seconds == 2100.0  # a new task: one 119-min window holds the source
+    assert mai2.billable_seconds(SOURCE, cache_root=empty, via="vercel", language="ja", duration=9000.0) == (
+        7140.0 + (9000.0 - 7080.0))  # two windows, the shared minute twice
     cached = FIXTURES / "cases" / "mai2-openrouter-windows" / "cache"
     assert mai2.billable_seconds(SOURCE, cache_root=cached, via="openrouter", language="ja", duration=2100.0) == 0
 
 
 def test_the_estimate_comes_before_the_first_upload(engine, tmp_path: Path, monkeypatch) -> None:
+    """A new task: one window over the whole 35-min source, asked of MAI-Transcribe-2.5 once the estimate is out."""
     name = "mai2-openrouter-windows"
-    _, expected = load(name)
     with_duration(monkeypatch, name)
-    recorded = {p.name.removesuffix(".raw.json"): json.loads(p.read_text(encoding="utf-8"))
-                for p in (FIXTURES / "cases" / name / "cache" / "mai2").glob("w-*.raw.json")}
+    first = json.loads((FIXTURES / "cases" / name / "cache" / "mai2" / "w-0.0-1800.0.raw.json").read_text(
+        encoding="utf-8"))
     report = Recorder()
     uploads = []
 
-    def answer(caller, clip, *, locale):
-        uploads.append((caller.via, caller.key, locale, [code for code, _ in report.warnings]))
-        return recorded[clip.parent.name]
+    def answer(caller, clip, *, locale, model):
+        uploads.append((caller.via, caller.key, locale, model, clip.parent.name, [code for code, _ in report.warnings]))
+        return first
 
-    def clip(src, start, end, out, **k):  # the window's cache name, so `answer` can find it
+    def clip(src, start, end, out, **k):  # the window's cache name, so the test can see which window went
         path = Path(out).parent / mai2.window_name(start, end) / "window.mp3"
         path.parent.mkdir(parents=True)
         path.write_bytes(b"mp3")
@@ -283,12 +341,12 @@ def test_the_estimate_comes_before_the_first_upload(engine, tmp_path: Path, monk
     monkeypatch.setattr(mai2.Caller, "__call__", answer)
     monkeypatch.setattr(mai2, "extract_upload_mp3", clip)
     result = engine.transcribe(job_for(tmp_path, name, cached=False), report)
-    assert [u[:3] for u in uploads] == [("openrouter", "or-key", "ja")] * 2
-    assert uploads[0][3] == ["cloud-asr-cost", "cloud-asr-upload"]
-    assert [line.to_dict() for line in read_transcript(result.transcript_json).lines] == baseline_lines(
-        expected, "scale-1.0")
-    assert sorted(p.name for p in (tmp_path / "task" / "cache" / "mai2").glob("*.raw.json")) == sorted(
-        f"{n}.raw.json" for n in recorded)
+    assert [u[:5] for u in uploads] == [("openrouter", "or-key", "ja", "mai-transcribe-2.5", "w-0.0-2100.0")]
+    assert uploads[0][5] == ["cloud-asr-cost", "cloud-asr-upload"]
+    assert "MAI-Transcribe-2.5（openrouter）" in report.warnings[0][1] and "0.58 小时" in report.warnings[0][1]
+    assert read_transcript(result.transcript_json).model == "mai-transcribe-2.5"
+    identity = json.loads((tmp_path / "task" / "cache" / "mai2" / "identity.json").read_text(encoding="utf-8"))
+    assert (identity["model"], identity["window"]) == ("mai-transcribe-2.5", 7140.0)
 
 
 def test_a_cancelled_task_makes_no_call(engine, tmp_path: Path, monkeypatch) -> None:

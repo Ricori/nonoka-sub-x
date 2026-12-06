@@ -40,6 +40,7 @@ FAKE_ENV = {
     "NONOKA_CLOUD_KEY": "fake-cloud-gggg7777",
     "NONOKA_CLOUD_BASE_URL": "https://cloud-jp.nonoka.online/v1/llm",
     "MOSS_PRO": "{one:fake-moss-hhhh8888,two:fake-moss-iiii9999}",
+    "FINESUB_KEY_VERCEL_STT": "fake-vercel-jjjj1111",
     "FINESUB_KEY_OPENROUTER_STT": "fake-openrouter-jjjj0000",
     "FINESUB_KEY_AZURE_SPEECH": "fake-azure-kkkk1111",
     "FINESUB_AZURE_SPEECH_ENDPOINT": "https://azure-speech.example.test",
@@ -171,7 +172,8 @@ def test_migration_round_trip(tmp_path, protect, capsys):
     from nonoka_x.transcription import keys as engine_keys
 
     engine_keys.register_key_specs()
-    # The three old names read back under their new names.
+    # The four old names read back under their new names.
+    assert engine_keys.single(engine_keys.VERCEL_STT_KEY, store=store) == FAKE_ENV["FINESUB_KEY_VERCEL_STT"]
     assert engine_keys.single(engine_keys.OPENROUTER_STT_KEY, store=store) == FAKE_ENV["FINESUB_KEY_OPENROUTER_STT"]
     assert engine_keys.single(engine_keys.AZURE_SPEECH_KEY, store=store) == FAKE_ENV["FINESUB_KEY_AZURE_SPEECH"]
     assert engine_keys.single(engine_keys.AZURE_SPEECH_ENDPOINT, store=store) == FAKE_ENV["FINESUB_AZURE_SPEECH_ENDPOINT"]
@@ -208,7 +210,7 @@ def test_migration_round_trip(tmp_path, protect, capsys):
     assert document["schema"] == 1 and document["keyring"].startswith(("finesub$kek$v1$", "finesub$obf$v1$"))
     assert set(document["values"]) == {
         "GEMINI_FREE", "GEMINI_PAID", "EXA_KEYS", "OPENAI_COMPAT_API_KEY", "NONOKA_CLOUD_KEY", "MOSS_PRO",
-        "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT",
+        "VERCEL_STT_KEY", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT",
     }
     # The pool spelling stays; only the key material is sealed.
     assert document["values"]["GEMINI_FREE"].startswith("{main:fs$") and ",backup:fs$" in document["values"]["GEMINI_FREE"]
@@ -256,7 +258,7 @@ def test_what_fineSub_is_handed_after_migration(tmp_path, monkeypatch):
             assert {name for name in FAKE_ENV if name in transcription} == set()
             # The engines' own keys are Nonoka's: not handed to FineSub (plan WP5).
             for handed_to in (environment, transcription):
-                assert set(handed_to).isdisjoint({"MOSS_PRO", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT", *migrate.LEGACY_RENAMES})
+                assert set(handed_to).isdisjoint({"MOSS_PRO", "VERCEL_STT_KEY", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT", *migrate.LEGACY_RENAMES})
             # No key on disk (D3): the key file holds the one setting FineSub reads only from there.
             assert Path(environment["FINESUB_ENV_FILE"]).name == ".env"
             assert files[".env"] == "GEMINI_BASE_URL=https://gemini.example.test/v1beta\n"

@@ -171,7 +171,9 @@ def test_rules_pure_decisions() -> None:
         {"start": 6.0, "end": 8.0, "speaker": "S02", "text": "b"},
     ]
     vec = np.array([1.0, 0.0], dtype=np.float32)
-    merges = R.merge_labels(merge_segs, lambda s: {row["speaker"]: vec for row in s}, theta=0.8)
+    from nonoka_x.transcription.enhance import relink as RL
+
+    merges = RL.merge_labels(merge_segs, lambda s: {row["speaker"]: vec for row in s}, theta=0.8)
     assert merges == [("S02", "S01", 1.0)]
     assert [s["speaker"] for s in merge_segs] == ["S01", "S01"]
 
@@ -290,3 +292,68 @@ def test_subprocess_reporter_protocol_forwards_stages_logs_and_errors(monkeypatc
     assert emitted[1]["args"] == ["moss-local-timing", "回退插值；影响：均匀估算"]
     assert emitted[1]["kwargs"] == {}
 
+
+
+# --- FineSub 0.7.2's rules: gap windows that replace what they say again, and who says it ----------------------
+
+
+def _s(start, end, text, speaker):
+    return {"start": start, "end": end, "text": text, "speaker": speaker}
+
+
+def test_a_gap_window_replaces_the_context_it_decoded_again() -> None:
+    segs = [_s(0.0, 5.0, "前のこと", "S01"), _s(20.0, 25.0, "あとのこと", "S02"), _s(60.0, 65.0, "遠いこと", "S01")]
+    lo, hi = R.window(segs, 5.0, 20.0, 100.0)
+    assert (lo, hi) == (0.0, 65.0)  # out past LEAD s to the next segment boundary either side
+    decoded = [_s(0.2, 5.1, "前のことです", "S03"), _s(8.0, 15.0, "抜けた話", "S03"), _s(20.1, 25.0, "あとのこと", "S04")]
+    out, gone = R.replace(segs, decoded, lo, hi)
+    assert [s["text"] for s in gone] == ["前のこと", "あとのこと"]  # the far one lies past what the window wrote
+    assert [s["text"] for s in out] == ["前のことです", "抜けた話", "あとのこと", "遠いこと"]
+    assert R.twin(decoded[2], gone) == "S02" and R.twin(decoded[1], gone) is None
+
+
+def test_a_rescued_label_with_too_little_voice_is_unknown_or_its_twin() -> None:
+    np = pytest.importorskip("numpy")
+    from nonoka_x.transcription.enhance import relink as RL
+
+    class Prints:  # each segment's voiceprint and clean seconds, as `relink.Prints` gives them
+        def of(self, seg, others):
+            return np.array([1.0, 0.0]), seg["end"] - seg["start"]
+
+    segs = [_s(0.0, 20.0, "a", "w0:S01"), dict(_s(30.0, 32.0, "b", "w0:c1:S01"), twin="w0:S01"),
+            _s(40.0, 42.0, "c", "w0:c1:S02"), _s(50.0, 60.0, "d", "w0:c2:S01")]
+    short = RL.unknown_rescues(segs, Prints())
+    assert short == [("w0:c1:S01", 2.0), ("w0:c1:S02", 2.0)]
+    assert [s["speaker"] for s in segs] == ["w0:S01", "w0:S01", None, "w0:c2:S01"]  # 10 s of voice: kept
+
+
+def test_a_merge_keeps_the_label_heard_first() -> None:
+    np = pytest.importorskip("numpy")
+    from nonoka_x.transcription.enhance import relink as RL
+
+    segs = [_s(0.0, 2.0, "a", "w0:S01"), _s(10.0, 40.0, "b", "w1:S01"), _s(50.0, 80.0, "c", "w0:c1:S02")]
+    vec = np.array([1.0, 0.0])
+    merges = RL.merge_labels(segs, lambda s: {x["speaker"]: vec for x in s}, theta=0.9)
+    # the earlier part's label stays, though the later part's and the re-ask's talk longer
+    assert sorted(m[:2] for m in merges) == [("w0:c1:S02", "w0:S01"), ("w1:S01", "w0:S01")]
+    assert {x["speaker"] for x in segs} == {"w0:S01"}
+    assert RL.MERGE_THETA == 0.9 and RL.RESCUE_MIN == 5.0
+
+
+def test_a_later_part_asks_for_punctuation_and_parts_are_ten_minutes() -> None:
+    pytest.importorskip("torch")
+    from nonoka_x.transcription.engines.moss_local import decoder as D
+    from nonoka_x.transcription.engines.moss_local import rescue
+
+    assert D.prompt_for("ja", later=True).startswith(D.prompt_for("ja")) and "标点" in D.prompt_for("ja", later=True)
+    assert D.prompt_for("en", later=True) == D.prompt_for("en")
+    assert (rescue.PART_SECONDS, rescue.TOKENS_PER_SECOND) == (600.0, 18.0)
+    # the stream read loosely: a stray `]` and spaces between segments
+    assert rescue._HEAD.match("] [5.44] [S01]") and rescue._DONE.match("[5.44][S01]はい[6.10")
+    assert not rescue._HEAD.match("[5.44][5.58]")  # a time where the tag goes is no head
+
+
+def test_japanese_commas_are_grafted_from_a_re_decode() -> None:
+    text, added, _ = R.graft("そうですねまあそれはいいとして次に行きましょう", "そうですね、まあそれはいいとして、次に行きましょう。")
+    assert (text, added) == ("そうですね、まあそれはいいとして、次に行きましょう", 2)
+    assert R.unmarked("あ" * 40) and not R.unmarked("あ" * 10 + "、" + "あ" * 10)

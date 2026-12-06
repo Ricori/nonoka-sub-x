@@ -52,7 +52,7 @@ TaskRequest
 | :--- | :--- | :--- | :--- | :--- |
 | `finesub` | FineSub | `local-gpu` | 转写包 `engines/finesub-transcribe/` 的独立进程，沙箱里 | Python 环境层、模型层、工具层；显卡可选（没有只是警告）；`HF_TOKEN` 可选 |
 | `moss-local` | MOSS 0.9B | `local-gpu` | Python 环境层子进程（或当前已带 ASR 依赖的进程），核心自带 | Python 环境层、MOSS 模型层（`models-moss`）、工具层；必须有 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存） |
-| `mai2` | MAI-Transcribe-2 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT` |
+| `mai2` | MAI-Transcribe-2.5 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；`VERCEL_STT_KEY`、`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT`（按这个顺序选线路） |
 | `gemini-transcribe` | Gemini 3.5 Transcribe | `cloud-api` | 同上 | 工具层；`GEMINI_FREE` 池里至少一个免费 Key |
 | `moss-pro` | MOSS Pro | `cloud-api` | 同上 | 工具层；`MOSS_PRO` 池里至少一个 Key |
 | `finesub-cloud` | 云端 FineSub | `cloud-service` | Nonoka Cloud（任务交给 Cloud Provider） | 已登录且有额度；桌面端列出，sidecar 不注册 |

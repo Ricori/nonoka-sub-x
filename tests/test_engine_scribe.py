@@ -145,6 +145,37 @@ def test_a_rerun_reads_the_cached_answer(tmp_path: Path, offline) -> None:
     assert (tmp_path / "task" / "cache" / "scribe" / "full.raw.json").is_file()
 
 
+def test_a_source_over_fifteen_hours_is_cut_into_pieces(tmp_path: Path) -> None:
+    """FineSub 0.7.2: over ElevenLabs' 15 h a source goes as pieces of at most 14 h 59 min, overlapping by a minute,
+    each piece's words moved to the source's time and its labels kept apart."""
+    total = 16 * 3600.0
+    asked = []
+
+    def caller(path, *, language, seconds, whole):
+        asked.append((seconds, whole))
+        return {"words": [{"text": "あ", "start": 1.0, "end": 1.5, "type": "word", "speaker_id": "speaker_0"},
+                          {"text": "い", "start": seconds - 2.0, "end": seconds - 1.5, "type": "word",
+                           "speaker_id": "speaker_0"}]}
+
+    source = tmp_path / "long.m4a"
+    source.write_bytes(b"not audio")
+    original = scribe.upload_flac
+    scribe.upload_flac = lambda source, out, span=None: (asked.append(span), out.write_bytes(b""), out)[2]
+    try:
+        transcript = scribe.transcribe(source, cache_root=tmp_path, language="ja", caller=caller, duration=total)
+    finally:
+        scribe.upload_flac = original
+    first, second = (0.0, scribe.LONGEST), (scribe.LONGEST - 60.0, total)
+    assert asked == [first, (first[1], True), second, (second[1] - second[0], True)]
+    assert {"pieces": [list(first), list(second)]} in transcript.log
+    units = [u.as_dict() for u in transcript.units()]
+    # the two words in the overlap fall on the far side of the hand-over: each piece keeps its own end of the source
+    assert [round(u["start"], 1) for u in units] == [1.0, total - 2.0]
+    assert {u["speaker"].split(":")[0] for u in units} == {"w0", "w1"}
+    assert sorted(p.name for p in (tmp_path / "scribe").glob("p-*.raw.json")) == [
+        f"p-{first[0]:.1f}-{first[1]:.1f}.raw.json", f"p-{second[0]:.1f}-{second[1]:.1f}.raw.json"]
+
+
 def test_a_cancelled_task_uploads_nothing(tmp_path: Path, offline) -> None:
     store = Store(tmp_path, {keys.ELEVENLABS: [("", "xi-1")]})
     with pytest.raises(Exception, match="cancelled"):

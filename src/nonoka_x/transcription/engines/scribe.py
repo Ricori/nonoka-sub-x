@@ -1,7 +1,9 @@
 """ElevenLabs Scribe v3, ported from FineSub 0.7.1's `speech/joint/scribe.py` and `scribe_keys.py`.
 
 One multipart call per source (Scribe takes up to 15 h a file and splits anything over 8 minutes into up to four
-parallel parts itself), the source as 16 kHz mono FLAC. The answer times every word -- in Japanese and Chinese every
+parallel parts itself, which is trusted), the source as 16 kHz mono FLAC. Only a source longer than LIMIT is cut
+here (FineSub 0.7.2), into pieces of at most LONGEST (`p-<start>-<end>`, at nominal points: no Silero here),
+stitched as MAI2's windows are, each piece's labels kept apart for the speaker judge (`stitch`). The answer times every word -- in Japanese and Chinese every
 character -- and labels it with a speaker; `spacing` tokens are dropped (the line builder joins words by language)
 and so are `audio_event` tokens (laughter, applause), counted in the log. Keys: the `ELEVENLABS` pool, front to back
 (`KeyPool`; a key needs the speech_to_text permission, and user_read to have its balance checked).
@@ -29,13 +31,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from .. import keys
+from .. import cuts, keys
 from .. import lines as L
 from .. import repair as R
 from ..audio import _clip_duration, _format_seconds, _run_ffmpeg, probe_media_duration, tool
 from ..cache import CallCache, audio_fingerprint
 from ..http import CONNECT_TIMEOUT_SECONDS, RETRYABLE_TRANSPORT, api_http_client, retryable_status
 from ..reporting import current_reporter
+from ..stitch import stitch
 from ..units import Transcript, Unit, turns_from_units
 from . import SCRIBE
 
@@ -47,6 +50,10 @@ API = "https://api.elevenlabs.io/v1/speech-to-text"
 KEY_ENV = keys.ELEVENLABS
 #: The single call's cache name: the whole source.
 CALL = "full"
+#: The longest file ElevenLabs takes (docs, 2026-11-21): a source up to it is sent whole (FineSub 0.7.2).
+LIMIT = 15 * 3600.0
+#: A longer one is cut into pieces of at most this: a minute under LIMIT.
+LONGEST = LIMIT - 60.0
 #: Scribe's own segmentation (`additional_formats`), kept in the cached answer for comparison only.
 SEGMENT_EXPORT = {"format": "segmented_json", "segment_on_silence_longer_than_s": 0.5, "max_segment_duration_s": 7}
 RETRY_WAITS = (30.0, 60.0, 120.0)
@@ -554,27 +561,62 @@ def identity(source: Path, language: str | None) -> dict:
     return {"provider": SCRIBE, "model": MODEL, "language": language, "audio": audio_fingerprint(source)}
 
 
+def shifted(words: list[dict], offset: float) -> list[dict]:
+    """An answer's `words` (and their characters) moved `offset` s on: a piece's times as the source's."""
+
+    def moved(x: dict) -> dict:
+        return {**x, **{k: float(x[k]) + offset for k in ("start", "end") if x.get(k) is not None}}
+
+    return [{**moved(w), "characters": [moved(c) for c in w["characters"]]} if w.get("characters") else moved(w)
+            for w in words]
+
+
 def transcribe(source: str | Path, *, cache_root: str | Path, language: str | None,
                caller: Callable[..., dict] | None = None, offline: bool = False,
                duration: float | None = None) -> Transcript:
     """The source's Scribe transcript, words in output order; the call cached under `cache_root/scribe/` (the
-    same name as FineSub's, so an answer cached there is read back)."""
+    same name as FineSub's, so an answer cached there is read back). A source over LIMIT is cut into pieces of at
+    most LONGEST (`p-<start>-<end>`, FineSub 0.7.2), at nominal points (no Silero here), stitched as MAI2's windows
+    are, each piece's labels kept apart."""
     src = Path(source)
     cache = CallCache(cache_root, SCRIBE, identity=identity(src, language), offline=offline)
     total = duration if duration is not None else probe_media_duration(src)
 
-    def call() -> dict:
+    def call(span: tuple[float, float] | None) -> dict:
         if caller is None:
             raise ScribeError(f"Scribe needs a key in the {KEY_ENV} pool")
-        current_reporter().debug("scribe call", {"span": [0.0, round(total, 1)]})
+        lo, hi = span or (0.0, total)
+        current_reporter().debug("scribe call", {"span": [round(lo, 1), round(hi, 1)]})
         with tempfile.TemporaryDirectory(prefix="nonoka-scribe-") as tmp:
-            return caller(upload_flac(src, Path(tmp) / "audio.flac"), language=language, seconds=total, whole=True)
+            return caller(upload_flac(src, Path(tmp) / "audio.flac", span), language=language, seconds=hi - lo,
+                          whole=True)
 
-    answer = cache.fetch(CALL, call)
-    words, glued = unglued(answer.get("words") or [])
-    units, events = answer_units(words)
-    log: list[dict] = [{"audio_events_dropped": events}] if events else []
-    found = collapses(words)
+    log: list[dict] = []
+    if total <= LIMIT:
+        words, glued = unglued(cache.fetch(CALL, lambda: call(None)).get("words") or [])
+        units, events = answer_units(words)
+        found = collapses(words)
+    else:
+        known = cuts.spans_named(cache.names(), "p")
+        read, events, found, glued, after, breaks = [], 0, [], [], None, []
+        while True:  # each answer kept as units and defects only
+            (lo, hi), last = cuts.window(0.0, total, LONGEST, (), after, breaks=breaks, known=known,
+                                         cached_reach=cuts.CACHED_REACH)
+            raw = cache.fetch(f"p-{lo:.1f}-{hi:.1f}", lambda: call((lo, hi)))
+            words, piece_glued = unglued(shifted(raw.get("words") or [], lo))
+            got, dropped = answer_units(words)
+            events += dropped
+            found += collapses(words)
+            glued += piece_glued
+            read.append((lo, hi, got))
+            del raw, words
+            if last:
+                break
+            after, breaks = hi, cuts.word_breaks(got)
+        log.append({"pieces": [[round(lo, 1), round(hi, 1)] for lo, hi, _ in read]})
+        units = stitch(read, segments=False)
+    if events:
+        log.append({"audio_events_dropped": events})
     if found:
         log.append({"collapses": [[round(a, 2), round(b, 2)] for a, b in found]})
     log += [{"glued": [round(g.first, 2), round(g.last, 2)], "chars": g.chars, "via": "split"} for g in glued]

@@ -47,13 +47,17 @@ TRIM_MAX_END = 1.0
 EDGE_BLIP = 0.1
 
 
-def frame_probabilities(pcm16k: np.ndarray) -> np.ndarray:
-    """Silero's speech probability per HOP-sample frame of 16 kHz mono int16 samples (production's model)."""
+def frame_probabilities(pcm16k: np.ndarray, *, tail: bool = False) -> np.ndarray:
+    """Silero's speech probability per HOP-sample frame of 16 kHz mono int16 samples (production's model). A last
+    partial frame is dropped, or with `tail` zero-padded and scored, as Silero's `get_speech_timestamps` scores it.
+    Nonoka keeps FineSub 0.7.0's per-frame loop: 0.7.1's batched `SileroProbStream` is a speed-up only."""
     import torch
 
     from .silero import silero_exclusive
 
     wav = torch.from_numpy(pcm16k.astype(np.float32) / 32768)
+    if tail and len(wav) % HOP:
+        wav = torch.nn.functional.pad(wav, (0, HOP - len(wav) % HOP))
     out = np.empty(len(wav) // HOP, np.float32)
     with silero_exclusive() as model, torch.inference_mode():
         model.reset_states()

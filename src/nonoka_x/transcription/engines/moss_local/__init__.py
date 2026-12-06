@@ -1,8 +1,16 @@
 """Local MOSS (`--asr moss-local`): open MOSS-Transcribe-Diarize on this machine's GPU, with run-time rescues for
 its known failures, as one more joint-ASR backend.
 
-The source's mix -> ffmpeg 16 kHz float -> `rescue.transcribe` (passes cut to the VRAM budget, rescues, stitching)
--> a segment `model.Transcript`, the shape MOSS Pro's takes, so the stage builds its lines the same way (S5b / S6b).
+The source's mix -> ffmpeg 16 kHz float -> `rescue.transcribe` (parts of at most 10 minutes or what the VRAM budget
+holds, cut at Silero pauses; rescues; stitching, each part's speakers kept apart and merged by voice) -> a segment
+`units.Transcript`, the shape MOSS Pro's takes, so its lines are built the same way (S5b).
+
+Follows FineSub 0.7.2's local MOSS (`rescue`, `rules`, `decoder`, `enhance/relink`): 10-minute parts at pauses, 18
+tokens a second, the later parts' punctuation prompt, the loose stream reading, the gap windows with context that
+replace what they decode again, the Japanese comma re-decode, merges by voice at 0.9 with a re-request's label under
+5 s of voice made `unknown`; in Chinese, sentence-end evidence after every clause mark in the lines. Not followed:
+Japanese line breaks by bunsetsu (`nagisa`), the sentence-boundary model, the forced aligner and Whisper re-timing
+(models and packages the Python layer does not have), and `moss-diarization-aligner`.
 The model is loaded for the task and unloaded when the step ends, as the Whisper pool is. Everything this step does
 to the process -- the allocator cap, the SDPA swap during prefill (`decoder`), the GPU lock -- is undone in
 `finally`: a batch goes on to its next item in the same process after a failure.
@@ -103,23 +111,30 @@ def transcribe(source: Path, *, language: str | None, duration: float, gpu_tier:
     if directory is None:
         raise JointAsrError(f"local MOSS needs the {D.MANIFEST_ID} model, which is not installed")
     audio = _decode(source)
+    # the source's samples and Silero's spans, shared by the parts' cuts, the rescues and the voiceprints
+    import numpy as np
+
+    from ..moss_pro import SpeechSpans
+
+    speech = SpeechSpans(source, pcm=(np.clip(audio, -1, 1) * 32767).astype(np.int16))
     with GPU_LOCK, _allocator_capped(budget_gib), _triton_cache_in_checkout(), _quiet_transformers():
-        result = _decode_with_model(directory, audio, language, budget_gib)
+        result = _decode_with_model(directory, audio, language, budget_gib, speech)
     units = [Unit.from_dict(s) for s in result.segments if s["end"] > s["start"]]
     transcript = Transcript(MOSS_LOCAL, MODEL_NAME, duration, "segment", segment_turns(units))
     return transcript, {"revision": directory.name, "kv": result.passes, "events": event_counts(result.events)}
 
 
-def _decode_with_model(directory, audio: np.ndarray, language: str | None, budget_gib: float):
+def _decode_with_model(directory, audio: np.ndarray, language: str | None, budget_gib: float, speech):
     import torch
 
+    from ...enhance.relink import VOICEPRINTS_CUDA
     from . import decoder as D
     from . import rescue
 
     loaded = None
     try:
         loaded = D.load(directory)
-        return rescue.transcribe(*loaded, audio, language, budget_gib)
+        return rescue.transcribe(*loaded, audio, language, budget_gib, speech)
     except BaseException as e:
         # The traceback's frames -- of this exception and of every one in its chain -- hold the model and a pass's
         # K/V buffers until whoever catches it is done; cleared, the `finally` below frees them before the GPU lock
@@ -128,6 +143,7 @@ def _decode_with_model(directory, audio: np.ndarray, language: str | None, budge
         raise
     finally:
         loaded = None
+        VOICEPRINTS_CUDA.release()  # its GPU copy goes before the GPU lock does
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -257,7 +273,8 @@ def build_lines(
             pcm = np.frombuffer(decode_pcm16k(source, sample_format="s16le"), dtype=np.int16).copy()
             probs = moss_timing.frame_probabilities(pcm)
             timed_segments, counts = moss_timing.timed(units, probs, duration=duration, params=params)
-            segments, _ = L.segment_lines(timed_segments, duration=duration, params=params, language=language)
+            segments, _ = L.segment_lines(timed_segments, duration=duration, params=params, language=language,
+                                          clauses=L.clause_bonus(language))
             return segments, {"timing": "silero-s5b", **counts}
         except Exception as exc:  # noqa: BLE001 - fall back to interpolation rather than failing the finished decode
             from ...reporting import current_reporter
@@ -272,6 +289,7 @@ def build_lines(
         duration=duration,
         params=params,
         language=language,
+        clauses=L.clause_bonus(language),
     )
     return segments, {"timing": "interpolated"}
 

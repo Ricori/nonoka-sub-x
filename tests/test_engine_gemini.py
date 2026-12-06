@@ -196,6 +196,48 @@ def test_the_window_plan_splits_continues_and_finishes_the_tail(tmp_path: Path) 
     assert tail["tail"][1] == 1600.0 and asked[-1] == (pytest.approx(tail["tail"][0] - 10.0), 1600.0)
 
 
+def test_a_tail_never_reads_a_split_window_again(tmp_path: Path) -> None:
+    """FineSub 0.7.2: the one window repeats itself and is split; the second half stops 220 s early, so the tail goes
+    on from 10 s before its last word -- the half itself. It is not read again: its words would come in twice."""
+    asked: list[tuple[float, float]] = []
+
+    def answer(start: float, end: float) -> dict:
+        if (start, end) == (0.0, 400.0):
+            words = [(1.0 + i * 0.3, "ね") for i in range(30)]
+        elif (start, end) == (170.0, 400.0):
+            words = [(171.0, "a"), (173.0, "b"), (175.0, "c"), (177.0, "d"), (179.8, "e")]  # the last ends at 180
+        elif (start, end) == (0.0, 230.0):
+            words = [(1.0 + i * 2.0, f"v{i}") for i in range(80)]  # up to 159 s
+        else:
+            words = [(start + 1.0 + i * 2.0, f"v{i}") for i in range(int((end - start) // 2) - 1)]
+        return {"status": "completed", "steps": [{"content": [{"annotations": [
+            {"type": "word_info", "start_offset": f"{t - start:.2f}s", "end_offset": f"{t - start + 0.2:.2f}s",
+             "speaker": "speaker_1", "text": text} for t, text in words]}]}]}
+
+    def caller(clip, *, language, seconds):
+        lo, hi = map(float, clip.parent.name.split("_"))
+        asked.append((lo, hi))
+        return answer(lo, hi)
+
+    def clip(src, start, end, out, **k):
+        path = Path(out).parent / f"{start}_{end}" / "w.mp3"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"mp3")
+        return path
+
+    original = gemini.extract_upload_mp3
+    gemini.extract_upload_mp3 = clip
+    try:
+        transcript = gemini.transcribe(SOURCE, cache_root=tmp_path, language="ja", repair="off", caller=caller,
+                                       duration=400.0)
+    finally:
+        gemini.extract_upload_mp3 = original
+    assert asked == [(0.0, 400.0), (0.0, 230.0), (170.0, 400.0)]
+    assert {"tail_read_already": [170.0, 400.0]} in transcript.log
+    texts = [u.text for u in transcript.units()]
+    assert texts.count("e") == 1
+
+
 def _clock(day: int):
     return lambda: datetime(2026, 11, day, 20, 0, tzinfo=timezone.utc)
 

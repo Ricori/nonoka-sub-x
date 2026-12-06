@@ -139,7 +139,10 @@ def test_parts_and_a_continuation_without_gap_reasks(tmp_path: Path, store, monk
     assert document.metadata["log"] == want_log
     assert document.metadata["timing"] == "interpolated" and document.metadata["gap_reasks"] is False
     lines = L.segment_lines(L.interpolated_timed(units, duration=4000.0), duration=4000.0,
+                            params=seg.DEFAULT_SPLIT_PARAMS, language="zh", clauses=L.CLAUSE_BONUS)[0]
+    plain = L.segment_lines(L.interpolated_timed(units, duration=4000.0), duration=4000.0,
                             params=seg.DEFAULT_SPLIT_PARAMS, language="zh")[0]
+    assert len(lines) > len(plain)  # Chinese breaks after clause marks (FineSub 0.7.2)
     assert [line.to_dict() for line in document.lines] == [
         {"id": str(i + 1), "start": s["start"], "end": s["end"], "text": s["text"], "speaker": s["line_speaker"],
          "words": [{"text": w["word"], "start": w["start"], "end": w["end"]} for w in s["words"]]}

@@ -94,6 +94,24 @@ def test_every_line_has_a_speaker_and_the_language() -> None:
     assert starts == sorted(starts)
 
 
+def test_chinese_moss_lines_break_after_clause_marks() -> None:
+    """FineSub 0.7.2: MOSS lines in Chinese take the clause evidence the word backends take."""
+    text = "大家好，欢迎来到今天的节目，我们先聊游戏，然后聊音乐，最后回答问题。"
+    timed = L.interpolated_timed([{"start": 0.0, "end": 9.0, "text": text, "speaker": "S01"}], duration=10.0)
+    params = seg.DEFAULT_SPLIT_PARAMS
+    plain = L.segment_lines(timed, duration=10.0, params=params, language="zh")[0]
+    broken = L.segment_lines(timed, duration=10.0, params=params, language="zh", clauses=L.clause_bonus("zh"))[0]
+    assert len(broken) > len(plain) and all(line["text"][-1] in "，。" for line in broken)
+    assert L.clause_bonus("ja") is None and L.clause_bonus("zh-CN") == L.CLAUSE_BONUS
+
+
+def test_a_timeless_mark_past_the_cut_joins_the_word_before_it() -> None:
+    units = [{"start": 9.5, "end": 10.0, "text": "了", "speaker": "a"},
+             {"start": 10.0, "end": 10.0, "text": "。", "speaker": "a"},
+             {"start": 10.0, "end": 10.5, "text": "后", "speaker": "a"}]
+    assert [w["word"] for w in L.dp_words(units, duration=10.0, keep_order=True)] == ["了。"]
+
+
 def test_the_sentence_boundary_model_matches_its_baseline() -> None:
     """`enhance/sbd.py` against the baseline recorded on FineSub's original (`record_sbd.py`). Needs the model and
     an interpreter of the Python environment layer: set `NONOKA_SBD_PYTHON` (e.g. the PBS environment) and
