@@ -168,7 +168,7 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 **同步 0.7.1（2026-11-24）**：上游在 `speech/joint/` 新增了 ElevenLabs Scribe 后端（`scribe.py`、`scribe_keys.py`、`fill.py`），还改了 MAI2（Vercel 线路、119 分钟一窗、分句模型）、MOSS Pro（免费额度装箱、按声纹合并说话人）和强制对齐器的默认值，`finesub_bootstrap` 也为对齐器与分句模型加了模型条目。按本节都不跟；要不要搬进 `nonoka_x.transcription` 另议
 
-**同步 0.7.2（2026-12-06）**：上游 `speech/joint/` 的改动（新后端 `moss-diarization-aligner`、本地 MOSS 10 分钟分段与补转、日语 `nagisa` 断行、MOSS 用分句模型、Whisper 修切点、长音频切在停顿处、分段之间不再按重叠对人、Scribe 超长源分段、MOSS Pro 402 报错、`voices.py` 声纹比较）按本节不跟。说话人裁判要读的那一小块见 0014
+**同步 0.7.2（2026-12-06）**：上游 `speech/joint/` 的改动（新后端 `moss-diarization-aligner`、本地 MOSS 10 分钟分段与补转、日语 `nagisa` 断行、MOSS 用分句模型、Whisper 修切点、长音频切在停顿处、分段之间不再按重叠对人、Scribe 超长源分段、MOSS Pro 402 报错、`voices.py` 声纹比较）按本节不跟。说话人裁判要读的那一小块见 0014。之后（2026-12-07）其中一部分搬进了 `nonoka_x.transcription`：切在停顿处的 `cuts.py`（启动器里没有 Silero，云端引擎照旧切在原来的固定点上）、分段之间不再按重叠对人、35t 的分窗与尾段不重读、Scribe 超长源分段、MOSS Pro 402 报错、中文 MOSS 行在逗号后断开，以及本地 MOSS 与声纹合并的 0.7.2 修正（10 分钟分段、补转、补读点、门槛 0.9、补回不足 5 秒记 `unknown`）；MAI2 同时换成 MAI-Transcribe-2.5、加了 Vercel 线路。`nagisa` 断行、分句模型、强制对齐与 Whisper 修切点、`moss-diarization-aligner`、`voices.py` 仍不跟。逐项见各引擎模块的 docstring
 
 **文件**：
 - `src/finesub/speech/joint/`（已删除，迁到 `src/nonoka_x/transcription/`）
