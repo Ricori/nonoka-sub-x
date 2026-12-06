@@ -48,6 +48,7 @@ ALLOWED = frozenset({
     "finesub.llm.knowledge.base:kb_index_block_text",
     "finesub.llm.knowledge.base:knowledge_root_path",
     "finesub.llm.knowledge.base:knowledge_signals_enabled",
+    "finesub.llm.knowledge.base:entry_signals_enabled",
     "finesub.llm.knowledge.base:knowledge_version",
     "finesub.llm.knowledge.base:knowledge_write_lock",
     "finesub.llm.knowledge.base:load_entry_texts",
@@ -95,16 +96,17 @@ class _RecordingReporter:
 
 
 def _run(message: Mapping[str, Any], execute: Callable[[], Any], peer: Peer) -> tuple[Any, dict[str, Any]]:
-    """Execute one request the way it would have run in the client: its pins, its reporter."""
+    """Execute one request the way it would have run in the client: its knowledge reading, its reporter."""
 
-    from finesub.llm.knowledge.base import bind_generation_pins
+    from finesub.llm.knowledge.base import KnowledgeRun, bind_knowledge_run
     from finesub.reporting import reporting_to
 
     recorder = _RecordingReporter() if message.get("rep") else None
-    pins = {str(key): int(value) for key, value in (message.get("pins") or {}).items()}
+    run = KnowledgeRun(pins={str(key): int(value) for key, value in (message.get("pins") or {}).items()},
+                       correct_only=bool(message.get("co")), trust_marks=bool(message.get("tm")))
 
     def inside() -> Any:
-        bind_generation_pins(pins)
+        bind_knowledge_run(run)
         with reporting_to(recorder):  # None binds the silent reporter
             return execute()
 

@@ -36,7 +36,8 @@ UNLOCKED_FILES = ("finesub/stages.py",)
 #: needs from it. The transcription package's original is guarded by content
 #: instead, in `src/nonoka_x/resources/RUNTIME_PINS.json` (`tests/test_runtime_pins.py`);
 #: the other two packages' compatibility packages by `tests/test_engine_packages.py`.
-UNLOCKED_DIRS = ("finesub_bootstrap/",)
+#: `finesub/speech/joint/` is Nonoka's read-only shim for the speaker judge (LOCAL_CHANGES 0014).
+UNLOCKED_DIRS = ("finesub_bootstrap/", "finesub/speech/joint/")
 
 
 def lock_file(package: str) -> Path:

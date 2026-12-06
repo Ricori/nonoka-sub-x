@@ -1,8 +1,8 @@
 """The quality locks (`engines/<package>/QUALITY_LOCK.json`).
 
 Every file under an engine package's `src/` except the unlocked places
-(`finesub/stages.py`, and `finesub_bootstrap/` since the owner unlocked it on
-2026-11-11) must be byte-identical to that package's lock, and no file may
+(`finesub/stages.py`, `finesub_bootstrap/` since the owner unlocked it on
+2026-11-11, and the correction package's `finesub/speech/joint/` shim, 0014) must be byte-identical to that package's lock, and no file may
 appear or disappear. The unlocked places are not compared at all. What the
 transcription package's `finesub_bootstrap/` pins (runtime locks, tool and
 model manifests, the model constants) is guarded by content in
@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("finesub-transcribe", "finesub-correct", "finesub-knowledge")
 VENDOR_LOCK = ROOT / "tests" / "engine-packages" / "vendor-quality-lock.json"
 UNLOCKED_FILES = {"finesub/stages.py"}
-UNLOCKED_DIRS = ("finesub_bootstrap/",)
+UNLOCKED_DIRS = ("finesub_bootstrap/", "finesub/speech/joint/")
 
 
 def unlocked(relative: str) -> bool:

@@ -31,15 +31,19 @@
   },
   {
    "symbol": "finesub.llm.knowledge.base:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:272, engines/finesub-correct/adapter/finesub_knowledge/client.py:288"
+   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:278, engines/finesub-correct/adapter/finesub_knowledge/client.py:297"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:_GENERATION_PINS",
-   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:276, engines/finesub-correct/adapter/finesub_knowledge/client.py:278, engines/finesub-correct/adapter/finesub_knowledge/client.py:282, engines/finesub-correct/adapter/finesub_knowledge/client.py:291, engines/finesub-correct/adapter/finesub_knowledge/client.py:296"
+   "symbol": "finesub.llm.knowledge.base:KnowledgeRun",
+   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:283"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:active_generation_pins",
-   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:187"
+   "symbol": "finesub.llm.knowledge.base:_KNOWLEDGE_RUN",
+   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:283, engines/finesub-correct/adapter/finesub_knowledge/client.py:289, engines/finesub-correct/adapter/finesub_knowledge/client.py:304"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:active_knowledge_run",
+   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:188, engines/finesub-correct/adapter/finesub_knowledge/client.py:282, engines/finesub-correct/adapter/finesub_knowledge/client.py:300"
   },
   {
    "symbol": "finesub.llm.rate_limit:ModelRateLimiter",
@@ -51,19 +55,19 @@
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:GEMINI_KIND",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:591"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:594"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:LOCAL_AGENT_KIND",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:607"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:610"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:default_model_catalog",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:46, engines/finesub-correct/adapter/finesub_correct/bridge.py:575"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:46, engines/finesub-correct/adapter/finesub_correct/bridge.py:578"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:load_model_catalog",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:591, engines/finesub-correct/adapter/finesub_correct/bridge.py:607"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:594, engines/finesub-correct/adapter/finesub_correct/bridge.py:610"
   },
   {
    "symbol": "finesub.llm.routing.model_routes:default_model_routes",
@@ -71,7 +75,7 @@
   },
   {
    "symbol": "finesub.llm.routing.model_routes:load_model_routes",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:47, engines/finesub-correct/adapter/finesub_correct/bridge.py:619"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:47, engines/finesub-correct/adapter/finesub_correct/bridge.py:622"
   },
   {
    "symbol": "finesub.llm.routing.profiles:resolve_profile",
@@ -79,7 +83,7 @@
   },
   {
    "symbol": "finesub.reporting:current_reporter",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:454, engines/finesub-correct/adapter/finesub_knowledge/client.py:188, engines/finesub-correct/adapter/finesub_knowledge/client.py:197"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:454, engines/finesub-correct/adapter/finesub_knowledge/client.py:189, engines/finesub-correct/adapter/finesub_knowledge/client.py:200"
   },
   {
    "symbol": "finesub.reporting:quieted_libraries",
@@ -87,7 +91,7 @@
   },
   {
    "symbol": "finesub.reporting:reporter_delivers",
-   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:188"
+   "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:189"
   },
   {
    "symbol": "finesub.reporting:reporting_to",
@@ -133,22 +137,22 @@
  "optional": [
   {
    "symbol": "finesub.api_http:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:723",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:726",
    "present": true
   },
   {
    "symbol": "finesub.api_http:DIRECT",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:744, engines/finesub-correct/adapter/finesub_correct/bridge.py:745",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:747, engines/finesub-correct/adapter/finesub_correct/bridge.py:748",
    "present": true
   },
   {
    "symbol": "finesub.api_http:configured_proxy",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:726, engines/finesub-correct/adapter/finesub_correct/bridge.py:748",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:729, engines/finesub-correct/adapter/finesub_correct/bridge.py:751",
    "present": true
   },
   {
    "symbol": "finesub.config:clear_config_cache",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:641",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:644",
    "present": true
   },
   {
@@ -163,95 +167,95 @@
   },
   {
    "symbol": "finesub.llm.llm_runtime:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:817",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:820",
    "present": true
   },
   {
    "symbol": "finesub.llm.llm_runtime:_thinking_config",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:820, engines/finesub-correct/adapter/finesub_correct/bridge.py:830",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:823, engines/finesub-correct/adapter/finesub_correct/bridge.py:833",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:786",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:789",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:786",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:789",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:BACKEND_PROVIDER_TIERS",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:796",
-   "present": true
-  },
-  {
-   "symbol": "finesub.llm.routing.model_routes:ExecutionTarget",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:803",
-   "present": true
-  },
-  {
-   "symbol": "finesub.llm.routing.model_routes:ModelRouteConfigError",
    "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:799",
    "present": true
   },
   {
+   "symbol": "finesub.llm.routing.model_routes:ExecutionTarget",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:806",
+   "present": true
+  },
+  {
+   "symbol": "finesub.llm.routing.model_routes:ModelRouteConfigError",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:802",
+   "present": true
+  },
+  {
    "symbol": "finesub.llm.routing.model_routes:_wire_unclaimed_catalog_target",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:791, engines/finesub-correct/adapter/finesub_correct/bridge.py:814",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:794, engines/finesub-correct/adapter/finesub_correct/bridge.py:817",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:install_runtime_preferred",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:849",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:852",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:parse_llm_model_args",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:849",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:852",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:target_search_tool",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:808",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:811",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.download_routes:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:760",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:763",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.download_routes:RouteDecision",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:769",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:772",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.download_routes:resolve_region",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:764, engines/finesub-correct/adapter/finesub_correct/bridge.py:773",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:767, engines/finesub-correct/adapter/finesub_correct/bridge.py:776",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.http_client:<module>",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:704",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:707",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_environment_proxies",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:716",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:719",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_windows_proxy",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:715",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/bridge.py:718",
    "present": true
   }
  ],
  "counts": {
-  "files": 495,
-  "py": 189,
-  "data": 306,
-  "locked": 494
+  "files": 533,
+  "py": 198,
+  "data": 335,
+  "locked": 529
  },
  "files": [
   {
@@ -340,7 +344,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "d4bb30dbcc4f208cbcc70626ba80810fa6099ab3b5d49d06f0e52939cc9e67e6",
+   "sha256": "4bb55c13264883ee5fcab831ae0b4617fc2e61c6cb1acd431cddd1ad87853e20",
    "locked": true
   },
   {
@@ -389,7 +393,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "669b97e3365fba38186fbcf48813c10b7e479cf1db89161813b3b20075d21614",
+   "sha256": "f945afb6a9ad226df0b2f46af62c5eb1f5b3c5876d293c7b71890fb08dbb1c65",
    "locked": true
   },
   {
@@ -409,7 +413,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "dd24b3c771ad2f3f9457eb8188d66862562fdb93cb24cd3c3a9c7ccbb464d24f",
+   "sha256": "d9240900362edd5b44450a39e464f5616964227d5bfc8683b9e17b5bb479a06a",
    "locked": true
   },
   {
@@ -467,7 +471,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "8790a27b9ff9fe718aac1e592110f6a448188f224fb5f8083a5968965a7ac4ad",
+   "sha256": "646878133fccbdd0360129c5cd176a55597e0347ba325db86a7edca1977bef1a",
    "locked": true
   },
   {
@@ -487,7 +491,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "82e06825d58db7885ab7abb74976e82d20aaae2cb8d4be66a3cc40376226b480",
+   "sha256": "8808750000747b123ba9124a9f7f7c2ac94ed7a248deacc4da61262d4bc44479",
    "locked": true
   },
   {
@@ -546,7 +550,7 @@
    "why": [
     "static"
    ],
-   "sha256": "b1bdc8d1238e4015c1bbbb07d970c1ac1db6e84835ecbfc28423b8ce8de45e34",
+   "sha256": "29f67b52bd3635e041ad446090314e973284265ce2b9e4f58c64cefd5491d3a5",
    "locked": true
   },
   {
@@ -556,7 +560,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "9b6893265d67703a56d28745a25fce57812dca00498cf022e0915799e5d542c0",
+   "sha256": "9f66435dac53cb01552a56bc683e4399131b4ab83031b3de0e51bd968e5fe2f2",
    "locked": true
   },
   {
@@ -595,7 +599,7 @@
    "why": [
     "static"
    ],
-   "sha256": "fbd26dbf9cd6cb947270c0af75d4f8604f1f78e3e14056ee50855ddcf58b985a",
+   "sha256": "3d250cccc7deb5632fdaf90d3c5e3cfc6ca9909ba27c0fe7c750fd78229e6d16",
    "locked": true
   },
   {
@@ -616,7 +620,7 @@
    "why": [
     "data"
    ],
-   "sha256": "bd425475cbca183ca37043c4d81622ca21aa8cd57a3c1d0b146960da21ae1f62",
+   "sha256": "d830e475e22bb55cb02590cb72e1f4c4f5d89a9bad4d4354f32cad2f0cbf96d0",
    "locked": true
   },
   {
@@ -625,7 +629,7 @@
    "why": [
     "static"
    ],
-   "sha256": "64c3f3ef8acc8b7b25d82b9bef3855704eaa483c779d7c2698fdb64925be5ee7",
+   "sha256": "87e47d64cd2f824c53f8ecfb1819439cb494389c868e9cad9a6b1cb78d24c79e",
    "locked": true
   },
   {
@@ -634,7 +638,7 @@
    "why": [
     "static"
    ],
-   "sha256": "ce084adc051ae465d61f05ef79c14a0448af33fa7c7f73f4fdf5411fc9d6433f",
+   "sha256": "7e7199d746a41f1bc9e704496b7f0e2276459da9d05ad397966302b7d9c736db",
    "locked": true
   },
   {
@@ -683,7 +687,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "3a8d68c64ca196c2546780ce102fab884c4ab50eb2da80075e7142bea7f6bbef",
+   "sha256": "8a3cfd803bc5040a390d2e4407c415437093c1374e21cb2c3208d9c05de0bf68",
    "locked": true
   },
   {
@@ -693,7 +697,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "d0cb45a8037ca39775a169176f114bf75faf55729bc4812822c504166f5fa3b3",
+   "sha256": "7452b5342bf63919bba67d05f5e33d4386cb4deccaabc84b7482c54bde9b9244",
    "locked": true
   },
   {
@@ -703,7 +707,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "294db66f64bbb583e6c15237375da59ec8ac4d80fb0ef5b0418b38d6b48c5bf6",
+   "sha256": "26443b55a5e6678bc4d1bdcb891fcce92203df9d77f77b1412fb0da72cd83e64",
    "locked": true
   },
   {
@@ -712,7 +716,7 @@
    "why": [
     "static"
    ],
-   "sha256": "a82c4affbe53a81bc6bb5426df8e539641e3259b7e224af13a60eb73f2906a55",
+   "sha256": "9a69e42ba31471ad004d0a0b2671b87d2e0dbb7e6590c91d6c1ef5243278fc0c",
    "locked": true
   },
   {
@@ -731,7 +735,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "44d070e8e6bd288d74dfe83260f20a09baa5a5ef83133d5e9ae49f0c4b3a413b",
+   "sha256": "a42d6081967dcc89d68a1c26bd28dd18d43b427dd7e169db8b0779c459d653e4",
    "locked": true
   },
   {
@@ -740,7 +744,25 @@
    "why": [
     "static"
    ],
-   "sha256": "3fb9e45b51def9b34090af164a0c5b02a2c188f7facf2475edd7cbe3fe0a9ba1",
+   "sha256": "97b35c5be502eefc4bb24194dd5533e66d6c1e3ce1b18adce216e2670368ea09",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/name_check.py",
+   "module": "finesub.llm.knowledge.name_check",
+   "why": [
+    "static"
+   ],
+   "sha256": "afd11bcd6d56a40a0aecfe646ea104269fef2c6fb96a86a9328b174f516c885f",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/name_check_step.py",
+   "module": "finesub.llm.knowledge.name_check_step",
+   "why": [
+    "static"
+   ],
+   "sha256": "c07cbe95ba09fbf57ffc56661c19bb35999244eabab76154a1669149268191f8",
    "locked": true
   },
   {
@@ -809,7 +831,7 @@
    "why": [
     "static"
    ],
-   "sha256": "632445a2853af4df380fd4e7aae8163a5660c5a57383974f072fd411c1df419a",
+   "sha256": "085706bacfa0d7c2569da4b0b8c6a6d543dc6bc19048036bc7712b962bdfb578",
    "locked": true
   },
   {
@@ -820,6 +842,15 @@
     "runtime"
    ],
    "sha256": "1a92ebda4d86660134effce1a40d31a652286e5254a1a28e8ab6320295edb997",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/node/name_trust.py",
+   "module": "finesub.llm.knowledge.node.name_trust",
+   "why": [
+    "static"
+   ],
+   "sha256": "0d2ff276ed344d3dfcc57495f740a17168aadfb13c2b851b86200bf2605933f6",
    "locked": true
   },
   {
@@ -894,7 +925,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "8539881a9743b99ec7c38dd4b5d53c3361fb5ef1c11625e242be3b35d6f93c51",
+   "sha256": "997d1db78f6feb4b7e573496f129a723a729ec59005c26cd170d4eedd68cddf6",
    "locked": true
   },
   {
@@ -904,7 +935,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "602d6effefdaf4b7ec2078666fc955eb8132b98827dc83d766f93de3c6cd0c69",
+   "sha256": "62d68d1464105b5cb89a171ebfee14de6dcff34425cca36a2cf433629597b471",
    "locked": true
   },
   {
@@ -914,7 +945,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "b8f2527efa7d385dfa60802110c479baa13cab17344d317c65515798cf3d46f4",
+   "sha256": "e2693b80d9a41849f1e6cfe3b4a5700451a4d35aff9c5edb6a16f8df0660a1bd",
    "locked": true
   },
   {
@@ -933,7 +964,7 @@
    "why": [
     "static"
    ],
-   "sha256": "1ea95e964a3d0bb782987b5a664e73ae33a5fd3f73d19e927a3246d8e357c138",
+   "sha256": "9da942350789d9fe8b5bed70df4c3c73770892e940b8892aeaf572f6cc97c849",
    "locked": true
   },
   {
@@ -989,7 +1020,16 @@
    "why": [
     "static"
    ],
-   "sha256": "32b306f1e40d08bf80ed9064ca7defaa1ab6ad7b744b757faabfe2f9d9edc9eb",
+   "sha256": "886478ad0afe98071fcab6a2aab9a4dd0d7a52a8c50847aee8969ee9c32abf3e",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/verify.py",
+   "module": "finesub.llm.knowledge.verify",
+   "why": [
+    "static"
+   ],
+   "sha256": "b9ca402e7ee20574432077aff1d99c2d4956419c6ab773618b87e1be3233e29b",
    "locked": true
   },
   {
@@ -1008,7 +1048,7 @@
    "why": [
     "static"
    ],
-   "sha256": "21d0f339910a3113ec158fa5e269b61999bd3e9cb0c799039c031fb0f64cbed1",
+   "sha256": "3dc0cf5723f2289223fc567287b875be5521675e8414cf714570b15b6e6c7149",
    "locked": true
   },
   {
@@ -1028,7 +1068,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "83d23dc9508e1047d20d878728e249eea1eda7e76f85289e7374ce205a6127ea",
+   "sha256": "119f4a789267740f5d15772a24d2e56ea24e56a1f02f458588725ead63ebfd56",
    "locked": true
   },
   {
@@ -1057,7 +1097,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "7ad3c06f80507c07b274f159d66c9f377e9936c6fb68479ca79c86c660945cb4",
+   "sha256": "0cddf020d8faa674faadf6f94c2b994040f9c98ba0c5ea4758344cdcefb79adb",
    "locked": true
   },
   {
@@ -1066,7 +1106,7 @@
    "why": [
     "static"
    ],
-   "sha256": "cab0ce069bc714da83c9df29162733e1494be90ca1075447a36ea0764aafc34a",
+   "sha256": "8f4c9bbac86b94919c9970c7be235fe079332b23b463a23765dd1885860be1f0",
    "locked": true
   },
   {
@@ -1085,7 +1125,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "f01acc575ab2c0e9ca412cfcbc983492320790a3647706556bf9d21b5de82ddc",
+   "sha256": "8a02934621662bde2208b0a0d233f50a4e9129d90f854cec0215775277dc302e",
    "locked": true
   },
   {
@@ -1151,6 +1191,21 @@
     "data"
    ],
    "sha256": "765ca5d023843bdb26289fa750424e89e4604e862baa8cd33d048f33fb9c8e10",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/agent_tool_session_followup_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "aeb603fd9e9671214c5a6ce175b2517c6fc7214c968566e370b63366f799a0ff",
    "locked": true
   },
   {
@@ -1619,6 +1674,66 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_chat_text_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "5a97b448e0614b6716c5b3f9a40e6dfd19ee05e349eea41a51ea9cea2039d5ae",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_errors_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "eadfc5d989ae91efff2fb848eeffafa4cfa1d75aeccd236a8318f005f9491756",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_fresh_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "e52d3fddc7932218725acd3543859e6bc908230d5303a0fcd4e9c5d5e0a6ae01",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_resumed_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "5f0cb05545836ae4c45af1afcfe9891dd7007e608c6fec141f73ed1e9c0210ce",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_patch_repair_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -1645,7 +1760,7 @@
    "why": [
     "data"
    ],
-   "sha256": "ecbea4b29c0db30c29f2ba9a82f380e5559a9a3def41816f5edf923eee1be8d5",
+   "sha256": "e8fa70c84fc42e53739c4106f0ae5ef78513de2553fc6e34d4da1988333fb6fb",
    "locked": true
   },
   {
@@ -1840,7 +1955,7 @@
    "why": [
     "data"
    ],
-   "sha256": "83833f29405aaad6528e153b7b71d56ea9b9eae24b4f3de2da05884ae66375f8",
+   "sha256": "857f3841223f9f69802541ca63fc8142134ab35fc7fe151f015785b621dd12bf",
    "locked": true
   },
   {
@@ -2065,7 +2180,7 @@
    "why": [
     "data"
    ],
-   "sha256": "b01649841f45826e73614cc1190be1c913a69b123cf7d3e69fcb5cb0da4fb758",
+   "sha256": "95de336f21c2357a5d43fa42908decb80a50086981d6abda239b3ea18784991d",
    "locked": true
   },
   {
@@ -2080,7 +2195,7 @@
    "why": [
     "data"
    ],
-   "sha256": "65e9a7903f79b30eb8906b0726302fe3c3190942c14691b98547a68ccd6d1a42",
+   "sha256": "c58b60a5bdda8106cf0ec4a65d3c9cec63438ea0998debbb7184319b3cd76680",
    "locked": true
   },
   {
@@ -2350,7 +2465,7 @@
    "why": [
     "data"
    ],
-   "sha256": "d8cef57db99b69a214613620622cc6389c213dea2a244a79b19796dfd4e7746c",
+   "sha256": "820dd52a341e47d2eb0749fe9f1d23f2c1ec3124de19527f2b1400bd0d0ae422",
    "locked": true
   },
   {
@@ -2530,7 +2645,7 @@
    "why": [
     "data"
    ],
-   "sha256": "d834ab05509dbbfc7a1dc8c333f2183a2751825ccc8ab0e5440cc085f81e26ef",
+   "sha256": "28ac81dba4e76f21ef7d0a9661836b17d0773d3c83b1a55c6556d7bd4e082dd7",
    "locked": true
   },
   {
@@ -2711,6 +2826,81 @@
     "data"
    ],
    "sha256": "f10848a75aa6331be3e843d96d067e7c6a8984d2f1c7d9c4b1797c1543982602",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_name_check_clues_local_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "f3147665ac563f8bdd37b185b36c4c92ae7774a671777d67d041d3347e94f0e6",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_name_check_clues_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "d8dd78fd97e5678d1cd12b376f42f95cd9ae7661e3147cb728360597662209ca",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_name_check_output_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "702e456fa22fc4814aa88ac6edcde132b55f3a32b3d32c33b1a80f8eb56d0a89",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_name_check_pages_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "3c48b509ef75bb11b8bfb12f5d7b898001b068df9cd47d122c25f2a60a07be77",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_name_check_queries_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "662eca204125c5e9ee0978a9a387fdb146926342deee78b9241fbbf29183798c",
    "locked": true
   },
   {
@@ -2905,7 +3095,7 @@
    "why": [
     "data"
    ],
-   "sha256": "6251a6f3961d82da181ea1f1c0734bf39e82c178880f84afa3d5e409543a61ae",
+   "sha256": "899c16162191ecf57dbc88a533adcbce10f670d3b95d64ab3985a2c41431c26b",
    "locked": true
   },
   {
@@ -2980,7 +3170,7 @@
    "why": [
     "data"
    ],
-   "sha256": "036b90883ba0380ef240234b5b32040759feceee1de0e61b89bfa14d8d86e5c4",
+   "sha256": "45c18f2f72179740be7ceff23e7aa6575c2558f9e0d8cb7ca598fb1c783d14d9",
    "locked": true
   },
   {
@@ -3044,7 +3234,7 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_duty_v1.md",
+   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_duty_v2.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -3055,11 +3245,11 @@
    "why": [
     "data"
    ],
-   "sha256": "d7f0e020823eba98de5efc1f15ccb2ff513cf8198f88f71bfea1d022369abaff",
+   "sha256": "8ea9254545f59c8f5e929d91a22c5256016333a57c2febd6cfe794bcb15cf5a5",
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_field_v1.md",
+   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_field_v2.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -3070,11 +3260,11 @@
    "why": [
     "data"
    ],
-   "sha256": "ee1361241a7099d4fec09dff83e235d561b3987f9591a6bb8d767eb783c59f17",
+   "sha256": "db1ee7990decda2286d32bc8f4333ef63b153cac8cff3b16ee52181f2cba2821",
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_no_search_v1.md",
+   "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_no_search_v2.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -3085,7 +3275,7 @@
    "why": [
     "data"
    ],
-   "sha256": "c57663345321fca8c1cc43170c5994e9725d6e528e2c59abf147751cae5a1cd6",
+   "sha256": "2ff75f5010a73b8376247b59a6e830bcaaf3bb149d286ff0d1b3cbb267b639a2",
    "locked": true
   },
   {
@@ -3161,6 +3351,21 @@
     "data"
    ],
    "sha256": "e3e745679a01fb39fac1ebdc1993a8d56f49d3230f026e7b32f761fb4a801eab",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_repair_long_merge_split_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "bd0abe0197dff43b0516c09317837c9fa6fe46d837da278aeaff1c9223330ed8",
    "locked": true
   },
   {
@@ -3310,7 +3515,7 @@
    "why": [
     "data"
    ],
-   "sha256": "1fc636111c724348987627af0b26cc732d345794ded8562de1b77be3bb655620",
+   "sha256": "b9daa770b33c41d457d9a22df11f31fb3719e87e1e3c806ad5aebb30e3ecec94",
    "locked": true
   },
   {
@@ -3839,6 +4044,36 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_task_feedback_name_checks_schema_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "9d19b143cd85a44b16d42c97c2bea2517f570613a57882784b762982af3af92b",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_task_feedback_name_checks_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "e24d3a0e1b6bc6026af269f7a56637bd190a587022b8306ebd6acb4a16d9529d",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_reminder_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -3854,6 +4089,21 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_task_feedback_schema_names_only_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "4f74e538d176eb4ea3051bdb2ea9fe3b75d50add695338bec5133549d4d91310",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_schema_v3.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -3865,7 +4115,7 @@
    "why": [
     "data"
    ],
-   "sha256": "9d7f398d490494277f5893d9ab0f00f3cf42a20e5ddd61cb57e6f2997f6ab736",
+   "sha256": "3f9dbf429a2c08231b68254a6092a887fbbf9457c27c28e7ffd9037d58c9057f",
    "locked": true
   },
   {
@@ -4259,6 +4509,51 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_unchecked_search_prepare_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "f99b8e4b460abfe0574ca102c619df10cf75c38c9ab8355d0bfd35b49f1c2619",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_unchecked_search_self_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "cb5ea1628ed3a9ac2885ae3f84f3d2b9d0dc6786660d2b17675a1829b9b22a4f",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_unchecked_search_window_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "b1e9b78e17ea90b3a3a98f61cb181f50267727207ea6822bde5916fca1926b1c",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_uniform_rows_error_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -4529,6 +4824,66 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/kb_name_check_local_results_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "053a2ebc9f5d0dc50ed14a896aa883f1b1e2dbdd36290b2c9c1d67850e65e9b2",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/kb_name_check_repair_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "9e26efc1c349977113872005be0b9bdab61d899d2818a9425dd3e4e13e41f135",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/kb_name_check_retry_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "cd4f628ffa9ee97cc0ca3335c20f028874367c285f1d488a2152205551bd07c2",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/kb_name_check_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "ca92fd34aaa4abec0345101ddbd45e76469dd1871328b555e6d34c039e4e54c3",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/kb_repair_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -4555,7 +4910,7 @@
    "why": [
     "data"
    ],
-   "sha256": "60137aa93b1c08b8460ed3d7cbbc51257bd6623c0c238a36ea87fc7c2b932051",
+   "sha256": "44d337fa18429f08514891998bb22c60561ac828751ca86266bf665cf178bd38",
    "locked": true
   },
   {
@@ -4660,7 +5015,7 @@
    "why": [
     "data"
    ],
-   "sha256": "4b9eec9a7ae0fe37ba9d5b88688aeecfbe27e525c7e7e709c8dfbaf3ca3ee983",
+   "sha256": "a269498d11512ce6acc2a999432ea7fccae5beb9dea7debcf10a2d4c1b9eea1a",
    "locked": true
   },
   {
@@ -4675,7 +5030,7 @@
    "why": [
     "data"
    ],
-   "sha256": "2df0743988828b392a247230c05fb8c9416ad3b789e05946c1b5c1bff36b4d79",
+   "sha256": "0de70d7154b4647b4fb97aa3f88c6b7caa0c70f95482f26d0a46f151f0326285",
    "locked": true
   },
   {
@@ -4705,7 +5060,7 @@
    "why": [
     "data"
    ],
-   "sha256": "d56d0fb80612ef14ce896b155fc1b1ce37f5ee89f0abc585733c252efd1f85e4",
+   "sha256": "d6318ad4f861835a9d8c1dc83f87f5cfa6138c4399b1c140d33ce2b0965b5504",
    "locked": true
   },
   {
@@ -4810,7 +5165,7 @@
    "why": [
     "data"
    ],
-   "sha256": "f1da2eb2d140c5e1220559a5cd324fddd20db6c80c02cd96c8a6de6b28b53165",
+   "sha256": "c226a03b4745a242e1f2065b242e117664d8f0b9eef003f5741ab22ea5f6bd30",
    "locked": true
   },
   {
@@ -5234,6 +5589,51 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/speaker_judge_people_table_v2.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "2e3f2acba388ebb223f4fdda10ac6bd206998f4c11d645cd8983be89657f13c6",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_people_table_v3.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "b98bf74985b9724008372f1d61287e051faef945339834a4755a7c14bdec8837",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_repair_patch_people_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "149acb75b3758e2aa620760297eeb0eb85021e486a1380f369382e7ba1775f52",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/speaker_judge_repair_patch_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -5246,6 +5646,21 @@
     "data"
    ],
    "sha256": "a1bcd35defc47edc57c34721855c508e5a6ae3a67c75cce71d306c6d014272be",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_repair_whole_people_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "31375d64c75e6babdca2b4814264016b1e29053f67e2429f8fa94402ba374162",
    "locked": true
   },
   {
@@ -5279,7 +5694,7 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_shape_same_person_cloud_v1.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_shape_same_person_tracks_v2.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -5290,7 +5705,7 @@
    "why": [
     "data"
    ],
-   "sha256": "115b44dcf06bcaa496202758fcc93782cbf34f7b211e22dbea794dc70fbca623",
+   "sha256": "445b1106216b9ef8443c9ca6f3582a4a81adc49371137720e0e39ec233c9ad04",
    "locked": true
   },
   {
@@ -5444,7 +5859,7 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_errors_v1.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_errors_people_v2.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -5455,7 +5870,7 @@
    "why": [
     "data"
    ],
-   "sha256": "4fefcff00d4ed68950492decbfb0fff0c5e156e3e7a72bde5528c161ed7d87fd",
+   "sha256": "2bf410b40bc0b61d189b71c0429c8e7060e9165c43984e964cccf53651a6d967",
    "locked": true
   },
   {
@@ -5471,21 +5886,6 @@
     "data"
    ],
    "sha256": "d7ead991668d6232d901da10714f1959ed21e905139b6e503ed928384e3cda29",
-   "locked": true
-  },
-  {
-   "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_profile_v1.md",
-   "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
-    "finesub/llm/example_builder.py:53",
-    "finesub/llm/agent/channels.py:50",
-    "finesub/llm/agent/local_agent.py:249"
-   ],
-   "why": [
-    "data"
-   ],
-   "sha256": "84c921fd37abd566d6f6bbfe6bf97c275c429f77849aec7ca5759bac94e830e7",
    "locked": true
   },
   {
@@ -5534,7 +5934,37 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_system_v3.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v6.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "8f92a4b8952a5b683d654ca4ed57224bba067060303069e548a20c088ac3ddeb",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v7.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "041f4f95df3e730607616c8abd79759df438f22cf1c73b8fbdc1660d14e2d709",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_v4.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
     "finesub/llm/prompt_compose.py:130",
@@ -5546,6 +5976,21 @@
     "data"
    ],
    "sha256": "120c59845dab63876fdc0598a00f815d7f434ab9ee05dd44ecd20b0e5ede7d1c",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_user_people_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "6db871bfe32e7cbf1124e75a92147d27d4895ce6a7d61f6d50575962d27d394f",
    "locked": true
   },
   {
@@ -5564,6 +6009,21 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/speaker_judge_voices_people_v2.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "17846361a0c8862707f289c1c602d0b8a2ba0ad6dc9f8edfabe49fac848e37fb",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/style_factory_default_v1.md",
    "read_by": [
     "finesub/llm/prompt_tables.py:16",
@@ -5576,6 +6036,21 @@
     "data"
    ],
    "sha256": "33b8ec2d863a4b11b778d7f8444248157ecb9843612c861751199b1a490d892c",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/task_name_checks_feedback_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:16",
+    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/example_builder.py:53",
+    "finesub/llm/agent/channels.py:50",
+    "finesub/llm/agent/local_agent.py:249"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "79dda77db351811ef8f3526faf8c22461e7615e12dab3fd6ecc50c7690bf3a74",
    "locked": true
   },
   {
@@ -5595,7 +6070,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "a098f7b2c4ce5cbb76809e4441ce16382c96bbb85fab7724be187b603e3851b6",
+   "sha256": "feb50c9887cdd31984ef34604a18e3cd8ff82b3c2ebe5c9b206dd8a204d66ea9",
    "locked": true
   },
   {
@@ -5624,7 +6099,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "cd66cdb388cca07f42d7bcb5e9d16e232d43e589414d5988486f1575a401c7b2",
+   "sha256": "539e8332a14ac3c1c9e134f0909800359d25f1fbae5422732b9f48cbe14e7dac",
    "locked": true
   },
   {
@@ -5664,7 +6139,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "fbc946c52fd3079f6c1c6e57afa026a948f138e0d1a2c60a0ab8c2c1bba2cb6c",
+   "sha256": "5a722042baaf593cc44bc1fa08c5cd11136a52f7bfb284b1350b848e7e86c0aa",
    "locked": true
   },
   {
@@ -5683,7 +6158,7 @@
    "why": [
     "static"
    ],
-   "sha256": "b76326ef6ee78b4f225a2fe38a76fb36eb98212f1e0645b759f16a02cbe32f18",
+   "sha256": "a2dc3c8e27f5466163c64669085623a1a07ea572a53f173c90522b1b737e8d0c",
    "locked": true
   },
   {
@@ -5693,7 +6168,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "ecc08175e919669c0b9ca6d11903bdeee165e8f8ddcd680c516e200d443e3b7c",
+   "sha256": "e9911bd51d8464a4a52f6a6aa93aeaedf67f04e69bbe6f11388659f51fcc9b06",
    "locked": true
   },
   {
@@ -5704,7 +6179,7 @@
    "why": [
     "data"
    ],
-   "sha256": "c1bc6952d0ebff1430e55eaed4ef50b461ab189ea4c21cecceb229a3e9922286",
+   "sha256": "f3c7809810516d518b38b22fcdbbe609404551386c74cc71495b2aeba235dbcd",
    "locked": true
   },
   {
@@ -5724,7 +6199,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "6e44c396f3fa744449df6b42532a23d3512f3d9896dd0fbea4f230bae5c0edd9",
+   "sha256": "70355b7955dc40ee8fee574a8288f09b667fb1de938c49cb051487c28b64a4dd",
    "locked": true
   },
   {
@@ -5735,7 +6210,7 @@
    "why": [
     "data"
    ],
-   "sha256": "8f80f389ba13c80c4804418e0bc457588fd00fdbf171f9a689cd33e6528407b7",
+   "sha256": "a931e85d80bd99cfdc9bac08295e445b6970a9a8e00acbc80d36184012fbb760",
    "locked": true
   },
   {
@@ -5755,7 +6230,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "d4880e87b989a656c113ce0b5ec8e682b027a74dd0e39c1a44fb7a59e98e2824",
+   "sha256": "e183525b0b5ea0353ae3ab2520b569ad2ffae2d3b8b9ef62cbe755692e3a4a58",
    "locked": true
   },
   {
@@ -5814,7 +6289,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "e576aa118e323cf00f6e7307c73fc608ecdf5c9afa20f4afa8e69b66958e1dfd",
+   "sha256": "8f1f612f479503c33481680d5edaf82537df5673f059ac11f8028342ac23c95b",
    "locked": true
   },
   {
@@ -5834,7 +6309,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "4d31d354df0ed4045631c304a578053c07a89ff9265f8701601277bc2560b64e",
+   "sha256": "fb8accea4ca30c01de50e335bf6bb846b5c76b2128273a1434940bf7ca1338f4",
    "locked": true
   },
   {
@@ -5884,7 +6359,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "e0334c1eced6e4efbf424766b8438904805d3c0d4310ed66880d37e48b89237b",
+   "sha256": "7ee8e0b029672c849e7466ac169370071ce62dc327d1b11930de41b993960f5d",
    "locked": true
   },
   {
@@ -5922,7 +6397,7 @@
    "why": [
     "static"
    ],
-   "sha256": "807a41f21000131c143838ae3f7d3a419b82c8f59107c451f9516467abf812bf",
+   "sha256": "c25b39a22f5ce1a472058feef215011ae7824db0aea23de5e011145bb387b3c2",
    "locked": true
   },
   {
@@ -5940,7 +6415,7 @@
    "why": [
     "static"
    ],
-   "sha256": "3c148714dcf0aa36caeb088e6b52e39d198978d9c7229dc880a81dcbf80f7b2c",
+   "sha256": "274d46fcd9c5703ac535324a527ceb62e25554dd4b9b3096457e181ad71cf163",
    "locked": true
   },
   {
@@ -5958,7 +6433,7 @@
    "why": [
     "static"
    ],
-   "sha256": "771f161d6ff8c77da3537093f95ed1b45354ea9a8ba354bfadb3dc39a08693a4",
+   "sha256": "6c957bd429d1d9bd9daf3f31216d523e6e2f9b3cd4551e03e4659b00919bcbe2",
    "locked": true
   },
   {
@@ -5976,7 +6451,7 @@
    "why": [
     "static"
    ],
-   "sha256": "3630b8a8d05227eae5894b9b703f32236603992498063dad50ae5149146980e6",
+   "sha256": "a781920009941b11b7573cad08b46b1820a76533834a0782d5c1119c44f38a2e",
    "locked": true
   },
   {
@@ -5985,7 +6460,16 @@
    "why": [
     "static"
    ],
-   "sha256": "36b8d5739143ada4def2d6834fe77d89df86dac0e16c7f67392c9866d2a627a2",
+   "sha256": "9ade9a5a78337a81f2ee61e665d53e66a874ff8dee912a942c633c00d6ef7b10",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/stages/speaker_judge/people_io.py",
+   "module": "finesub.llm.stages.speaker_judge.people_io",
+   "why": [
+    "static"
+   ],
+   "sha256": "1607a1a4546bce0a15758d465f04e28c13b9b701e4625cbb60fa633f4e732e68",
    "locked": true
   },
   {
@@ -5994,7 +6478,7 @@
    "why": [
     "static"
    ],
-   "sha256": "943f941ff164110d42b56d39cfac7b0c9152ff7b055c883f8869e63736cab1b3",
+   "sha256": "1ef107cc9c5e99906117c889cfa3255addbb2e140c9746ff04d1f4486301b9f6",
    "locked": true
   },
   {
@@ -6012,7 +6496,7 @@
    "why": [
     "static"
    ],
-   "sha256": "2f4082c718a0f9f79e52b991e86062e9e5cf55d825408495648a9ea10025b715",
+   "sha256": "85a6aa60d02514a4bde7aa3858029a0131a943fd97da06c8da21d7f8b18666b8",
    "locked": true
   },
   {
@@ -6021,7 +6505,7 @@
    "why": [
     "static"
    ],
-   "sha256": "e111c2878c41eaf8764d9fffdc05e7557bb7fcc0e72bb4b9734768c9ef515dc1",
+   "sha256": "18ff8a3d55440e5688afb3b0b439fe17b7024ed40ade231a7a93059bb3184013",
    "locked": true
   },
   {
@@ -6040,7 +6524,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "c7148ec2e146aaa7f9e15153144d7e13fbda7558fbd5d2fa6de71b2a097458e6",
+   "sha256": "ac7ed268fcf0124f60870024a5d245ed9172fda10d511659d75551033e7aa3fe",
    "locked": true
   },
   {
@@ -6070,7 +6554,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "83feae6fcaa36b990f7da4c1e6abf5c0201338bb65e587fd57b74b15a6e49307",
+   "sha256": "09017a5922d104f9806ecd1ba1e2ebe8beef251642d286c265a420c44735cd99",
    "locked": true
   },
   {
@@ -6129,7 +6613,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "ee16e38cec7e131a8a8e32dc31c96e6ccb82c9cbb9003fb44f119c4a48346635",
+   "sha256": "d3f64fa69a50833d0750c1c3b98dc63607c07b1518c35f0f49aef5d7935b9dee",
    "locked": true
   },
   {
@@ -6217,7 +6701,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "013dc79bb8153e01e8b1bf1b33b970079ab6efef528293071d96fd5976a9b520",
+   "sha256": "12879c456cdc59a9e339c6cbd313a56e2b61d2ca1b9d6f0690877f3f6e22543a",
    "locked": true
   },
   {
@@ -6329,7 +6813,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "496f82988a6382744ed2ccc51c8dbb74f72db2bfcc7fe8da298e93337bb88047",
+   "sha256": "0b5abf180fe666f096841ba065cd4e68f37bc32ec2ff2b0fbfbd216eae68ff7a",
    "locked": true
   },
   {
@@ -6367,7 +6851,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "a99f0d46af9d7d1e22c393c2cb12bcc06e89a5b7b2e36b13d9b2455be1ba29c2",
+   "sha256": "f3c01b25603ff652599d7f96aec4016ac2e2e39eb301f984a8143470f6cfd742",
    "locked": true
   },
   {
@@ -6403,8 +6887,44 @@
    "why": [
     "static"
    ],
-   "sha256": "a1b0026cbdf64d3c49d0857f3f75b0c69f39865850458099701a6748c2f33254",
+   "sha256": "da71dc152b942d5e94c575f73868c3607dde3ec19dad71ea73bb8d8353141e5e",
    "locked": true
+  },
+  {
+   "path": "finesub/speech/diarization/track_people.py",
+   "module": "finesub.speech.diarization.track_people",
+   "why": [
+    "static"
+   ],
+   "sha256": "5620e4c3d2e1a6e2b257d9df6981eaa4fda63b0cbebff2afc387a6f61fe448b0",
+   "locked": true
+  },
+  {
+   "path": "finesub/speech/joint/__init__.py",
+   "module": "finesub.speech.joint",
+   "why": [
+    "static"
+   ],
+   "sha256": "8f31a1986ad248ef20bf657a9f6cbfe507f7c8b7055e0bc065bf2bdf98b5458a",
+   "locked": false
+  },
+  {
+   "path": "finesub/speech/joint/model.py",
+   "module": "finesub.speech.joint.model",
+   "why": [
+    "static"
+   ],
+   "sha256": "3cbe4e26834a7f37d1e77a8ff17a8d8ad8e911470b04df24cf6ae960cf4fc375",
+   "locked": false
+  },
+  {
+   "path": "finesub/speech/joint/voices.py",
+   "module": "finesub.speech.joint.voices",
+   "why": [
+    "static"
+   ],
+   "sha256": "1092378e652cd7ca9fca0b1b13f8ad3841f63438dcafea27052d30cdc192a421",
+   "locked": false
   },
   {
    "path": "finesub/speech/languages.py",
@@ -6572,7 +7092,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "cbbb9446df8fd51a5d755f768c7aa2788a54d0b0dce1bbae67cf1ace3d0e2cbb",
+   "sha256": "ea1bc30e0a2820fff00d58b99104588c4e4d8ef93cb17649c6e1792764388979",
    "locked": true
   },
   {
@@ -6714,7 +7234,7 @@
  ],
  "bootstrap_imports": {
   "finesub_bootstrap.agy_records:agy_project_records_dir": [
-   "finesub/llm/agent/local_agent.py:8101"
+   "finesub/llm/agent/local_agent.py:8167"
   ],
   "finesub_bootstrap.artifacts:ARTIFACT_DIR_SUFFIX": [
    "finesub/llm/correction_translation.py:32",
@@ -6734,7 +7254,7 @@
   "finesub_bootstrap.fsops:remove_tree": [
    "finesub/llm/agent/agent_session_host.py:406",
    "finesub/llm/agent/local_agent.py:33",
-   "finesub/llm/client.py:2161"
+   "finesub/llm/client.py:2310"
   ],
   "finesub_bootstrap.fsops:replace_path": [
    "finesub/media/source.py:10",
@@ -6744,6 +7264,7 @@
    "finesub/llm/agent/agent_task_runtime.py:25",
    "finesub/llm/agent/local_agent.py:33",
    "finesub/llm/correction_mode.py:16",
+   "finesub/llm/knowledge/name_check_step.py:45",
    "finesub/llm/research.py:53",
    "finesub/llm/task_report.py:11",
    "finesub/media/source.py:10"

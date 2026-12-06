@@ -159,7 +159,7 @@ interface ExecutionProvider {
   "artifact_schema": 1,
   "engine": {
     "name": "finesub",
-    "version": "0.7.1",
+    "version": "0.7.3",
     "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16"
   },
   "features": {
@@ -244,7 +244,7 @@ interface ExecutionProvider {
     "message": "正在转写"
   },
   "engine": {
-    "version": "0.7.1",
+    "version": "0.7.3",
     "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16"
   },
   "transcription_engine": "finesub",

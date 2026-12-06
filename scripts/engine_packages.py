@@ -703,7 +703,11 @@ KNOWLEDGE_PRIMITIVES: dict[str, tuple[str, str]] = {
 #: `select_kb_entries` takes the run's `count_tokens` callable (entries.py:215),
 #: which cannot cross a process boundary. Their calls into the store layer are
 #: access points like any other caller's.
-CLIENT_SIDE_KNOWLEDGE = frozenset({"finesub.llm.knowledge.update", "finesub.llm.knowledge.entries"})
+CLIENT_SIDE_KNOWLEDGE = frozenset({
+    "finesub.llm.knowledge.update", "finesub.llm.knowledge.entries",
+    # 0.7.2: the name check runs inside the knowledge update stage (`update.run_name_check_step`), an LLM task too
+    "finesub.llm.knowledge.name_check", "finesub.llm.knowledge.name_check_step",
+})
 
 
 def knowledge_function(node: str) -> bool:

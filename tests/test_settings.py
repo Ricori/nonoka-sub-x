@@ -673,7 +673,6 @@ class FineSubSettingsTests(unittest.TestCase):
             ("local-codex", "gpt-6-luna", "local-codex-gpt-6-luna", False),
             ("local-agy", "gemini-4-hydrogen", "local-agy-gemini-4-hydrogen", True),
             ("local-agy", "gemini-4-neon", "local-agy-gemini-4-neon", True),
-            ("local-agy", "gemini-4-argon", "local-agy-gemini-4-argon", True),
             ("local-agy", "gemini-3.8-flash", "local-agy-gemini-3_8-flash", True),
             ("local-agy", "claude-sonnet-5-5", "local-agy-sonnet-5_5", False),
             ("local-codebuddy", "deepseek-v4.1-flash", "local-codebuddy-deepseek-v4_1-flash", False),
@@ -786,18 +785,17 @@ class FineSubSettingsTests(unittest.TestCase):
                 [
                     "gemini-4-hydrogen",
                     "gemini-4-neon",
-                    "gemini-4-argon",
                     "gemini-3.8-flash",
                     "claude-sonnet-5-5",
                     "claude-opus-5-5",
                 ],
             )
             self.assertEqual(agy["defaultModel"], "gemini-4-hydrogen")
-            # All four Gemini rows on agy accept media; the Claude rows are text only.
-            for index in range(4):
+            # All three Gemini rows on agy accept media; the Claude rows are text only.
+            for index in range(3):
                 self.assertTrue(agy["models"][index]["supportsAudio"])
                 self.assertTrue(agy["models"][index]["supportsVideo"])
-            for index in (4, 5):
+            for index in (3, 4):
                 self.assertFalse(agy["models"][index]["supportsAudio"])
                 self.assertFalse(agy["models"][index]["supportsVideo"])
             config = _derived(temporary, "finesub.toml").read_text(encoding="utf-8")

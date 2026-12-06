@@ -96,15 +96,13 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         "tier": "LOCAL_AGY",
         "label": "本地 Antigravity",
         "command": "agy",
-        # Gemini 4 (Hydrogen, Neon, Argon) and Gemini 3.8 Flash all accept
-        # media; the two Claude rows are text only and share agy's Claude
-        # allowance. FineSub 0.7.1 packages Hydrogen (in agy's Gemini
-        # allowance, beside 3.8 Flash); Neon is declared in
-        # `LOCAL_AGENT_OVERLAY_MODELS` until FineSub packages it.
+        # Gemini 4 (Hydrogen, Neon) and Gemini 3.8 Flash all accept media and
+        # share agy's Gemini allowance; the two Claude rows are text only and
+        # share agy's Claude allowance. FineSub 0.7.2 packages Neon and drops
+        # Argon (its allowance was folded into Gemini's).
         "models": (
             "gemini-4-hydrogen",
             "gemini-4-neon",
-            "gemini-4-argon",
             "gemini-3.8-flash",
             "claude-sonnet-5-5",
             "claude-opus-5-5",
@@ -154,7 +152,7 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
     },
 }
 
-#: Local-agent models Nonoka offers on top of FineSub 0.7.1's quality-locked
+#: Local-agent models Nonoka offers on top of FineSub 0.7.3's quality-locked
 #: `model_catalog.toml`. Each entry is `(fact_id, catalog_row)` in FineSub's
 #: `model_catalog.toml` schema; `FineSubSettings.llm_context` emits a row into
 #: the derived `model_catalog.toml` only when a saved route selects it, and
@@ -173,24 +171,6 @@ LOCAL_AGENT_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, An
                 "context_window": 272_000,
                 "thinking": ["high", "high", "low"],
                 "capability": "high",
-            },
-        ),
-    },
-    "local-agy": {
-        "gemini-4-neon": (
-            "local-agy-gemini-4-neon",
-            {
-                "provider_tier": "LOCAL_AGY",
-                "display_name": "Gemini 4 Neon via agy",
-                "api_model_id": "gemini-4-neon",
-                "max_input_tokens": 1_048_576,
-                "context_window": 1_048_576,
-                "supports_audio": True,
-                "supports_video": True,
-                "video_high_resolution_only": True,
-                "thinking": ["medium", "medium", "low"],
-                "capability": "high",
-                "quota_pool": "AGY_NEON",
             },
         ),
     },
@@ -272,6 +252,8 @@ LEGACY_LOCAL_MODELS: Mapping[str, Mapping[str, str]] = {
         "claude-opus-4-6-thinking": "claude-sonnet-5-5",
         "gemini-3.7-flash": "gemini-3.8-flash",
         "gemini-3.6-flash": "gemini-3.8-flash",
+        # FineSub 0.7.2: Argon left agy's packaged group; Neon took its place.
+        "gemini-4-argon": "gemini-4-neon",
     },
     "local-codebuddy": {
         "deepseek-v4-flash": "deepseek-v4.1-flash",
@@ -402,10 +384,10 @@ CORRECTION_SECRET_NAMES: tuple[str, ...] = (
 #: The packaged catalog tier of each Gemini key pool.
 _GEMINI_TIERS: Mapping[str, str] = {"gemini-free": "GEMINI_FREE", "gemini-paid": "GEMINI_PAID"}
 
-#: Gemini API models Nonoka offers on top of FineSub 0.7.1's quality-locked
+#: Gemini API models Nonoka offers on top of FineSub 0.7.3's quality-locked
 #: `model_catalog.toml`. Each entry is `(fact_id, catalog_row)` in FineSub's
 #: `model_catalog.toml` schema, shown ahead of the packaged rows in each pool.
-#: 0.7.1 packages the free tier's Hydrogen with these same values; its entry
+#: 0.7.1 and later package the free tier's Hydrogen with these same values; its entry
 #: stays for the label and the first place in the free pool's list.
 #: `FineSubSettings.llm_context` emits a row into the derived
 #: `model_catalog.toml` only when a saved route selects it; `bridge.py` wires

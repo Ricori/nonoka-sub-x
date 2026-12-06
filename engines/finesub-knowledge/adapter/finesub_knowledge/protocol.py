@@ -41,7 +41,7 @@ import traceback
 import types
 from typing import Any, Callable, Mapping
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 
 class ProtocolError(RuntimeError):

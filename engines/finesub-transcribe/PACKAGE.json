@@ -10,10 +10,10 @@
     "HF_TOKEN"
   ],
   "upstream": {
-    "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16",
-    "engine_bundle_id": "finesub-0.7.1+e977f5220415",
-    "engine_version": "0.7.1",
-    "ref": "v0.7.1",
+    "commit": "889cb7e1908680f2ecab58af7306935159aa581e",
+    "engine_bundle_id": "finesub-0.7.3+889cb7e19086",
+    "engine_version": "0.7.3",
+    "ref": "v0.7.3",
     "repository": "https://github.com/caca2331/finesub"
   },
   "engine": {

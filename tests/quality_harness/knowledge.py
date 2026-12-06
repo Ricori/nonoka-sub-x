@@ -91,6 +91,8 @@ DROPPED_COLUMNS = frozenset({
     "proposal_hash",
 })
 _UUID4 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+#: FineSub 0.7.2's knowledge write id (`uuid4().hex`, a revision's note `write:<id>`), numbered like the node ids
+_WRITE_ID = re.compile(r"(?<=write:)[0-9a-f]{32}(?![0-9a-f])")
 _TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?")
 
 
@@ -228,6 +230,7 @@ def normalized(record: Any, roots: Mapping[str, Path]) -> Any:
         return numbers.setdefault(match.group(0), f"$UUID{len(numbers) + 1}")
 
     text = _UUID4.sub(number, text)
+    text = _WRITE_ID.sub(number, text)
     text = _TIMESTAMP.sub("$TIME", text)
     return json.loads(text)
 

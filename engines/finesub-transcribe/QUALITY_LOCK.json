@@ -36,14 +36,14 @@
       "sha256": "fc4690150617a9b7a75c4925bc2cd3cd782dde346b698f25f07256efa01b3e42"
     },
     {
-      "bytes": 777,
+      "bytes": 768,
       "path": "finesub/llm/knowledge/__init__.py",
-      "sha256": "d0cb45a8037ca39775a169176f114bf75faf55729bc4812822c504166f5fa3b3"
+      "sha256": "7452b5342bf63919bba67d05f5e33d4386cb4deccaabc84b7482c54bde9b9244"
     },
     {
-      "bytes": 35391,
+      "bytes": 38514,
       "path": "finesub/llm/knowledge/base.py",
-      "sha256": "294db66f64bbb583e6c15237375da59ec8ac4d80fb0ef5b0418b38d6b48c5bf6"
+      "sha256": "26443b55a5e6678bc4d1bdcb891fcce92203df9d77f77b1412fb0da72cd83e64"
     },
     {
       "bytes": 434,
@@ -91,34 +91,34 @@
       "sha256": "25b66bc8d2b2fbe5809398c4397bb5e001f6265ee88ebdeeec5e48e6228a1c12"
     },
     {
-      "bytes": 21781,
+      "bytes": 22014,
       "path": "finesub/llm/routing/config.py",
-      "sha256": "fbc946c52fd3079f6c1c6e57afa026a948f138e0d1a2c60a0ab8c2c1bba2cb6c"
+      "sha256": "5a722042baaf593cc44bc1fa08c5cd11136a52f7bfb284b1350b848e7e86c0aa"
     },
     {
-      "bytes": 15470,
+      "bytes": 15638,
       "path": "finesub/llm/routing/migrate_catalog.py",
-      "sha256": "b76326ef6ee78b4f225a2fe38a76fb36eb98212f1e0645b759f16a02cbe32f18"
+      "sha256": "a2dc3c8e27f5466163c64669085623a1a07ea572a53f173c90522b1b737e8d0c"
     },
     {
-      "bytes": 44375,
+      "bytes": 44574,
       "path": "finesub/llm/routing/model_catalog.py",
-      "sha256": "ecc08175e919669c0b9ca6d11903bdeee165e8f8ddcd680c516e200d443e3b7c"
+      "sha256": "e9911bd51d8464a4a52f6a6aa93aeaedf67f04e69bbe6f11388659f51fcc9b06"
     },
     {
-      "bytes": 12467,
+      "bytes": 12692,
       "path": "finesub/llm/routing/model_catalog.toml",
-      "sha256": "c1bc6952d0ebff1430e55eaed4ef50b461ab189ea4c21cecceb229a3e9922286"
+      "sha256": "f3c7809810516d518b38b22fcdbbe609404551386c74cc71495b2aeba235dbcd"
     },
     {
-      "bytes": 77760,
+      "bytes": 76953,
       "path": "finesub/llm/routing/model_routes.py",
-      "sha256": "6e44c396f3fa744449df6b42532a23d3512f3d9896dd0fbea4f230bae5c0edd9"
+      "sha256": "70355b7955dc40ee8fee574a8288f09b667fb1de938c49cb051487c28b64a4dd"
     },
     {
-      "bytes": 18604,
+      "bytes": 18908,
       "path": "finesub/llm/routing/model_routes.toml",
-      "sha256": "8f80f389ba13c80c4804418e0bc457588fd00fdbf171f9a689cd33e6528407b7"
+      "sha256": "a931e85d80bd99cfdc9bac08295e445b6970a9a8e00acbc80d36184012fbb760"
     },
     {
       "bytes": 14206,
@@ -156,9 +156,9 @@
       "sha256": "e5b3f669e8949a379be128d3f4e136ac97e6e7cfcb1914750231e26ab8ee94f1"
     },
     {
-      "bytes": 15250,
+      "bytes": 15453,
       "path": "finesub/settings.py",
-      "sha256": "013dc79bb8153e01e8b1bf1b33b970079ab6efef528293071d96fd5976a9b520"
+      "sha256": "12879c456cdc59a9e339c6cbd313a56e2b61d2ca1b9d6f0690877f3f6e22543a"
     },
     {
       "bytes": 78,
@@ -276,9 +276,9 @@
       "sha256": "c0eb3197d344169a17a1d94d8c6cc57fe47d811c587b55fd9b21f124ff4c3c56"
     },
     {
-      "bytes": 25821,
+      "bytes": 27152,
       "path": "finesub/speech/diarization/stage.py",
-      "sha256": "a1b0026cbdf64d3c49d0857f3f75b0c69f39865850458099701a6748c2f33254"
+      "sha256": "da71dc152b942d5e94c575f73868c3607dde3ec19dad71ea73bb8d8353141e5e"
     },
     {
       "bytes": 1091,
@@ -461,14 +461,14 @@
       "sha256": "79af0c7a715b8c3a0e53c68556175869ae0a0519426cb6959575377e2e122d41"
     },
     {
-      "bytes": 73234,
+      "bytes": 73345,
       "path": "finesub/speech/runtime/device.py",
-      "sha256": "2f03114d828b54945d7b4b64eb31f4881f88fc4ddb51a1a2ec7d84eb96a5459b"
+      "sha256": "81f080b1eb4932a37181654e3697718bc23f6d54c61cafd1d0f2ce4b53b0104d"
     },
     {
-      "bytes": 1989,
+      "bytes": 2575,
       "path": "finesub/speech/runtime/gpu_stage_gate.py",
-      "sha256": "39e6d392b9017e20a09c8d947c3492d921706a8c645dab63fb3162becd459d53"
+      "sha256": "c87f7b1401aa6d8615dd7724f242ccd5a899dcc282b4b27d167dde2f41ac7941"
     },
     {
       "bytes": 8943,
@@ -541,9 +541,9 @@
       "sha256": "a3d6e7b2dc0e9ea13347535efb8eeafaef37826cff512bf9d7dcc6bca6c83455"
     },
     {
-      "bytes": 7928,
+      "bytes": 8178,
       "path": "finesub/subtitles/line_groups.py",
-      "sha256": "cbbb9446df8fd51a5d755f768c7aa2788a54d0b0dce1bbae67cf1ace3d0e2cbb"
+      "sha256": "ea1bc30e0a2820fff00d58b99104588c4e4d8ef93cb17649c6e1792764388979"
     },
     {
       "bytes": 1287,
@@ -586,6 +586,7 @@
   "schema": 1,
   "split_from": "docs/engine-packages/vendor-quality-lock.json",
   "unlocked": [
+    "finesub/speech/joint/",
     "finesub/stages.py",
     "finesub_bootstrap/"
   ]

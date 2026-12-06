@@ -37,7 +37,8 @@
         "-annotated.csv",
         "-diar.json",
         "-diar-rows.json",
-        "-speaker-judge.json"
+        "-speaker-judge.json",
+        "-joint-voices.json"
       ],
       "REMOVABLE_SUFFIXES": [
         "-vocal.ogg",
@@ -45,6 +46,7 @@
         "-vad.json",
         "-vad-energy.npz",
         "-aligned.json",
+        "-moss-diar.json",
         "-raw.srt",
         "-translated.srt",
         "-metadata.json",

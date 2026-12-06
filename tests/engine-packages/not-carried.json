@@ -318,8 +318,8 @@
    "path": "finesub/llm/knowledge/maintain.py",
    "module": "finesub.llm.knowledge.maintain",
    "locked": true,
-   "sha256": "28c903bf606ece4433545b201daa3d0a2721b365e22442daee1b9d2612659032",
-   "bytes": 32888,
+   "sha256": "749d10bb46e1f740539b900b92d9d0164cada8e8679d59e406000f0f4a0be9c2",
+   "bytes": 38066,
    "reached_from_cli_only": false,
    "importers": [
     "finesub/llm/knowledge/__main__.py"
@@ -601,18 +601,6 @@
    "reached_from_cli_only": false,
    "importers": [],
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
-  },
-  {
-   "path": "finesub/llm/knowledge/verify.py",
-   "module": "finesub.llm.knowledge.verify",
-   "locked": true,
-   "sha256": "fbfcfd0d95a7d9b00739fe07471f44a88410d5d43a552a397f5bc68997a00356",
-   "bytes": 8663,
-   "reached_from_cli_only": false,
-   "importers": [
-    "finesub/llm/knowledge/maintain.py"
-   ],
-   "reason": "imported only by other files no package carries (finesub/llm/knowledge/maintain.py)"
   },
   {
    "path": "finesub/llm/session_contract.py",

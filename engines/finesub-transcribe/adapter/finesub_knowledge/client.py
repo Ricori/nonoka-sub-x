@@ -9,9 +9,10 @@ SQLite store; the engine files only changed where these names come from
 (plan section 0.1 rule 5).
 
 Two things stay in this process because they are this process's state, not
-the base's: the generation pin (`pinned_generation_rev`,
-`repin_generation_rev` set the same ContextVar `base.py` keeps here, reading
-the revision through the protocol), and the reporter (what the knowledge code
+the base's: the run's reading (`pinned_generation_rev`,
+`repin_generation_rev` set the same `KnowledgeRun` ContextVar `base.py` keeps
+here -- the pins, correct-only, trust marks -- reading the revision through the
+protocol; every call carries it), and the reporter (what the knowledge code
 reports in the knowledge process is reported again here, after the call).
 
 Where the knowledge process comes from, in this order:
@@ -182,12 +183,14 @@ set_peer_factory(_connect)
 
 
 def _request_context() -> dict[str, Any]:
-    """What a call carries from here: this context's generation pins, whether anything listens."""
+    """What a call carries from here: this context's knowledge reading, whether anything listens."""
 
-    from finesub.llm.knowledge.base import active_generation_pins
+    from finesub.llm.knowledge.base import active_knowledge_run
     from finesub.reporting import current_reporter, reporter_delivers
 
-    return {"pins": active_generation_pins(), "rep": reporter_delivers(current_reporter())}
+    run = active_knowledge_run()
+    return {"pins": dict(run.pins), "co": run.correct_only, "tm": run.trust_marks,
+            "rep": reporter_delivers(current_reporter())}
 
 
 def _replay_events(answer: Mapping[str, Any]) -> None:
@@ -227,6 +230,7 @@ _BASE = "finesub.llm.knowledge.base"
 kb_index_block_text = _remote(f"{_BASE}:kb_index_block_text")
 knowledge_root_path = _remote(f"{_BASE}:knowledge_root_path")
 knowledge_signals_enabled = _remote(f"{_BASE}:knowledge_signals_enabled")
+entry_signals_enabled = _remote(f"{_BASE}:entry_signals_enabled")
 knowledge_version = _remote(f"{_BASE}:knowledge_version")
 knowledge_write_lock = _remote(f"{_BASE}:knowledge_write_lock")
 load_entry_texts = _remote(f"{_BASE}:load_entry_texts")
@@ -266,34 +270,38 @@ class KnowledgeRepo:
 
 
 @contextmanager
-def pinned_generation_rev(knowledge_root: str | Path | None) -> Iterator[int]:
-    """`base.pinned_generation_rev`: the pin is this run's, the revision is read there."""
+def pinned_generation_rev(
+    knowledge_root: str | Path | None, *, correct_only: bool = False, trust_marks: bool = False
+) -> Iterator[int]:
+    """`base.pinned_generation_rev`: the reading is this run's, the revision is read there."""
 
     from finesub.llm.knowledge import base
 
     root_key = str(knowledge_root_path(knowledge_root))
     rev = _call(f"{_BASE}:_repo", knowledge_root).rev
-    pins = dict(base._GENERATION_PINS.get() or {})
-    pins[root_key] = rev
-    token = base._GENERATION_PINS.set(pins)
+    outer = base.active_knowledge_run()
+    token = base._KNOWLEDGE_RUN.set(base.KnowledgeRun(
+        pins={**outer.pins, root_key: rev}, correct_only=correct_only or outer.correct_only,
+        trust_marks=trust_marks or outer.trust_marks))
     try:
         yield rev
     finally:
-        base._GENERATION_PINS.reset(token)
+        base._KNOWLEDGE_RUN.reset(token)
 
 
 def repin_generation_rev(knowledge_root: str | Path | None) -> int | None:
     """`base.repin_generation_rev`: same rule, the store's current revision read there."""
 
+    from dataclasses import replace
+
     from finesub.llm.knowledge import base
 
     root_key = str(knowledge_root_path(knowledge_root))
-    pins = dict(base._GENERATION_PINS.get() or {})
-    if root_key not in pins:
+    run = base.active_knowledge_run()
+    if root_key not in run.pins:
         return None
     rev = _call(f"{_BASE}:_repo", knowledge_root).rev
-    pins[root_key] = rev
-    base._GENERATION_PINS.set(pins)
+    base._KNOWLEDGE_RUN.set(replace(run, pins={**run.pins, root_key: rev}))
     return rev
 
 

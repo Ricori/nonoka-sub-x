@@ -408,14 +408,16 @@ def test_mutable_client_objects_stay_with_the_client():
 #: The knowledge functions that open the store, and the repository: what the
 #: engine files outside the knowledge package take from the client only.
 STORE_NAMES = frozenset({
-    "kb_index_block_text", "knowledge_root_path", "knowledge_signals_enabled", "knowledge_version",
+    "kb_index_block_text", "knowledge_root_path", "knowledge_signals_enabled", "entry_signals_enabled",
+    "knowledge_version",
     "knowledge_write_lock", "load_entry_texts", "load_index_entries", "load_index_texts",
     "load_preinjected_entries", "match_index_keywords", "match_terms", "worktree_blocks_knowledge_write",
     "harvest_rendered_edits_at_run_start", "load_style_catalog", "load_style_entries", "record_style_injected",
     "render_style_block", "resolve_style_keys", "style_vote_facts", "render_subject_block",
     "resolve_subject_keys", "KnowledgeRepo", "pinned_generation_rev", "repin_generation_rev",
 })
-#: The access-point files of WP-P0 (engine-packages.md 11.1), relative to `finesub/`.
+#: The access-point files of WP-P0 (engine-packages.md 11.1), relative to `finesub/`; FineSub 0.7.2 added the
+#: name check, which runs beside the knowledge update in the correction process.
 ACCESS_POINT_FILES = (
     "stages.py", "llm/correction_translation.py", "llm/knowledge/update.py", "llm/knowledge/entries.py",
     "llm/research.py", "llm/stages/correction/run.py", "llm/stages/correction/attempts.py",
@@ -423,6 +425,7 @@ ACCESS_POINT_FILES = (
     "llm/stages/correction/serial.py", "llm/stages/correction/context.py", "llm/stages/prepare_task.py",
     "llm/stages/plan.py", "llm/stages/speaker_judge/roster.py", "llm/prompt_artifacts.py",
     "llm/length_tier.py", "llm/kb_phonetic_hints.py", "llm/client.py", "llm/agent/agent_mcp_server.py",
+    "llm/knowledge/name_check_step.py",
 )
 
 
@@ -449,7 +452,7 @@ def test_access_points_take_store_functions_from_the_client():
             elif "knowledge" in module or inside_knowledge and module.startswith("."):
                 wrong.append(f"{relative}:{line} {name} from {module}")
     assert wrong == []
-    assert moved == 65
+    assert moved == 69  # 65 at WP-K; 0.7.2: entry_signals_enabled, the name check
 
 
 def test_the_package_does_not_import_the_core():
