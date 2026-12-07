@@ -1,6 +1,6 @@
 import { ASS_FMT_DEFAULT, ASS_STYLE_FORMAT, BUILTIN_ASS_STYLES } from './constants.ts';
 import {
-  FIELD_FALLBACK, formatStyleExtLine, parseSheet, parseStyleExtLine, styleLine,
+  FIELD_FALLBACK, formatStyleExtLine, parseSheet, parseStyleExtLine, styleLine, TEMPLATE_KEY,
 } from './styles.ts';
 import type { StyleExt, StyleFields } from './styles.ts';
 
@@ -10,8 +10,8 @@ import type { StyleExt, StyleFields } from './styles.ts';
 //    StrikeOut / Angle / BorderStyle / Encoding），改一个字号不能把那六项抹掉。
 //    所以读写一律走 StyleFields 原文，不经过 AssStyle。
 // 2. **外科手术**：只重写目标那一行，别的字节一个不动。拖一下字幕就把用户手写的
-//    注释、[Aegisub Project Garbage]、字段顺序全洗一遍太粗暴——整份重排留给样式模板
-//    弹窗（mergeStyleText）。只有当文件自己的 Format 行装不下要改的字段时才退回重排。
+//    注释、[Aegisub Project Garbage]、字段顺序全洗一遍太粗暴——整份重排留给导入
+//    样式（mergeStyleText）。只有当文件自己的 Format 行装不下要改的字段时才退回重排。
 
 /** 小写 ASS 字段名 → 新值。数字会被 String() 一下再写回 */
 export type StylePatch = Record<string, string | number>;
@@ -79,7 +79,7 @@ export function styleFieldsOf(sheetText: string, name: string): StyleFields {
 }
 
 /** 不在标准 ASS 23 字段里的扩展属性键名（存为 `; NonokaStyleExt:` 注释） */
-const EXT_KEYS = new Set(["linespacing"]);
+const EXT_KEYS = new Set(["linespacing", TEMPLATE_KEY]);
 
 /** 读取某样式的行间距（PlayRes 像素，>= 0，默认 0） */
 export function styleLineSpacingOf(sheetText: string, name: string): number {
@@ -114,6 +114,10 @@ function patchStyleExt(sheetText: string, name: string, extPatch: StylePatch): s
       const n = Math.max(0, Math.round(Number(rawVal) || 0));
       if (n > 0) cur.linespacing = String(n);
       else delete cur.linespacing;
+    } else {
+      const value = safeStyleName(String(rawVal));
+      if (value) cur[key] = value;
+      else delete cur[key];
     }
   }
   const formatted = formatStyleExtLine(name, cur);
@@ -257,7 +261,7 @@ export function removeStyleText(sheetText: string, name: string): string {
   }).join("\n");
 }
 
-/** 不与 taken 里任何名字相撞的新名字：speaker1 → speaker1 2 → speaker1 3 … */
+/** 不与 taken 里任何名字相撞的新名字：蓝字白边 → 蓝字白边 2 → 蓝字白边 3 … */
 export function uniqueStyleName(base: string, taken: Iterable<string>): string {
   const used = new Set<string>();
   for (const n of taken) used.add(n);

@@ -1,13 +1,12 @@
-import { CustomSelect } from '../../../components/CustomSelect';
 import { drawScale, formatDrawing, parseDrawing, rectPath } from '../../../subtitles/ass/drawing';
 import { tag, type Clip } from '../../../subtitles/ass/tags';
-import { getStyleNames } from '../../ass';
 import { laneAssOf, setLaneFields, setLineTag } from '../../lib/lineEdit';
 import { anchorOf } from '../../lib/stageDrag';
 import type { SubtitleBox } from '../../lib/stageHit';
-import { setSegStyle } from '../../lib/styleEdit';
+import { segTemplate, setSegStyle } from '../../lib/styleEdit';
 import type { Seg } from '../../types';
 import { PropRow, Segmented, SideSection, SliderField, Switch, ToggleChip } from '../ui/fields';
+import { TemplateSelect } from '../ui/TemplateSelect';
 
 /**
  * What only a single line can set (its Style, placement tags, clip and event fields).
@@ -23,14 +22,10 @@ function anchorPoint(box: SubtitleBox): [number, number] {
 
 export function LineStyleRow({ box, seg }: LineProps) {
   const own = seg.style?.[box.lang] ?? "";
-  const styleOptions = [
-    { value: "", label: "跟随轨道" },
-    ...[...new Set([...getStyleNames(), ...(own ? [own] : [])])].map(value => ({ value, label: value })),
-  ];
   return (
-    <PropRow label="这句样式" title="ASS 的 Style 字段：这一句用哪个样式">
-      <CustomSelect className="sd-select" ariaLabel="这一句的样式" value={own} options={styleOptions}
-        onChange={value => setSegStyle(seg, box.lang, value || null)} />
+    <PropRow label="样式模板" title="为这一句单独换个模板">
+      <TemplateSelect value={own && segTemplate(own)} ariaLabel="这一句的模板" follow="跟随轨道"
+        onPick={value => setSegStyle(seg, box.lang, value || null)} />
     </PropRow>
   );
 }
@@ -113,7 +108,7 @@ export function LineMaskSection({ box, seg }: LineProps) {
         <Switch on={!!clip}
           onToggle={on => setLineTag(seg, lang, "clip", on ? tag("clip", {
             rect: [Math.floor(content.left), Math.floor(content.top),
-              Math.ceil(content.left + content.width), Math.ceil(content.top + content.height)],
+            Math.ceil(content.left + content.width), Math.ceil(content.top + content.height)],
           }) : null, "clip:" + lang)} />
         {clip && <ToggleChip label="反向" title="只显示框外" on={clip.n === "iclip"}
           onToggle={on => setLineTag(seg, lang, "clip", tag(on ? "iclip" : "clip", clip.v), "clip:" + lang)} />}

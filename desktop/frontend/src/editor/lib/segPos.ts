@@ -1,18 +1,17 @@
-import { DEFAULT_EFFECT_TRACK_ID } from '../../subtitles/effects';
-import { bumpDoc, docStore } from '../store/docStore';
+import { bumpDoc, segsOf } from '../store/docStore';
 import { markDirty } from '../store/saveStore';
 import { historyGeneration, pushHistory } from './history';
-import { stylesInUse } from './styleEdit';
+import { laneMetaOf, trackIndexOf } from './styleEdit';
 import { syncSubs } from './subtitles';
 import { DEFAULT_PLATE_FILL, posFromCover } from '../../subtitles/position';
-import type { Seg, SegmentPos } from '../types';
+import type { Lang, Seg, SegmentPos } from '../types';
 
 /**
  * Writes to a segment's own placement (`pos`) and plate (`cover.fill`). These fields live on
  * the seg, not in the style sheet, so dragging one piece of on-screen text never moves another.
  *
  * Panel edits that arrive in a burst (scrubbing a number, dragging a colour) count as one undo
- * step, the same way patchStyleFromPanel coalesces style edits.
+ * step, the same way patchLaneStyle coalesces style edits.
  */
 
 const COALESCE_MS = 800;
@@ -77,25 +76,10 @@ export function togglePlate(seg: Seg, on: boolean) {
   setSegFill(seg, on ? plateColourOf(seg) : null);
 }
 
-/**
- * What the style panel's 底板 switch acts on: the segments with a cover box drawn in style `name`,
- * i.e. on the lanes bound to it, minus those carrying an own style other than `name`. With
- * `only`, just that segment (the panel is editing its own style).
- */
-export function plateSegsOfStyle(name: string, only?: Seg | null): Seg[] {
-  if (only) return only.cover ? [only] : [];
-  const { segs, tracks } = docStore.get();
-  const out: Seg[] = [];
-  for (const binding of stylesInUse(name)) {
-    const arr = binding.trackId === DEFAULT_EFFECT_TRACK_ID
-      ? segs
-      : tracks.find((track, index) => (track.id || `track-${index + 1}`) === binding.trackId)?.segs ?? [];
-    for (const seg of arr) {
-      const own = seg.style?.[binding.lang];
-      if (seg.cover && (!own || own === name) && !out.includes(seg)) out.push(seg);
-    }
-  }
-  return out;
+/** What the 底板 switch acts on: the lane's segments with a cover box, minus those on a style of their own */
+export function plateSegsOfLane(trackId: string, lang: Lang): Seg[] {
+  if (!laneMetaOf(trackId, lang)) return [];
+  return segsOf(trackIndexOf(trackId)).filter(seg => seg.cover && !seg.style?.[lang]);
 }
 
 /** Switch the plates of these segments on or off together, one undo step */

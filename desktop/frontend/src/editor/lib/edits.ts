@@ -17,6 +17,7 @@ import { cloneCover, clonePos, unionCover } from '../../subtitles/position';
 import { carryExtras } from '../../subtitles/segment';
 import { mergeLaneAss, setLaneText, splitLaneAss } from '../../subtitles/richText';
 import { writeLaneAss } from './lineEdit';
+import { dropTrackCopies } from './styleEdit';
 
 /**
  * 改了句子就必须带上 syncSubs：预览是 libass 按整份 ASS 渲染的，只重画当前帧
@@ -344,6 +345,7 @@ export async function deleteTrack(ti: number) {
   pushHistory();
   removeEffectsForTrack(tr.id);
   tracks.splice(ti, 1);
+  dropTrackCopies(tr);
   const { curTrack } = selStore.get();
   if (curTrack === ti) selStore.set({ curTrack: -1, sel: -1 });
   else if (curTrack > ti) selStore.set({ curTrack: curTrack - 1 });
@@ -353,17 +355,10 @@ export async function deleteTrack(ti: number) {
   toast("已删除轨道「" + tr.name + "」");
 }
 
-/** 轨道设置弹层里改名/换绑样式 */
+/** 给轨道改名 */
 export function renameTarget(name: string, target: { kind: "track"; ti: number } | { kind: "default" }) {
   const d = docStore.get();
   if (target.kind === "track") { if (d.tracks[target.ti]) d.tracks[target.ti].name = name; }
   else if (d.trackMeta) d.trackMeta.name = name;
   bumpDoc(); markDirty();
-}
-
-export function bindStyle(lang: Lang, value: string, target: { kind: "track"; ti: number } | { kind: "default" }) {
-  const d = docStore.get();
-  if (target.kind === "track") { if (d.tracks[target.ti]) d.tracks[target.ti][lang].style = value || null; }
-  else if (d.trackMeta) d.trackMeta[lang].style = value;
-  refreshAll(); markDirty();
 }

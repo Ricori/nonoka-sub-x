@@ -123,8 +123,8 @@ export function TimelineToolbar() {
       </button>
       <div className="sep"></div>
       <button className="tool icon-only" id="btn-ass-style"
-        title="编辑样式模板"
-        onClick={() => modalStore.set({ tplOpen: true })}>
+        title="样式管理器"
+        onClick={() => modalStore.set({ stylesOpen: true })}>
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.4">
           <path d="M3.1 9.2 6.5 2.2l3.4 7" strokeLinejoin="round" />
           <path d="M4.6 7.2h3.8" />

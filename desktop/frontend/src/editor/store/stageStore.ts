@@ -1,6 +1,7 @@
 import { createStore } from '../../home/lib/createStore';
 import type { LaneRef } from '../lib/stageHit';
-import type { Seg } from '../types';
+import type { Lang, Seg } from '../types';
+import { modalStore } from './uiStore';
 
 /**
  * 预览画面里的直接操控状态。选中锚定在 **lane**（哪条轨的哪个语言轴）而不是某一句：
@@ -14,8 +15,13 @@ export interface DragKind {
 
 export type Handle = "e" | "w";
 
+/** 样式页和画面拖动改的是谁：整条轨道 / 仅这句 / 选中的几句 */
+export type StyleScope = "track" | "line" | "sel";
+
 interface StageState {
   sel: LaneRef | null;
+  /** 只在样式页开着时有效，离开样式页就回到整条轨道 */
+  scope: StyleScope;
   drag: DragKind | null;
   /** 吸附参考线，PlayRes 坐标 */
   guides: { x: number[]; y: number[] };
@@ -28,10 +34,16 @@ interface StageState {
 }
 
 export const stageStore = createStore<StageState>({
-  sel: null, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null,
+  sel: null, scope: "track", drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null,
 });
 
 export const selectLane = (sel: LaneRef | null) =>
   stageStore.set({ sel, guides: { x: [], y: [] }, hint: null, nudgeAt: 0 });
 
 export const clearStageSelection = () => selectLane(null);
+
+/** 打开样式页，并切到某条轨道的某一行 */
+export function openLaneStyle(trackId: string, lang: Lang) {
+  modalStore.set({ sideTab: "style" });
+  selectLane({ trackId, lang });
+}

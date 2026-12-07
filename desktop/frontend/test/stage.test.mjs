@@ -150,18 +150,20 @@ test("two bottom-aligned lanes are stacked, not drawn on top of each other", () 
   assert.equal(ja.block.top + ja.block.height, zh.block.top, "顶到贴着前一条的上沿");
 });
 
-test("nudging writes the move back into this video's style sheet without changing box width", () => {
+test("nudging moves this track's own copy of the style, keeping the box width, and leaves the template alone", () => {
   load();
   patchStyle("cn", { marginl: 100, marginr: 100 });
   selectLane({ trackId: "default", lang: "zh" });
   nudgeSelection(12, -20);
   // 水平平移保持容器宽度不变（ml + mr = 200），垂直加到 MarginV 上
-  assert.equal(field("cn", "marginl"), "112");
-  assert.equal(field("cn", "marginr"), "88");
-  assert.equal(field("cn", "marginv"), "50");
-  // 别的样式一个字节都不该动
+  const own = docStore.get().trackMeta.zh.style;
+  assert.equal(field(own, "marginl"), "112");
+  assert.equal(field(own, "marginr"), "88");
+  assert.equal(field(own, "marginv"), "50");
+  assert.equal(field(own, "secondarycolour"), "&HF0000000");
+  // 模板和别的样式一个字节都不该动
+  assert.equal(field("cn", "marginl"), "100");
   assert.equal(field("origin", "marginv"), "30");
-  assert.equal(field("cn", "secondarycolour"), "&HF0000000");
 });
 
 test("a nudge really moves the box, and Ctrl+Z puts it back", () => {
@@ -189,8 +191,9 @@ test("a vertically centred style refuses the vertical half of a nudge", () => {
   assert.equal(stageStore.get().hint, "middle-v", "得说一声为什么没动");
   // 水平方向照常，同时保持容器宽度不变
   nudgeSelection(25, 0);
-  assert.equal(field("cn", "marginl"), "125");
-  assert.equal(field("cn", "marginr"), "75");
+  const own = docStore.get().trackMeta.zh.style;
+  assert.equal(field(own, "marginl"), "125");
+  assert.equal(field(own, "marginr"), "75");
 });
 
 test("Angle is read from the raw fields, not from the lossy AssStyle", () => {

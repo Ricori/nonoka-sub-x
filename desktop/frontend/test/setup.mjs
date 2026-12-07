@@ -69,7 +69,7 @@ if (typeof globalThis.document === "undefined") {
   });
   globalThis.document = {
     baseURI: "file:///stub/",
-    body: { ...element(), classList: { add() {}, remove() {} } },
+    body: { ...element(), classList: { add() {}, remove() {}, toggle() {} } },
     createElement: element,
     addEventListener() {},
     removeEventListener() {},

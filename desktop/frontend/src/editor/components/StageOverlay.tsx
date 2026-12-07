@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
 import { getPlayRes, getStyleSheet } from '../ass';
 import {
-  anchorOf, beginDrag, beginPointDrag, nudgeSelection, openInlineEditForBox, styleAngle,
+  anchorOf, beginDrag, beginPointDrag, lineOnly, nudgeSelection, openInlineEditForBox, styleAngle,
 } from '../lib/stageDrag';
 import { baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss } from '../lib/lineEdit';
 import { lineOverrides, setLineFields } from '../../subtitles/ass/lineEdit';
@@ -12,7 +12,7 @@ import { boxForLane } from '../lib/stageHit';
 import type { SubtitleBox } from '../lib/stageHit';
 import { setSegText } from '../lib/edits';
 import { armPending, commitPending, disarmPending, pushHistory } from '../lib/history';
-import { patchStyle } from '../lib/styleEdit';
+import { ownStyleOf, patchStyle } from '../lib/styleEdit';
 import { docStore, laneNames } from '../store/docStore';
 import { playStore } from '../store/playStore';
 import { patchScreenTextOptions, screenTextStore } from '../store/screenTextStore';
@@ -35,8 +35,9 @@ const HANDLES: Handle[] = ["w", "e"];
 const pct = (value: number, span: number) => (value / span) * 100 + "%";
 
 export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivElement | null> }) {
+  // scope 也要订阅：切「仅这句」时框上的标注和锁定提示跟着变
   const { sel, guides, hint, dragging, edit } = stageStore.use(
-    s => ({ sel: s.sel, guides: s.guides, hint: s.hint, dragging: !!s.drag, edit: s.edit }), shallowEqual);
+    s => ({ sel: s.sel, guides: s.guides, hint: s.hint, dragging: !!s.drag, edit: s.edit, scope: s.scope }), shallowEqual);
   const { drawingRoi, roi } = screenTextStore.use(
     s => ({ drawingRoi: s.drawingRoi, roi: s.options.roi }), shallowEqual);
   const sideTab = modalStore.use(s => s.sideTab);
@@ -143,6 +144,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
   const anchor = box.rotation ?? anchorOf(box.block, box.align);
   // Placed by its own tags: dragging writes its \pos and \frz; no margins to resize
   const tagged = box.tagPlaced && !box.seg.pos;
+  const only = tagged || lineOnly(box) || !!box.seg.pos;
   const grab = (kind: "move" | "resize" | "rotate", handle?: Handle) =>
     (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -151,7 +153,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
     };
 
   // Positioned text moves by \pos, so MarginV and the margin handles do not apply
-  const lockedVertically = !box.positioned && !tagged && !!style && ignoresMarginV(style.align);
+  const lockedVertically = !box.positioned && !tagged && !only && !!style && ignoresMarginV(style.align);
 
   /** The corner of a tag-placed line scales it (\fscx, \fscy); Alt scales each way on its own */
   const grabScale = (event: React.PointerEvent) => {
@@ -219,7 +221,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
         }}>
 
         <span className="sel-tag">
-          {box.trackName} · {laneNames()[box.lang]} · {box.styleName}
+          {box.trackName} · {laneNames()[box.lang]}{only ? " · 仅这句" : ""}
         </span>
 
         {!box.seg.pos && <span className="sel-rotate" title="拖动旋转（按住 Shift 吸附 15°）"
@@ -329,7 +331,7 @@ function MiddleHint({ box, align, playResY }: { box: SubtitleBox; align: number;
   const toBottom = () => {
     // 切到下对齐的同时把 MarginV 定在当前位置，视觉上不跳
     pushHistory();
-    patchStyle(box.styleName, {
+    patchStyle(ownStyleOf(box.trackId, box.lang) ?? box.styleName, {
       alignment: hGroupOf(align),
       marginv: Math.max(0, Math.round(playResY - (box.block.top + box.block.height))),
     });

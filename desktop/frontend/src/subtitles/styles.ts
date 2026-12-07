@@ -15,6 +15,9 @@ export type StyleExt = Record<string, string>;
 /** 样式扩展注释行前缀：以 `;` 开头，所有 ASS 播放器与 libass 自动忽略 */
 export const STYLE_EXT_PREFIX = "; NonokaStyleExt:";
 
+/** 扩展属性：这个样式是某条轨道自己的一份，值是它照着哪个模板来的（见 styleTemplates.ts） */
+export const TEMPLATE_KEY = "template";
+
 export interface Sheet {
   order: string[];
   fields: Record<string, StyleFields>;

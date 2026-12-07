@@ -7,7 +7,7 @@ import { DEFAULT_STYLE_SHEET } from "../src/editor/constants.ts";
 test("built-in origin/cn survive whatever the local sheet says", () => {
   setStyleSheet(DEFAULT_STYLE_SHEET);
   assert.deepEqual(getStyleNames().slice(0, 2), ["origin", "cn"]);
-  assert.ok(getStyleNames().includes("speaker1"));
+  assert.ok(getStyleNames().includes("蓝字白边"));
   setStyleSheet("");
   assert.deepEqual(getStyleNames(), ["origin", "cn"]);
 });
@@ -22,7 +22,7 @@ test("a local style of the same name overrides the built-in one", () => {
 
 test("bindings the local sheet does not have fall back to origin/cn by language", () => {
   setStyleSheet(DEFAULT_STYLE_SHEET);
-  assert.equal(resolveStyle("speaker1", "zh"), "speaker1");
+  assert.equal(resolveStyle("蓝字白边", "zh"), "蓝字白边");
   assert.equal(resolveStyle("某位不存在的说话人", "ja"), "origin");
   assert.equal(resolveStyle("某位不存在的说话人", "zh"), "cn");
 });

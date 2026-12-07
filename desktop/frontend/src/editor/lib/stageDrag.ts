@@ -8,23 +8,25 @@ import { playStore } from '../store/playStore';
 import { locateSeg } from '../store/docStore';
 import { select, setActiveTrack } from '../store/selectionStore';
 import { clearStageSelection, selectLane, stageStore } from '../store/stageStore';
+import { modalStore } from '../store/uiStore';
 import type { Handle } from '../store/stageStore';
 import { pushHistory } from './history';
 import { boxForLane, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './stageHit';
 import type { SubtitleBox } from './stageHit';
-import { patchStyle, styleFields } from './styleEdit';
+import { ownStyleOf, patchStyle, styleFields } from './styleEdit';
 import { writeSegPos } from './segPos';
 import {
   baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss,
 } from './lineEdit';
-import { movedLane, setLineFields } from '../../subtitles/ass/lineEdit';
+import { lineOverrides, movedLane, setLineFields } from '../../subtitles/ass/lineEdit';
 import type { LaneAss } from '../../subtitles/types';
 import type { AssStyle, Lang, Seg, SegmentPos } from '../types';
 
 /**
  * 预览画面里的拖动：移动改三个 Margin（保持文本框宽度不变）、拖左右柄改 MarginL/MarginR
  * 调整文本框宽度（文字按字号自动换行、框高随行数自适应）、拖顶上的柄改 Angle。
- * 写回的都是**样式**，所以同一个样式绑在几条轨上就一起动（样式页有「给这条轨复制一份」）。
+ * 默认改的是这条轨道（它自己那份样式，见 styleEdit.ts::ownStyleOf），别的轨不动；样式页选了
+ * 「仅这句」、或这句单独用了别的模板时，只写这一句的标签（见 lineOnly）。
  *
  * 几条从 laneDrag.ts 沿用的约定：pointer capture 挂在稳定祖先（.stage）上，因为框每帧
  * 重渲染；pushHistory 在第一次 pointermove 才懒触发，于是纯点击不进撤销栈；
@@ -55,7 +57,9 @@ interface Session {
   /** Positioned seg being dragged: moves write seg.pos instead of the style's margins */
   seg: Seg | null;
   pos0: SegmentPos | null;
-  /** A line placed by its own tags: moves write `\pos` / `\move`, rotation writes `\frz` */
+  trackId: string;
+  lang: Lang;
+  /** Only this line is being edited: moves write `\pos` / `\move`, rotation `\frz`, resizing its margins */
   tagLine: TagLine | null;
 }
 
@@ -69,8 +73,13 @@ interface TagLine {
   base: Record<string, string>;
 }
 
+/** 拖这一句只动这一句：样式页选了「仅这句」，或者它没跟随轨道（改轨道它也不会动） */
+export const lineOnly = (box: SubtitleBox): boolean => !!box.seg && !box.seg.pos
+  && ((modalStore.get().sideTab === "style" && stageStore.get().scope !== "track")
+    || (!!box.ownStyle && box.ownStyle === box.styleName));
+
 function tagLineOf(box: SubtitleBox, block: BlockRect): TagLine | null {
-  if (!box.tagPlaced || !box.seg || box.seg.pos) return null;
+  if ((!box.tagPlaced && !lineOnly(box)) || !box.seg || box.seg.pos) return null;
   const line = outputLineOf(box.trackId, box.lang);
   if (!line) return null;
   return {
@@ -235,14 +244,20 @@ function resizeTo(session: Session, point: { x: number; y: number }, alt: boolea
     return hit ? next : clamped;
   };
 
+  const t = session.tagLine;
+  const own = t ? lineOverrides(t.lane0, t.base) : {};
+  const write = (key: "marginl" | "marginr", value: number) => {
+    if (!t) { patchStyle(session.styleName, { [key]: Math.round(value) }); return; }
+    // An event margin of 0 means "the style's"
+    writeLaneAss(t.seg, t.lang, setLineFields(t.lane0, { [key]: Math.max(1, Math.round(value)) }, t.base));
+    refreshLines();
+  };
   if (handle === "w") {
-    const right = X - session.style0.mr;
-    const left = snapEdge(point.x, 0, Math.max(0, right - minWidth));
-    patchStyle(session.styleName, { marginl: Math.round(left) });
+    const right = X - Number(own.marginr ?? session.style0.mr);
+    write("marginl", snapEdge(point.x, 0, Math.max(0, right - minWidth)));
   } else {
-    const left = session.style0.ml;
-    const right = snapEdge(point.x, Math.min(X, left + minWidth), X);
-    patchStyle(session.styleName, { marginr: Math.round(X - right) });
+    const left = Number(own.marginl ?? session.style0.ml);
+    write("marginr", X - snapEdge(point.x, Math.min(X, left + minWidth), X));
   }
 }
 
@@ -269,6 +284,9 @@ function apply(event: PointerEvent) {
     // 懒入栈：光点一下选中不该占一步撤销
     pushHistory();
     session.pushed = true;
+    if (!session.seg && !session.tagLine) {
+      session.styleName = ownStyleOf(session.trackId, session.lang) ?? session.styleName;
+    }
   }
   if (session.kind === "move") moveTo(session, point, event.altKey);
   else if (session.kind === "resize") resizeTo(session, point, event.altKey);
@@ -292,7 +310,7 @@ export function beginDrag(
   const sx = rect.width / sheet.playRes.x, sy = rect.height / sheet.playRes.y;
   const origin = toPlayRes(rect, sx, sy, event.clientX, event.clientY);
   // 碰撞避让推过的块，其 block.top 与 MarginV 对不上；反解要用未推移的那份
-  const block0 = box.shifted
+  const block0 = box.shifted && !lineOnly(box)
     ? { ...box.block, top: box.block.top - box.shifted }
     : box.block;
 
@@ -301,10 +319,10 @@ export function beginDrag(
   const tagLine = tagLineOf(box, box.block);
   if (box.tagPlaced && (!tagLine || kind === "resize")) return;
   const pivot = box.rotation ? { x: box.rotation.x, y: box.rotation.y }
-    : anchorOf(box.tagPlaced ? box.block : block0, box.align);
+    : anchorOf(tagLine ? box.block : block0, box.align);
 
   session = {
-    kind, handle, styleName: box.styleName, style0, block0, pivot, tagLine,
+    kind, handle, styleName: box.styleName, style0, block0, pivot, tagLine, trackId: box.trackId, lang: box.lang,
     angle0: box.rotation?.deg ?? styleAngle(box.styleName),
     screenAngle0: screenAngleAt(pivot, origin.x, origin.y),
     origin, sx, sy, rect, pushed: false,
@@ -416,7 +434,7 @@ export function nudgeSelection(dx: number, dy: number) {
   // 空隙里没字、也不画框，不该被看不见地挪动
   if (!box?.seg || !style) return;
   // 标签定位的句：挪它自己的 \pos（还没有就按现在的位置加一个）
-  if (box.tagPlaced && !box.seg.pos) {
+  if ((box.tagPlaced || lineOnly(box)) && !box.seg.pos) {
     if (!dx && !dy) return;
     const now = Date.now();
     const previous = stageStore.get().nudgeAt;
@@ -448,9 +466,10 @@ export function nudgeSelection(dx: number, dy: number) {
   if (!previous || now - previous > NUDGE_COALESCE_MS) pushHistory();
   stageStore.set({ nudgeAt: now });
   const block = box.shifted ? { ...box.block, top: box.block.top - box.shifted } : box.block;
-  patchStyle(box.styleName, marginsForBlock({
+  const margins = marginsForBlock({
     left: block.left + dx, top: block.top + dy, width: block.width, height: block.height,
-  }, style, sheet));
+  }, style, sheet);
+  patchStyle(ownStyleOf(box.trackId, box.lang) ?? box.styleName, margins);
 }
 
 /**

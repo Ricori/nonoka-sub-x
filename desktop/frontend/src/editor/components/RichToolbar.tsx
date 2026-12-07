@@ -70,8 +70,8 @@ export function RichToolbar({ seg, lang, textareaRef, base, source, onSource }: 
   if (!open) return (
     <div className="rt-tools">
       <button type="button" className={"side-text-btn rt-toggle" + (source ? " on" : "")}
-        title={source ? "展开ass行样式工具（现在是源码模式）" : "展开ass行样式工具"} onClick={() => setOpen(true)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5l3 3 3-3" /></svg>行样式调整
+        title={source ? "展开文字格式工具（现在是源码模式）" : "展开文字格式工具"} onClick={() => setOpen(true)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 6.5l3 3 3-3" /></svg>文字格式
       </button>
     </div>
   );
@@ -152,7 +152,7 @@ export function RichToolbar({ seg, lang, textareaRef, base, source, onSource }: 
       </span>
       <button type="button" className={"side-text-btn" + (source ? " on" : "")} disabled={!seg}
         title="直接编辑这句的 ASS 原文，所有标签都能改" onClick={() => onSource(!source)}>源码</button>
-      <button type="button" className="side-icon-btn rt-collapse" title="收起行样式工具"
+      <button type="button" className="side-icon-btn rt-collapse" title="收起文字格式工具"
         onClick={() => setOpen(false)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 9.5l3-3 3 3" /></svg>
       </button>

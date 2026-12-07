@@ -1156,7 +1156,7 @@ body.ctx-open .professional-editor .topbar {
 
 
 
-/* ── 弹窗（ASS 样式模板编辑）──────────── */
+/* ── 弹窗 ──────────── */
 .professional-editor .modal {
   position: fixed;
   inset: 0;
@@ -1220,8 +1220,8 @@ body.ctx-open .professional-editor .topbar {
   line-height: 1.5;
 }
 
-/* 确认/输入这类短弹窗单独放宽：默认那套尺寸是给 ASS 模板编辑器（760px 宽、
-       一大块 textarea）调的，套在两三行字的确认框上就显得又小又挤。
+/* 确认/输入这类短弹窗单独放宽：默认那套尺寸是给大弹窗（760px 宽）
+       调的，套在两三行字的确认框上就显得又小又挤。
        这里的观感对齐 index.html 的 .modal.ask，两个页面的确认框不该一宽一窄。 */
 .professional-editor .modal .box.confirm {
   width: min(480px, 92vw);
@@ -1288,7 +1288,180 @@ body.ctx-open .professional-editor .topbar {
   justify-content: flex-end;
 }
 
-/* ── 轨道设置弹层（改名/绑样式）───── */
+/* ── 样式管理器 ───── */
+.professional-editor .modal .box.sm-box {
+  width: min(860px, 94vw);
+  height: min(680px, 90vh);
+  outline: none;
+  --sd-field: color-mix(in srgb, var(--text) 6%, var(--panel));
+  --sd-field-hover: color-mix(in srgb, var(--text) 10%, var(--panel));
+}
+
+.professional-editor .sm-edit .sd-slider input[type="range"] {
+  padding: 0;
+  border: 0;
+}
+
+.professional-editor .sm-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.professional-editor .sm-side,
+.professional-editor .sm-detail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.professional-editor .sm-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.professional-editor .sm-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.professional-editor .sm-item:hover {
+  background: var(--raised);
+}
+
+.professional-editor .sm-item.on {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-dim);
+}
+
+/* 字幕多半是浅色带描边，浅色主题下也得垫深底才看得清 */
+.professional-editor .sm-thumb,
+.professional-editor .sm-preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #3b4250;
+  white-space: nowrap;
+}
+
+.professional-editor .sm-thumb {
+  width: 64px;
+  height: 36px;
+}
+
+.professional-editor .sm-preview {
+  height: 96px;
+  border-radius: 6px;
+}
+
+.professional-editor .style-sample {
+  line-height: 1.3;
+}
+
+.professional-editor .sm-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.professional-editor .sm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.professional-editor .sm-head .sd-input,
+.professional-editor .sm-fixed {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.professional-editor .sm-use {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.professional-editor .side.sm-edit {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+  overflow-y: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+}
+
+.professional-editor .sm-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.professional-editor .sm-actions .side-text-btn {
+  height: 30px;
+  padding: 0 6px;
+}
+
+.professional-editor .sm-actions .sm-new {
+  grid-column: 1 / -1;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.professional-editor .sm-actions .sm-new:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.professional-editor .sm-foot {
+  margin: 2px -14px 0;
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.professional-editor .sm-gap {
+  flex: 1 1 auto;
+}
+
+.professional-editor .as-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.professional-editor .as-keep {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* ── 轨道设置弹层（改名）───── */
 .professional-editor .trk-pop {
   position: fixed;
   z-index: 70;
@@ -2885,6 +3058,43 @@ body.ctx-open .professional-editor .topbar {
 
 .professional-editor .trk-eye:hover {
   background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.professional-editor .trk-style {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--sd-field);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.professional-editor .trk-style:hover {
+  background: var(--sd-field-hover);
+}
+
+.professional-editor .trk-style span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.professional-editor .trk-style svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 1.5;
 }
 
 /* ── 字幕页：当前句编辑 ── */
@@ -4542,7 +4752,7 @@ html.wails-fullscreen .professional-editor .topbar {
   opacity: 0;
   pointer-events: none;
   transition: opacity .25s, transform .25s;
-  z-index: 50;
+  z-index: 95;
   box-shadow: var(--shadow-pop);
 }
 

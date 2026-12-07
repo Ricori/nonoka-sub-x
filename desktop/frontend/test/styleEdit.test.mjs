@@ -206,9 +206,9 @@ test("linespacing is persisted as an ASS comment, cloned, and removed cleanly", 
 
 test("uniqueStyleName avoids built-ins, existing names and stray commas", () => {
   const taken = composeSheet(DEFAULT_STYLE_SHEET).styleNames;
-  assert.equal(uniqueStyleName("speaker1", taken), "speaker1 2");
+  assert.equal(uniqueStyleName("蓝字白边", taken), "蓝字白边 2");
   assert.equal(uniqueStyleName("origin", taken), "origin 2");
-  assert.equal(uniqueStyleName("speaker1 2", [...taken, "speaker1 2"]), "speaker1 3");
+  assert.equal(uniqueStyleName("蓝字白边 2", [...taken, "蓝字白边 2"]), "蓝字白边 3");
   assert.equal(uniqueStyleName("全新", taken), "全新");
   assert.equal(uniqueStyleName("坏,名字", []), "坏 名字");
 });

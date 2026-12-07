@@ -20,6 +20,8 @@ interface CustomSelectProps<T extends string | number> {
   menuMaxHeight?: number;
   /** Long lists (fonts) get a filter box at the top of the menu */
   searchable?: boolean;
+  /** Shown on the trigger when the value is not one of the options */
+  placeholder?: string;
 }
 
 interface MenuPosition {
@@ -46,6 +48,7 @@ export function CustomSelect<T extends string | number>({
   compact = false,
   menuMaxHeight = 240,
   searchable = false,
+  placeholder,
 }: CustomSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -58,7 +61,8 @@ export function CustomSelect<T extends string | number>({
   const typeahead = useRef({ query: "", at: 0 });
   const listboxId = `select-${useId().replaceAll(":", "")}`;
   const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
-  const selected = options[selectedIndex];
+  const selected = placeholder !== undefined && !options.some((option) => option.value === value)
+    ? { label: placeholder } : options[selectedIndex];
   // Indices below (activeIndex, findEnabled, choose) refer to this list, which is
   // the full list whenever the filter is empty.
   const needle = query.trim().toLocaleLowerCase();

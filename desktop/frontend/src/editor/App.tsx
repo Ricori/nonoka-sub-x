@@ -9,10 +9,11 @@ import { TopBar } from './components/TopBar';
 import { TrackPopover } from './components/TrackPopover';
 import { Transport } from './components/Transport';
 import { VideoStage } from './components/VideoStage';
+import { ApplyStyleModal } from './components/modals/ApplyStyleModal';
 import { AskModal } from './components/modals/AskModal';
 import { CloseModal } from './components/modals/CloseModal';
 import { KaraokeModal } from './components/modals/KaraokeModal';
-import { TemplateModal } from './components/modals/TemplateModal';
+import { StyleManagerModal } from './components/modals/StyleManagerModal';
 import { useDesktopEvents } from './hooks/useDesktopEvents';
 import { useShortcuts } from './hooks/useShortcuts';
 import { runBootSequence } from './lib/boot';
@@ -85,9 +86,10 @@ export function EditorApp() {
       </div>
 
       <CloseModal />
-      <AskModal />
-      <TemplateModal />
+      <StyleManagerModal />
+      <ApplyStyleModal />
       <KaraokeModal />
+      <AskModal />
       <TrackPopover />
       <ContextMenu />
       <Toast />

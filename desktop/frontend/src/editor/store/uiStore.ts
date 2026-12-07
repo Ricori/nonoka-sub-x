@@ -1,5 +1,5 @@
 import { createStore } from '../../home/lib/createStore';
-import type { CtxItem, TrackPopTarget } from '../types';
+import type { CtxItem, Lang, TrackPopTarget } from '../types';
 
 // 编辑器的提示 / 页内弹窗 / 浮层。都是模块级单例，任何地方都能直接调。
 
@@ -97,7 +97,9 @@ interface ModalState {
   /** 轨道设置弹层：null = 关；否则记下作用对象和锚点矩形 */
   trkPop: { target: TrackPopTarget; rect: DOMRect } | null;
   closeOpen: boolean;      // 关闭确认
-  tplOpen: boolean;        // ASS 模板
+  stylesOpen: boolean;     // 样式管理器
+  /** 「应用到其他轨道」：拿哪条轨的哪一行去套，null = 关 */
+  applyFrom: { trackId: string; lang: Lang } | null;
   effectsOpen: boolean;    // 特效字幕管理
   karaokeOpen: boolean;    // K 轴（逐字时间）面板
   bootDone: boolean;       // 加载遮罩是否撤掉
@@ -106,7 +108,7 @@ interface ModalState {
 }
 
 export const modalStore = createStore<ModalState>({
-  trkPop: null, closeOpen: false, tplOpen: false, effectsOpen: false, karaokeOpen: false,
+  trkPop: null, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
   bootDone: false, sideTab: "subtitle",
 });
 

@@ -55,7 +55,7 @@ const isJa = (s: string) => KANA.test(s);
 const isZh = (s: string) => !KANA.test(s) && HAN.test(s);
 
 // 这些 Style 是排版用途而不是人：注释轨整条丢掉，其余的只是不当说话人。
-const NOTE_STYLES = new Set(["注释", "註釋", "注釋", "comment", "note", "屏注", "字幕注释"]);
+const NOTE_STYLES = new Set(["注释", "註釋", "注釋", "comment", "note", "备注", "屏注", "字幕注释"]);
 const NON_SPEAKER_STYLES = new Set([
   "default", "jp", "cn", "origin", "zh", "ja", "sign", "signs", "staff", "title", "op", "ed", "screen",
 ]);

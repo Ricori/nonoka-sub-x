@@ -26,7 +26,7 @@ const document = {
     id: "tr1",
     name: "注释",
     ja: { hidden: true, style: "origin" },
-    zh: { hidden: false, style: "note" },
+    zh: { hidden: false, style: "备注" },
     hja: 48,
     hzh: 48,
     segs: [{ t0: 6, t1: 7, ja: "隠れる", zh: "旁白" }],
@@ -39,7 +39,7 @@ test("文档拼出的 ASS 只出未隐藏的 lane，并钳掉同线相邻句的�
   const ass = documentAss(document, DEFAULT_STYLE_SHEET);
   assert.match(ass, /Dialogue: 0,0:00:01\.20,0:00:03\.40,cn,默认轨,0,0,0,,你好/);
   assert.match(ass, /Dialogue: 0,0:00:01\.20,0:00:03\.40,origin,默认轨,0,0,0,,こんにちは/);
-  assert.match(ass, /Dialogue: 0,0:00:06\.00,0:00:07\.00,note,注释,0,0,0,,旁白/);
+  assert.match(ass, /Dialogue: 0,0:00:06\.00,0:00:07\.00,备注,注释,0,0,0,,旁白/);
   // 藏起来的原文 lane 不出图
   assert.ok(!ass.includes("隠れる"));
   // 1.2–3.5 撞上 3.4 开口的下一句，前句出点被钳到 3.40
@@ -58,7 +58,7 @@ test("多轨 ASS 按时间顺序交叉写出，不再一条轨一条轨地堆", 
     tracks: [{
       ...document.tracks[0],
       name: "说话人2",
-      zh: { hidden: false, style: "note" },
+      zh: { hidden: false, style: "备注" },
       segs: [{ t0: 3, t1: 4, ja: "B2", zh: "乙2" }, { t0: 1, t1: 2, ja: "", zh: "乙1" }],
     }],
   };
@@ -74,7 +74,7 @@ test("样式表为空时回落到种子，origin/cn 始终存在", () => {
   assert.match(seeded, /\[V4\+ Styles\]\nFormat: Name, Fontname, Fontsize, PrimaryColour,/);
   assert.match(seeded, /Style: origin,/);
   assert.match(seeded, /Style: cn,/);
-  assert.match(seeded, /Style: note,/);
+  assert.match(seeded, /Style: 备注,/);
 });
 
 test("绑到本机没有的样式回退 origin/cn，整条线不会消失", () => {
@@ -88,13 +88,13 @@ test("句子单独绑的样式盖过轨道样式；没绑的 lane 和查无此�
   const styled = {
     ...document,
     subtitles: [
-      { t0: 1, t1: 2, ja: "一", zh: "壹", style: { zh: "note" } },
+      { t0: 1, t1: 2, ja: "一", zh: "壹", style: { zh: "备注" } },
       { t0: 2, t1: 3, ja: "二", zh: "贰", style: { ja: "不存在" } },
       { t0: 3, t1: 4, ja: "三", zh: "叁" },
     ],
   };
   const ass = documentAss(styled, DEFAULT_STYLE_SHEET);
-  assert.match(ass, /,note,默认轨,0,0,0,,壹/);
+  assert.match(ass, /,备注,默认轨,0,0,0,,壹/);
   assert.match(ass, /,origin,默认轨,0,0,0,,一/);
   assert.match(ass, /,origin,默认轨,0,0,0,,二/);
   assert.match(ass, /,cn,默认轨,0,0,0,,贰/);
@@ -138,7 +138,7 @@ test("区间 ASS 只留相交的行并把时间轴平移到 0", () => {
   const clip = documentAss(document, DEFAULT_STYLE_SHEET, { t0: 3.4, t1: 7 });
   assert.ok(!clip.includes("你好"));
   assert.match(clip, /Dialogue: 0,0:00:00\.00,0:00:01\.60,cn,默认轨,0,0,0,,第二行\\N继续/);
-  assert.match(clip, /Dialogue: 0,0:00:02\.60,0:00:03.60,note,注释/);
+  assert.match(clip, /Dialogue: 0,0:00:02\.60,0:00:03.60,备注,注释/);
 });
 
 test("SRT 摊平成一条时间流，按语言筛选并重排序号", () => {

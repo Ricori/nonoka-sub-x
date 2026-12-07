@@ -65,7 +65,7 @@ test("vertically centred alignments ignore MarginV entirely", () => {
 
 test("default styles use 12px horizontal safety margins, centred alignment, and WrapStyle 2", () => {
   assert.match(assHeadOf(sheet), /^WrapStyle: 2$/m);
-  for (const name of ["origin", "cn", "speaker1"]) {
+  for (const name of ["origin", "cn", "蓝字白边"]) {
     const st = sheet.styleMap[name];
     assert.equal(st.ml, DEFAULT_MARGIN_H, name + " 默认左边距");
     assert.equal(st.mr, DEFAULT_MARGIN_H, name + " 默认右边距");

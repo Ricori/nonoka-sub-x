@@ -1,33 +1,12 @@
-import { getStyleNames, resolveStyle } from '../ass';
-import { CustomSelect } from '../../components/CustomSelect';
-import {
-  bindStyle, deleteTrack, newTrack, renameTarget, toggleDefaultHidden, toggleTrackHidden,
-} from '../lib/edits';
+import { deleteTrack, newTrack, renameTarget, toggleDefaultHidden, toggleTrackHidden } from '../lib/edits';
+import { trackIdOf } from '../lib/lineEdit';
+import { laneTemplate, templateNames, usedTemplateLabel } from '../lib/styleEdit';
 import { docStore, laneNames, segsOf } from '../store/docStore';
 import { laneLangsOf } from '../lib/screenTextDoc';
 import { selStore, setActiveTrack } from '../store/selectionStore';
-import { modalStore } from '../store/uiStore';
+import { openLaneStyle } from '../store/stageStore';
 import type { Lang } from '../types';
-import { PropRow, SideSection, Switch } from './ui/fields';
-
-const NEW_STYLE = "__new_style__";
-
-/** 给某条 lane 绑样式的下拉：轨道页和样式页共用。不出这一行靠眼睛（hidden），不靠样式 */
-export function StyleSelect({ lang, value, onPick }: {
-  lang: Lang; value: string | null; onPick(value: string): void;
-}) {
-  const names = getStyleNames();
-  const effective = value && names.includes(value) ? value : resolveStyle(value || "", lang);
-  const options = [
-    ...names.map(name => ({ value: name, label: name })),
-    { value: NEW_STYLE, label: "＋ 新增样式…" },
-  ];
-  return <CustomSelect className="sd-select" ariaLabel="字幕样式" value={effective} options={options}
-    onChange={picked => {
-      if (picked === NEW_STYLE) { modalStore.set({ tplOpen: true }); return; }
-      onPick(picked);
-    }} />;
-}
+import { PropRow, SideSection } from './ui/fields';
 
 const EyeIcon = ({ off }: { off: boolean }) => <svg viewBox="0 0 16 16" aria-hidden="true">
   <path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" />
@@ -42,7 +21,6 @@ export function SideTrackPanel() {
   const track = isDefault ? null : tracks[curTrack];
   const target = isDefault ? { kind: "default" as const } : { kind: "track" as const, ti: curTrack };
   const name = isDefault ? (trackMeta?.name || "默认轨") : (track?.name || `轨道 ${curTrack + 1}`);
-  const lane = (lang: Lang) => isDefault ? trackMeta?.[lang] : track?.[lang];
 
   const toggleHidden = (ti: number, lang: Lang) => ti < 0 ? toggleDefaultHidden(lang) : toggleTrackHidden(ti, lang);
   const laneOf = (ti: number, lang: Lang) => ti < 0 ? trackMeta?.[lang] : tracks[ti]?.[lang];
@@ -81,19 +59,17 @@ export function SideTrackPanel() {
             onChange={event => renameTarget(event.target.value, target)}
             onBlur={event => renameTarget(event.target.value.trim(), target)} />
         </PropRow>
+        {laneLangsOf(track).map(lang => {
+          const { template, adjusted } = laneTemplate(trackIdOf(curTrack), lang);
+          return <PropRow key={lang} label={names[lang] + "样式"}>
+            <button type="button" className="trk-style" title="去样式页调整"
+              onClick={() => openLaneStyle(trackIdOf(curTrack), lang)}>
+              <span>{usedTemplateLabel(template)}{adjusted && templateNames().includes(template) ? "（已修改）" : ""}</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+            </button>
+          </PropRow>;
+        })}
       </SideSection>
-
-      {laneLangsOf(curTrack < 0 ? null : tracks[curTrack]).map(lang => {
-        const meta = lane(lang);
-        return <SideSection key={lang} title={names[lang]}
-          extra={<Switch on={!meta?.hidden} title={meta?.hidden ? "显示这一行" : "隐藏这一行"}
-            onToggle={() => toggleHidden(curTrack, lang)} />}>
-          <PropRow label="样式">
-            <StyleSelect lang={lang} value={meta?.style ?? null}
-              onPick={value => bindStyle(lang, value, target)} />
-          </PropRow>
-        </SideSection>;
-      })}
 
       {!isDefault && <div className="sd-foot">
         <button type="button" className="side-text-btn danger wide"

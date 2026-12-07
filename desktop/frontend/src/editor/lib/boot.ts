@@ -7,7 +7,7 @@ import { setLoadedState, saveStore, setSaveBaseline } from "../store/saveStore";
 import { resetScreenTextStore } from "../store/screenTextStore";
 import { select, selStore } from "../store/selectionStore";
 import { askStore, ctxStore, modalStore, toast, toastStore } from "../store/uiStore";
-import { selectLane, stageStore } from "../store/stageStore";
+import { openLaneStyle, stageStore } from "../store/stageStore";
 import { videoStore } from "../store/videoStore";
 import { ensureBlkWin, relayout, setDuration, syncZoomRange, viewStore } from "../store/viewStore";
 import { playStore } from "../store/playStore";
@@ -36,7 +36,7 @@ function resetTransientState() {
   setSaveBaseline(null);
   stageStore.set({ sel: null, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null });
   modalStore.set({
-    bootDone: false, closeOpen: false, tplOpen: false, effectsOpen: false, karaokeOpen: false,
+    bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
     sideTab: "subtitle",
     trkPop: null,
   });
@@ -56,7 +56,7 @@ function resetTransientState() {
   vselStore.set({ vsel: null, videoActive: false });
 }
 
-/** 切到侧栏「样式」页，并选中第一条绑着缺失样式的 lane，StyleBar 里就能直接看到回退和补建入口 */
+/** 切到侧栏「样式」页，并选中第一条绑着缺失样式的 lane，在那里换一个模板 */
 function openStyleTabAt(missing: string[]) {
   const { tracks, trackMeta } = docStore.get();
   const lanes: { trackId: string; lang: Lang; style: string | null | undefined }[] = [
@@ -67,8 +67,8 @@ function openStyleTabAt(missing: string[]) {
     }))),
   ];
   const hit = lanes.find(lane => lane.style && missing.includes(lane.style));
-  modalStore.set({ sideTab: "style" });
-  if (hit) selectLane({ trackId: hit.trackId, lang: hit.lang });
+  if (hit) openLaneStyle(hit.trackId, hit.lang);
+  else modalStore.set({ sideTab: "style" });
 }
 
 /**
@@ -166,7 +166,7 @@ export async function runBootSequence() {
     // 云端投影下来的文档常绑着这份样式表里没有的样式：照常出图（回退 origin/cn），但得说一声
     const unknown = unknownStyles();
     if (unknown.length) {
-      toast("这个视频的样式表里没有 " + unknown.join("、") + "，相关轨道已回退到默认 origin/cn 样式 · 点此查看样式",
+      toast("找不到样式模板 " + unknown.join("、") + "，相关轨道先用默认样式 · 点此查看",
         true, () => openStyleTabAt(unknown), 3000);
     }
   } catch (error) {

@@ -17,7 +17,7 @@ import { buildAss, buildPiecesAss, buildPlates } from "../src/editor/lib/assBuil
 import { mapSegs } from "../src/editor/lib/boot.ts";
 import { mergeNext, splitAtPlayhead } from "../src/editor/lib/edits.ts";
 import { cloneSegs, resetHistory, undo } from "../src/editor/lib/history.ts";
-import { plateOn, plateSegsOfStyle, resetSegPos, setPlates, setSegFill, setSegPos } from "../src/editor/lib/segPos.ts";
+import { plateOn, plateSegsOfLane, resetSegPos, setPlates, setSegFill, setSegPos } from "../src/editor/lib/segPos.ts";
 import { beginDrag, nudgeSelection } from "../src/editor/lib/stageDrag.ts";
 import { boxForLane, hitTest, laneOfBox, subtitleBoxesAt } from "../src/editor/lib/stageHit.ts";
 import { docStore } from "../src/editor/store/docStore.ts";
@@ -432,14 +432,13 @@ test("inspector writes: pos patch, plate colour / off, back to the original spot
   assert.equal(getStyleSheet().playRes.x, X);
 });
 
-test("the style panel's 底板 switch turns a style's plates on and off together, keeping their colours", () => {
+test("the style panel's 底板 switch turns a track's plates on and off together, keeping their colours", () => {
   const sampled = ocrSeg({ cover: { box: [0.1, 0.2, 0.3, 0.25], fill: null, bg: "#445566" } });
   const old = ocrSeg({ t0: 4, t1: 5, cover: { box: [0.1, 0.2, 0.3, 0.25], fill: "#112233" } });
   const own = ocrSeg({ t0: 6, t1: 7, style: { zh: "origin" } });
   load([], [sampled, old, own]);
-  const segs = plateSegsOfStyle("cn");
-  assert.deepEqual(segs, [sampled, old], "a line on its own style is not this style's");
-  assert.deepEqual(plateSegsOfStyle("cn", own), [own], "with an own style, only that line");
+  const segs = plateSegsOfLane("ocr1", "zh");
+  assert.deepEqual(segs, [sampled, old], "a line on its own style does not follow the track");
 
   setPlates(segs, true);
   assert.equal(sampled.cover.fill, "#445566", "switched on in the colour sampled around the original");
