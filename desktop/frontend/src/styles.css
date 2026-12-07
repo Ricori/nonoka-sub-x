@@ -9,9 +9,9 @@
 }
 
 body {
+  /* No minimum size here: the native window enforces one (run.go). A second one only
+     adds window scrollbars whenever the web view is smaller than the native frame. */
   margin: 0;
-  min-width: 1020px;
-  min-height: 620px;
   background: radial-gradient(circle at 78% -20%, #183756 0, transparent 42%), #08101a;
 }
 
@@ -1728,6 +1728,13 @@ body.light .titlebar-theme-button:active {
   --brand-grad: linear-gradient(120deg, #b6c0ed 0%, #a29ce2 52%, #cb9cb9 100%);
 }
 
+/* macOS hides the title bar, so the traffic lights sit on the sidebar, above the
+   wordmark. Full screen has no traffic lights and takes the room back. */
+html.wails-mac:not(.wails-fullscreen) .brand {
+  height: 70px;
+  padding-top: 30px;
+}
+
 body.light .brand {
   --brand-grad: linear-gradient(122deg, #4b369c 0%, #7152d8 48%, #c04d94 100%);
 }
@@ -1788,7 +1795,14 @@ body.light .brand-wordmark {
   margin-top: 18px;
 }
 
+/* In a short window only the plugin list gives way, since it scrolls; the labels and
+   the status card would be clipped instead. */
+.sidebar > :not(.plugin-tools-nav) {
+  flex-shrink: 0;
+}
+
 .plugin-tools-nav {
+  min-height: 38px;
   max-height: min(240px, 28vh);
   overflow-x: hidden;
   overflow-y: auto;

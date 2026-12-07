@@ -1,14 +1,18 @@
 .library-view { min-height: 410px; }
 
-.library-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.library-toolbar > button { display: inline-flex; align-items: center; gap: 5px; height: 32px; min-height: 32px; border: 1px solid transparent; border-radius: 9px; padding: 0 11px; background: transparent; color: var(--mut); font-size: 12px; font-weight: 500; cursor: pointer; transition: background .14s ease, border-color .14s ease, color .14s ease, opacity .14s ease; }
+/* One row at every window size: only the sync label gives way, by ellipsis. */
+.library-toolbar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.library-toolbar > * { flex: none; }
+.library-toolbar > button { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; height: 32px; min-height: 32px; border: 1px solid transparent; border-radius: 9px; padding: 0 11px; background: transparent; color: var(--mut); font-size: 12px; font-weight: 500; cursor: pointer; transition: background .14s ease, border-color .14s ease, color .14s ease, opacity .14s ease; }
 .library-toolbar > button:hover { border-color: var(--line-soft); color: var(--text); background: color-mix(in srgb, var(--raised) 50%, transparent); }
 .library-toolbar > button.is-empty { opacity: .54; }
 .library-toolbar > button.is-empty:hover { opacity: 1; }
 .library-toolbar > button.active { border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent); font-weight: 600; }
 .library-toolbar > button .filter-count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; border-radius: 999px; padding: 0 5px; background: color-mix(in srgb, currentColor 10%, transparent); color: currentColor; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
-.toolbar-spacer { flex: 1; }
-.library-toolbar > .library-sync-button { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; color: var(--faint); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.library-toolbar > .toolbar-spacer { flex: 1 0 0; }
+.library-toolbar > .library-sync-button { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; color: var(--faint); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+/* The label is the only child that may shrink; the dot and refresh icon are flex: none. */
+.library-sync-button > span:not(.library-sync-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .library-toolbar > .library-sync-button:disabled { cursor: default; }
 .library-toolbar > .library-sync-button:disabled:hover { border-color: transparent; background: transparent; color: var(--faint); }
 .library-toolbar > .library-sync-button.offline { color: var(--warn); }
@@ -147,6 +151,11 @@ body.light .cloud-thumb { background: linear-gradient(145deg, #eee7f6, #fff6fa);
 body.light .list-view .media-row:hover,
 body.light .list-view .media-row.menu-open { background: #fff; box-shadow: var(--shadow-sm); }
 body.light .card-menu-popover { background: #fff; box-shadow: 0 16px 40px rgba(72, 54, 94, .18); }
+
+@media (max-width: 1160px) {
+  .library-toolbar > button:not(.library-sync-button) { padding: 0 8px; }
+  .library-toolbar > .custom-select.compact { min-width: 100px; }
+}
 
 @media (max-width: 1050px) {
   .media-grid { grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); }

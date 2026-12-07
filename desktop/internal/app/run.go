@@ -202,6 +202,13 @@ func Run(assets fs.FS) error {
 		URL:             "/index.html",
 		EnableFileDrop:  true,
 		Frameless:       runtime.GOOS == "windows",
+		Mac: application.MacWindow{
+			TitleBar: application.MacTitleBarHiddenInsetUnified,
+			// Every press in this strip starts a window drag, so it must end where the
+			// page's own controls begin: .workspace-scroll's 24px top padding.
+			InvisibleTitleBarHeight: 24,
+			TabbingMode:             application.MacWindowTabbingModeDisallowed,
+		},
 		Windows: application.WindowsWindow{
 			// Composition hosting is what turns --wails-non-client-region into real
 			// WM_NCHITTEST results, so the custom titlebar drags, snap-layouts and

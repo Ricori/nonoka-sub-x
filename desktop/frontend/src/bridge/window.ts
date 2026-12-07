@@ -1,5 +1,11 @@
 import { Events, System, Window } from "@wailsio/runtime";
 
+function trackFullscreen(): void {
+  const { classList } = document.documentElement;
+  Events.On("common:WindowFullscreen", () => classList.add("wails-fullscreen"));
+  Events.On("common:WindowUnFullscreen", () => classList.remove("wails-fullscreen"));
+}
+
 export async function installWindowsTitlebar(): Promise<void> {
   let platform = System.IsMac() ? "darwin" : System.IsWindows() ? "windows" : "";
   if (!platform) {
@@ -10,7 +16,11 @@ export async function installWindowsTitlebar(): Promise<void> {
     }
   }
   if (platform === "darwin") {
-    document.documentElement.classList.add("wails-mac");
+    const root = document.documentElement;
+    root.classList.add("wails-mac");
+    trackFullscreen();
+    // A window restored into full screen may have entered it before we listened.
+    if (await Window.IsFullscreen().catch(() => false)) root.classList.add("wails-fullscreen");
     return;
   }
   if (platform !== "windows" || document.getElementById("wails-window-controls")) return;
@@ -50,7 +60,6 @@ export async function installWindowsTitlebar(): Promise<void> {
   Events.On("common:WindowMaximise", () => void renderMaximise());
   Events.On("common:WindowUnMaximise", () => void renderMaximise());
   Events.On("common:WindowRestore", () => void renderMaximise());
-  Events.On("common:WindowFullscreen", () => document.documentElement.classList.add("wails-fullscreen"));
-  Events.On("common:WindowUnFullscreen", () => document.documentElement.classList.remove("wails-fullscreen"));
+  trackFullscreen();
   void renderMaximise();
 }
