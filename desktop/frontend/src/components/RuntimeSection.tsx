@@ -204,7 +204,7 @@ function modelTooltip(models: RuntimeItem[], optionalModels: RuntimeItem[]): str
   ];
   const ready = [...models, ...optionalModels].filter((item) => item.state === "ready").length;
   const total = models.length + optionalModels.length;
-  return `供本机 FineSub 转写使用，按需下载与删除。\n包含：${names.join("、")}${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
+  return `供本机 Whisper 工程转写使用，按需下载与删除。\n包含：${names.join("、")}${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
 }
 
 function mossModelTooltip(mossModels: RuntimeItem[]): string {
@@ -308,8 +308,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     : bootstrapBroken ? `运行环境层不可用：${provision.bootstrap_error}` : "";
   const platformNotice = provision && !provision.runtime_supported
     ? provision.media_supported
-      ? `${provision.platform} 上仅提供工具层；本机 GPU 转写仅支持 Windows x64，可使用云端 FineSub 或云 API 引擎。`
-      : `当前平台（${provision.platform}）暂不支持预制运行环境层；本机 GPU 转写仅支持 Windows x64，可使用云端 FineSub。`
+      ? `${provision.platform} 上仅提供工具层；本机 GPU 转写仅支持 Windows x64，可使用云端 Whisper 工程或云 API 引擎。`
+      : `当前平台（${provision.platform}）暂不支持预制运行环境层；本机 GPU 转写仅支持 Windows x64，可使用云端 Whisper 工程。`
     : "";
   const jobBlocked = jobRunning ? "已有安装任务正在进行。" : "";
 

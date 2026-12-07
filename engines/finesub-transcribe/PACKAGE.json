@@ -18,7 +18,7 @@
   },
   "engine": {
     "id": "finesub",
-    "label": "FineSub",
+    "label": "Whisper 工程",
     "kind": "local-gpu",
     "features": {
       "speakers": true,

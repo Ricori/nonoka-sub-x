@@ -54,7 +54,7 @@ const LAYER_META: Record<RuntimeLayerId, { label: string; description: string }>
     description: "隔离的 Python 3.12 / PyTorch / CUDA 推理环境（本机必需）",
   },
   models: {
-    label: "FineSub AI 模型层",
+    label: "Whisper 工程模型层",
     description: "人声分离、Whisper 转写、Qwen 复核与说话人分离模型",
   },
   "models-moss": {

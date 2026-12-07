@@ -189,7 +189,7 @@ class ReadinessTests(unittest.TestCase):
     def test_no_runtime_is_not_ready(self) -> None:
         self.assertEqual(
             self.readiness(None),
-            [{"code": "runtime_unavailable", "message": "无法查询本机运行环境，FineSub 不可用"}],
+            [{"code": "runtime_unavailable", "message": "无法查询本机运行环境，Whisper 工程 不可用"}],
         )
 
 

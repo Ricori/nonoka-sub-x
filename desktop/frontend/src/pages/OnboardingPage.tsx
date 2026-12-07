@@ -946,7 +946,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                             className={localEngine === "finesub" ? "active" : ""}
                             onClick={() => setLocalEngine("finesub")}
                           >
-                            FineSub（综合推荐）
+                            Whisper 工程（综合推荐）
                           </button>
                           {mossIndexed && (
                             <button
@@ -961,7 +961,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                       </div>
                       {localEngine === "moss-local" && !hardware.mossGpuReady && (
                         <p className="onboarding-inline-hint caution">
-                          MOSS 0.9B 需要 NVIDIA RTX 30 系及以上显卡与约 8 GB 显存；若显存不足建议改用 FineSub。
+                          MOSS 0.9B 需要 NVIDIA RTX 30 系及以上显卡与约 8 GB 显存；若显存不足建议改用 Whisper 工程。
                         </p>
                       )}
                       <label className="onboarding-checkbox">

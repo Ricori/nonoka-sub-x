@@ -350,7 +350,7 @@ class FineSubCorrection:
             speaker_source, judge_audio = speakers_for(native)
             if speaker_source == "acoustic":
                 paths = place_native(job["source"], output, native)
-                self._log("纠错输入：FineSub 转写的原生 stable，原样使用")
+                self._log("纠错输入：Whisper 工程转写的原生 stable，原样使用")
                 # A transcription that labelled the lines itself (FineSub's, here)
                 # did this already in this run; asking again would only announce
                 # the stage a second time as reused.

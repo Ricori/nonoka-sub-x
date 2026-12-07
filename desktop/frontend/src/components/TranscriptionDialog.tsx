@@ -258,7 +258,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 本机 GPU 引擎（FineSub）才有计算设备、显卡档位和说话人模型这些事。
   const localGpuEngine = engine === "local" && (engineInfo ? engineInfo.kind === "local-gpu" : transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE);
   const remoteAudio = engine === "cloud" || engineInfo?.kind === "cloud-api";
-  const engineLabel = engineInfo?.label ?? (engine === "cloud" ? "FineSub（云端）" : transcriptionEngineLabel(transcriptionEngine));
+  const engineLabel = engineInfo?.label ?? (engine === "cloud" ? "Whisper 工程（云端）" : transcriptionEngineLabel(transcriptionEngine));
   const fineSubLocalUnavailable = !localCapabilities
     ? "本地服务尚未启动"
     : localReady ? "" : localIssue || "本地运行环境尚未就绪";

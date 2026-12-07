@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { FineSubKeyState, FineSubSettingsState } from "../bridge/settings.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import type { EngineChoice } from "./engineChoices.ts";
 import { engineLayerStatus } from "./engineLayers.ts";
 import { InfoTip } from "./InfoTip.tsx";
@@ -21,8 +22,10 @@ const KIND_TAGS: Record<EngineChoice["kind"], string> = {
 const KIND_NOTES: Record<EngineChoice["kind"], string> = {
   "local-gpu": "在本机完成语音识别。需要安装基础环境与 AI 模型。",
   "cloud-api": "在本机调用第三方语音识别接口。需要配置 API Key。",
-  "cloud-service": "交给 Nonoka Cloud 识别，纠错与翻译在本机完成。需要登录云端账户。",
+  "cloud-service": "交给 Nonoka Cloud 运行，纠错与翻译在本机完成。需要登录云端账户。",
 };
+
+const WHISPER_NOTE = "来源于 finesub，是 whisper + qwen 等模型组合而成的最佳实践方案。";
 
 const ENGINE_KEY_LINKS: Record<string, { label: string; href: string }> = {
   "moss-pro": { label: "白嫖点此", href: "https://platform.moss.cn/app/api-keys" },
@@ -53,6 +56,7 @@ function keyState(settings: FineSubSettingsState | null, name: string): FineSubK
 
 function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null, migrationActive: boolean): string {
   const parts = [KIND_NOTES[item.kind]];
+  if (item.id === DEFAULT_TRANSCRIPTION_ENGINE || item.id === CLOUD_TRANSCRIPTION_ENGINE) parts.unshift(WHISPER_NOTE);
   if (item.id === "moss-local") {
     parts.push("需要 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存）。");
   }

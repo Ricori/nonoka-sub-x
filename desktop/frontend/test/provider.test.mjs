@@ -417,7 +417,7 @@ test("the task list names the engine, and old snapshots fall back by provider", 
   assert.equal(transcriptionEngineLabel("mai2"), "MAI-Transcribe-2.5");
   assert.equal(transcriptionEngineLabel("gemini-transcribe"), "Gemini 3.5 Transcribe");
   assert.equal(transcriptionEngineLabel("moss-pro"), "MOSS Pro");
-  assert.equal(transcriptionEngineLabel("finesub-cloud"), "FineSub");
+  assert.equal(transcriptionEngineLabel("finesub-cloud"), "Whisper 工程");
   assert.equal(transcriptionEngineLabel("someday"), "someday");
 });
 

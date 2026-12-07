@@ -39,7 +39,7 @@ export function engineChoices(capabilities: Capabilities | null, cloud: { authen
     }];
   const cloudChoice: EngineChoice = {
     id: CLOUD_TRANSCRIPTION_ENGINE,
-    label: "FineSub（云端）",
+    label: "Whisper 工程（云端）",
     kind: "cloud-service",
     ready: cloud.authenticated,
     issues: cloud.authenticated ? [] : [{ code: "cloud_signed_out", message: "需要先登录云端账户" }],

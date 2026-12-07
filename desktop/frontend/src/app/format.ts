@@ -50,8 +50,8 @@ export function formatTaskDate(value: number | string): string {
 
 /** Display names of the built-in transcription engines (their `EngineSpec.label`). */
 const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
-  [DEFAULT_TRANSCRIPTION_ENGINE]: "FineSub",
-  [CLOUD_TRANSCRIPTION_ENGINE]: "FineSub",
+  [DEFAULT_TRANSCRIPTION_ENGINE]: "Whisper 工程",
+  [CLOUD_TRANSCRIPTION_ENGINE]: "Whisper 工程",
   "moss-local": "MOSS 0.9B",
   mai2: "MAI-Transcribe-2.5",
   "gemini-transcribe": "Gemini 3.5 Transcribe",
