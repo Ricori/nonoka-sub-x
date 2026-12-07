@@ -268,7 +268,7 @@ func (s *Service) Install(path string) (InstalledPlugin, error) {
 		s.mu.Unlock()
 		return InstalledPlugin{}, err
 	}
-	if err := os.Rename(staging, destination); err != nil {
+	if err := publishDirectory(staging, destination); err != nil {
 		s.mu.Unlock()
 		return InstalledPlugin{}, err
 	}

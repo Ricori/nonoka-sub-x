@@ -103,7 +103,7 @@ func (s *Service) publishSystemPackage(source string) error {
 	if err := os.RemoveAll(destination); err != nil {
 		return err
 	}
-	if err := os.Rename(staging, destination); err != nil {
+	if err := publishDirectory(staging, destination); err != nil {
 		return err
 	}
 	if err := writeJSONAtomic(pointerPath, currentPointer{Current: manifest.Version}); err != nil {
