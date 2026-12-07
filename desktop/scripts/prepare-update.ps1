@@ -46,6 +46,17 @@ function New-DarwinBundleZip {
     }
 }
 
+# Published files are cached for a year, so a rebuild of the same version needs a new URL.
+function Add-ContentHash {
+    param([string]$Path)
+
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.Substring(0, 4).ToLowerInvariant()
+    $name = [IO.Path]::GetFileNameWithoutExtension($Path) + "-$hash" + [IO.Path]::GetExtension($Path)
+    $destination = Join-Path (Split-Path -Parent $Path) $name
+    Move-Item -LiteralPath $Path -Destination $destination -Force
+    return $destination
+}
+
 $targets = if ($Platform -eq "all") { @("windows", "macos") } else { @($Platform) }
 $artifacts = @()
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
@@ -66,7 +77,7 @@ foreach ($target in $targets) {
         $artifact = Join-Path $outputDir "Nonoka-Sub-X-$Version-darwin-universal.zip"
         New-DarwinBundleZip -Source $source -Destination $artifact
     }
-    $artifacts += $artifact
+    $artifacts += Add-ContentHash $artifact
 }
 
 $arguments = @(

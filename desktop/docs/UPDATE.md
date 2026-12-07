@@ -152,10 +152,12 @@ R2 API 令牌需要 `nonoka-x-cloud` 桶的对象读写权限。可选配置：
 
 ```text
 desktop/bin/update/0.7.0/
-├── Nonoka-Sub-X-0.7.0-windows-amd64.exe
-├── Nonoka-Sub-X-0.7.0-darwin-universal.zip
+├── Nonoka-Sub-X-0.7.0-windows-amd64-3f9c.exe
+├── Nonoka-Sub-X-0.7.0-darwin-universal-a81e.zip
 └── latest.json
 ```
+
+文件名末尾 4 位是内容哈希。同一版本重新构建后文件名会变，不会撞上 CDN 缓存的旧文件。
 
 已经生成过的版本，可以单独重新上传：
 
