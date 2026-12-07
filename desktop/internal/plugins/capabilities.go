@@ -565,6 +565,16 @@ func downloadFailureDetail(output string) string {
 	return detail
 }
 
+// MediaJobRunning reports whether a plugin download or export is in progress.
+// Package level so it stays out of the renderer's bindings.
+func MediaJobRunning(s *Service) bool {
+	if s.mediaJobMu.TryLock() {
+		s.mediaJobMu.Unlock()
+		return false
+	}
+	return true
+}
+
 // CancelDownload interrupts the running download. Killing the process is what
 // actually stops it: yt-dlp has no gentler protocol, and the context it runs
 // under is already the timeout's, so cancelling that covers both paths.

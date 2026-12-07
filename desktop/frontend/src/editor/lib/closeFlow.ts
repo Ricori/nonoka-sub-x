@@ -1,3 +1,4 @@
+import { desktopWindows } from '../../bridge/windows.ts';
 import { backHome } from '../session';
 import { editDirty, flushSave, saveStore } from '../store/saveStore';
 import { modalStore, toast } from '../store/uiStore';
@@ -24,16 +25,22 @@ export function promptMandatoryUpdate(s: { mandatory?: boolean; stage?: string; 
   requestClose();
 }
 
-export function cancelClose() {
+/** 收起确认框；如果是托盘「退出」触发的，也一并取消退出 */
+function dismissClose() {
   modalStore.set({ closeOpen: false });
+  void desktopWindows.cancelQuit();
+}
+
+export function cancelClose() {
+  dismissClose();
   mandatoryUpdatePrompted = false;
 }
 
 /** 「保存并关闭」：落盘成功才走，失败留在原地并说明 */
 export async function saveAndClose() {
   await flushSave();
-  if (editDirty()) { toast("视频轨保存失败，仍有未保存更改"); modalStore.set({ closeOpen: false }); return; }
+  if (editDirty()) { toast("视频轨保存失败，仍有未保存更改"); dismissClose(); return; }
   if (saveStore.get().conflicted) { backHome(); return; }   // 409：改动已作废，没什么可再拦的
-  if (saveStore.get().dirty) { toast("保存失败，仍有未保存更改", true); modalStore.set({ closeOpen: false }); return; }
+  if (saveStore.get().dirty) { toast("保存失败，仍有未保存更改", true); dismissClose(); return; }
   backHome();
 }

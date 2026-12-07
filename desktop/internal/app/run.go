@@ -39,7 +39,9 @@ func init() {
 	application.RegisterEvent[string]("export:ready")
 	application.RegisterEvent[string]("export:request-close")
 	application.RegisterEvent[bool]("onboarding:ready")
+	application.RegisterEvent[bool]("home:ready")
 	application.RegisterEvent[bool]("home:refresh")
+	application.RegisterEvent[bool]("home:request-close")
 	application.RegisterEvent[string]("home:open-settings")
 	application.RegisterEvent[bool]("runtime:changed")
 	application.RegisterEvent[selfupdate.Status]("update:status")
@@ -71,6 +73,11 @@ func Run(assets fs.FS) error {
 	if err != nil {
 		return err
 	}
+	running, claimed := claimInstance(dataDirectory)
+	if !claimed {
+		return nil
+	}
+	defer running.release()
 	libraryService, err := library.New(dataDirectory)
 	if err != nil {
 		return err
@@ -224,6 +231,7 @@ func Run(assets fs.FS) error {
 	}
 	home := applicationInstance.Window.NewWithOptions(homeOptions)
 	windowService.attach(applicationInstance, home)
+	windowService.attachTray(applicationInstance, home, func() bool { return plugins.MediaJobRunning(pluginService) })
 	storageService.attach(applicationInstance, home)
 	provider.Attach(providerService, applicationInstance, home)
 	plugins.Attach(pluginService, applicationInstance, home)
@@ -252,7 +260,9 @@ func Run(assets fs.FS) error {
 		applicationInstance.Event.Emit("files:dropped", event.Context().DroppedFiles())
 	})
 	attachFileDrop(applicationInstance, home)
+	running.listen(windowService.revealWindow)
 	runErr := applicationInstance.Run()
+	running.release()
 	// Relays first: a driver polling a sidecar that is shutting down would
 	// count that as the sidecar being away. Their state is on disk, and the
 	// next launch resumes each one.

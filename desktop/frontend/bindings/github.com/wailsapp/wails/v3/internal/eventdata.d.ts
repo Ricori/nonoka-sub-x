@@ -28,7 +28,9 @@ declare module "@wailsio/runtime" {
             "files:dragging": boolean;
             "files:dropped": string[] | null;
             "home:open-settings": string;
+            "home:ready": boolean;
             "home:refresh": boolean;
+            "home:request-close": boolean;
             "library:changed": library$0.Entry[] | null;
             "onboarding:ready": boolean;
             "plugins:changed": plugins$0.Change;

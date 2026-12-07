@@ -10,6 +10,9 @@ export const desktopWindows = {
   openOnboarding: WindowService.OpenOnboarding,
   completeOnboarding: WindowService.CompleteOnboarding,
   showHome: WindowService.ShowHome,
+  minimizeToTray: WindowService.MinimizeToTray,
+  requestQuit: WindowService.RequestQuit,
+  cancelQuit: WindowService.CancelQuit,
   openRuntimeSettings: WindowService.OpenRuntimeSettings,
   pickScreenColor: WindowService.PickScreenColor,
 };

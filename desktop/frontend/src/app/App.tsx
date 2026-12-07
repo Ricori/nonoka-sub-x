@@ -28,6 +28,7 @@ import { CloudExecutionProvider, isRelayTaskId } from "../providers/cloudProvide
 import { LocalExecutionProvider } from "../providers/localProvider.ts";
 import type { Capabilities, TaskAxis, TaskRequest, TaskSnapshot } from "../providers/types.ts";
 import { documents } from "../bridge/documents.ts";
+import { CloseDialog } from "../components/CloseDialog.tsx";
 import { MediaDialog } from "../components/MediaDialog.tsx";
 import type { NoticeTone } from "../components/Notice.tsx";
 import { TranscriptionDialog } from "../components/TranscriptionDialog.tsx";
@@ -2420,6 +2421,11 @@ export default function App() {
         onBack={transcriptionAxis ? () => { if (!transcriptionBusy) setTranscriptionMedia(null); } : undefined}
         onStart={confirmTranscription}
       />}
+      <CloseDialog working={countActiveTasks(taskHistory) > 0
+        || runtimeProvision?.job.state === "running"
+        || pythonBootstrap?.state === "running"
+        || storageBusy
+        || storageProgress?.active === true} />
     </div>
   );
 }

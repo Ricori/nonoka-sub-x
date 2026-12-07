@@ -235,6 +235,7 @@ func (s *WindowService) installExportHooks(window *application.WebviewWindow) {
 			return
 		}
 		if !s.exportClosing {
+			s.quitRequested = false
 			app := s.app
 			jobID := s.exportDraft.JobID
 			s.mu.Unlock()
@@ -255,7 +256,11 @@ func (s *WindowService) installExportHooks(window *application.WebviewWindow) {
 		s.exportStartState = application.WindowStateNormal
 		s.activateExportTracking = nil
 		s.flushExportWindowState = nil
+		quitting := s.quitRequested
 		s.mu.Unlock()
 		library.SetExportWindow(s.library, nil)
+		if quitting {
+			s.RequestQuit()
+		}
 	})
 }

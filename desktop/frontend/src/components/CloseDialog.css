@@ -1,0 +1,2 @@
+/* Above every other dialog (60), below the window controls. */
+.modal-backdrop.close-backdrop { z-index: 70; }

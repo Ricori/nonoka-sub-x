@@ -413,7 +413,7 @@ function ExportWindow() {
             <h2 id="close-title">取消导出并关闭？</h2>
             <p>视频仍在压制。关闭这个窗口会停止当前导出，主编辑器不受影响。</p>
             <div>
-              <button type="button" className="btn" onClick={() => setConfirmClose(false)}>继续导出</button>
+              <button type="button" className="btn" onClick={() => { setConfirmClose(false); void desktopWindows.cancelQuit(); }}>继续导出</button>
               <button type="button" className="btn danger" onClick={() => void desktopWindows.closeVideoExport()}>取消并关闭</button>
             </div>
           </section>

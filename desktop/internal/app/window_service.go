@@ -45,6 +45,9 @@ type WindowService struct {
 	homeHiddenAtStart      bool
 	homeStartState         application.WindowState
 	activateHomeTracking   func()
+	homeReady              bool
+	quitRequested          bool
+	pluginJobRunning       func() bool
 	readyListenerInstalled bool
 	preferences            *preferences.Service
 	library                *library.Service
@@ -191,6 +194,7 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 			return
 		}
 		if !s.closing {
+			s.quitRequested = false
 			app := s.app
 			editorID := s.editorID
 			s.mu.Unlock()
@@ -209,10 +213,15 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 		s.flushEditorWindowState = nil
 		home := s.home
 		app := s.app
+		quitting := s.quitRequested
 		s.mu.Unlock()
 
 		library.SetEditorWindow(s.library, nil)
 		_ = s.library.SetActiveMedia("")
+		if quitting {
+			s.RequestQuit()
+			return
+		}
 		if home != nil {
 			home.Show()
 			home.Focus()

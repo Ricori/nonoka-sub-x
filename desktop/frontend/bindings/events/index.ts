@@ -44,9 +44,19 @@ export const FilesDropped = "files:dropped";
 export const HomeOpenSettings = "home:open-settings";
 
 /**
+ * Name of the custom event "home:ready".
+ */
+export const HomeReady = "home:ready";
+
+/**
  * Name of the custom event "home:refresh".
  */
 export const HomeRefresh = "home:refresh";
+
+/**
+ * Name of the custom event "home:request-close".
+ */
+export const HomeRequestClose = "home:request-close";
 
 /**
  * Name of the custom event "library:changed".

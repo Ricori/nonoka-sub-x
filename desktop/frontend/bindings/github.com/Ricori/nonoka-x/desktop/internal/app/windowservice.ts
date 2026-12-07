@@ -21,6 +21,13 @@ import * as library$0 from "../library/models.js";
 import * as $models from "./models.js";
 
 /**
+ * CancelQuit is called when the user backs out of a window's close prompt.
+ */
+export function CancelQuit(): $CancellablePromise<void> {
+    return $Call.ByID(2671718851);
+}
+
+/**
  * CloseEditor is called only after the editor has resolved its unsaved state.
  */
 export function CloseEditor(): $CancellablePromise<void> {
@@ -36,6 +43,13 @@ export function CloseVideoExport(): $CancellablePromise<void> {
  */
 export function CompleteOnboarding(): $CancellablePromise<void> {
     return $Call.ByID(3206443560);
+}
+
+/**
+ * MinimizeToTray hides home; the tray icon or a second launch brings it back.
+ */
+export function MinimizeToTray(): $CancellablePromise<void> {
+    return $Call.ByID(2424002719);
 }
 
 export function OpenEditor(id: string): $CancellablePromise<void> {
@@ -78,6 +92,14 @@ export function OpenVideoExport(mediaID: string, defaultName: string, ass: strin
  */
 export function PickScreenColor(): $CancellablePromise<string> {
     return $Call.ByID(1642596642);
+}
+
+/**
+ * RequestQuit exits the app. A running export or an open editor is asked to
+ * close first, and its closing hook resumes the quit unless CancelQuit ran.
+ */
+export function RequestQuit(): $CancellablePromise<void> {
+    return $Call.ByID(85445420);
 }
 
 /**
