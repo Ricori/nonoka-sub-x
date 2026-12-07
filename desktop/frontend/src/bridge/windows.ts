@@ -11,4 +11,5 @@ export const desktopWindows = {
   completeOnboarding: WindowService.CompleteOnboarding,
   showHome: WindowService.ShowHome,
   openRuntimeSettings: WindowService.OpenRuntimeSettings,
+  pickScreenColor: WindowService.PickScreenColor,
 };

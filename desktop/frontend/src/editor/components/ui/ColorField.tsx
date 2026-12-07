@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { System } from '@wailsio/runtime';
+import { desktopWindows } from '../../../bridge/windows';
+import { toast } from '../../store/uiStore';
+import { errText } from '../../utils';
 import {
   cssOf, formatAssColor, hexOf, hsvToRgb, parseAssColor, parseCssHex, rgbToHsv,
 } from '../../../subtitles/color';
@@ -11,13 +15,9 @@ import type { Rgba } from '../../../subtitles/color';
  * ASS 那个反过来的 alpha 字节（00 不透明、FF 全透明）只活在 subtitles/color.ts 里，
  * 界面上一律说「不透明度 0–100 %」。
  *
- * **吸管只能用原生 EyeDropper**：<video> 来自跨域的环回服务（一 drawImage 画布就被污染），
- * 字幕画布又被 JASSUB transferControlToOffscreen 走了，两层像素都读不出来。
- * EyeDropper 取的是 OS 级屏幕像素，不受同源策略约束，而且能从别的窗口取参考色。
- * 浏览器没有它就不显示这个按钮——没有可用的降级方案。
+ * 吸管走 Go 端截屏取色：预览画面的像素在页面里读不出来，
+ * 网页的 EyeDropper 在合成托管的 WebView2 里一打开就报「已取消」。目前只有 Windows 有。
  */
-
-const hasEyeDropper = typeof window !== "undefined" && "EyeDropper" in window;
 
 export function ColorField({ label, value, title, palette, disabled, onInput }: {
   label?: string;
@@ -100,11 +100,10 @@ function ColorPopover({ anchor, colour, palette, onInput, onClose }: {
 
   async function pickFromScreen() {
     try {
-      const { sRGBHex } = await new window.EyeDropper!().open();
-      const picked = parseCssHex(sRGBHex);
+      const picked = parseCssHex(await desktopWindows.pickScreenColor());   // 取消时是空串
       if (picked) onInput({ ...picked, a: colour.a });   // 只换 RGB，保留不透明度
-    } catch {
-      /* 用户按 Esc 取消会抛 AbortError，忽略 */
+    } catch (error) {
+      toast("取色失败：" + errText(error), true);
     }
   }
 
@@ -147,8 +146,8 @@ function ColorPopover({ anchor, colour, palette, onInput, onClose }: {
         <span className="cp-opacity">
           {Math.round(colour.a * 100)}<i>% 不透明</i>
         </span>
-        {hasEyeDropper && (
-          <button type="button" className="cp-dropper" title="从屏幕上取色（可以取预览画面，也可以取别的窗口）"
+        {System.IsWindows() && (
+          <button type="button" className="cp-dropper" title="从屏幕上取色，按 Esc 取消"
             onClick={() => void pickFromScreen()}>🖉</button>
         )}
       </div>

@@ -73,6 +73,14 @@ export function OpenVideoExport(mediaID: string, defaultName: string, ass: strin
 }
 
 /**
+ * PickScreenColor lets the user click any pixel on screen: "#rrggbb", or "" if
+ * cancelled. The web EyeDropper aborts at once under WebView2CompositionHosting.
+ */
+export function PickScreenColor(): $CancellablePromise<string> {
+    return $Call.ByID(1642596642);
+}
+
+/**
  * RunVideoExport owns the long-running call on behalf of the export window.
  * The source, subtitle text and output range come only from the stored draft;
  * the renderer can change encoding knobs but cannot silently swap the project.

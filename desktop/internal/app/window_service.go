@@ -223,6 +223,12 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 	})
 }
 
+// PickScreenColor lets the user click any pixel on screen: "#rrggbb", or "" if
+// cancelled. The web EyeDropper aborts at once under WebView2CompositionHosting.
+func (s *WindowService) PickScreenColor() (string, error) {
+	return pickScreenColor()
+}
+
 // editorIsOpen reports whether the editor window is holding a session, which
 // defers a mandatory update install until the user closes it.
 func (s *WindowService) editorIsOpen() bool {
