@@ -2,7 +2,7 @@ import { docStore, laneNames, trackName } from '../store/docStore';
 import { openLaneStyle } from '../store/stageStore';
 import { askModal } from '../store/uiStore';
 import type { CtxItem, RowSpec, Ti } from '../types';
-import { renameTarget } from './edits';
+import { deleteTrack, renameTarget } from './edits';
 import { trackIdOf } from './lineEdit';
 import { buildRows, resetRowHeights, resizedRows } from './rows';
 import { laneLangsOf } from './screenTextDoc';
@@ -27,8 +27,8 @@ export function heightMenuItems(own: (r: RowSpec) => boolean): CtxItem[] {
 
 /** 字幕轨的右键菜单项：轨道名栏和时间轴空白处共用 */
 export function trackMenuItems(ti: Ti): CtxItem[] {
-  return [
-    { label: "重命名轨道…", onClick: () => void renameTrack(ti) },
+  const items: CtxItem[] = [
+    { label: "重命名轨道", onClick: () => void renameTrack(ti) },
     ...laneLangsOf(ti < 0 ? null : docStore.get().tracks[ti]).map(lang => ({
       label: `调整${laneNames()[lang]}样式`,
       onClick: () => openLaneStyle(trackIdOf(ti), lang),
@@ -36,4 +36,7 @@ export function trackMenuItems(ti: Ti): CtxItem[] {
     "-",
     ...heightMenuItems(r => r.kind === "lane" && r.ti === ti),
   ];
+  // 默认轨不能删
+  if (ti >= 0) items.push("-", { label: "删除轨道", danger: true, onClick: () => void deleteTrack(ti) });
+  return items;
 }

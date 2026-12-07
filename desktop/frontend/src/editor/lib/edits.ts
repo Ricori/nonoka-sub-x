@@ -1,5 +1,5 @@
 import { MIN_DUR } from '../constants';
-import { bumpDoc, docStore, laneNames, locateSeg, segsOf } from '../store/docStore';
+import { bumpDoc, docStore, laneNames, locateSeg, segsOf, trackName } from '../store/docStore';
 import { playStore } from '../store/playStore';
 import { markDirty } from '../store/saveStore';
 import {
@@ -336,8 +336,9 @@ export async function deleteTrack(ti: number) {
   const tracks = docStore.get().tracks;
   const tr = tracks[ti];
   if (!tr) return;
+  const name = trackName(ti);
   const okDel = await askModal({
-    title: `删除轨道「${tr.name}」？`,
+    title: `删除轨道「${name}」？`,
     hint: `连同它的 ${tr.segs.length} 句字幕一起删除，可用 Ctrl+Z 撤销。`,
     okLabel: "删除轨道", danger: true,
   });
@@ -352,7 +353,7 @@ export async function deleteTrack(ti: number) {
   refreshAll();
   selStore.set({ sel: primaryInTrack() });
   markDirty();
-  toast("已删除轨道「" + tr.name + "」");
+  toast("已删除轨道「" + name + "」");
 }
 
 /** 给轨道改名 */
