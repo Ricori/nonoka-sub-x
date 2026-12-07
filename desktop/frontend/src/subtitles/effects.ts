@@ -69,7 +69,7 @@ export const EFFECT_TEMPLATES: EffectTemplateDefinition[] = [
   {
     id: "karaoke-particle",
     name: "K轴逐字粒子",
-    description: "整行在句首前逐字淡入，每个字在自己的音节时刻脉冲放大，并甩出一片旋转飘散的星形碎片；碎片在音节结束后仍会飘一阵再散尽。脉冲单程涨落默认压在 280ms 以内；「脉冲上限」设 0 则改为跟着音节长短走（Aegisub 模板的口径，长音会涨得很慢）。没有 K 轴的句子退回按字数均分。",
+    description: "整行在句首前逐字淡入，每个字在自己的音节时刻脉冲放大，并甩出一片旋转飘散的星形碎片；碎片在音节结束后仍会飘一阵再散尽。没有 K 轴的句子退回按字数均分。",
     kind: "generator",
     needsKaraoke: true,
     params: [
@@ -84,12 +84,18 @@ export const EFFECT_TEMPLATES: EffectTemplateDefinition[] = [
       { key: "particleScale", label: "粒子大小", min: 20, max: 400, step: 5, defaultValue: 110, suffix: "%" },
       { key: "spreadPx", label: "横向散布", min: 0, max: 900, step: 10, defaultValue: 300, suffix: "px" },
       { key: "driftPx", label: "纵向抖动", min: 0, max: 400, step: 5, defaultValue: 60, suffix: "px" },
-      { key: "swapPrimary", label: "收尾主色", control: "color", defaultValue: "#aec8dc",
-        hint: "字落回原大小时主色渐变到这里；留空则保持样式主色" },
-      { key: "swapOutline", label: "收尾描边色", control: "color", defaultValue: "#ffffff",
-        hint: "同一段渐变里的描边色；留空则保持样式描边色" },
-      { key: "particleOutline", label: "粒子描边色", control: "color", defaultValue: "",
-        hint: "留空 = 跟随样式描边色" },
+      {
+        key: "swapPrimary", label: "收尾主色", control: "color", defaultValue: "#aec8dc",
+        hint: "字落回原大小时主色渐变到这里；留空则保持样式主色"
+      },
+      {
+        key: "swapOutline", label: "收尾描边色", control: "color", defaultValue: "#ffffff",
+        hint: "同一段渐变里的描边色；留空则保持样式描边色"
+      },
+      {
+        key: "particleOutline", label: "粒子描边色", control: "color", defaultValue: "",
+        hint: "留空 = 跟随样式描边色"
+      },
     ],
   },
 ];
@@ -121,7 +127,7 @@ export function normalizeEffectParams(templateId: string, value: unknown): Recor
   const definition = EFFECT_TEMPLATE_MAP[templateId];
   if (!definition) return {};
   return Object.fromEntries(definition.params.map(param => [param.key,
-    isColorParam(param) ? colorParam(raw[param.key], param) : numberParam(raw[param.key], param)]));
+  isColorParam(param) ? colorParam(raw[param.key], param) : numberParam(raw[param.key], param)]));
 }
 
 function normalizeTarget(value: unknown): SubtitleEffectTarget | null {
