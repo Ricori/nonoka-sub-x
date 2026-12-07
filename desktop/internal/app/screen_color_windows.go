@@ -22,8 +22,8 @@ var (
 )
 
 const (
-	loupeCells   = 11 // screen pixels across the loupe; odd, so one sits in the centre
-	loupeCell    = 12 // size of one magnified pixel at 96 DPI
+	loupeCells   = 15 // screen pixels across the loupe; odd, so one sits in the centre
+	loupeCell    = 6  // size of one magnified pixel at 96 DPI
 	invalidColor = 0xFFFFFFFF
 )
 
@@ -212,10 +212,10 @@ func (p *screenPicker) paint() {
 				p.snapshot, uintptr(sx), uintptr(sy), 1, 1, w32.SRCCOPY)
 		}
 	}
-	// Black inside white, so the picked pixel stays marked on any colour
+	// White inside black, both around the picked pixel so its colour stays whole
 	centre := loupeCells / 2 * p.cell
-	outline(buffer, rectAt(x+2+centre-1, y+2+centre-1, p.cell+2), 0xFFFFFF)
-	outline(buffer, rectAt(x+2+centre, y+2+centre, p.cell), 0x000000)
+	outline(buffer, rectAt(x+centre, y+centre, p.cell+4), 0x000000)
+	outline(buffer, rectAt(x+1+centre, y+1+centre, p.cell+2), 0xFFFFFF)
 
 	blit(hdc, left, top, width, height, buffer, 0, 0)
 }
