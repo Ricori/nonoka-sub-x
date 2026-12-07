@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -16,11 +15,6 @@ import (
 	"time"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
-)
-
-const (
-	spectrogramWidth  = 4096
-	spectrogramHeight = 256
 )
 
 type ExportResult struct {
@@ -58,14 +52,6 @@ type EraseOptions struct {
 }
 
 var inpaintPollInterval = 500 * time.Millisecond
-
-type SpectrogramTileResult struct {
-	URL      string  `json:"url"`
-	Start    float64 `json:"start"`
-	Duration float64 `json:"duration"`
-	Width    int     `json:"width"`
-	Height   int     `json:"height"`
-}
 
 var editorExportPresets = map[string]bool{
 	"ultrafast": true, "superfast": true, "veryfast": true, "faster": true, "fast": true,
@@ -489,62 +475,6 @@ func (s *Service) emitMediaProgress(progress MediaProgress) {
 	if app != nil {
 		app.Event.Emit("media:progress", progress)
 	}
-}
-
-func (s *Service) SpectrogramTile(id string, start, duration float64) (SpectrogramTileResult, error) {
-	if !validID(id) || !finite(start) || !finite(duration) || start < 0 || duration < .25 || duration > 6000 {
-		return SpectrogramTileResult{}, errors.New("invalid spectrogram range")
-	}
-	entry, err := s.entryByID(id)
-	if err != nil {
-		return SpectrogramTileResult{}, err
-	}
-	source := s.cachedPath(id)
-	if source == "" {
-		source = entry.SourcePath
-	}
-	if !fileExists(source) {
-		return SpectrogramTileResult{}, errors.New("spectrogram requires local media")
-	}
-	if start >= entry.Duration {
-		return SpectrogramTileResult{}, errors.New("spectrogram range is outside media")
-	}
-	duration = math.Min(duration, entry.Duration-start)
-	start = math.Round(start*1000) / 1000
-	duration = math.Round(duration*1000) / 1000
-
-	ffmpeg, err := managedtools.Find(s.root, "ffmpeg")
-	if err != nil {
-		return SpectrogramTileResult{}, errors.New("ffmpeg is required to generate spectrograms")
-	}
-	directory := filepath.Join(s.root, "temporary", "spectrogram", id)
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return SpectrogramTileResult{}, err
-	}
-	output := filepath.Join(directory, fmt.Sprintf("v1-%d-%d.png", int64(start*1000), int64(duration*1000)))
-	data, err := s.renderTile(output, func(part string) error {
-		filter := fmt.Sprintf(
-			"showspectrumpic=s=%dx%d:legend=disabled:mode=combined:color=green:scale=log:fscale=log:gain=2:drange=78,"+
-				"lutrgb=r='33+0.870588*val':g='19+0.92549*val':b='63+0.752941*val'",
-			spectrogramWidth, spectrogramHeight,
-		)
-		command := exec.Command(ffmpeg,
-			"-v", "error", "-ss", formatFloat(start), "-t", formatFloat(duration), "-i", source,
-			"-lavfi", filter, "-frames:v", "1", "-y", part,
-		)
-		configureBackgroundCommand(command)
-		if result, runErr := command.CombinedOutput(); runErr != nil {
-			return fmt.Errorf("generate spectrogram: %s", strings.TrimSpace(string(result)))
-		}
-		return nil
-	})
-	if err != nil {
-		return SpectrogramTileResult{}, err
-	}
-	return SpectrogramTileResult{
-		URL:   "data:image/png;base64," + base64.StdEncoding.EncodeToString(data),
-		Start: start, Duration: duration, Width: spectrogramWidth, Height: spectrogramHeight,
-	}, nil
 }
 
 func estimateEraseBytes(spanSeconds float64) uint64 {

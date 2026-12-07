@@ -1,7 +1,7 @@
 import { createStore } from '../../home/lib/createStore';
 import {
   LAYOUT_KEY, LBL_W_MIN, ROW_H0, ROW_MAX, ROW_MIN, SPECTRUM_ROW_H0, VIDEO_ROW_H0, VIDEO_ROW_MAX, VIDEO_ROW_MIN,
-  WAVE_GAIN_MAX, WAVE_ROW_MAX, ZOOM_MAX,
+  SPECTRUM_GAIN_MAX, WAVE_GAIN_MAX, WAVE_ROW_MAX, ZOOM_MAX,
 } from '../constants';
 import { clampN } from '../utils';
 import { viewStore } from './viewStore';
@@ -11,7 +11,7 @@ import { viewStore } from './viewStore';
 interface RawLayout {
   sideW?: number; pps?: number; lblW?: number; tlH?: number;
   rowH?: { video?: number; wave?: number; ja?: number; zh?: number };
-  waveGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean; rowV?: number;
+  waveGain?: number; spectrumGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean; rowV?: number;
   snapPlayhead?: boolean; trimFollow?: boolean; lineTools?: boolean;
   /** 旧版把「隐藏原文轨」存在本机，现在迁到服务端的 track_meta 里 */
   hideJa?: boolean;
@@ -33,6 +33,8 @@ interface LayoutState {
   rowH: { video: number; wave: number; ja: number; zh: number };
   /** 波形显示增益：只放大画出来的高度，不动音频本身。0 = 自动 */
   waveGain: number;
+  /** 频谱亮度，0 = 自动 */
+  spectrumGain: number;
   audioView: "wave" | "spectrum";
   /** 擦洗音：拖时间轴/步进时播一小段声音，默认不开 */
   scrubAudio: boolean;
@@ -58,6 +60,7 @@ export const layoutStore = createStore<LayoutState>({
   },
   waveGain: (typeof LAYOUT.waveGain === "number" && isFinite(LAYOUT.waveGain) && LAYOUT.waveGain >= 0)
     ? Math.min(LAYOUT.waveGain, WAVE_GAIN_MAX) : 0,
+  spectrumGain: clampN(LAYOUT.spectrumGain, 0, SPECTRUM_GAIN_MAX, 0),
   audioView: LAYOUT.audioView === "spectrum" ? "spectrum" : "wave",
   scrubAudio: LAYOUT.scrubAudio === true,
   snap: true,
@@ -76,7 +79,7 @@ function persistLayout() {
   try {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify({
       sideW: l.sideW, pps: viewStore.get().pps, rowH: l.rowH, tlH: l.tlViewH,
-      lblW: l.lblW, waveGain: l.waveGain, audioView: l.audioView,
+      lblW: l.lblW, waveGain: l.waveGain, spectrumGain: l.spectrumGain, audioView: l.audioView,
       scrubAudio: l.scrubAudio, snapPlayhead: l.snapPlayhead, trimFollow: l.trimFollow,
       lineTools: l.lineTools, rowV: 2,
     }));

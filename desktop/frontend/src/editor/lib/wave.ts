@@ -1,6 +1,7 @@
-import { WAVE_GAIN_MAX, WAVE_GAIN_STEPS } from '../constants';
+import { SPECTRUM_GAIN_MAX, SPECTRUM_GAIN_STEPS, WAVE_GAIN_MAX, WAVE_GAIN_STEPS } from '../constants';
 import { docStore } from '../store/docStore';
 import { layoutStore, saveLayout } from '../store/layoutStore';
+import { spectrumAutoGain } from './spectrum';
 
 export function waveAmp(time: number): number {
   const { peaks, segs } = docStore.get();
@@ -17,7 +18,8 @@ export function waveAmp(time: number): number {
 // 自动增益：把整条音轨的最大峰值顶到 0.92 满格（峰值算不出就按 1 倍）。
 // peaks 一次载入不再变，算完缓存
 let autoGainCache: number | null = null;
-export const resetAutoGain = () => { autoGainCache = null; };
+let spectrumGainCache: number | null = null;
+export const resetAutoGain = () => { autoGainCache = null; spectrumGainCache = null; };
 
 export function autoGain(): number {
   if (autoGainCache != null) return autoGainCache;
@@ -34,20 +36,36 @@ export const effGain = () => {
   return g > 0 ? g : autoGain();
 };
 
-export function setWaveGain(v: number) {
-  layoutStore.set({ waveGain: Math.min(Math.max(v, 0), WAVE_GAIN_MAX) });
+export const effSpectrumGain = () => {
+  const g = layoutStore.get().spectrumGain;
+  if (g > 0) return g;
+  if (spectrumGainCache != null) return spectrumGainCache;
+  const peaks = docStore.get().peaks?.peaks;
+  if (!peaks?.length) return spectrumAutoGain([]);
+  return spectrumGainCache = spectrumAutoGain(peaks);
+};
+
+/** 波形和频谱各记各的增益，按钮调的是当前显示的那个 */
+const gainSpec = () => layoutStore.get().audioView === "spectrum"
+  ? { key: "spectrumGain" as const, max: SPECTRUM_GAIN_MAX, steps: SPECTRUM_GAIN_STEPS }
+  : { key: "waveGain" as const, max: WAVE_GAIN_MAX, steps: WAVE_GAIN_STEPS };
+
+export function setAudioGain(v: number) {
+  const { key, max } = gainSpec();
+  layoutStore.set({ [key]: Math.min(Math.max(v, 0), max) });
   saveLayout();
 }
 
-/** 自动档在预设序列里排在 1× 之前，按 0 参与索引 */
-export function stepWaveGain(dir: number) {
-  const seq = [0, ...WAVE_GAIN_STEPS];
-  const cur = layoutStore.get().waveGain;
+/** 自动档在预设序列里排在最小一档之前，按 0 参与索引 */
+export function stepAudioGain(dir: number) {
+  const { key, steps } = gainSpec();
+  const seq = [0, ...steps];
+  const cur = layoutStore.get()[key];
   let i = seq.indexOf(cur);
   if (i < 0) {   // 当前值不在预设上（旧存档），就近取一档
     i = seq.findIndex(v => v > cur);
     if (i < 0) i = seq.length - 1;
     if (dir > 0) i--;
   }
-  setWaveGain(seq[(i + dir + seq.length) % seq.length]);
+  setAudioGain(seq[(i + dir + seq.length) % seq.length]);
 }

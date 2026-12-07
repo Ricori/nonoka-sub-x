@@ -1,109 +1,79 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
 import { bindScrub } from '../lib/laneDrag';
-import { effGain, waveAmp } from '../lib/wave';
+import {
+  paintSpectrum, SPECTRUM_H, SPECTRUM_LEVELS, spectrumLevel, spectrumLut, spectrumTiles, tileStart,
+} from '../lib/spectrum';
+import { effGain, effSpectrumGain, waveAmp } from '../lib/wave';
 import { docStore } from '../store/docStore';
 import { layoutStore } from '../store/layoutStore';
 import { videoStore } from '../store/videoStore';
-import { isFocused, tOf, viewDur, viewStore, xOf } from '../store/viewStore';
-import { joinPieces } from '../../subtitles/pieces.ts';
+import { tOf, viewDur, viewStore } from '../store/viewStore';
 import { getVid } from '../session';
 import { errText } from '../utils';
 import { mediaLibrary } from '../../bridge/library.ts';
 
-interface SpectrumTile {
-  url: string;
-  start: number;
-  duration: number;
-}
-
-const SPECTRUM_TILE_SECONDS = 2 * 60;
-const SPECTRUM_DOM_TILES = 8;
-const spectrumCache = new Map<string, SpectrumTile>();
-const spectrumLoads = new Map<string, Promise<SpectrumTile>>();
-
-const spectrumKey = (src: string, at: number) => `${getVid()}|${src}|${at}`;
-
-function loadSpectrumTile(src: string, at: number) {
-  const key = spectrumKey(src, at);
-  const cached = spectrumCache.get(key);
-  if (cached) return Promise.resolve(cached);
-  let pending = spectrumLoads.get(key);
-  if (!pending) {
-    const request = mediaLibrary.spectrogramTile(getVid(), at, SPECTRUM_TILE_SECONDS)
-      .then((tile: SpectrumTile) => { spectrumCache.set(key, tile); return tile; })
-      .finally(() => spectrumLoads.delete(key));
-    spectrumLoads.set(key, request);
-    pending = request;
-  }
-  return pending;
-}
-
-function mergeSpectrumTiles(current: SpectrumTile[], added: SpectrumTile[], center: number) {
-  const merged = new Map(current.map(tile => [`${tile.start}-${tile.duration}`, tile]));
-  for (const tile of added) merged.set(`${tile.start}-${tile.duration}`, tile);
-  return [...merged.values()]
-    .sort((a, b) => Math.abs(a.start + a.duration / 2 - center) - Math.abs(b.start + b.duration / 2 - center))
-    .slice(0, SPECTRUM_DOM_TILES)
-    .sort((a, b) => a.start - b.start);
-}
-
-/** 时间轴上连续显示的几截原片：聚焦成片时是首尾相接并好的片段，否则是整个视图窗口 */
-function keptSpans() {
-  const v = viewStore.get();
-  return isFocused() ? joinPieces(v.pieces!) : [{ t0: v.t0, t1: v.t1 }];
-}
-
-function SpectrumRow({ height, left, w, pps, t0 }: { height: number; left: number; w: number; pps: number; t0: number }) {
-  const [tiles, setTiles] = useState<SpectrumTile[]>([]);
-  const [message, setMessage] = useState("正在本地计算频谱…");
+/** 频谱：和波形一样只画可视窗口，每个设备像素列去图块里取对应时间的那一列 */
+function SpectrumRow({ height, left, w }: { height: number; left: number; w: number }) {
+  const cvRef = useRef<HTMLCanvasElement>(null);
+  const [message, setMessage] = useState("");
+  const [loaded, setLoaded] = useState(0);
+  const { pps, t0, t1, pieces, focus } = viewStore.use(
+    s => ({ pps: s.pps, t0: s.t0, t1: s.t1, pieces: s.pieces, focus: s.focus }), shallowEqual);
+  const gain = layoutStore.use(s => s.spectrumGain);
+  const peaks = docStore.use(s => s.peaks);
   const src = videoStore.use(s => s.src);
+  const dpr = window.devicePixelRatio || 1;
+  const level = spectrumLevel(pps * dpr);
 
   useEffect(() => {
     let disposed = false;
     const timer = window.setTimeout(async () => {
-      const start = tOf(Math.max(0, left - w * .25));
-      const end = Math.min(viewStore.get().t1, tOf(left + w * 1.25));
-      const first = Math.floor(start / SPECTRUM_TILE_SECONDS) * SPECTRUM_TILE_SECONDS;
-      const starts: number[] = [];
-      for (let at = first; at < end; at += SPECTRUM_TILE_SECONDS) starts.push(at);
-      if (!starts.length) return;
-      const center = (start + end) / 2;
-      const cached = starts.map(at => spectrumCache.get(spectrumKey(src, at)))
-        .filter((tile): tile is SpectrumTile => tile !== undefined);
-      if (cached.length) setTiles(current => mergeSpectrumTiles(current, cached, center));
-      const missing = starts.filter(at => !spectrumCache.has(spectrumKey(src, at)));
+      const cache = spectrumTiles(`${getVid()}|${src}`);
+      const end = Math.min(viewDur() * pps, left + w * 1.25);
+      const starts = new Set<number>();
+      for (let x = Math.max(0, left - w * .25); x < end; x++) starts.add(tileStart(level, tOf(x)));
+      // 先算画面中间的
+      const mid = tOf(left + w / 2) - SPECTRUM_LEVELS[level] / 2;
+      const missing = cache.missing(level, [...starts]).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
       setMessage(missing.length ? "正在本地计算频谱…" : "");
-      let failure: unknown;
-      for (const at of missing) {
-        try {
-          const tile = await loadSpectrumTile(src, at);
+      try {
+        for (const at of missing) {
+          await cache.load(level, at, () => mediaLibrary.spectrogramTile(getVid(), at, SPECTRUM_LEVELS[level]));
           if (disposed) return;
-          setTiles(current => mergeSpectrumTiles(current, [tile], center));
-        } catch (error) {
-          failure = error;
-          break;
+          setLoaded(n => n + 1);
         }
+        setMessage("");
+      } catch (error) {
+        if (!disposed) setMessage(errText(error));
       }
-      if (!disposed) setMessage(failure ? errText(failure) : "");
     }, 100);
     return () => { disposed = true; clearTimeout(timer); };
-  }, [left, w, pps, t0, src]);
+  }, [left, w, pps, t0, t1, pieces, focus, src, level]);
+
+  useLayoutEffect(() => {
+    const cv = cvRef.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const W = Math.min(w, Math.round(viewDur() * pps));
+    const x0 = Math.max(0, Math.min(left, viewDur() * pps - W));
+    const cols = Math.max(1, Math.round(W * dpr));
+    if (cv.width !== cols) cv.width = cols;
+    cv.style.left = x0 + "px";
+    cv.style.width = W + "px";
+    const image = ctx.createImageData(cols, SPECTRUM_H);
+    paintSpectrum(new Uint32Array(image.data.buffer), cols, {
+      at: x => tOf(x0 + x * W / cols),
+      step: W / cols / pps,
+      tile: t => spectrumTiles(`${getVid()}|${src}`).find(level, t),
+      lut: spectrumLut(effSpectrumGain()),
+    });
+    ctx.putImageData(image, 0, 0);
+  }, [left, w, pps, t0, t1, pieces, focus, src, level, dpr, gain, peaks, loaded]);
 
   return <>
+    <canvas className="spectrum-canvas" ref={cvRef} height={SPECTRUM_H} style={{ height }} />
     <div className="spectrum-grid" style={{ left, width: w }} />
-    {/* 频谱图按原片时间连续生成：聚焦成片时按留下的每一段各裁一截摆到合拢后的位置 */}
-    {tiles.flatMap(tile => keptSpans().flatMap(sp => {
-      const a = Math.max(sp.t0, tile.start), b = Math.min(sp.t1, tile.start + tile.duration);
-      if (b <= a) return [];
-      return [
-        <div key={`${tile.start}-${tile.duration}-${sp.t0}`} className="spectrum-clip"
-          style={{ left: xOf(a), width: (b - a) * pps, height }}>
-          <img className="spectrum-tile" src={tile.url} draggable={false} alt=""
-            style={{ left: -(a - tile.start) * pps, width: tile.duration * pps, height }} />
-        </div>,
-      ];
-    }))}
     {message && <span className="spectrum-message">{message}</span>}
   </>;
 }
@@ -151,7 +121,7 @@ export function WaveRow({ height, left, w }: { height: number; left: number; w: 
       onPointerDown={e => bindScrub(e, true)}>{/* 点音频行同时取消句子选定 */}
       {audioView === "wave"
         ? <canvas id="wave" ref={cvRef} />
-        : <SpectrumRow height={height} left={left} w={w} pps={pps} t0={t0} />}
+        : <SpectrumRow height={height} left={left} w={w} />}
     </div>
   );
 }

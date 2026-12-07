@@ -5,7 +5,7 @@ import {
 } from '../constants';
 import { toggleDefaultHidden, toggleTrackHidden } from '../lib/edits';
 import { applyRowHeight, rowDisplayH } from '../lib/rows';
-import { effGain, setWaveGain, stepWaveGain } from '../lib/wave';
+import { effGain, effSpectrumGain, setAudioGain, stepAudioGain } from '../lib/wave';
 import { splitHandler } from '../lib/split';
 import { docStore, laneNames, laneTint, trackName } from '../store/docStore';
 import { layoutStore, saveLayout, setRowH } from '../store/layoutStore';
@@ -56,11 +56,12 @@ const GainIcon = () => (
  * 滚轮上下一档；右键 / Alt+点击回自动。只影响显示，不改音频。
  */
 function GainButton() {
-  const waveGain = layoutStore.use(s => s.waveGain);
+  const spectrum = layoutStore.use(s => s.audioView === "spectrum");
+  const gain = layoutStore.use(s => s.audioView === "spectrum" ? s.spectrumGain : s.waveGain);
   docStore.use(s => s.peaks);   // 自动档的实际倍率要等 peaks 到手才算得出
   const ref = useRef<HTMLButtonElement>(null);
-  const auto = waveGain === 0;
-  const g = effGain();
+  const auto = gain === 0;
+  const g = spectrum ? effSpectrumGain() : effGain();
 
   useEffect(() => {
     const el = ref.current;
@@ -68,7 +69,7 @@ function GainButton() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      stepWaveGain(e.deltaY < 0 ? 1 : -1);
+      stepAudioGain(e.deltaY < 0 ? 1 : -1);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -76,10 +77,10 @@ function GainButton() {
 
   return (
     <button ref={ref} className={"lbtn chip gain" + (auto ? "" : " on")} id="wave-gain"
-      title={`波形显示增益 ${auto ? "自动（当前约 " + g.toFixed(1) + "×）" : g + "×"}`
+      title={`${spectrum ? "频谱亮度" : "波形显示增益"} ${auto ? "自动（当前约 " + g.toFixed(1) + "×）" : g + "×"}`
         + "：点击切换倍率，滚轮微调，右键回自动（只影响显示，不改音频）"}
-      onClick={e => { if (e.altKey) setWaveGain(0); else stepWaveGain(1); }}
-      onContextMenu={e => { e.preventDefault(); setWaveGain(0); }}>
+      onClick={e => { if (e.altKey) setAudioGain(0); else stepAudioGain(1); }}
+      onContextMenu={e => { e.preventDefault(); setAudioGain(0); }}>
       <GainIcon />{auto ? "自动" : (Number.isInteger(g) ? g + "×" : g.toFixed(1) + "×")}
     </button>
   );
@@ -148,7 +149,6 @@ export function TrackLabels({ rows, labelsRef }: {
   rows: RowSpec[]; labelsRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const lblW = layoutStore.use(s => s.lblW);
-  const audioView = layoutStore.use(s => s.audioView);
   const curTrack = selStore.use(s => s.curTrack);
   const { edited, focus } = viewStore.use(s => ({ edited: !!s.pieces, focus: s.focus }), shallowEqual);
   // 当前操作对象高亮：点过视频轨就亮视频轨（工具栏「切分」切的是它），否则亮当前字幕轨
@@ -184,7 +184,7 @@ export function TrackLabels({ rows, labelsRef }: {
           <SoundIcon />
           <span className="tname">音频</span>
           <AudioViewButton />
-          {audioView === "wave" && <GainButton />}
+          <GainButton />
         </div>
       ) : null)}
       {groups.map(g => <TrackGroup key={g[g.length - 1].key} lanes={g} cur={!videoCur && g[0].ti === curTrack} />)}

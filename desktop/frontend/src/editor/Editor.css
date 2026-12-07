@@ -4720,7 +4720,7 @@ html.wails-fullscreen .professional-editor .topbar {
 }
 
 .professional-editor .waverow.spectrum {
-  background: #21133f;
+  background: #000;
 }
 
 .professional-editor .spectrum-grid {
@@ -4732,20 +4732,10 @@ html.wails-fullscreen .professional-editor .topbar {
   background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(25% - 1px), rgba(255, 255, 255, .08) 25%);
 }
 
-.professional-editor .spectrum-clip {
+.professional-editor .spectrum-canvas {
   position: absolute;
   top: 0;
-  overflow: hidden;
   z-index: 0;
-  pointer-events: none;
-}
-
-.professional-editor .spectrum-tile {
-  position: absolute;
-  top: 0;
-  object-fit: fill;
-  z-index: 0;
-  user-select: none;
   pointer-events: none;
 }
 

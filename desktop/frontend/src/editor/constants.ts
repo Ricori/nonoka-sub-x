@@ -9,6 +9,8 @@ export const ZOOM_MAX = 400;
 // 波形显示增益：0 = 自动（按整条音轨峰值顶满）
 export const WAVE_GAIN_MAX = 24;
 export const WAVE_GAIN_STEPS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24];
+export const SPECTRUM_GAIN_MAX = 12;
+export const SPECTRUM_GAIN_STEPS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12];
 
 // 行高上下限与默认值；隐藏轨压成 22px 标签行
 export const ROW_MIN = 36;
