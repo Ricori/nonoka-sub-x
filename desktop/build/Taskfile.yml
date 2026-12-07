@@ -81,7 +81,14 @@ tasks:
     run: once
     vars:
       # Precompiles the engine packages (unchecked-hash); must be the Python the environment layer pins.
-      STAGE_PYTHON: '{{.STAGE_PYTHON | default "python"}}'
+      # An explicit STAGE_PYTHON wins, then the repository's .venv, then the python on PATH (CI).
+      STAGE_PYTHON:
+        sh: |
+          if [ -n '{{.STAGE_PYTHON}}' ]; then echo '{{.STAGE_PYTHON}}'
+          elif [ -f ../.venv/bin/python ]; then echo ../.venv/bin/python
+          elif [ -f ../.venv/Scripts/python.exe ]; then echo ../.venv/Scripts/python.exe
+          else echo python
+          fi
     sources:
       - ../scripts/run_local_sidecar.py
       - ../bootstrap-requirements.py312.txt
