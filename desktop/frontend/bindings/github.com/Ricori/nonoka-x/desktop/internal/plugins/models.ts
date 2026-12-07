@@ -31,6 +31,11 @@ export interface DownloaderSettings {
     "cookiesUpdated"?: string;
 
     /**
+     * SignedIn names the platforms the jar holds a login for, by platform id.
+     */
+    "signedIn": string[] | null;
+
+    /**
      * POTReady means every piece of the PO token path is installed. Missing
      * names the runtime resources still absent, by their install id, so the page
      * can tell the user what to install rather than just that something failed.

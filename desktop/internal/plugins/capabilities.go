@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
 	"github.com/Ricori/nonoka-x/desktop/internal/netproxy"
+	"golang.org/x/net/publicsuffix"
 )
 
 type MediaSummary struct {
@@ -164,8 +167,9 @@ func (s *Service) ExportAudio(pluginID, mediaID, format string) (ExportedArtifac
 }
 
 // RunYTDLP executes plugin-supplied yt-dlp arguments from a closed safe set for
-// public YouTube and Twitch URLs. The host still owns tool resolution, the
-// output path, FFmpeg wiring and the final media-library import.
+// one video URL: any site for built-in plugins, the known platforms for the
+// rest. The host still owns tool resolution, the output path, FFmpeg wiring and
+// the final media-library import.
 func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (DownloadedMedia, error) {
 	system, err := s.requireTrustedPermission(pluginID, "tools.yt-dlp")
 	if err != nil {
@@ -174,7 +178,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 	if err := s.requirePermission(pluginID, "media.import"); err != nil {
 		return DownloadedMedia{}, err
 	}
-	platform, normalizedURL, err := validateVideoURL(rawURL)
+	platform, normalizedURL, err := validateVideoURL(rawURL, system)
 	if err != nil {
 		return DownloadedMedia{}, err
 	}
@@ -235,6 +239,9 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 	args = append(args, pluginArgs...)
 	args = append(args,
 		"--no-playlist",
+		// A post can hold several videos, all aimed at the one output path: keep
+		// the first instead of letting each overwrite the last.
+		"--max-downloads", "1",
 		"--newline",
 		"--force-overwrites",
 		"--ffmpeg-location", filepath.Dir(ffmpeg),
@@ -269,7 +276,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		args = append(args, runtimeArgs...)
 		args = append(args, "--remote-components", "ejs:github")
 	}
-	args = append(args, youtubeClientArgs(cookies != "", potReady)...)
+	args = append(args, youtubeClientArgs(slices.Contains(signedInPlatforms(cookies), "youtube"), potReady)...)
 	// Always spelled out, "" included: that is yt-dlp's "direct", and the PO
 	// token generator and JS runtime it spawns follow the same variables.
 	proxy := downloadProxy()
@@ -324,7 +331,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		command.Env = append(os.Environ(), environment...)
 	}
 	configurePluginCommand(command)
-	if err := s.streamDownload(command, pluginID); err != nil {
+	if err := s.streamDownload(command, pluginID, platform); err != nil {
 		if s.downloadCancelled.Load() {
 			// Shaped like cancelling the save dialog: nothing went wrong, there is
 			// just nothing to import. The half-written file is ours -- we chose the
@@ -387,6 +394,10 @@ func jsRuntimeArgs(dataDirectory string) []string {
 // ytDLPDownloadTimeout bounds one download end to end.
 const ytDLPDownloadTimeout = 20 * time.Minute
 
+// ytDLPMaxDownloadsExit is how yt-dlp exits once --max-downloads is met, which
+// for this command means the one video was downloaded.
+const ytDLPMaxDownloadsExit = 101
+
 // drainGrace bounds how long output draining may outlive the process itself.
 const drainGrace = 2 * time.Second
 
@@ -401,7 +412,7 @@ var downloadProgressPattern = regexp.MustCompile(`^\[download\]\s+([0-9.]+)%`)
 // buffering everything until exit. A slow download and a hung one look
 // identical otherwise, so percentages are forwarded as they arrive while the
 // bounded tail is still kept for the failure message.
-func (s *Service) streamDownload(command *exec.Cmd, jobID string) error {
+func (s *Service) streamDownload(command *exec.Cmd, jobID, platform string) error {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return err
@@ -458,12 +469,12 @@ func (s *Service) streamDownload(command *exec.Cmd, jobID string) error {
 	}
 	_ = reader.Close()
 	<-drained
-	if waitErr != nil {
+	if waitErr != nil && command.ProcessState.ExitCode() != ytDLPMaxDownloadsExit {
 		detail := strings.TrimSpace(outputLog.String())
 		if detail == "" {
 			detail = waitErr.Error()
 		}
-		return errors.New(explainDownloadFailure(detail))
+		return errors.New(explainDownloadFailure(detail, platform))
 	}
 	s.emitDownloadProgress(jobID, 100)
 	return nil
@@ -484,25 +495,42 @@ const forbiddenDownloadHelp = "YouTube refused the download with HTTP 403. " +
 // explainDownloadFailure turns a failed run into something a user can act on.
 // The raw tail is thousands of characters of aria2c retry notices and signed
 // googlevideo URLs, which buries the one line that carries the reason.
-func explainDownloadFailure(output string) string {
+func explainDownloadFailure(output, platform string) string {
 	trimmed := strings.TrimSpace(output)
 	// aria2c reports the same rejection as its own exit code, so both spellings
 	// have to count as the 403 or the message depends on which downloader ran.
-	if strings.Contains(trimmed, "HTTP Error 403") || strings.Contains(trimmed, "status=403") {
+	if platform == "youtube" && (strings.Contains(trimmed, "HTTP Error 403") || strings.Contains(trimmed, "status=403")) {
 		return forbiddenDownloadHelp
 	}
 	if strings.Contains(trimmed, "aria2c exited") && strings.Contains(trimmed, "Network problem has occurred") {
 		return unreachableDownloadHelp
 	}
+	for _, line := range strings.Split(trimmed, "\n") {
+		if !strings.Contains(line, "ERROR:") {
+			continue
+		}
+		// Every extractor's "sign in" error points at yt-dlp's own cookie options.
+		if strings.Contains(line, "--cookies") {
+			return loginRequiredHelp
+		}
+		if strings.Contains(line, "Unsupported URL") {
+			return unsupportedURLHelp
+		}
+	}
 	return "yt-dlp download failed: " + downloadFailureDetail(trimmed)
 }
 
-// unreachableDownloadHelp explains aria2c timing out against googlevideo. By the
-// time aria2c runs, yt-dlp has already fetched the video page, so YouTube itself
+const (
+	loginRequiredHelp  = "这个视频可能要登录才能下载。请粘贴该网站的 cookies 再试；已经粘贴过的，请重新导出一份。"
+	unsupportedURLHelp = "这个链接里没有找到能下载的视频，请换成视频页面的链接再试。"
+)
+
+// unreachableDownloadHelp explains aria2c timing out against the media host. By
+// the time aria2c runs, yt-dlp has already fetched the video page, so the site
 // was reachable; the transfer was not, which almost always means the proxy that
 // carried the first request did not carry the second.
 const unreachableDownloadHelp = "aria2c could not connect to the video server (the connection timed out). " +
-	"The video information was fetched, so YouTube is reachable, but the media transfer did not go through your proxy. " +
+	"The video information was fetched, so the site is reachable, but the media transfer did not go through your proxy. " +
 	"Nonoka X forwards the Windows system proxy; if your proxy client does not set one (or only sets a PAC script), " +
 	"set HTTPS_PROXY to its HTTP port before starting Nonoka X, turn on the client's TUN mode, " +
 	"or switch the downloader back to the built-in one."
@@ -699,25 +727,32 @@ func audioFormat(format string) (extension, label string, args []string, err err
 	}
 }
 
-func validateVideoURL(raw string) (platform, normalized string, err error) {
+// validateVideoURL accepts any public HTTPS site for built-in plugins, where the
+// user typed the address. Sideloaded plugins stay on the known platforms, so a
+// page without network access cannot use yt-dlp to reach a host of its own.
+func validateVideoURL(raw string, system bool) (platform, normalized string, err error) {
 	if len(raw) > 2_048 {
 		return "", "", errors.New("video URL is too long")
 	}
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
-		return "", "", errors.New("enter a valid HTTPS YouTube or Twitch URL")
+		return "", "", errInvalidVideoURL
 	}
 	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
-	switch {
-	case host == "youtu.be" || host == "youtube.com" || strings.HasSuffix(host, ".youtube.com"):
-		platform = "youtube"
-	case host == "twitch.tv" || strings.HasSuffix(host, ".twitch.tv"):
-		platform = "twitch"
-	default:
-		return "", "", errors.New("only YouTube and Twitch URLs are supported")
+	if platform = platformForHost(host); platform != "" {
+		return platform, parsed.String(), nil
 	}
-	return platform, parsed.String(), nil
+	if !system {
+		return "", "", errors.New("插件暂不支持下载这个网站的视频")
+	}
+	// Rules out localhost, bare machine names and IP addresses.
+	if _, err := publicsuffix.EffectiveTLDPlusOne(host); err != nil || net.ParseIP(host) != nil {
+		return "", "", errInvalidVideoURL
+	}
+	return otherPlatform, parsed.String(), nil
 }
+
+var errInvalidVideoURL = errors.New("请输入完整的视频链接，以 https:// 开头")
 
 // validateYTDLPArguments keeps plugin-supplied arguments inside a closed set.
 // The set widens for built-in plugins rather than opening up per flag: they
@@ -733,11 +768,16 @@ func validateYTDLPArguments(arguments []string, system bool) error {
 		"bv*[height<=1080]+ba/b[height<=1080]": true,
 		"bv*[height<=720]+ba/b[height<=720]":   true,
 	}
+	// res is the shorter side, so a cap also holds for portrait video, where
+	// height<=1080 would drop everything above 480p.
+	sortValues := map[string]bool{"res:1080": true, "res:720": true}
 	fragmentValues := map[string]bool{"1": true, "2": true, "4": true, "8": true}
 	fragmentLimits := "1, 2, 4, or 8"
 	if system {
 		formatValues["bv*[height<=1440]+ba/b[height<=1440]"] = true
 		formatValues["bv*[height<=2160]+ba/b[height<=2160]"] = true
+		sortValues["res:1440"] = true
+		sortValues["res:2160"] = true
 		fragmentValues["16"] = true
 		fragmentLimits = "1, 2, 4, 8, or 16"
 	}
@@ -767,7 +807,7 @@ func validateYTDLPArguments(arguments []string, system bool) error {
 			}
 			index++
 			continue
-		case "-f", "--format", "--merge-output-format", "--remux-video", "-N", "--concurrent-fragments":
+		case "-f", "--format", "-S", "--format-sort", "--merge-output-format", "--remux-video", "-N", "--concurrent-fragments":
 			if index+1 >= len(arguments) {
 				return fmt.Errorf("yt-dlp argument %s requires a value", argument)
 			}
@@ -777,6 +817,10 @@ func validateYTDLPArguments(arguments []string, system bool) error {
 			case "-f", "--format":
 				if !formatValues[value] {
 					return errors.New("yt-dlp format selector is not allowed")
+				}
+			case "-S", "--format-sort":
+				if !sortValues[value] {
+					return errors.New("yt-dlp format sort is not allowed")
 				}
 			case "--merge-output-format", "--remux-video":
 				if value != "mp4" {

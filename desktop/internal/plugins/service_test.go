@@ -332,21 +332,40 @@ func TestVideoDownloadURLAllowlist(t *testing.T) {
 		{"https://youtu.be/example", "youtube"},
 		{"https://www.twitch.tv/videos/123", "twitch"},
 		{"https://clips.twitch.tv/Example", "twitch"},
+		{"https://x.com/user/status/1", "twitter"},
+		{"https://mobile.twitter.com/user/status/1", "twitter"},
+		{"https://www.instagram.com/reel/example/", "instagram"},
+		{"https://vt.tiktok.com/example/", "tiktok"},
 	}
 	for _, test := range tests {
-		platform, normalized, err := validateVideoURL(test.url)
-		if err != nil || platform != test.platform || normalized == "" {
-			t.Fatalf("expected %s to be accepted as %s: %s, %v", test.url, test.platform, platform, err)
+		for _, system := range []bool{true, false} {
+			platform, normalized, err := validateVideoURL(test.url, system)
+			if err != nil || platform != test.platform || normalized == "" {
+				t.Fatalf("expected %s to be accepted as %s: %s, %v", test.url, test.platform, platform, err)
+			}
+		}
+	}
+	// Other sites are for built-ins only: a sideloaded page has no network, and
+	// yt-dlp must not become one.
+	for _, value := range []string{"https://vimeo.com/1", "https://youtube.com.evil.example/watch?v=example"} {
+		if platform, _, err := validateVideoURL(value, true); err != nil || platform != otherPlatform {
+			t.Fatalf("built-in plugin could not download from %s: %s, %v", value, platform, err)
+		}
+		if _, _, err := validateVideoURL(value, false); err == nil {
+			t.Fatalf("a UI plugin reached an unlisted site: %s", value)
 		}
 	}
 	for _, value := range []string{
 		"http://youtube.com/watch?v=example",
-		"https://youtube.com.evil.example/watch?v=example",
 		"https://user:password@twitch.tv/videos/123",
-		"https://example.com/video",
+		"https://localhost/video",
+		"https://nas/video",
+		"https://192.168.1.10/video",
+		"https://[::1]/video",
+		"file:///C:/video.mp4",
 	} {
-		if _, _, err := validateVideoURL(value); err == nil {
-			t.Fatalf("unsafe or unsupported URL was accepted: %s", value)
+		if _, _, err := validateVideoURL(value, true); err == nil {
+			t.Fatalf("unsafe URL was accepted: %s", value)
 		}
 	}
 }
@@ -368,6 +387,7 @@ func TestYTDLPArgumentsUseClosedSafeSet(t *testing.T) {
 	allowed := []string{
 		"--no-playlist",
 		"-f", "bv*[height<=1080]+ba/b[height<=1080]",
+		"-S", "res:1080",
 		"--merge-output-format", "mp4",
 		"--remux-video", "mp4",
 		"-N", "4",
@@ -381,6 +401,8 @@ func TestYTDLPArgumentsUseClosedSafeSet(t *testing.T) {
 		{"-o", `C:\outside.mp4`},
 		{"--config-locations", `C:\config.txt`},
 		{"-f", "best[protocol*=http]"},
+		{"-S", "proto"},
+		{"-S"},
 		{"-N", "64"},
 	}
 	for _, arguments := range blocked {
@@ -395,6 +417,7 @@ func TestYTDLPArgumentsUseClosedSafeSet(t *testing.T) {
 	trusted := [][]string{
 		{"-f", "bv*[height<=2160]+ba/b[height<=2160]"},
 		{"-f", "bv*[height<=1440]+ba/b[height<=1440]"},
+		{"-S", "res:2160"},
 		{"-N", "16"},
 		{"--no-part"},
 	}
@@ -417,10 +440,30 @@ func TestDownloadFailureExplainsTheForbiddenCase(t *testing.T) {
 			newlineForTest + "ERROR: aria2c exited with code 22",
 	}
 	for _, output := range spellings {
-		explained := explainDownloadFailure(output)
+		explained := explainDownloadFailure(output, "youtube")
 		if explained != forbiddenDownloadHelp {
 			t.Fatalf("403 was not explained: %q", explained)
 		}
+		// PO tokens are YouTube's own; another site's 403 means something else.
+		if explained := explainDownloadFailure(output, "twitter"); explained == forbiddenDownloadHelp {
+			t.Fatal("another site's 403 was blamed on YouTube")
+		}
+	}
+}
+
+func TestDownloadFailureExplainsLoginAndUnsupportedPages(t *testing.T) {
+	login := "ERROR: [twitter] 1: NSFW tweet requires authentication. Use --cookies, --cookies-from-browser, " +
+		"--username and --password. " + strings.Repeat("See the wiki. ", 40)
+	if explained := explainDownloadFailure(login, "twitter"); explained != loginRequiredHelp {
+		t.Fatalf("login requirement was not explained: %q", explained)
+	}
+	if explained := explainDownloadFailure("ERROR: Unsupported URL: https://example.com/", otherPlatform); explained != unsupportedURLHelp {
+		t.Fatalf("unsupported page was not explained: %q", explained)
+	}
+	// Only the error itself counts, not a warning that mentions cookies.
+	warned := "WARNING: pass --cookies for more formats" + newlineForTest + "ERROR: No video could be found"
+	if explained := explainDownloadFailure(warned, "twitter"); explained == loginRequiredHelp {
+		t.Fatal("a warning was reported as a login requirement")
 	}
 }
 
@@ -452,7 +495,7 @@ func TestDownloadFailureExplainsTheUnreachableCase(t *testing.T) {
 	output := "09/29 23:56:38 [ERROR] CUID#7 - Download aborted. URI=https://rr3---sn-i3belnls.googlevideo.com/videoplayback?expire=1" +
 		newlineForTest + "Exception: [AbstractCommand.cc:312] errorCode=1 Network problem has occurred. cause:A connection attempt failed" +
 		newlineForTest + "ERROR: aria2c exited with code 1"
-	if explained := explainDownloadFailure(output); explained != unreachableDownloadHelp {
+	if explained := explainDownloadFailure(output, "youtube"); explained != unreachableDownloadHelp {
 		t.Fatalf("timeout was not explained: %q", explained)
 	}
 }
@@ -470,7 +513,7 @@ func TestDownloadFailureKeepsActionableDetailBounded(t *testing.T) {
 	// A real failed run is mostly progress redraws and very long signed URLs;
 	// only the ERROR lines are worth putting in front of a user.
 	noise := strings.Repeat("[download]  12.3% of 1.02GiB at 8.00MiB/s ETA 02:04"+newlineForTest, 400)
-	explained := explainDownloadFailure(noise + "ERROR: Requested format is not available")
+	explained := explainDownloadFailure(noise+"ERROR: Requested format is not available", "youtube")
 	if !strings.Contains(explained, "Requested format is not available") {
 		t.Fatalf("actionable line was dropped: %q", explained)
 	}
@@ -480,7 +523,7 @@ func TestDownloadFailureKeepsActionableDetailBounded(t *testing.T) {
 	if count := len([]rune(explained)); count > 500 {
 		t.Fatalf("message is unbounded at %d runes", count)
 	}
-	if explainDownloadFailure("") == "" {
+	if explainDownloadFailure("", "youtube") == "" {
 		t.Fatal("an empty log still needs a message")
 	}
 }

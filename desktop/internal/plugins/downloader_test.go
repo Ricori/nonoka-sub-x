@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -178,6 +179,48 @@ func TestCookieJarRejectsPastesThatAreNotCookieFiles(t *testing.T) {
 		if _, err := validateCookieJar(content); err == nil {
 			t.Fatalf("%s was accepted as a cookie jar", name)
 		}
+	}
+}
+
+func TestCookiesOfSeveralSitesShareOneJar(t *testing.T) {
+	service, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := builtinPlugin(t, service, "dev.nonoka.youtube-downloader").ID
+	save := func(lines ...string) DownloaderSettings {
+		t.Helper()
+		settings, err := service.SaveCookies(id, strings.Join(append([]string{"# Netscape HTTP Cookie File"}, lines...), "\r\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+	cookie := func(domain, name, value string) string {
+		return domain + "\tTRUE\t/\tTRUE\t1799999999\t" + name + "\t" + value
+	}
+
+	// Guest cookies are not a login, and YouTube must not be treated as signed in.
+	if settings := save(cookie(".youtube.com", "VISITOR_INFO1_LIVE", "guest")); len(settings.SignedIn) != 0 || settings.CookieCount != 1 {
+		t.Fatalf("guest cookies reported as %+v", settings)
+	}
+	save(cookie(".youtube.com", "LOGIN_INFO", "old"), cookie("www.youtube.com", "stale", "old"))
+	// Login cookies are HttpOnly, which some exporters mark with this prefix.
+	settings := save("#HttpOnly_" + cookie(".instagram.com", "sessionid", "ig"))
+	if !slices.Equal(settings.SignedIn, []string{"youtube", "instagram"}) || settings.CookieCount != 3 {
+		t.Fatalf("a second site did not join the first: %+v", settings)
+	}
+
+	// Pasting a site again replaces all of it, and only it.
+	settings = save(cookie(".youtube.com", "LOGIN_INFO", "new"))
+	data, err := os.ReadFile(service.cookiesFor(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar := string(data)
+	if settings.CookieCount != 2 || strings.Contains(jar, "old") ||
+		!strings.Contains(jar, "#HttpOnly_.instagram.com") || !strings.HasPrefix(jar, "# Netscape HTTP Cookie File\n") {
+		t.Fatalf("unexpected jar after replacing one site: %+v\n%s", settings, jar)
 	}
 }
 

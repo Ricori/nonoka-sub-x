@@ -151,16 +151,22 @@ window.nonoka.post("host.getInfo", {});
 - 宿主会校验句子形状（`t0`/`t1` 有限且 `t1 >= t0`，`ja`/`zh` 是文本），但不认识的字段（词级时间、置信度）原样带过去，因此「读—改—写」不会丢数据。
 - `subtitle.save` 与 `media.exportVideo` 的落盘位置永远由保存对话框决定，插件给的文件名只当默认值用，路径部分会被剥掉。`subtitle.saveToFolder` 也一样，只是那个文件夹是用户事先在 `subtitle.chooseFolder` 的对话框里选的；插件不能自己指定目录。
 
-`tools.runYtDLP` 当前只接受公开的 YouTube、youtu.be 和 Twitch HTTPS 地址，并且只允许以下参数：
+`tools.runYtDLP` 只接受 HTTPS 地址。系统插件可以下载 yt-dlp 支持的任何网站（`localhost`、IP 地址除外）；用户插件只能用 `desktop/internal/plugins/platforms.go` 里列出的平台：YouTube、Twitch、X、Instagram、TikTok、Facebook、Bilibili、niconico。用户插件不放开，是因为它的页面没有网络权限，不能借 yt-dlp 去访问自己指定的服务器。
+
+一个帖子里有多个视频时只下第一个（宿主固定加 `--max-downloads 1`，yt-dlp 会以 101 退出，按成功处理）。X 可以用 `/video/2` 这样的链接指定下哪一个。
+
+只允许以下参数：
 
 - `--no-playlist`、`--newline`、`--embed-metadata`
 - `-f` / `--format`：最佳、最高 1080p、最高 720p 三种预定义 selector
+- `-S` / `--format-sort`：`res:1080`、`res:720`。限制画质推荐用它配 `-f bv*+ba/b`：`res` 按短边算，竖屏视频也对；`height<=1080` 会把 720×1280 的竖屏视频排除掉
 - `--merge-output-format mp4`、`--remux-video mp4`
 - `-N` / `--concurrent-fragments`：`1`、`2`、`4` 或 `8`
 
 系统插件在此基础上额外允许（用户插件用这些参数会被拒绝）：
 
 - `-f` / `--format`：最高 1440p、最高 2160p 两种 selector
+- `-S` / `--format-sort`：`res:1440`、`res:2160`
 - `-N` / `--concurrent-fragments`：`16`
 - `--no-part`：直接写最终文件名，配合多连接下载（它本来就是乱序写盘）
 - `--downloader aria2c`：请求用 aria2c 多连接下载，值只能是 `aria2c`
@@ -168,6 +174,12 @@ window.nonoka.post("host.getInfo", {});
 `--downloader aria2c` 只是向宿主提出的请求，不会原样交给 yt-dlp：宿主把它换成 `--downloader dash,m3u8,http:<aria2c>` 和 `--downloader-args aria2c:-x 16 -s 16 -k 1M`，可执行文件路径始终由宿主解析。aria2c 是「运行环境」里的**可选工具**；请求了但没装、或者系统代理是 aria2c 不支持的 SOCKS 代理时，宿主在下载日志里写一条 `WARNING` 并退回 yt-dlp 自带的下载器。外部下载器不开放给用户插件，否则等于在沙箱后面多放一个独立配置的网络客户端。
 
 Windows 上如果开了系统代理（且没有设置 `ALL_PROXY` / `HTTPS_PROXY` / `HTTP_PROXY` 环境变量），宿主会把它作为 `--proxy` 传给 yt-dlp，yt-dlp 再转交给 aria2c，保证解析和下载走同一个出口。
+
+### 多个网站的 cookies
+
+每个插件只有一份 cookies.txt，里面可以放多个网站。`downloader.saveCookies` 按主域名合并：粘贴里出现的网站整站替换，其他网站的保留。`downloader.settings` 的 `signedIn` 列出哪些平台有登录 cookie（按平台 id，例如 `youtube`、`twitter`）。只认登录 cookie，是因为 yt-dlp 会把访客 cookie 也写回这个文件。
+
+`mweb` 客户端也只在有 YouTube 登录时才用，只贴了 Instagram 的 cookies 不算。
 
 ### YouTube 的四道门禁
 
@@ -338,7 +350,7 @@ NonokaXData/
 
 内置的系统插件：
 
-- `desktop/internal/plugins/system/dev.nonoka.youtube-downloader`：下载公开的 YouTube/Twitch 视频并自动导入媒体库，带进度条，可选画质到 2160p、并发分片到 16；装了可选工具 aria2c 时自动走多连接加速。
+- `desktop/internal/plugins/system/dev.nonoka.youtube-downloader`：下载 YouTube、Twitch、X、Instagram 等网站的视频并自动导入媒体库，带进度条，可选画质到 2160p、并发分片到 16；装了可选工具 aria2c 时自动走多连接加速。
 - `desktop/internal/plugins/system/dev.nonoka.batch-transcribe`：从媒体库勾选多个视频，用 `engine.startTask` 逐个转录，把字幕用 `subtitle.saveToFolder` 存进选好的文件夹。可以只出原文（跑到 `raw-srt`），也可以出双语或只要中文（跑到 `final-srt`，双语从 `correction_json` 拼，读不进来时改存两个文件）。队列记在 `state.persist` 里，页面切走后停在当前那个视频，回来接着跑。默认停用，要在插件管理里手动启用。
 
 可运行示例：

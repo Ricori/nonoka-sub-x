@@ -149,8 +149,9 @@ export function ReadArtifact(pluginID: string, taskID: string, name: string): $C
 
 /**
  * RunYTDLP executes plugin-supplied yt-dlp arguments from a closed safe set for
- * public YouTube and Twitch URLs. The host still owns tool resolution, the
- * output path, FFmpeg wiring and the final media-library import.
+ * one video URL: any site for built-in plugins, the known platforms for the
+ * rest. The host still owns tool resolution, the output path, FFmpeg wiring and
+ * the final media-library import.
  */
 export function RunYTDLP(pluginID: string, rawURL: string, pluginArgs: string[] | null): $CancellablePromise<$models.DownloadedMedia> {
     return $Call.ByID(1243976307, pluginID, rawURL, pluginArgs);

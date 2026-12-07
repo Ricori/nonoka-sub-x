@@ -1,9 +1,9 @@
 {
   "id": "dev.nonoka.youtube-downloader",
   "name": "视频下载",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "apiVersion": 1,
-  "description": "下载公开的 YouTube / Twitch 视频，完成后自动导入媒体库",
+  "description": "下载 YouTube、Twitch、X、Instagram 等网站的视频，完成后自动导入媒体库",
   "publisher": "Nonoka X",
   "license": "MIT",
   "permissions": [

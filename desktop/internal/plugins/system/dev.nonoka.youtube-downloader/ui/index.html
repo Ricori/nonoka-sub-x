@@ -702,7 +702,7 @@
       <div class="url-bar">
         <div class="url-input-wrap">
           <input id="url" type="url" inputmode="url" autocomplete="off"
-            placeholder="粘贴 YouTube 或 Twitch 视频链接，例如 https://www.youtube.com/watch?v=…">
+            placeholder="粘贴视频链接，例如 https://www.youtube.com/watch?v=…">
           <button id="paste" class="paste-btn" type="button" title="从剪贴板粘贴链接">粘贴</button>
         </div>
         <button id="download" class="btn btn-primary" type="button">选择位置并下载</button>
@@ -710,7 +710,7 @@
       </div>
 
       <div class="url-meta">
-        <span id="platformHint" class="platform-hint"><i></i><span>支持 YouTube、Twitch VOD、Twitch Clips</span></span>
+        <span id="platformHint" class="platform-hint"><i></i><span>支持 YouTube、Twitch、X、Instagram、TikTok、Bilibili 等网站</span></span>
       </div>
 
       <details id="advanced" class="advanced">
@@ -769,7 +769,7 @@
     <div class="env-grid">
       <div class="env-card">
         <div class="env-info">
-          <div class="env-title"><span id="cookieDot" class="env-dot"></span><span>YouTube Cookies</span></div>
+          <div class="env-title"><span id="cookieDot" class="env-dot"></span><span>网站 Cookies</span></div>
           <span id="cookieDesc" class="env-desc">正在读取配置…</span>
         </div>
         <button id="editCookies" class="btn btn-secondary btn-sm" type="button">编辑 cookies</button>
@@ -785,20 +785,20 @@
 
     <section id="cookiePanel" class="cookie-panel" hidden>
       <ol>
-        <li>在浏览器里登录 YouTube。</li>
+        <li>在浏览器里登录要下载的网站，例如 YouTube、X、Instagram。</li>
         <li>装一个能导出 <b>Netscape 格式 cookies.txt</b> 的浏览器扩展（搜 “cookies.txt”，Chrome / Edge / Firefox 都有）。</li>
-        <li>打开 <code>youtube.com</code>，用该扩展导出当前站点的 cookies.txt。</li>
+        <li>打开该网站，用扩展导出当前站点的 cookies.txt。</li>
         <li>用文本编辑器打开导出的文件，<b>全选复制</b>，粘贴到下面。</li>
       </ol>
       <p class="warn-note">
-        cookies 等同于你的 YouTube 登录态，请勿外传；退出登录或长期不用会让它失效，失效后重新导出即可。
-        出于安全考虑，已保存的 cookies <b>不会回显</b>，重新粘贴即为替换。
+        多个网站可以分次粘贴，互不影响；同一个网站再次粘贴会替换旧的。
+        cookies 等同于你的登录态，请勿外传；失效后重新导出即可。已保存的 cookies <b>不会回显</b>。
       </p>
       <label class="field">cookies.txt 内容<textarea id="cookieText" spellcheck="false"
           placeholder="整份粘贴，包含开头的 # Netscape HTTP Cookie File 一行"></textarea></label>
       <div class="cookie-actions">
         <button id="saveCookies" class="btn btn-accent btn-sm" type="button">保存</button>
-        <button id="clearCookies" class="btn btn-secondary btn-sm" type="button">清除 cookies</button>
+        <button id="clearCookies" class="btn btn-secondary btn-sm" type="button">清除全部 cookies</button>
         <button id="closeCookies" class="btn btn-secondary btn-sm" type="button">收起</button>
       </div>
     </section>
@@ -845,13 +845,31 @@
     let settingsId = "";
     let lastRequestedPlatform = "";
 
+    // 与宿主 platforms.go 的列表保持一致；不在表里的网站也能下载，显示域名。
+    const PLATFORMS = {
+      youtube: { name: "YouTube", domains: ["youtube.com", "youtu.be"] },
+      twitch: { name: "Twitch", domains: ["twitch.tv"] },
+      twitter: { name: "X", domains: ["x.com", "twitter.com"] },
+      instagram: { name: "Instagram", domains: ["instagram.com"] },
+      tiktok: { name: "TikTok", domains: ["tiktok.com"] },
+      facebook: { name: "Facebook", domains: ["facebook.com", "fb.watch"] },
+      bilibili: { name: "Bilibili", domains: ["bilibili.com", "b23.tv"] },
+      niconico: { name: "niconico", domains: ["nicovideo.jp", "nico.ms"] }
+    };
+
     function detectPlatform(raw) {
-      const text = (raw || "").trim();
-      if (!text) return "";
-      if (/(?:youtube\.com|youtu\.be)/i.test(text)) return "YouTube";
-      if (/clips\.twitch\.tv|twitch\.tv\/[^/]+\/clip\//i.test(text)) return "Twitch Clips";
-      if (/twitch\.tv/i.test(text)) return "Twitch VOD";
-      return "";
+      let host = "";
+      try {
+        const parsed = new URL((raw || "").trim());
+        if (parsed.protocol === "https:") host = parsed.hostname;
+      } catch { /* 还没输完整 */ }
+      if (!host) return "";
+      const known = Object.values(PLATFORMS).find(function (platform) {
+        return platform.domains.some(function (domain) {
+          return host === domain || host.endsWith("." + domain);
+        });
+      });
+      return known ? known.name : host.replace(/^www\./, "");
     }
 
     function updatePlatformHint() {
@@ -859,10 +877,10 @@
       const span = platformHint.querySelector("span");
       if (detected) {
         platformHint.className = "platform-hint detected";
-        span.textContent = "已识别平台：" + detected;
+        span.textContent = "视频来源：" + detected;
       } else {
         platformHint.className = "platform-hint";
-        span.textContent = "支持 YouTube、Twitch VOD、Twitch Clips";
+        span.textContent = "支持 YouTube、Twitch、X、Instagram、TikTok、Bilibili 等网站";
       }
     }
 
@@ -909,7 +927,7 @@
       historyCount.textContent = items.length > 0 ? items.length + " 条" : "";
       clearHistoryBtn.hidden = items.length === 0;
       if (items.length === 0) {
-        historyPanel.innerHTML = "<div class=\"history-empty\"><div><strong>还没有下载记录</strong><span>粘贴 YouTube 或 Twitch 链接开始下载，完成后会自动导入媒体库。</span></div></div>";
+        historyPanel.innerHTML = "<div class=\"history-empty\"><div><strong>还没有下载记录</strong><span>粘贴视频链接开始下载，完成后会自动导入媒体库。</span></div></div>";
         return;
       }
       historyPanel.innerHTML = items.map(function (item) {
@@ -940,11 +958,16 @@
       if (settings.cookiesPresent) {
         cookieDot.className = "env-dot ok";
         cookieDesc.className = "env-desc";
-        cookieDesc.textContent = "已配置（" + settings.cookieCount + " 条）";
+        const signedIn = (settings.signedIn || []).map(function (id) {
+          return PLATFORMS[id] ? PLATFORMS[id].name : id;
+        });
+        cookieDesc.textContent = signedIn.length > 0
+          ? "已登录：" + signedIn.join("、")
+          : "已保存 " + settings.cookieCount + " 条";
       } else {
         cookieDot.className = "env-dot warn";
         cookieDesc.className = "env-desc warn";
-        cookieDesc.textContent = "未配置，较长的视频可能下载失败";
+        cookieDesc.textContent = "未配置，较长的 YouTube 视频和部分网站可能下载失败";
       }
 
       if (settings.potReady) {
@@ -1034,7 +1057,7 @@
     download.addEventListener("click", function () {
       const value = url.value.trim();
       if (!value) {
-        show("请输入 YouTube 或 Twitch 视频地址。", "error");
+        show("请输入视频链接。", "error");
         url.focus();
         return;
       }
@@ -1046,20 +1069,15 @@
       meterFill.style.width = "0";
       meterLabel.textContent = "正在准备…";
       show("<span class=\"spinner\"></span>正在下载并导入媒体库。长视频可能需要较长时间，请保持 Nonoka X 运行。", "");
-      const formats = {
-        best: "bv*+ba/b",
-        2160: "bv*[height<=2160]+ba/b[height<=2160]",
-        1440: "bv*[height<=1440]+ba/b[height<=1440]",
-        1080: "bv*[height<=1080]+ba/b[height<=1080]",
-        720: "bv*[height<=720]+ba/b[height<=720]"
-      };
       const args = [
-        "-f", formats[quality.value],
+        "-f", "bv*+ba/b",
         "--merge-output-format", "mp4",
         "--remux-video", "mp4",
         "--no-part",
         "-N", fragments.value
       ];
+      // res 按短边算，竖屏视频也能选对画质。
+      if (quality.value !== "best") args.push("-S", "res:" + quality.value);
       if (downloader.value === "aria2c") args.push("--downloader", "aria2c");
       window.nonoka.post("tools.runYtDLP", { url: value, args: args }, requestId);
     });
