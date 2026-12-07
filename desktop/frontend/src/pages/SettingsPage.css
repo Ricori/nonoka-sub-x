@@ -564,6 +564,12 @@
   font-size: 12px;
 }
 
+/* The footer is a plain status line, so the success tone keeps its text colour
+   but not its tinted fill. */
+.settings-modal-status .notice.modal-footer-notice {
+  background: transparent;
+}
+
 .settings-modal-actions {
   display: flex;
   flex: 0 0 auto;
