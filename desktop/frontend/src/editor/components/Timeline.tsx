@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
-import { PAD_Y, RULER_H0 } from '../constants';
+import { LBL_W_MIN, PAD_Y, RULER_H0 } from '../constants';
 import { clipboardCount, copySegments, cutSegments, pasteSegments } from '../lib/clipboard';
 import { addSegmentAt, deleteSegment } from '../lib/edits';
 import { laneTiAt, startMarquee } from '../lib/laneDrag';
@@ -212,7 +212,7 @@ export function Timeline() {
         <TrackLabels rows={rows} labelsRef={labelsRef} />
         <div className="lbl-split" id="lbl-split" title="拖动调整轨道名栏宽度"
           onPointerDown={splitHandler(() => layoutStore.get().lblW, (v0, dx) => {
-            layoutStore.set({ lblW: Math.min(Math.max(v0 + dx, 90), 360) });
+            layoutStore.set({ lblW: Math.min(Math.max(v0 + dx, LBL_W_MIN), 360) });
             syncTlMetrics();   // 轨道可见区宽度变了，标尺与波形要重绘
             saveLayout();
           })} />

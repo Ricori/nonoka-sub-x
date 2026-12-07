@@ -22,6 +22,9 @@ export const PAD_Y = 16;
 
 export const RULER_H0 = 26;
 
+/** 轨道名栏最窄宽度：再窄轨道名就看不见了 */
+export const LBL_W_MIN = 144;
+
 // 视频轨：缩略图条的行高上下限
 export const VIDEO_ROW_MIN = 36;
 export const VIDEO_ROW_MAX = 96;

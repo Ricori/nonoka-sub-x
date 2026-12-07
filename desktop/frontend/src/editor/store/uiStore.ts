@@ -1,5 +1,5 @@
 import { createStore } from '../../home/lib/createStore';
-import type { CtxItem, Lang, TrackPopTarget } from '../types';
+import type { CtxItem, Lang, Ti } from '../types';
 
 // 编辑器的提示 / 页内弹窗 / 浮层。都是模块级单例，任何地方都能直接调。
 
@@ -95,7 +95,7 @@ export const closeCtx = () => ctxStore.set({ menu: null });
 // ── 轨道设置弹层 / 各类模态 ───────────────────────────────────────
 interface ModalState {
   /** 轨道设置弹层：null = 关；否则记下作用对象和锚点矩形 */
-  trkPop: { target: TrackPopTarget; rect: DOMRect } | null;
+  trkPop: { ti: Ti; rect: DOMRect } | null;
   closeOpen: boolean;      // 关闭确认
   stylesOpen: boolean;     // 样式管理器
   /** 「应用到其他轨道」：拿哪条轨的哪一行去套，null = 关 */
@@ -112,8 +112,8 @@ export const modalStore = createStore<ModalState>({
   bootDone: false, sideTab: "subtitle",
 });
 
-export const openTrackPop = (target: TrackPopTarget, anchor: Element) =>
-  modalStore.set({ trkPop: { target, rect: anchor.getBoundingClientRect() } });
+export const openTrackPop = (ti: Ti, anchor: Element) =>
+  modalStore.set({ trkPop: { ti, rect: anchor.getBoundingClientRect() } });
 export const closeTrackPop = () => modalStore.set({ trkPop: null });
 
 // 顶栏是窗口拖动区，不派发鼠标事件给页面；这两个弹层开着时得让它临时收起拖动，

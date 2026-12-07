@@ -88,3 +88,23 @@ export function laneColor(ti: Ti, lang: Lang): string {
   // 没绑或绑了样式表里没有的样式时跟着预览一起回退到 origin/cn，块的颜色才不会和画面上的字对不上
   return styleRgb(resolveStyle(tr[lang].style || "", lang), fb);
 }
+
+/** lane 在时间轴上的一套颜色：`solid` 给轨道名栏的色条，其余给字幕块。 */
+export interface LaneTint { solid: string; bg: string; border: string; agg: string }
+
+const tintOf = (color: string, bg: number, border: number, agg: number, solid = 100): LaneTint => {
+  const mix = (pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+  return { solid: mix(solid), bg: mix(bg), border: mix(border), agg: mix(agg) };
+};
+
+/**
+ * Near-white / near-black style colours vanish against one of the two themes,
+ * so those lanes use the theme's text colour instead.
+ */
+export function laneTint(ti: Ti, lang: Lang): LaneTint {
+  if (ti < 0) return lang === "ja" ? tintOf("var(--ja)", 20, 55, 45) : tintOf("var(--zh)", 16, 50, 40);
+  const color = laneColor(ti, lang);
+  const [r, g, b] = color.slice(4, -1).split(",").map(Number);
+  const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return l > 0.85 || l < 0.15 ? tintOf("var(--text)", 10, 40, 35, 55) : tintOf(color, 16, 55, 45);
+}

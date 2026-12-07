@@ -7,7 +7,7 @@ import { toggleDefaultHidden, toggleTrackHidden } from '../lib/edits';
 import { applyRowHeight, rowDisplayH } from '../lib/rows';
 import { effGain, setWaveGain, stepWaveGain } from '../lib/wave';
 import { splitHandler } from '../lib/split';
-import { docStore, laneColor, laneNames } from '../store/docStore';
+import { docStore, laneNames, laneTint, trackName } from '../store/docStore';
 import { layoutStore, saveLayout, setRowH } from '../store/layoutStore';
 import { selStore, setActiveTrack } from '../store/selectionStore';
 import { openTrackPop } from '../store/uiStore';
@@ -27,6 +27,27 @@ const GearIcon = () => (
   <svg width="12" height="12" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
     <circle cx="6.5" cy="6.5" r="2" />
     <path d="M6.5 1v1.8M6.5 10.2V12M1 6.5h1.8M10.2 6.5H12M2.6 2.6l1.3 1.3M9.1 9.1l1.3 1.3M10.4 2.6 9.1 3.9M3.9 9.1l-1.3 1.3" />
+  </svg>
+);
+
+const FilmIcon = () => (
+  <svg className="kind" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.2">
+    <rect x="1" y="2" width="11" height="9" rx="1.5" />
+    <path d="M3.8 2v9M9.2 2v9M1 6.5h2.8M9.2 6.5H12" />
+  </svg>
+);
+
+const SoundIcon = () => (
+  <svg className="kind" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor"
+    strokeWidth="1.3" strokeLinecap="round">
+    <path d="M1.5 5.5v2M4 3.5v6M6.5 1.5v10M9 4v5M11.5 5.5v2" />
+  </svg>
+);
+
+const GainIcon = () => (
+  <svg width="7" height="10" viewBox="0 0 7 10" fill="none" stroke="currentColor" strokeWidth="1.2"
+    strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3.5 1v8M1.5 3l2-2 2 2M1.5 7l2 2 2-2" />
   </svg>
 );
 
@@ -54,12 +75,12 @@ function GainButton() {
   }, []);
 
   return (
-    <button ref={ref} className={"lbtn gain" + (!auto || g > 1.05 ? " on" : "")} id="wave-gain"
+    <button ref={ref} className={"lbtn chip gain" + (auto ? "" : " on")} id="wave-gain"
       title={`波形显示增益 ${auto ? "自动（当前约 " + g.toFixed(1) + "×）" : g + "×"}`
         + "：点击切换倍率，滚轮微调，右键回自动（只影响显示，不改音频）"}
       onClick={e => { if (e.altKey) setWaveGain(0); else stepWaveGain(1); }}
       onContextMenu={e => { e.preventDefault(); setWaveGain(0); }}>
-      {auto ? "自动" : (Number.isInteger(g) ? g + "×" : g.toFixed(1) + "×")}
+      <GainIcon />{auto ? "自动" : (Number.isInteger(g) ? g + "×" : g.toFixed(1) + "×")}
     </button>
   );
 }
@@ -72,40 +93,47 @@ function AudioViewButton() {
     if (next === "spectrum" && layoutStore.get().rowH.wave < SPECTRUM_ROW_H0) setRowH("wave", SPECTRUM_ROW_H0);
     saveLayout();
   };
-  return <button className="lbtn audio-view" title="切换波形 / 本地频谱图" onClick={toggle}>
+  return <button className="lbtn chip" title="切换波形 / 频谱图" onClick={toggle}>
     {mode === "wave" ? "波形" : "频谱"}
   </button>;
 }
 
-function TrackLabel({ r, cur }: { r: RowSpec; cur: boolean }) {
-  const { tracks, trackMeta } = docStore.get();
-  const lang = r.lang as Lang;
-  const ti: Ti = r.ti;
-  const isDefault = ti < 0;
-  const tr = tracks[ti];
-  const full = (isDefault || !tr ? (trackMeta?.name || "默认轨") : (tr.name || ("轨道 " + (ti + 1))))
-    + " · " + laneNames()[lang];
-  const hidden = isDefault || !tr
-    ? !!trackMeta?.[lang].hidden
-    : !!tr[lang].hidden;
-  const cls = "lbl track" + (isDefault ? (lang === "ja" ? " t-ja" : " t-zh") : "")
-    + (cur ? " cur" : "") + (r.fold ? " foldlane" : (!r.vis ? " hiddenlane" : ""));
+/** 一条轨道一组：左边轨道名和设置（整条轨共用），右边每条 lane 一格，各管自己的显示 */
+function TrackGroup({ lanes, cur }: { lanes: RowSpec[]; cur: boolean }) {
+  const ti: Ti = lanes[0].ti;
+  const name = trackName(ti);
+  const h = lanes.reduce((sum, r) => sum + rowDisplayH(r), 0);
 
   return (
-    <div className={cls} id={isDefault ? (lang === "ja" ? "lbl-ja" : "lbl-zh") : undefined}
-      style={{ height: rowDisplayH(r) + "px" }}>
-      <i style={isDefault ? undefined : { background: laneColor(ti, lang) }} />
-      <span className="tname" title={isDefault ? "点击切换列表到默认轨" : full + "（点击切换列表到此轨道）"}
-        onClick={() => setActiveTrack(ti)}>{full}</span>
-      <button className={"lbtn eye" + (hidden ? " off" : "")}
-        title={hidden ? "显示轨道" : "隐藏轨道"}
-        onClick={() => isDefault ? toggleDefaultHidden(lang) : toggleTrackHidden(ti, lang)}>
-        <EyeIcon off={hidden} />
-      </button>
-      <button className="lbtn gear" title="轨道设置"
-        onClick={e => openTrackPop(
-          isDefault ? { kind: "default", lang } : { kind: "track", ti, lang }, e.currentTarget)}>
-        <GearIcon />
+    <div className={"lbl-group" + (cur ? " cur" : "") + (h < ROW_MIN ? " slim" : "")}
+      style={{ height: h + "px" }} onClick={() => setActiveTrack(ti)}>
+      <div className="lbl-head">
+        <span className="tname" title={name + "（点击切换列表到此轨道）"}>{name}</span>
+        <button className="lbtn gear" title="轨道设置"
+          onClick={e => { e.stopPropagation(); openTrackPop(ti, e.currentTarget); }}>
+          <GearIcon />
+        </button>
+      </div>
+      <div className="lbl-lanes">
+        {lanes.map(r => <LaneCell key={r.key} r={r} />)}
+      </div>
+    </div>
+  );
+}
+
+function LaneCell({ r }: { r: RowSpec }) {
+  const lang = r.lang as Lang;
+  const name = laneNames()[lang];
+  return (
+    <div className={"lbl-lane" + (r.vis ? "" : " off")} style={{ height: rowDisplayH(r) + "px" }}>
+      <i style={{ background: laneTint(r.ti, lang).solid }} />
+      <span>{name}</span>
+      <button className={"lbtn eye" + (r.vis ? "" : " off")} title={(r.vis ? "隐藏" : "显示") + name}
+        onClick={e => {
+          e.stopPropagation();
+          if (r.ti < 0) toggleDefaultHidden(lang); else toggleTrackHidden(r.ti, lang);
+        }}>
+        <EyeIcon off={!r.vis} />
       </button>
     </div>
   );
@@ -130,32 +158,41 @@ export function TrackLabels({ rows, labelsRef }: {
   let acc = RULER_H0;
   const bottoms = rows.map(r => (acc += rowDisplayH(r)));
 
+  // 同一条轨的 lane 在 rows 里总是挨着的，按 ti 收成组；整行折叠的不占位
+  const groups: RowSpec[][] = [];
+  for (const r of rows) {
+    if (r.kind !== "lane" || r.fold) continue;
+    const last = groups[groups.length - 1];
+    if (last && last[0].ti === r.ti) last.push(r); else groups.push([r]);
+  }
+  const groupEnds = new Set(groups.map(g => g[g.length - 1]));
+
   return (
     <div className="tl-labels" id="tl-labels" ref={labelsRef} style={{ width: lblW + "px" }}>
       <div className="lbl ruler-spacer"></div>
-      {rows.map(r => r.kind === "video"
-        ? (
-          <div className={"lbl video" + (videoCur ? " cur" : "")} key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
-            <i></i><span className="tname" title="视频轨：切分、删掉不要的部分，剩下的按顺序拼成成片">视频 V1</span>
-            {edited && (
-              <button className={"lbtn focus" + (focus ? " on" : "")} title="查看成片：只看剪好的范围，播放跳过删掉的部分"
-                onClick={toggleFocus}>成片</button>
-            )}
-          </div>
-        )
-        : r.kind === "wave"
-          ? (
-            <div className="lbl wave" key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
-              <i></i><span className="tname">音频 A1</span>
-              <AudioViewButton />
-              {audioView === "wave" && <GainButton />}
-            </div>
-          )
-          : <TrackLabel key={r.key} r={r} cur={!videoCur && r.ti === curTrack} />)}
+      {rows.map(r => r.kind === "video" ? (
+        <div className={"lbl video" + (videoCur ? " cur" : "")} key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
+          <FilmIcon />
+          <span className="tname" title="视频轨：切分、删掉不要的部分，剩下的按顺序拼成成片">视频</span>
+          {edited && (
+            <button className={"lbtn chip" + (focus ? " on" : "")} title="查看成片：只看剪好的范围，播放跳过删掉的部分"
+              onClick={toggleFocus}>成片</button>
+          )}
+        </div>
+      ) : r.kind === "wave" ? (
+        <div className="lbl wave" key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
+          <SoundIcon />
+          <span className="tname">音频</span>
+          <AudioViewButton />
+          {audioView === "wave" && <GainButton />}
+        </div>
+      ) : null)}
+      {groups.map(g => <TrackGroup key={g[g.length - 1].key} lanes={g} cur={!videoCur && g[0].ti === curTrack} />)}
       {/* 底部占位：与轨道区横向滚动条等高，保证标签与轨道对齐 */}
       <div className="sb-gutter" id="sb-gutter" style={{ height: (SB + PAD_Y) + "px" }}></div>
-      {rows.map((r, i) => r.vis && (
-        <div key={r.key + "-h"} className="row-resize" title="拖动改这条轨道的高度"
+      {rows.map((r, i) => r.vis && !r.fold && (
+        <div key={r.key + "-h"} title="拖动改这一行的高度"
+          className={"row-resize" + (r.kind === "lane" && !groupEnds.has(r) ? " inner" : "")}
           style={{ top: (bottoms[i] - 3) + "px" }}
           onPointerDown={splitHandler(() => r.height, (v0, _dx, dy) =>
             applyRowHeight(r, r.kind === "video"

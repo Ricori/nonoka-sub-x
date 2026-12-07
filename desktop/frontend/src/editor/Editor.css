@@ -1463,6 +1463,8 @@ body.ctx-open .professional-editor .topbar {
 
 /* ── 轨道设置弹层（改名）───── */
 .professional-editor .trk-pop {
+  --sd-field: color-mix(in srgb, var(--text) 8%, var(--raised));
+  --sd-field-hover: color-mix(in srgb, var(--text) 14%, var(--raised));
   position: fixed;
   z-index: 70;
   width: 216px;
@@ -3764,6 +3766,12 @@ body.ctx-open .professional-editor .topbar {
   cursor: row-resize;
 }
 
+/* 同一条轨里原文和译文之间：只占右边 lane 那一列 */
+.professional-editor .row-resize.inner {
+  left: auto;
+  width: var(--lane-col);
+}
+
 .professional-editor .row-resize:hover,
 .professional-editor .row-resize.drag {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
@@ -3941,24 +3949,6 @@ body.ctx-open .professional-editor .topbar {
   pointer-events: none;
 }
 
-.professional-editor .lbl.video i {
-  width: 8px;
-  height: 6px;
-  border-radius: 1px;
-  background: var(--faint);
-}
-
-.professional-editor .lbl .lbtn.focus {
-  width: auto;
-  padding: 0 5px;
-  font-size: 10px;
-}
-
-.professional-editor .lbl .lbtn.focus.on {
-  color: var(--accent);
-  background: var(--accent-dim);
-}
-
 /* ── 时间轴工具栏正中的成片面包屑（参考剪映）────────────
        绝对定位保证真的居中，不受左右两侧按钮宽度影响。 */
 .professional-editor .crumb {
@@ -4078,6 +4068,7 @@ body.ctx-open .professional-editor .topbar {
 }
 
 .professional-editor .tl-labels {
+  --lane-col: 66px;
   width: 160px;
   flex: none;
   display: flex;
@@ -4089,85 +4080,182 @@ body.ctx-open .professional-editor .topbar {
   overflow-y: hidden;
 }
 
+/* 视频 / 音频行，和字幕轨分组共用同一套字号与左缩进 */
 .professional-editor .tl-labels .lbl {
   display: flex;
   flex: none;
   /* 溢出时靠 scrollTop 跟随轨道区，不能被 flex 压缩——一压就与轨道行错位 */
   align-items: center;
-  gap: 5px;
-  padding: 0 6px 0 8px;
-  font-size: 10px;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--faint);
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  font-size: 12px;
+  color: var(--mut);
   border-bottom: 1px solid var(--line-soft);
   overflow: hidden;
 }
 
-.professional-editor .tl-labels .lbl i {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+.professional-editor .lbl .kind {
   flex: none;
-  /* 白色/黑色样式的色块在某一种主题下会和底色融在一起，描一圈细边 */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+  color: var(--faint);
 }
 
-/* 轨道名 + 右侧按钮（隐藏 / 设置） */
-.professional-editor .lbl .tname {
+.professional-editor .tl-labels .tname {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 字幕轨：一条轨一组，左边轨道名，右边原文 / 译文各一格 */
+.professional-editor .lbl-group {
+  display: flex;
+  flex: none;
+  position: relative;
+  font-size: 12px;
+  color: var(--mut);
   cursor: pointer;
+  overflow: hidden;
 }
 
-.professional-editor .lbl.cur .tname {
-  color: var(--accent);
+/* 组底边画在最上层，与轨道区的轨间分隔线对齐 */
+.professional-editor .lbl-group::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
 }
 
-.professional-editor .lbl .lbtn {
+.professional-editor .lbl-group:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.professional-editor .lbl-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 10px;
+}
+
+.professional-editor .lbl-head .tname {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 只剩一行隐藏轨那么高：名字收成单行 */
+.professional-editor .lbl-group.slim .tname {
+  -webkit-line-clamp: 1;
+}
+
+.professional-editor .lbl-lanes {
+  flex: none;
+  width: var(--lane-col);
+  border-left: 1px solid var(--line-soft);
+}
+
+.professional-editor .lbl-lane {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+  font-size: 11px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* 色条与这一行字幕块同色 */
+.professional-editor .lbl-lane i {
+  flex: none;
+  align-self: stretch;
+  width: 3px;
+  margin: 5px 0;
+  border-radius: 0 2px 2px 0;
+}
+
+.professional-editor .lbl-lane span {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.professional-editor .lbl-lane.off i,
+.professional-editor .lbl-lane.off span {
+  opacity: .45;
+}
+
+/* 当前操作的轨 */
+.professional-editor .lbl.cur,
+.professional-editor .lbl-group.cur {
+  background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.professional-editor .tl-labels .cur .tname {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.professional-editor .tl-labels .lbtn {
   flex: none;
   width: 18px;
   height: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 3px;
+  border-radius: 4px;
   color: var(--faint);
 }
 
-.professional-editor .lbl .lbtn:hover {
+.professional-editor .tl-labels .lbtn:hover {
   color: var(--text);
   background: var(--raised);
 }
 
-.professional-editor .lbl .lbtn.off {
+.professional-editor .tl-labels .lbtn.eye.off {
   color: var(--warn);
 }
 
-/* 音频轨增益：显示当前倍率的文字按钮，比图标按钮宽一点 */
-.professional-editor .lbl .lbtn.gain {
+/* 设置按钮平时收起，当前轨或鼠标移上来才显示 */
+.professional-editor .lbl-group .gear {
+  opacity: 0;
+}
+
+.professional-editor .lbl-group:hover .gear,
+.professional-editor .lbl-group.cur .gear,
+.professional-editor .lbl-group .gear:focus-visible {
+  opacity: 1;
+}
+
+/* 文字按钮（成片 / 波形 / 增益）：带底色，看得出能点 */
+.professional-editor .tl-labels .lbtn.chip {
   width: auto;
-  min-width: 26px;
-  padding: 0 4px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0;
-  text-transform: none;
+  gap: 3px;
+  padding: 0 5px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mut);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-.professional-editor .lbl .lbtn.gain.on {
+.professional-editor .tl-labels .lbtn.chip:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.professional-editor .tl-labels .lbtn.chip.on {
   color: var(--accent);
+  background: var(--accent-dim);
 }
 
-/* 隐藏轨：标签压暗、lane 收窄且不显示块（保留标签行以便再点开） */
-.professional-editor .lbl.hiddenlane {
-  opacity: .55;
-}
-
+/* 隐藏轨：lane 收窄且不显示块（保留标签行以便再点开） */
 .professional-editor .lane.hiddenlane {
   background: color-mix(in srgb, var(--faint) 14%, transparent);
 }
@@ -4183,8 +4271,7 @@ body.ctx-open .professional-editor .topbar {
 }
 
 /* 一键隐藏原文轨：与逐轨 hiddenlane 的 22px 标签行不同，整行彻底不占位 */
-.professional-editor .lane.foldlane,
-.professional-editor .lbl.foldlane {
+.professional-editor .lane.foldlane {
   display: none !important;
 }
 
@@ -4196,29 +4283,6 @@ body.ctx-open .professional-editor .topbar {
   /* 高过行间手柄（6），滚动时手柄不会浮到标尺行上 */
   background: var(--panel);
   border-bottom: 1px solid var(--line-soft);
-}
-
-.professional-editor .lbl.wave {
-  height: 48px;
-}
-
-.professional-editor .lbl.track {
-  height: 48px;
-}
-
-.professional-editor .lbl.wave i {
-  background: var(--faint);
-  border-radius: 50%;
-  width: 7px;
-  height: 7px;
-}
-
-.professional-editor .lbl.t-ja i {
-  background: var(--ja);
-}
-
-.professional-editor .lbl.t-zh i {
-  background: var(--zh);
 }
 
 /* 纵向滚动条自绘（见 .vscroll）：原生的会从容器顶端起、压在时间刻度上，
@@ -4299,6 +4363,11 @@ body.ctx-open .professional-editor .topbar {
   height: 48px;
   position: relative;
   border-bottom: 1px solid var(--line-soft);
+}
+
+/* 轨与轨之间的分隔线比同一条轨里的明显（译文总是一条轨的最后一行） */
+.professional-editor .lane[data-lang="zh"] {
+  border-bottom-color: var(--line);
 }
 
 .professional-editor .blk {
@@ -4453,14 +4522,6 @@ body.ctx-open .professional-editor .topbar {
   left: -5.5px;
   border: 5.5px solid transparent;
   border-top: 7px solid var(--accent);
-}
-
-.professional-editor .lbl .lbtn.audio-view {
-  width: auto;
-  padding: 0 5px;
-  font-size: 9px;
-  letter-spacing: .04em;
-  color: var(--accent);
 }
 
 .professional-editor {

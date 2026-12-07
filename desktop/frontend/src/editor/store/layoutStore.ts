@@ -1,6 +1,6 @@
 import { createStore } from '../../home/lib/createStore';
 import {
-  LAYOUT_KEY, ROW_H0, ROW_MAX, ROW_MIN, SPECTRUM_ROW_H0, VIDEO_ROW_H0, VIDEO_ROW_MAX, VIDEO_ROW_MIN,
+  LAYOUT_KEY, LBL_W_MIN, ROW_H0, ROW_MAX, ROW_MIN, SPECTRUM_ROW_H0, VIDEO_ROW_H0, VIDEO_ROW_MAX, VIDEO_ROW_MIN,
   WAVE_GAIN_MAX, WAVE_ROW_MAX, ZOOM_MAX,
 } from '../constants';
 import { clampN } from '../utils';
@@ -47,7 +47,7 @@ interface LayoutState {
 
 export const layoutStore = createStore<LayoutState>({
   sideW: clampN(LAYOUT.sideW, 340, 640, 400),
-  lblW: clampN(LAYOUT.lblW, 90, 360, 160),
+  lblW: clampN(LAYOUT.lblW, LBL_W_MIN, 360, 160),
   tlViewH: clampN(LAYOUT.tlH, 150, 900, Math.round(window.innerHeight * .45)),
   rowH: {
     video: clampN(LAYOUT.rowH?.video, VIDEO_ROW_MIN, VIDEO_ROW_MAX, VIDEO_ROW_H0),
