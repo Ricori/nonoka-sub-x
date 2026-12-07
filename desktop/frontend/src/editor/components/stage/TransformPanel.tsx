@@ -4,15 +4,16 @@ import {
   addRow, ANIMATABLE, headTransforms, removeRow, setRowTiming, setRowValue, type TRow,
 } from '../../../subtitles/ass/transform';
 import { getStyleSheet } from '../../ass';
-import { laneAssOf } from '../../lib/lineEdit';
+import { laneAssOf, setLineTag } from '../../lib/lineEdit';
 import { setInline } from '../../lib/richEdit';
 import type { SubtitleBox } from '../../lib/stageHit';
 import type { Lang, Seg } from '../../types';
+import { tag } from '../../../subtitles/ass/tags';
 import { ColorField } from '../ui/ColorField';
-import { SideSection } from '../ui/fields';
+import { SideSection, SliderField } from '../ui/fields';
 
 /**
- * The line's animation (`\t` at the head of the line), one row per animated property: what
+ * The line's animation: its fade, and `\t` at the head of the line, one row per animated property: what
  * it goes to, and when (a bar over the line's length whose ends and middle drag). Each change
  * is one undo step; a drag is one too.
  */
@@ -122,15 +123,25 @@ export function TransformPanel({ box, seg }: { box: SubtitleBox; seg: Seg }) {
   const lang: Lang = box.lang;
   const [adding, setAdding] = useState(ANIMATABLE.includes("fs") ? "fs" : ANIMATABLE[0]);
   const durMs = Math.max(1, Math.round((seg.t1 - seg.t0) * 1000));
-  const ops = laneAssOf(seg, lang)?.inline;
+  const lane = laneAssOf(seg, lang);
+  const ops = lane?.inline;
+  const fade = lane?.line?.fade;
+  const fad = fade?.n === "fad" ? fade.v as number[] : null;
+  const setFade = (fadeIn: number, fadeOut: number) =>
+    setLineTag(seg, lang, "fade", fadeIn || fadeOut ? tag("fad", [fadeIn, fadeOut]) : null, "fade:" + lang);
   const { rows, elsewhere } = headTransforms(ops, durMs);
   const write = (next: ReturnType<typeof addRow>, key?: string, history = true) => setInline(seg, lang, next, key, history);
   const rowKey = (row: TRow) => `t:${lang}:${row.tIndex}:${row.tagIndex}`;
 
   return (
-    <SideSection title="动画" collapsible defaultOpen={rows.length > 0}
-      extra={<span className="tf-hint">\t</span>}>
-      {rows.length === 0 && <p className="tf-empty">这句还没有动画。选一项加上，它会在这句的时长里从现在的样子变到你设的值。</p>}
+    <SideSection title="动画" collapsible defaultOpen={rows.length > 0 || !!fade}>
+      <SliderField label="淡入" value={fad?.[0] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
+        disabled={!!fade && !fad} title={fade && !fad ? "这句用的是七参数渐变，暂时只能在源码里改" : "只作用于这一句，优先于轨道的淡入淡出"}
+        onInput={value => setFade(value, fad?.[1] ?? 0)} />
+      <SliderField label="淡出" value={fad?.[1] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
+        disabled={!!fade && !fad}
+        onInput={value => setFade(fad?.[0] ?? 0, value)} />
+      {rows.length === 0 && <p className="tf-empty">选一项属性加动画，它会在这句的时长里从现在的样子变到你设的值。</p>}
       {rows.map(row => (
         <div key={rowKey(row)} className="tf-row">
           <div className="tf-head">

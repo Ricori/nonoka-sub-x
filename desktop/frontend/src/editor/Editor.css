@@ -5119,8 +5119,7 @@ html.wails-fullscreen .professional-editor .topbar {
   font-weight: 500;
 }
 
-.professional-editor .tf-to,
-.professional-editor .tf-hint {
+.professional-editor .tf-to {
   color: var(--faint);
   font-size: 11px;
 }

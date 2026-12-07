@@ -23,15 +23,14 @@ import { ignoresMarginV } from '../../../subtitles/layout';
 import { isOcrTrack } from '../../lib/screenTextDoc';
 import { plateOn, plateSegsOfStyle, setPlates } from '../../lib/segPos';
 import {
-  laneAssOf, lineFieldsOf, outputLineOf, patchLines, selectedOnTrack, setLaneFields, setLineTag,
+  laneAssOf, lineFieldsOf, outputLineOf, patchLines, selectedOnTrack,
 } from '../../lib/lineEdit';
-import { anchorOf } from '../../lib/stageDrag';
+import {
+  LineMaskSection, LineMiscSection, LineOriginRow, LinePlaceRows, LineStyleRow, LineWrapRow,
+} from './LineRows';
 import { TransformPanel } from './TransformPanel';
 import { resamplePlayRes } from '../../lib/playRes';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
-import { tag, type Clip } from '../../../subtitles/ass/tags';
-import { drawScale, formatDrawing, parseDrawing, rectPath } from '../../../subtitles/ass/drawing';
-import type { SubtitleBox } from '../../lib/stageHit';
 import type { Seg } from '../../types';
 import { selStore } from '../../store/selectionStore';
 
@@ -39,7 +38,7 @@ type Scope = "style" | "line" | "sel";
 
 /**
  * 右栏「样式」页：覆盖 ASS 的全部 23 个字段，按 CapCut 的分节排版
- * （基础 / 颜色 / 描边 / 阴影 / 变换 / 边距），次要的几节默认收起。
+ * （基础 / 颜色 / 描边 / 阴影 / 变换 / 边距），次要的几节默认收起；只能按句设的项见 LineRows。
  *
  * 读值一律走 styleFields（23 字段原文），绝不走 AssStyle——后者丢了 SecondaryColour /
  * Underline / StrikeOut / Angle / BorderStyle / Encoding，正好是这里要编辑的一大半。
@@ -157,6 +156,9 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </span>
       : label;
   const lineMode = mode !== "style";
+  const single = mode === "line" && box.seg ? box.seg : null;
+  // Positioned text sits where the original text was: it has no placement of its own
+  const placeable = single && !single.pos ? single : null;
   const align = num(fields, "alignment", 2);
   const hAlign = (align - 1) % 3;
   const vAlign = Math.floor((align - 1) / 3);
@@ -201,7 +203,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
           <Segmented<Scope> value={mode}
             options={[
               { value: "style" as Scope, label: "整个样式", title: "改样式本身，用它的字幕一起变" },
-              { value: "line" as Scope, label: "仅这句", title: "写进这句开头的 ASS 标签，样式不变" },
+              { value: "line" as Scope, label: "仅这句", title: "只改这句，样式不变；淡入淡出、位置、动画也在这里设" },
               ...(selected.length > 1
                 ? [{ value: "sel" as Scope, label: `选中 ${selected.length} 句`, title: "写进选中的这几句的 ASS 标签" }]
                 : []),
@@ -211,6 +213,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
         {lineMode && <div className="sd-shared">
           <span>{mode === "sel" ? `只改选中的 ${targets.length} 句` : "只改这一句"}，写成 ASS 标签；带圆点的是这句自己设的值</span>
         </div>}
+        {single && <LineStyleRow box={box} seg={single} />}
         {!lineMode && <PropRow label="轨道样式" title="这条轨的这一行用哪个样式；选「整个样式」时，下面的改动改的就是它">
           <StyleSelect lang={box.lang} value={box.boundStyle}
             onPick={value => bindStyle(box.lang, value, laneTarget)} />
@@ -229,7 +232,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </SideSection>
 
       {/* The line's Style field names another style (an opened ASS's own lines): say so */}
-      {ownActive && box.seg && (
+      {ownActive && box.seg && !single && (
         <div className="sb-note">
           <span>这一句用样式「{name}」{lineMode ? "" : "，下面改的是它"}</span>
           <button type="button" className="side-text-btn" title="这一句改用轨道样式"
@@ -298,6 +301,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
               onPick={value => set({ alignment: value * 3 + hAlign + 1 })} />
           </span>
         </PropRow>}
+        {placeable && <LineWrapRow box={box} seg={placeable} />}
       </SideSection>
 
       <SideSection title="颜色">
@@ -349,6 +353,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
           onInput={value => set({ spacing: value })} />
         <SliderField label={mark("旋转", "angle")} value={num(fields, "angle")} min={-360} max={360} suffix="°"
           onInput={value => set({ angle: value })} />
+        {placeable && <LineOriginRow box={box} seg={placeable} />}
         {lineMode && <>
           <SliderField label={mark("立体旋转 X", "frx")} value={num(fields, "frx")} min={-360} max={360} rangeMax={180}
             suffix="°" title="绕横轴翻转，只能按句设；选中框只是近似"
@@ -363,19 +368,25 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
         </>}
       </SideSection>
 
-      {!positioned && <SideSection title="边距" collapsible defaultOpen={false}>
-        <SliderField label={mark("左边距", "marginl")} value={num(fields, "marginl")} min={0} max={play.x - 1}
-          onInput={value => set({ marginl: value })} />
-        <SliderField label={mark("右边距", "marginr")} value={num(fields, "marginr")} min={0} max={play.x - 1}
-          onInput={value => set({ marginr: value })} />
-        <SliderField label={mark("垂直边距", "marginv")} value={num(fields, "marginv")} min={0} max={play.y - 1}
-          disabled={ignoresMarginV(align)}
-          title={ignoresMarginV(align) ? "垂直居中时 libass 忽略 MarginV" : undefined}
-          onInput={value => set({ marginv: value })} />
+      {(placeable || !positioned) && <SideSection key={placeable ? "place" : "margin"}
+        title={placeable ? "位置" : "边距"} collapsible
+        defaultOpen={!!placeable && !!laneAssOf(placeable, box.lang)?.line?.position}>
+        {placeable && <LinePlaceRows box={box} seg={placeable} />}
+        {!positioned && <>
+          <SliderField label={mark("左边距", "marginl")} value={num(fields, "marginl")} min={0} max={play.x - 1}
+            onInput={value => set({ marginl: value })} />
+          <SliderField label={mark("右边距", "marginr")} value={num(fields, "marginr")} min={0} max={play.x - 1}
+            onInput={value => set({ marginr: value })} />
+          <SliderField label={mark("垂直边距", "marginv")} value={num(fields, "marginv")} min={0} max={play.y - 1}
+            disabled={ignoresMarginV(align)}
+            title={ignoresMarginV(align) ? "垂直居中时 libass 忽略 MarginV" : undefined}
+            onInput={value => set({ marginv: value })} />
+        </>}
       </SideSection>}
 
-      {lineOk && box.seg && <LineSection box={box} seg={box.seg} positioned={!!box.seg.pos} />}
-      {lineOk && box.seg && <TransformPanel box={box} seg={box.seg} />}
+      {single && <LineMaskSection box={box} seg={single} />}
+      {single && <TransformPanel box={box} seg={single} />}
+      {single && <LineMiscSection box={box} seg={single} />}
 
       <div className="sd-foot">
         <span className="sb-meta" title="画布（PlayRes）：位置、字号、边距都按这个尺寸算">
@@ -390,142 +401,4 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
       </div>
     </div>
   );
-}
-
-/**
- * The line's own event: what an ASS event carries beyond its style (Layer, Effect, Name, its
- * own fade) and the line tags that place it (fixed position, rotation centre, clip). The
- * position, centre and clip are then dragged on the stage.
- */
-function LineSection({ box, seg, positioned }: { box: SubtitleBox; seg: Seg; positioned: boolean }) {
-  const lang = box.lang;
-  const own = seg.style?.[lang] ?? "";
-  const styleOptions = [
-    { value: "", label: "跟随轨道" },
-    ...[...new Set([...getStyleNames(), ...(own ? [own] : [])])].map(value => ({ value, label: value })),
-  ];
-  const lane = laneAssOf(seg, lang);
-  const line = lane?.line ?? {};
-  const fade = line.fade;
-  const fad = fade?.n === "fad" ? fade.v as number[] : null;
-  const anchor = box.rotation ?? anchorOf(box.block, box.align);
-  const point = (): [number, number] => [Math.round(anchor.x), Math.round(anchor.y)];
-  const content = box.block.content;
-  const clip = line.clip;
-  const move = line.position?.n === "move" ? line.position.v as number[] : null;
-  const duration = Math.max(0, Math.round((seg.t1 - seg.t0) * 1000));
-  const wrap = typeof line.wrap?.v === "number" ? line.wrap.v : -1;
-  const setMoveTimes = (t1: number, t2: number) => {
-    if (!move) return;
-    // Over the whole line is how a \move without times reads: write it that way
-    const whole = t1 <= 0 && t2 >= duration;
-    setLineTag(seg, lang, "position", tag("move", whole ? move.slice(0, 4) : [...move.slice(0, 4), t1, t2]),
-      "move-time:" + lang);
-  };
-  const setFade = (fadeIn: number, fadeOut: number) =>
-    setLineTag(seg, lang, "fade", fadeIn || fadeOut ? tag("fad", [fadeIn, fadeOut]) : null, "fade:" + lang);
-
-  return (
-    <SideSection title="这一句" collapsible defaultOpen={!!lane || !!own}>
-      <PropRow label="样式" title="ASS 的 Style 字段：这一句用哪个样式。只想改这一句的样子，用上面的「仅这句」">
-        <CustomSelect className="sd-select" ariaLabel="这一句的样式" value={own} options={styleOptions}
-          onChange={value => setSegStyle(seg, lang, value || null)} />
-      </PropRow>
-      <SliderField label="淡入" value={fad?.[0] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
-        disabled={!!fade && !fad} title={fade && !fad ? "这句用的是七参数渐变，暂时只能在源码里改" : "只作用于这一句，优先于轨道的淡入淡出"}
-        onInput={value => setFade(value, fad?.[1] ?? 0)} />
-      <SliderField label="淡出" value={fad?.[1] ?? 0} min={0} max={10000} rangeMax={2000} step={10} suffix="ms"
-        disabled={!!fade && !fad}
-        onInput={value => setFade(fad?.[0] ?? 0, value)} />
-      {/* Positioned text sits where the original text was: it has no placement of its own */}
-      {!positioned && <>
-      <PropRow label="固定位置" title="开：这句钉在画面上的一个点，在画面里拖它；关：按边距排">
-        <Switch on={!!line.position}
-          title={line.position ? "回到按边距排" : "钉在现在的位置"}
-          onToggle={on => setLineTag(seg, lang, "position", on ? tag("pos", point()) : null, "pos:" + lang)} />
-      </PropRow>
-      <PropRow label="移动" title="开：从起点移到终点，在画面里拖两端">
-        <Switch on={!!move}
-          onToggle={on => {
-            const [x, y] = line.position?.n === "pos" ? line.position.v as number[] : move ? move.slice(0, 2) : point();
-            setLineTag(seg, lang, "position", tag(on ? "move" : "pos", on ? [x, y, x, y] : [x, y]), "move:" + lang);
-          }} />
-      </PropRow>
-      {move && <>
-        <SliderField label="开始移动" value={move[4] ?? 0} min={0} max={duration} step={10} suffix="ms"
-          title="从这一句开头算"
-          onInput={value => setMoveTimes(value, Math.max(value, move[5] ?? duration))} />
-        <SliderField label="停止移动" value={move[5] ?? duration} min={0} max={duration} step={10} suffix="ms"
-          onInput={value => setMoveTimes(Math.min(move[4] ?? 0, value), value)} />
-      </>}
-      <PropRow label="折行" title="这一句怎么折行；默认按文件的设置">
-        <Segmented<number> value={wrap}
-          options={[
-            { value: -1, label: "默认", title: "按文件（NNK 自己的字幕：放不下才换行）" },
-            { value: 1, label: "填满", title: "一行放满了才换行" },
-            { value: 0, label: "上宽", title: "各行差不多宽，上面一行宽一点" },
-            { value: 3, label: "下宽", title: "各行差不多宽，下面一行宽一点" },
-            { value: 2, label: "不折", title: "不自动换行，只在手动换行处换" },
-          ]}
-          onPick={value => setLineTag(seg, lang, "wrap", value < 0 ? null : tag("q", value), "wrap:" + lang)} />
-      </PropRow>
-      <PropRow label="旋转中心" title="开：旋转绕画面上的十字转，在画面里拖它">
-        <Switch on={!!line.origin}
-          onToggle={on => setLineTag(seg, lang, "origin", on ? tag("org", point()) : null, "org:" + lang)} />
-      </PropRow>
-      </>}
-      <PropRow label="遮罩" title="只显示框里的部分；反向则只显示框外。在画面里拖四条边">
-        <Switch on={!!clip}
-          onToggle={on => setLineTag(seg, lang, "clip", on ? tag("clip", {
-            rect: [Math.floor(content.left), Math.floor(content.top),
-              Math.ceil(content.left + content.width), Math.ceil(content.top + content.height)],
-          }) : null, "clip:" + lang)} />
-        {clip && <ToggleChip label="反向" title="只显示框外" on={clip.n === "iclip"}
-          onToggle={on => setLineTag(seg, lang, "clip", tag(on ? "iclip" : "clip", clip.v), "clip:" + lang)} />}
-        {clip && <ToggleChip label="路径" title="开：遮罩是任意形状，在画面里拖点、双击边加点；关：回到矩形"
-          on={!("rect" in (clip.v as Clip))}
-          onToggle={on => setLineTag(seg, lang, "clip", tag(clip.n, on ? clipAsPath(clip.v as Clip) : clipAsRect(clip.v as Clip)),
-            "clip:" + lang)} />}
-      </PropRow>
-      <SliderField label="图层" value={lane?.layer ?? 0} min={0} max={99} rangeMax={10}
-        title="Layer：数大的画在上面，同层的字幕才会互相避让"
-        onInput={value => setLaneFields(seg, lang, { layer: value })} />
-      <PropRow label="说话人" title="ASS 的 Name 字段；空着就用轨道名">
-        <TextInput value={lane?.actor ?? ""} placeholder={box.trackName}
-          onInput={value => setLaneFields(seg, lang, { actor: value || undefined })} />
-      </PropRow>
-      <PropRow label="Effect" title="ASS 的 Effect 字段，原样写出">
-        <TextInput value={lane?.effect ?? ""}
-          onInput={value => setLaneFields(seg, lang, { effect: value })} />
-      </PropRow>
-      <PropRow label="不套逐字特效" title="这条轨的逐字特效跳过这一句">
-        <Switch on={!!lane?.noFx} onToggle={on => setLaneFields(seg, lang, { noFx: on })} />
-      </PropRow>
-    </SideSection>
-  );
-}
-
-/** A rectangular clip as a path of four corners (a path clip is returned as it is) */
-function clipAsPath(clip: Clip): Clip {
-  if (!("rect" in clip)) return clip;
-  const [l, t, r, b] = clip.rect;
-  return { path: formatDrawing(rectPath(l, t, r, b)) };
-}
-
-/** A path clip as the rectangle around it */
-function clipAsRect(clip: Clip): Clip {
-  if ("rect" in clip) return clip;
-  const k = drawScale(clip.scale);
-  const pts = (parseDrawing(clip.path) ?? []).flatMap(c => [c.start, ...c.segs.map(s => s.to)]);
-  if (!pts.length) return { rect: [0, 0, 0, 0] };
-  const xs = pts.map(p => p.x / k), ys = pts.map(p => p.y / k);
-  return { rect: [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys)), Math.ceil(Math.max(...xs)), Math.ceil(Math.max(...ys))] };
-}
-
-/** A text field that writes as you type (one undo step per burst, see lineEdit) */
-function TextInput({ value, placeholder, onInput }: {
-  value: string; placeholder?: string; onInput(value: string): void;
-}) {
-  return <input className="sd-input" value={value} placeholder={placeholder} spellCheck={false}
-    onChange={event => onInput(event.target.value)} />;
 }
