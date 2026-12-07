@@ -6,6 +6,7 @@ import { addSegmentAt, deleteSegment } from '../lib/edits';
 import { laneTiAt, startMarquee } from '../lib/laneDrag';
 import { buildRows, rowDisplayH } from '../lib/rows';
 import { splitHandler } from '../lib/split';
+import { trackMenuItems } from '../lib/trackMenu';
 import { deleteSelectedSegs, keepSelectedSegs } from '../lib/videoEdit';
 import { setComment } from '../lib/lineEdit';
 import { docStore, segsOf } from '../store/docStore';
@@ -140,7 +141,7 @@ export function Timeline() {
     startMarquee(e, ti == null ? selStore.get().curTrack : ti);
   }
 
-  /** 时间轴右键：字幕块上给复制/剪切/粘贴/删除字幕，空白处给新建/粘贴，外加按选区剪视频轨（视频行有自己的菜单） */
+  /** 时间轴右键：字幕块上给复制/剪切/粘贴/删除字幕，空白处给新建/粘贴和轨道设置，外加按选区剪视频轨（视频行有自己的菜单） */
   function onInnerCtx(e: React.MouseEvent) {
     const items: CtxItem[] = [];
     const onBlk = !!(e.target as HTMLElement).closest(".blk");
@@ -191,6 +192,7 @@ export function Timeline() {
             { label: n > 1 ? `删除选中字幕（${n} 句） (Delete)` : "删除选中字幕 (Delete)", danger: true, onClick: () => deleteSegment() },
           );
         }
+        items.push("-", ...trackMenuItems(ti));
       }
     }
     // 按选中字幕剪视频轨只在完整片里给：成片只供预览

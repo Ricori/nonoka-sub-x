@@ -1,4 +1,4 @@
-import { HIDDEN_H, ROW_H0 } from '../constants';
+import { HIDDEN_H, ROW_H0, SPECTRUM_ROW_H0, VIDEO_ROW_H0 } from '../constants';
 import { bumpDoc, docStore } from '../store/docStore';
 import { layoutStore, saveLayout, setRowH } from '../store/layoutStore';
 import { markDirty } from '../store/saveStore';
@@ -53,3 +53,12 @@ export function applyRowHeight(r: RowSpec, v: number) {
   r.setHeight(v);
   if (r.local) saveLayout(); else markDirty();
 }
+
+const defaultRowH = (r: RowSpec) => r.kind === "video" ? VIDEO_ROW_H0
+  : r.kind === "wave" && layoutStore.get().audioView === "spectrum" ? SPECTRUM_ROW_H0 : ROW_H0;
+
+/** 高度被改过的行（隐藏的也算，重新显示时才是默认高度） */
+export const resizedRows = (rows: RowSpec[]) => rows.filter(r => r.height !== defaultRowH(r));
+
+export const resetRowHeights = (rows: RowSpec[]) =>
+  resizedRows(rows).forEach(r => applyRowHeight(r, defaultRowH(r)));

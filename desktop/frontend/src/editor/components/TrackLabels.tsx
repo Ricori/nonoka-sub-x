@@ -7,10 +7,11 @@ import { toggleDefaultHidden, toggleTrackHidden } from '../lib/edits';
 import { applyRowHeight, rowDisplayH } from '../lib/rows';
 import { effGain, effSpectrumGain, setAudioGain, stepAudioGain } from '../lib/wave';
 import { splitHandler } from '../lib/split';
+import { heightMenuItems, trackMenuItems } from '../lib/trackMenu';
 import { docStore, laneNames, laneTint, trackName } from '../store/docStore';
 import { layoutStore, saveLayout, setRowH } from '../store/layoutStore';
 import { selStore, setActiveTrack } from '../store/selectionStore';
-import { openTrackPop } from '../store/uiStore';
+import { showCtx } from '../store/uiStore';
 import { viewStore } from '../store/viewStore';
 import { vselStore } from '../store/vselStore';
 import { toggleFocus } from '../lib/videoEdit';
@@ -20,13 +21,6 @@ const EyeIcon = ({ off }: { off: boolean }) => (
   <svg width="12" height="12" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
     <path d="M1 6.5S3 2.5 6.5 2.5 12 6.5 12 6.5 10 10.5 6.5 10.5 1 6.5 1 6.5Z" />
     {off ? <path d="M2 11 11 2" /> : <circle cx="6.5" cy="6.5" r="1.7" />}
-  </svg>
-);
-
-const GearIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
-    <circle cx="6.5" cy="6.5" r="2" />
-    <path d="M6.5 1v1.8M6.5 10.2V12M1 6.5h1.8M10.2 6.5H12M2.6 2.6l1.3 1.3M9.1 9.1l1.3 1.3M10.4 2.6 9.1 3.9M3.9 9.1l-1.3 1.3" />
   </svg>
 );
 
@@ -80,7 +74,7 @@ function GainButton() {
       title={`${spectrum ? "频谱亮度" : "波形显示增益"} ${auto ? "自动（当前约 " + g.toFixed(1) + "×）" : g + "×"}`
         + "：点击切换倍率，滚轮微调，右键回自动（只影响显示，不改音频）"}
       onClick={e => { if (e.altKey) setAudioGain(0); else stepAudioGain(1); }}
-      onContextMenu={e => { e.preventDefault(); setAudioGain(0); }}>
+      onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setAudioGain(0); }}>
       <GainIcon />{auto ? "自动" : (Number.isInteger(g) ? g + "×" : g.toFixed(1) + "×")}
     </button>
   );
@@ -99,7 +93,7 @@ function AudioViewButton() {
   </button>;
 }
 
-/** 一条轨道一组：左边轨道名和设置（整条轨共用），右边每条 lane 一格，各管自己的显示 */
+/** 一条轨道一组：左边轨道名，右边每条 lane 一格，各管自己的显示 */
 function TrackGroup({ lanes, cur }: { lanes: RowSpec[]; cur: boolean }) {
   const ti: Ti = lanes[0].ti;
   const name = trackName(ti);
@@ -107,13 +101,10 @@ function TrackGroup({ lanes, cur }: { lanes: RowSpec[]; cur: boolean }) {
 
   return (
     <div className={"lbl-group" + (cur ? " cur" : "") + (h < ROW_MIN ? " slim" : "")}
-      style={{ height: h + "px" }} onClick={() => setActiveTrack(ti)}>
+      style={{ height: h + "px" }} onClick={() => setActiveTrack(ti)}
+      onContextMenu={e => showCtx(e, trackMenuItems(ti))}>
       <div className="lbl-head">
-        <span className="tname" title={name + "（点击切换列表到此轨道）"}>{name}</span>
-        <button className="lbtn gear" title="轨道设置"
-          onClick={e => { e.stopPropagation(); openTrackPop(ti, e.currentTarget); }}>
-          <GearIcon />
-        </button>
+        <span className="tname" title={name + "（点击切换列表到此轨道，右键更多操作）"}>{name}</span>
       </div>
       <div className="lbl-lanes">
         {lanes.map(r => <LaneCell key={r.key} r={r} />)}
@@ -171,7 +162,8 @@ export function TrackLabels({ rows, labelsRef }: {
     <div className="tl-labels" id="tl-labels" ref={labelsRef} style={{ width: lblW + "px" }}>
       <div className="lbl ruler-spacer"></div>
       {rows.map(r => r.kind === "video" ? (
-        <div className={"lbl video" + (videoCur ? " cur" : "")} key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
+        <div className={"lbl video" + (videoCur ? " cur" : "")} key={r.key} style={{ height: rowDisplayH(r) + "px" }}
+          onContextMenu={e => showCtx(e, heightMenuItems(x => x.kind === "video"))}>
           <FilmIcon />
           <span className="tname" title="视频轨：切分、删掉不要的部分，剩下的按顺序拼成成片">视频</span>
           {edited && (
@@ -180,7 +172,8 @@ export function TrackLabels({ rows, labelsRef }: {
           )}
         </div>
       ) : r.kind === "wave" ? (
-        <div className="lbl wave" key={r.key} style={{ height: rowDisplayH(r) + "px" }}>
+        <div className="lbl wave" key={r.key} style={{ height: rowDisplayH(r) + "px" }}
+          onContextMenu={e => showCtx(e, heightMenuItems(x => x.kind === "wave"))}>
           <SoundIcon />
           <span className="tname">音频</span>
           <AudioViewButton />

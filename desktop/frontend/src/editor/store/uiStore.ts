@@ -1,5 +1,5 @@
 import { createStore } from '../../home/lib/createStore';
-import type { CtxItem, Lang, Ti } from '../types';
+import type { CtxItem, Lang } from '../types';
 
 // 编辑器的提示 / 页内弹窗 / 浮层。都是模块级单例，任何地方都能直接调。
 
@@ -92,10 +92,8 @@ export function showCtx(ev: { preventDefault(): void; clientX: number; clientY: 
 
 export const closeCtx = () => ctxStore.set({ menu: null });
 
-// ── 轨道设置弹层 / 各类模态 ───────────────────────────────────────
+// ── 各类模态 ───────────────────────────────────────
 interface ModalState {
-  /** 轨道设置弹层：null = 关；否则记下作用对象和锚点矩形 */
-  trkPop: { ti: Ti; rect: DOMRect } | null;
   closeOpen: boolean;      // 关闭确认
   stylesOpen: boolean;     // 样式管理器
   /** 「应用到其他轨道」：拿哪条轨的哪一行去套，null = 关 */
@@ -108,19 +106,14 @@ interface ModalState {
 }
 
 export const modalStore = createStore<ModalState>({
-  trkPop: null, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
+  closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
   bootDone: false, sideTab: "subtitle",
 });
 
-export const openTrackPop = (ti: Ti, anchor: Element) =>
-  modalStore.set({ trkPop: { ti, rect: anchor.getBoundingClientRect() } });
-export const closeTrackPop = () => modalStore.set({ trkPop: null });
-
-// 顶栏是窗口拖动区，不派发鼠标事件给页面；这两个弹层开着时得让它临时收起拖动，
-// 否则点顶栏关不掉弹层
+// 顶栏是窗口拖动区，不派发鼠标事件给页面；菜单开着时得让它临时收起拖动，
+// 否则点顶栏关不掉菜单
 function syncDragLock() {
-  const open = !!ctxStore.get().menu || !!modalStore.get().trkPop;
+  const open = !!ctxStore.get().menu;
   document.body.classList.toggle("ctx-open", open);
 }
 ctxStore.subscribe(syncDragLock);
-modalStore.subscribe(syncDragLock);

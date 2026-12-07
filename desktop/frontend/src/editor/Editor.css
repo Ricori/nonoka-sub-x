@@ -1461,56 +1461,6 @@ body.ctx-open .professional-editor .topbar {
   border-top: 1px solid var(--line-soft);
 }
 
-/* ── 轨道设置弹层（改名）───── */
-.professional-editor .trk-pop {
-  --sd-field: color-mix(in srgb, var(--text) 8%, var(--raised));
-  --sd-field-hover: color-mix(in srgb, var(--text) 14%, var(--raised));
-  position: fixed;
-  z-index: 70;
-  width: 216px;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  box-shadow: var(--shadow-pop);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 12px;
-  max-height: calc(100vh - 20px);
-  overflow-y: auto;
-}
-
-.professional-editor .trk-pop[hidden] {
-  display: none;
-}
-
-.professional-editor .trk-pop label {
-  font-size: 10px;
-  letter-spacing: .1em;
-  text-transform: uppercase;
-  color: var(--faint);
-  margin-bottom: -4px;
-}
-
-.professional-editor .trk-pop input,
-.professional-editor .trk-pop select {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  font: inherit;
-  padding: 4px 6px;
-  width: 100%;
-}
-
-.professional-editor .trk-pop .tp-lane {
-  display: grid;
-  gap: 5px;
-  padding-top: 7px;
-  border-top: 1px solid var(--line);
-}
-
 /* ── 统一特效字幕管理 ───────────────────── */
 .professional-editor .fx-modal .fx-box {
   width: min(1040px, 94vw);
@@ -4107,7 +4057,7 @@ body.ctx-open .professional-editor .topbar {
   white-space: nowrap;
 }
 
-/* 字幕轨：一条轨一组，左边轨道名，右边原文 / 译文各一格 */
+/* 字幕轨：一条轨一组，左边轨道名，右边原文 / 译文各一格；其余操作在右键菜单里 */
 .professional-editor .lbl-group {
   display: flex;
   flex: none;
@@ -4220,17 +4170,6 @@ body.ctx-open .professional-editor .topbar {
 
 .professional-editor .tl-labels .lbtn.eye.off {
   color: var(--warn);
-}
-
-/* 设置按钮平时收起，当前轨或鼠标移上来才显示 */
-.professional-editor .lbl-group .gear {
-  opacity: 0;
-}
-
-.professional-editor .lbl-group:hover .gear,
-.professional-editor .lbl-group.cur .gear,
-.professional-editor .lbl-group .gear:focus-visible {
-  opacity: 1;
 }
 
 /* 文字按钮（成片 / 波形 / 增益）：带底色，看得出能点 */

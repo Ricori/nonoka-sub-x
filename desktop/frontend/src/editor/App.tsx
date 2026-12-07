@@ -6,7 +6,6 @@ import { StatusBar } from './components/StatusBar';
 import { Timeline } from './components/Timeline';
 import { Toast } from './components/Toast';
 import { TopBar } from './components/TopBar';
-import { TrackPopover } from './components/TrackPopover';
 import { Transport } from './components/Transport';
 import { VideoStage } from './components/VideoStage';
 import { ApplyStyleModal } from './components/modals/ApplyStyleModal';
@@ -90,7 +89,6 @@ export function EditorApp() {
       <ApplyStyleModal />
       <KaraokeModal />
       <AskModal />
-      <TrackPopover />
       <ContextMenu />
       <Toast />
     </>

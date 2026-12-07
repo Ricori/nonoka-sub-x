@@ -38,7 +38,6 @@ function resetTransientState() {
   modalStore.set({
     bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
     sideTab: "subtitle",
-    trkPop: null,
   });
   ctxStore.set({ menu: null });
   askStore.set({ dialog: null });
