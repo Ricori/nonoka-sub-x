@@ -1,6 +1,7 @@
 package app
 
 import (
+	"archive/zip"
 	"bytes"
 	"cmp"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,8 +26,8 @@ const bundledResourcePrefix = "bundled/nonoka_x"
 // still bounding what is otherwise an unbounded pile of ~170 MB copies.
 const retainedResourceVersions = 2
 
-// The build task stages the sidecar and pinned FineSub snapshot here before
-// compiling. The tracked placeholder also keeps source-only Go tests valid.
+// The build task stages the sidecar and engine packages here before compiling, as
+// resources.zip and STAGED.json. The placeholder keeps source-only Go tests valid.
 //
 //go:embed all:bundled/nonoka_x
 var bundledResources embed.FS
@@ -81,28 +83,7 @@ func extractBundledResources(source fs.FS, prefix, dataDirectory string) (string
 	if err := os.MkdirAll(staging, 0o700); err != nil {
 		return "", fmt.Errorf("create embedded resource directory: %w", err)
 	}
-	err = fs.WalkDir(source, prefix, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() || path == manifestPath || entry.Name() == ".gitkeep" {
-			return nil
-		}
-		relative := strings.TrimPrefix(path, prefix+"/")
-		if relative == path || relative == "" || strings.Contains(relative, "..") {
-			return fmt.Errorf("invalid embedded resource path %q", path)
-		}
-		contents, err := fs.ReadFile(source, path)
-		if err != nil {
-			return err
-		}
-		destination := filepath.Join(staging, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
-			return err
-		}
-		return os.WriteFile(destination, contents, 0o600)
-	})
-	if err != nil {
+	if err := unpackResources(source, prefix+"/resources.zip", staging); err != nil {
 		return "", fmt.Errorf("extract embedded resources: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(staging, "STAGED.json"), manifest, 0o600); err != nil {
@@ -119,6 +100,43 @@ func extractBundledResources(source fs.FS, prefix, dataDirectory string) (string
 	}
 	pruneResourceVersions(base, version)
 	return root, nil
+}
+
+// unpackResources writes every file of the embedded archive under destination.
+func unpackResources(source fs.FS, archivePath, destination string) error {
+	compressed, err := fs.ReadFile(source, archivePath)
+	if err != nil {
+		return err
+	}
+	archive, err := zip.NewReader(bytes.NewReader(compressed), int64(len(compressed)))
+	if err != nil {
+		return err
+	}
+	for _, file := range archive.File {
+		if !filepath.IsLocal(filepath.FromSlash(file.Name)) {
+			return fmt.Errorf("invalid embedded resource path %q", file.Name)
+		}
+		if err := unpackResource(file, filepath.Join(destination, filepath.FromSlash(file.Name))); err != nil {
+			return fmt.Errorf("%s: %w", file.Name, err)
+		}
+	}
+	return nil
+}
+
+func unpackResource(file *zip.File, destination string) error {
+	input, err := file.Open()
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	contents, err := io.ReadAll(input)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(destination, contents, 0o600)
 }
 
 func parseStagedManifest(manifest []byte) ([]stagedResource, error) {

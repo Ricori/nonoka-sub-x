@@ -1,6 +1,8 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,16 +16,45 @@ const testStagedManifest = `{"schema":1,"files":[` +
 	`{"path":"scripts/run_local_sidecar.py","sha256":"","size":15},` +
 	`{"path":"vendor/runtime.json","sha256":"","size":3}]}`
 
-func testResourceSource() fstest.MapFS {
+func testResourceSource(t *testing.T) fstest.MapFS {
+	return resourceSource(t, map[string]string{
+		"scripts/run_local_sidecar.py": "print('ready')\n",
+		"vendor/runtime.json":          "{}\n",
+	})
+}
+
+func resourceSource(t *testing.T, files map[string]string) fstest.MapFS {
+	t.Helper()
+	var compressed bytes.Buffer
+	archive := zip.NewWriter(&compressed)
+	for name, contents := range files {
+		entry, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(contents)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return fstest.MapFS{
-		"payload/STAGED.json":                  {Data: []byte(testStagedManifest)},
-		"payload/scripts/run_local_sidecar.py": {Data: []byte("print('ready')\n")},
-		"payload/vendor/runtime.json":          {Data: []byte("{}\n")},
+		"payload/STAGED.json":   {Data: []byte(testStagedManifest)},
+		"payload/resources.zip": {Data: compressed.Bytes()},
+	}
+}
+
+func TestExtractBundledResourcesRefusesPathsOutsideTheTree(t *testing.T) {
+	source := resourceSource(t, map[string]string{"../outside.py": "x"})
+	dataDirectory := t.TempDir()
+	if root, err := extractBundledResources(source, "payload", dataDirectory); err == nil {
+		t.Fatalf("expected the archive refused, got %q", root)
 	}
 }
 
 func TestExtractBundledResources(t *testing.T) {
-	source := testResourceSource()
+	source := testResourceSource(t)
 	dataDirectory := t.TempDir()
 	root, err := extractBundledResources(source, "payload", dataDirectory)
 	if err != nil {
@@ -52,7 +83,7 @@ func TestExtractBundledResources(t *testing.T) {
 // repairs: without it the matching manifest is taken as proof, and the sidecar
 // script stays missing on every later launch.
 func TestExtractBundledResourcesRepairsDamagedTree(t *testing.T) {
-	source := testResourceSource()
+	source := testResourceSource(t)
 	dataDirectory := t.TempDir()
 	root, err := extractBundledResources(source, "payload", dataDirectory)
 	if err != nil {
@@ -78,7 +109,7 @@ func TestExtractBundledResourcesRepairsDamagedTree(t *testing.T) {
 }
 
 func TestExtractBundledResourcesPrunesOldVersions(t *testing.T) {
-	source := testResourceSource()
+	source := testResourceSource(t)
 	dataDirectory := t.TempDir()
 	root, err := extractBundledResources(source, "payload", dataDirectory)
 	if err != nil {

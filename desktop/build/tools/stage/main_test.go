@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +64,30 @@ func readManifest(t *testing.T, destination string) ([]byte, manifest) {
 	return raw, decoded
 }
 
+// readArchive is the content of every file in the staged archive, by path.
+func readArchive(t *testing.T, destination string) map[string][]byte {
+	t.Helper()
+	archive, err := zip.OpenReader(filepath.Join(destination, archiveName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	contents := map[string][]byte{}
+	for _, file := range archive.File {
+		input, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(input)
+		input.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[file.Name] = raw
+	}
+	return contents
+}
+
 func TestStagingTwiceGivesTheSameFiles(t *testing.T) {
 	repo := repositoryRoot(t)
 	python := stagingInterpreter(t, repo)
@@ -75,6 +101,17 @@ func TestStagingTwiceGivesTheSameFiles(t *testing.T) {
 	two, _ := readManifest(t, second)
 	if !bytes.Equal(one, two) {
 		t.Fatal("two stagings of the same tree differ")
+	}
+	var archives [2][]byte
+	for index, destination := range []string{first, second} {
+		raw, err := os.ReadFile(filepath.Join(destination, archiveName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		archives[index] = raw
+	}
+	if !bytes.Equal(archives[0], archives[1]) {
+		t.Fatal("two archives of the same tree differ")
 	}
 }
 
@@ -96,6 +133,15 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, staged := readManifest(t, destination)
+	archived := readArchive(t, destination)
+	if len(archived) != len(staged.Files) {
+		t.Errorf("%d archived files, %d in the manifest", len(archived), len(staged.Files))
+	}
+	for _, file := range staged.Files {
+		if raw, ok := archived[file.Path]; !ok || int64(len(raw)) != file.Size {
+			t.Errorf("%s is not archived as the manifest records it", file.Path)
+		}
+	}
 	sources := map[string]bool{}
 	compiled := map[string]bool{}
 	for _, file := range staged.Files {
@@ -143,15 +189,12 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 			t.Errorf("%s was not precompiled", source)
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(destination, filepath.FromSlash(bytecode)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw := archived[bytecode]
 		// PEP 552: flags 0b01 is a hash-based pyc whose source is never checked.
 		if flags := binary.LittleEndian.Uint32(raw[4:8]); flags != 0b01 {
 			t.Errorf("%s: flags %#b, want unchecked-hash", bytecode, flags)
 		}
-		if bytes.Contains(raw, []byte(destination)) || bytes.Contains(raw, []byte(filepath.ToSlash(destination))) {
+		if bytes.Contains(raw, []byte("nonoka-stage-")) {
 			t.Errorf("%s records the staging directory", bytecode)
 		}
 	}

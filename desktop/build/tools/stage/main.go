@@ -2,7 +2,9 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"crypto/sha256"
 	"encoding/json"
 	"flag"
@@ -84,34 +86,85 @@ func main() {
 	must(stage(repo, destination, *python))
 }
 
-// stage copies the resources into destination, precompiles the engine code and writes STAGED.json.
+// archiveName is the compressed resource tree; go:embed itself compresses nothing.
+const archiveName = "resources.zip"
+
+// stage assembles the resources in a temporary directory, then writes them to destination
+// as one archive next to STAGED.json.
 func stage(repo, destination, python string) error {
+	tree, err := os.MkdirTemp("", "nonoka-stage-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tree)
+	staged, err := assemble(repo, tree, python)
+	if err != nil {
+		return err
+	}
+	manifest, err := json.MarshalIndent(map[string]any{"schema": 1, "files": staged}, "", "  ")
+	if err != nil {
+		return err
+	}
 	if err := os.RemoveAll(destination); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(destination, 0o755); err != nil {
 		return err
 	}
-	var copied []stagedFile
-	for _, entry := range entries(repo) {
-		if err := copyEntry(filepath.Join(repo, filepath.FromSlash(entry)), filepath.Join(destination, filepath.FromSlash(entry)), destination, &copied); err != nil {
-			return err
-		}
-	}
-	compiled, err := precompile(repo, destination, python)
-	if err != nil {
-		return err
-	}
-	copied = append(copied, compiled...)
-	sort.Slice(copied, func(i, j int) bool { return copied[i].Path < copied[j].Path })
-	manifest, err := json.MarshalIndent(map[string]any{"schema": 1, "files": copied}, "", "  ")
-	if err != nil {
+	if err := writeArchive(filepath.Join(destination, archiveName), tree, staged); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(destination, "STAGED.json"), append(manifest, '\n'), 0o644); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(destination, ".gitkeep"), nil, 0o644)
+}
+
+// assemble copies the resources into tree, precompiles the engine code and lists the files by path.
+func assemble(repo, tree, python string) ([]stagedFile, error) {
+	var copied []stagedFile
+	for _, entry := range entries(repo) {
+		if err := copyEntry(filepath.Join(repo, filepath.FromSlash(entry)), filepath.Join(tree, filepath.FromSlash(entry)), tree, &copied); err != nil {
+			return nil, err
+		}
+	}
+	compiled, err := precompile(repo, tree, python)
+	if err != nil {
+		return nil, err
+	}
+	copied = append(copied, compiled...)
+	sort.Slice(copied, func(i, j int) bool { return copied[i].Path < copied[j].Path })
+	return copied, nil
+}
+
+// writeArchive zips the staged files in order and without timestamps, so two stagings are identical.
+func writeArchive(path, tree string, staged []stagedFile) error {
+	output, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer output.Close()
+	archive := zip.NewWriter(output)
+	archive.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(w, flate.BestCompression)
+	})
+	for _, file := range staged {
+		contents, err := os.ReadFile(filepath.Join(tree, filepath.FromSlash(file.Path)))
+		if err != nil {
+			return err
+		}
+		entry, err := archive.CreateHeader(&zip.FileHeader{Name: file.Path, Method: zip.Deflate})
+		if err != nil {
+			return err
+		}
+		if _, err := entry.Write(contents); err != nil {
+			return err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return err
+	}
+	return output.Close()
 }
 
 // pinnedInterpreterVersion is the version of the interpreter the Python environment layer is built on.

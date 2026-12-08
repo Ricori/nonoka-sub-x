@@ -108,6 +108,7 @@ tasks:
       - build/tools/stage/main.go
     generates:
       - internal/app/bundled/nonoka_x/STAGED.json
+      - internal/app/bundled/nonoka_x/resources.zip
     cmds:
       - go run ./build/tools/stage -repository .. -output internal/app/bundled/nonoka_x -python "{{.STAGE_PYTHON}}"
 
