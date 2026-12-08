@@ -633,6 +633,39 @@ def install_verification_memory_policy() -> None:
     _install_qwen_referee_memory_policy()
 
 
+_ATTENTION_POLICY_ATTR = "_nonoka_attention_policy"
+#: The first CUDA compute capability cuDNN attention supports (Ampere, RTX 30).
+_CUDNN_ATTENTION_MIN_MAJOR = 8
+
+
+def install_separator_attention_policy() -> None:
+    """Keep the separator off cuDNN attention on cards older than sm80, without touching locked FineSub files.
+
+    FineSub calls the op directly, past torch's own hardware check.
+    """
+
+    from finesub.speech.preprocessing.separator import accel
+
+    original = accel._axis_aware_attention
+    if getattr(original, _ATTENTION_POLICY_ATTR, False):
+        return
+
+    def axis_aware_attention(self: Any, q: Any, k: Any, v: Any) -> Any:
+        import torch
+
+        if (
+            q.is_cuda
+            and q.dtype in {torch.float16, torch.bfloat16}
+            and torch.cuda.get_device_capability(q.device)[0] < _CUDNN_ATTENTION_MIN_MAJOR
+        ):
+            # The op FineSub already uses on the short axis; it has no sm80 floor.
+            return torch.ops.aten._scaled_dot_product_efficient_attention(q, k, v, None, False, 0.0, False)[0]
+        return original(self, q, k, v)
+
+    setattr(axis_aware_attention, _ATTENTION_POLICY_ATTR, True)
+    accel._axis_aware_attention = axis_aware_attention
+
+
 def transcribe(job: Mapping[str, Any], reporter: Any) -> dict[str, Any]:
     """Run the job under `reporter` (FineSub's protocol); the core's `TranscriptionResult` as JSON."""
 
@@ -644,6 +677,7 @@ def transcribe(job: Mapping[str, Any], reporter: Any) -> dict[str, Any]:
         os.environ["CUDA_VISIBLE_DEVICES"] = plan.cuda_visible_devices
     Path(plan.keywords["output_path"]).parent.mkdir(parents=True, exist_ok=True)
     mute_separator_onnx_warning()
+    install_separator_attention_policy()
     if plan.stage in ("aligned", "stable"):
         install_verification_memory_policy()
 

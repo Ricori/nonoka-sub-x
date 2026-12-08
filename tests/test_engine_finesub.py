@@ -453,6 +453,49 @@ class TranscribeTests(unittest.TestCase):
         self.assertIs(seen[0], reporter)
 
 
+class SeparatorAttentionPolicyTests(unittest.TestCase):
+    """cuDNN attention needs sm80: older cards never reach it, newer ones keep FineSub's own path."""
+
+    def ops_called(self, capability: tuple[int, int], length: int) -> list[str]:
+        import types
+
+        from finesub.speech.preprocessing.separator import accel
+
+        called: list[str] = []
+
+        def op(name: str) -> Any:
+            return lambda *_args: (called.append(name), "out")[1:]
+
+        fake_torch = types.SimpleNamespace(
+            float16="f16", bfloat16="bf16",
+            cuda=types.SimpleNamespace(get_device_capability=lambda _device: capability),
+            ops=types.SimpleNamespace(aten=types.SimpleNamespace(
+                _scaled_dot_product_cudnn_attention=op("cudnn"),
+                _scaled_dot_product_efficient_attention=op("efficient"),
+            )),
+        )
+        q = types.SimpleNamespace(is_cuda=True, dtype="f16", device="cuda:0", shape=(1, 8, length, 64))
+        attend = type("Attend", (), {"flash_attn": None})()
+        model = types.SimpleNamespace(modules=lambda: [attend])
+        with mock.patch.object(accel, "_axis_aware_attention", accel._axis_aware_attention),                 mock.patch.dict(sys.modules, {"torch": fake_torch}):
+            engine_module.install_separator_attention_policy()
+            installed = accel._axis_aware_attention
+            engine_module.install_separator_attention_policy()
+            self.assertIs(accel._axis_aware_attention, installed)
+            accel.install_axis_attention(model)
+            self.assertEqual(attend.flash_attn(q, q, q), "out")
+        return called
+
+    def test_turing_never_reaches_cudnn(self) -> None:
+        self.assertEqual(self.ops_called((7, 5), 1101), ["efficient"])
+        self.assertEqual(self.ops_called((7, 5), 60), ["efficient"])
+
+    def test_ampere_and_newer_are_unchanged(self) -> None:
+        self.assertEqual(self.ops_called((8, 0), 1101), ["cudnn"])
+        self.assertEqual(self.ops_called((8, 6), 60), ["efficient"])
+        self.assertEqual(self.ops_called((12, 0), 1101), ["cudnn"])
+
+
 class VerificationMemoryPolicyTests(unittest.TestCase):
     """Whisper-pool release and eager Qwen3-ASR VRAM guards in `finesub_transcribe.engine`."""
 
