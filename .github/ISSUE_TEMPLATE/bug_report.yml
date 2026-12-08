@@ -1,0 +1,41 @@
+name: 🐛 Bug 反馈
+description: 程序报错、崩溃、转写/翻译异常或导出问题
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行模式
+      options:
+        - 本地模式
+        - 云端模式
+        - 不确定 / 仅编辑器功能
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本
+      placeholder: 例如 v0.3.2（可在软件内或下载文件名中查看）
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现方式
+      description: 发生了什么？怎么操作能触发？可以直接拖入截图或粘贴报错日志。
+    validations:
+      required: true
