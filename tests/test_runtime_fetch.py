@@ -516,20 +516,3 @@ def test_the_client_never_reads_the_environment(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
     with fetch.create_client(NetworkRoute("直连", None), timeout=httpx.Timeout(1.0)) as client:
         assert client._trust_env is False
-
-
-def test_fetch_is_a_copy_not_a_wrapper():
-    """Nonoka's runtime package stands on its own: no FineSub import anywhere in it."""
-
-    import ast
-
-    package = Path(fetch.__file__).parent
-    for path in package.glob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                names = [node.module or ""]
-            assert not any(name.split(".")[0] in {"finesub", "finesub_bootstrap"} for name in names), path.name

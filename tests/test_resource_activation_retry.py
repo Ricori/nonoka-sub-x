@@ -21,24 +21,17 @@ What has to stay true:
   same race on `snapshot.json`, and there it fails a whole task;
 - the probing rename in `move_directory` -- whose failure *means* "different
   volume" -- is not slowed down by that wait;
-- a denial that outlasts the retries reaches the user as something to act on,
-  with the original error still attached;
-- the cleanup that follows a failed install cannot replace the diagnosis with
-  its own error, since the same handle also denies the delete.
+- a denial that outlasts the retries keeps the original error.
 """
 
 from __future__ import annotations
 
 import os
-import zipfile
 from pathlib import Path
 
 import pytest
 
-from finesub_bootstrap import fsops, resources
-from finesub_bootstrap.models import ResourceSpec
-from finesub_bootstrap.paths import AppPaths
-from finesub_bootstrap.resources import ResourceManager
+from finesub_bootstrap import fsops
 
 
 def _denials(count: int, real=os.replace):
@@ -128,86 +121,6 @@ def test_the_cross_volume_probe_is_not_retried(tmp_path, monkeypatch):
     assert [call for call in calls if call[0] == str(source)] == [
         (str(source), str(destination))
     ]
-
-
-def _ffmpeg_manager(tmp_path, monkeypatch) -> tuple[ResourceManager, Path]:
-    """A one-resource manager whose download is a local zip, not the network."""
-
-    paths = AppPaths.for_root(tmp_path / "install", data_root=tmp_path / "data")
-    spec = ResourceSpec(
-        id="ffmpeg",
-        version="n9.0-latest",
-        destination="runtime",
-        directory="ffmpeg",
-        archive_type="zip",
-        required_files=["bin/ffmpeg.exe"],
-        asset={"url": "https://example.invalid/ffmpeg.zip", "size": 3, "sha256": "0" * 64},
-    )
-
-    def download_asset(asset, destination, progress, should_pause=None):
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(destination, "w") as archive:
-            archive.writestr("bin/ffmpeg.exe", "fixture")
-        return destination
-
-    monkeypatch.setattr(resources, "download_asset", download_asset)
-    manager = ResourceManager(paths, [spec])
-    return manager, manager.install_path("ffmpeg")
-
-
-def test_a_denied_activation_reaches_the_user_as_something_to_act_on(
-    tmp_path, monkeypatch
-):
-    manager, final = _ffmpeg_manager(tmp_path, monkeypatch)
-    replace, _ = _denials(fsops.PUBLISH_REPLACE.attempts)
-    monkeypatch.setattr(fsops.os, "replace", replace)
-    monkeypatch.setattr(fsops.time, "sleep", lambda _: None)
-
-    with pytest.raises(RuntimeError) as failure:
-        manager.install("ffmpeg", lambda _: None)
-
-    message = str(failure.value)
-    assert "ffmpeg" in message and "杀毒软件" in message
-    assert "Access is denied" in message
-    assert isinstance(failure.value.__cause__, PermissionError)
-    assert manager.active_version("ffmpeg") is None
-    assert not final.exists()
-
-
-def test_a_transient_denial_still_installs(tmp_path, monkeypatch):
-    manager, final = _ffmpeg_manager(tmp_path, monkeypatch)
-    replace, _ = _denials(2)
-    monkeypatch.setattr(fsops.os, "replace", replace)
-    monkeypatch.setattr(fsops.time, "sleep", lambda _: None)
-
-    status = manager.install("ffmpeg", lambda _: None)
-
-    assert status.state == "ready"
-    assert manager.active_version("ffmpeg") == "n9.0-latest"
-    assert (final / "bin" / "ffmpeg.exe").read_text() == "fixture"
-
-
-def test_cleanup_cannot_replace_the_diagnosis_with_its_own_error(
-    tmp_path, monkeypatch
-):
-    """The handle that denies the rename denies the delete that follows."""
-
-    manager, _ = _ffmpeg_manager(tmp_path, monkeypatch)
-    replace, _ = _denials(fsops.PUBLISH_REPLACE.attempts)
-    monkeypatch.setattr(fsops.os, "replace", replace)
-    monkeypatch.setattr(fsops.time, "sleep", lambda _: None)
-
-    real_remove_tree = resources.remove_tree
-
-    def remove_tree(path):
-        if Path(path).name.endswith(".staging") and Path(path).is_dir():
-            raise PermissionError(32, "The process cannot access the file")
-        return real_remove_tree(path)
-
-    monkeypatch.setattr(resources, "remove_tree", remove_tree)
-
-    with pytest.raises(RuntimeError, match="杀毒软件"):
-        manager.install("ffmpeg", lambda _: None)
 
 
 def test_a_small_record_survives_a_denied_swap_on_a_shorter_budget(

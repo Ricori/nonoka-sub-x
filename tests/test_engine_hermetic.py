@@ -11,11 +11,11 @@
    the table knows that is not the system's, fake configuration, key and
    checkout files in the working directory, beside the task and in the
    (fake) user profile, a `sitecustomize` on `PYTHONPATH` and a
-   `usercustomize` in the user site: the call-equivalence scenarios still
+   `usercustomize` in the user site: representative call scenarios still
    match their baselines, the packages' own environment is what it is from a
    clean parent, and no package process ran either customization file.
 3. **Read audit.** Every name a package process reads through `os.environ`
-   while the call-equivalence scenarios run (the whole pipeline, its
+   while those scenarios (`SCENARIOS`) run (the whole pipeline, its
    algorithms stood in for) is classified for that process; what it found
    there was handed to it by the engine host or written by its bridge or
    itself, never anything else.
@@ -51,6 +51,15 @@ PACKAGES = {
 }
 ENTRY_KINDS = {entry: kind for entry, kind in PACKAGES.values()}
 CATEGORIES = {"system", "nonoka", "absent"}
+#: The first three read every variable the whole matrix reads (measured 2026-12-08); the rest add other paths.
+SCENARIOS = (
+    "raw-srt-acoustics-read-subject-extra-info",
+    "raw-srt-zh-update-subject",
+    "final-srt-cloud-route-proofread-off",
+    "final-srt-auto-read-existing-subject",
+    "final-srt-llm-model-table",
+    "cloud-final-srt-timeline-judge-audio",
+)
 
 
 def load_bridge(path: Path | None = None, name: str = "wp_h_bridge") -> Any:
@@ -541,7 +550,7 @@ class PoisoningTests(unittest.TestCase):
         def prepare(root: Path, environment: dict[str, str]) -> str:
             return _poison(root, environment, directory)
 
-        records = calls.run_all(prepare=prepare)
+        records = calls.run_all(SCENARIOS, prepare=prepare)
         self.assertEqual(calls.differences(records), {})
         markers = _markers(directory)
         self.assertTrue(markers, "the control: the core itself ran the customization files")
@@ -570,7 +579,7 @@ class ReadAuditTests(unittest.TestCase):
 
         cls.scratch = Path(tempfile.mkdtemp(prefix="nonoka-audit-"))
         audit = cls.scratch / "audit"
-        cls.records = calls.run_all(audit=audit)
+        cls.records = calls.run_all(SCENARIOS, audit=audit)
         cls.audits = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(audit.glob("*.json"))]
 
     @classmethod

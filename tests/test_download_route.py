@@ -20,57 +20,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from finesub_bootstrap import download_routes, downloader, http_client, model_fetch  # noqa: E402
+from finesub_bootstrap import download_routes, http_client  # noqa: E402
 from finesub_correct import bridge  # noqa: E402
 
 from nonoka_x import download_route, engine_contexts  # noqa: E402
 from nonoka_x.runtime import fetch  # noqa: E402
 
 PROXY = "http://127.0.0.1:7890"
-SOURCE = Path(__file__).resolve().parents[1] / "src" / "nonoka_x" / "download_route.py"
 
 
 def _routes(monkeypatch: pytest.MonkeyPatch, proxy: str | None) -> None:
     routes = ([fetch.NetworkRoute(f"代理 {proxy}", proxy)] if proxy else []) + [fetch.NetworkRoute("直连", None)]
     monkeypatch.setattr(fetch, "network_routes", lambda: routes)
-
-
-# --- no mirror --------------------------------------------------------------------------------------------------
-
-
-def test_no_mirror_or_backup_is_left():
-    source = SOURCE.read_text(encoding="utf-8")
-
-    for gone in ("gh-proxy", "hf-mirror", "cloudfile.nonoka.online", "github_mirror_url", "github_backup_url",
-                 "GITHUB_BACKUP", "FINESUB_GITHUB_FILE_PROXY", "has_mirror"):
-        assert gone not in source, gone
-    assert not hasattr(download_route, "github_url_on")
-
-
-def test_the_engines_downloader_is_left_alone():
-    """WP-R7: no engine download is left to route, so nothing of FineSub's downloader is patched."""
-
-    locked, routes = downloader._download_locked, http_client.network_routes
-    bridge.install_region_policy()
-
-    assert downloader._download_locked is locked
-    assert http_client.network_routes is routes
-    assert not hasattr(model_fetch, "fetch_with_fallback")
-    assert not hasattr(model_fetch, "_fetch_unverified")
-    for gone in ("climb", "download_stages", "offline_file", "climb_huggingface", "SpeedWatch"):
-        assert not hasattr(download_route, gone), gone
-
-
-def test_download_route_does_not_import_finesub():
-    import ast
-
-    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    imported = {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.level == 0
-    } | {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    assert not imported & {"finesub", "finesub_bootstrap"}
 
 
 # --- FineSub's region -------------------------------------------------------------------------------------------

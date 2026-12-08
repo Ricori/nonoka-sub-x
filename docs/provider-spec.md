@@ -555,7 +555,7 @@ interface UploadedAudioSource {
 
 ### 7.4 finesub correction 怎么写出 `correction.json`
 
-由纠错包的适配器（`engines/finesub-correct/adapter/finesub_correct/document.py`）从 FineSub 的产物算出，规则就是 WP-L 之前宿主 Projector 的规则，原样搬过去（红线：同一个 FineSub 任务新旧投影出的文档相同，`tests/test_projection_equivalence.py`）：
+由纠错包的适配器（`engines/finesub-correct/adapter/finesub_correct/document.py`）从 FineSub 的产物算出，规则就是 WP-L 之前宿主 Projector 的规则，原样搬过去（由 `tests/test_projector.py` 测）：
 
 | `correction.json` 的项 | 从哪来（WP-L 之前 Projector 读的） |
 | :--- | :--- |

@@ -585,5 +585,42 @@ class NonokaFormatProjectionTests(unittest.TestCase):
             projector.project_edit_document(video_id="v", title="t")
 
 
+class DescribedAtProjectionTests(unittest.TestCase):
+    """A task that stopped at `stable`: its document is the correction package's reading of FineSub's stable."""
+
+    def test_the_provider_asks_the_correction_package_and_records_the_file(self) -> None:
+        from nonoka_x.local_provider import LocalProvider
+
+        with tempfile.TemporaryDirectory(prefix="nx-") as temp:
+            root = Path(temp)
+            provider = LocalProvider(root / "tasks", Path(__file__).resolve().parents[1] / "engines", issues=[])
+            try:
+                task_dir = root / "tasks" / "abc123"
+                native = task_dir / "native" / "finesub-transcribe"
+                native.mkdir(parents=True)
+                stable = native / "节目-stable.json"
+                stable.write_bytes((FIXTURES / "sample-stable.json").read_bytes())
+                transcript = task_dir / "transcript.json"
+                transcript.write_text(json.dumps({
+                    "schema": 1, "engine": "finesub", "language": "ja", "duration": 6.0,
+                    "lines": [{"id": "1", "start": 1.0, "end": 2.0, "text": "おはよう"}],
+                }, ensure_ascii=False), encoding="utf-8")
+                manifest = {"schema": 1, "task_id": "abc123", "engine_commit": "c", "artifacts": {
+                    "stable_json": {"uri": stable.resolve().as_uri()},
+                    "transcript_json": {"uri": transcript.resolve().as_uri()},
+                }}
+                (task_dir / "artifacts.json").write_text(json.dumps(manifest), encoding="utf-8")
+                document = provider._project_manifest("loc_1", {"title": "节目"}, manifest)
+                recorded = json.loads((task_dir / "artifacts.json").read_text(encoding="utf-8"))
+            finally:
+                provider.shutdown()
+        # Three lines: the stable's, not the transcript's one.
+        self.assertEqual([(row["t0"], row["t1"], row["ja"]) for row in document["subtitles"]],
+                         [(1.0, 2.0, "おはよう"), (2.2, 3.0, "ございます"), (4.0, 5.0, "またね")])
+        self.assertTrue(document["subtitles"][2]["low_conf"])
+        self.assertIn("correction_json", recorded["artifacts"])
+        self.assertEqual(len(recorded["artifacts"]["correction_json"]["sha256"]), 64)
+
+
 if __name__ == "__main__":
     unittest.main()

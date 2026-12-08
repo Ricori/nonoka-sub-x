@@ -4,7 +4,7 @@ For every recorded case, the transcript FineSub's `speech/joint/` produced (`exp
 the moved `lines.py` exactly as `stage.py` built lines per backend -- MAI2: one DP by start, widened edges; 35t:
 a DP per turn on the ungridded words, with and without sentence-end evidence; MOSS Pro: S5b timing from the
 recorded frame probabilities (and S6b with a stand-in aligner), then the merged segments -- and must give the
-recorded lines and derived VAD. Baselines: `tests/fixtures/transcription/record_original.py`.
+recorded lines and derived VAD. The script that recorded them is in git history.
 """
 
 from __future__ import annotations

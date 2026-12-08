@@ -233,5 +233,5 @@ FineSub 引擎的代码不进层，随桌面安装包下发，与核心同步升
 | 包里的 FineSub 文件没被动过 | `tests/test_finesub_quality_lock.py` |
 | 运行环境的钉住内容 | `tests/test_runtime_pins.py`、闸门的「预制层」一项 |
 | 密闭与沙箱 | `tests/test_engine_hermetic.py`、`tests/test_engine_sandbox.py`、闸门 `--real` 的 `sandbox` 一项 |
-| 新旧投影一致、媒体库往返 | `tests/test_projection_equivalence.py`、`tests/test_library_roundtrip.py` |
+| 投影规则、媒体库往返 | `tests/test_projector.py`、`tests/test_library_roundtrip.py` |
 | FineSub 路径的结果不变 | `scripts/quality_gate.py`（默认、`--real`、`--layers`、`--cloud`），质量红线见 [engine.md](engine.md) 第 1 节 |

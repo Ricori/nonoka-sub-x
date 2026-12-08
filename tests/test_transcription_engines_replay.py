@@ -1,7 +1,7 @@
 """The moved cloud backends replay their recorded answers into the transcripts FineSub produced (WP1).
 
 Every case under `tests/fixtures/transcription/cases/` holds the raw provider answers in each backend's own cache
-layout, recorded through FineSub's unmodified `speech/joint/` (`record_original.py`). Replaying them offline
+layout, recorded through FineSub's unmodified `speech/joint/` (by a script now only in git history). Replaying them offline
 through `nonoka_x.transcription.engines` -- stitching of the windows, the cross-window speaker link, MAI2's
 repair, 35t's window planning and time fixes, MOSS Pro's continuations, gap re-asks and the wrong-script retry --
 must give the same turns, units and log, and the same warnings. No network, no ffmpeg, no model: the Silero gate

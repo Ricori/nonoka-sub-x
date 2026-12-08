@@ -395,11 +395,21 @@ class CompatibilityPackageTests(unittest.TestCase):
             self.assertTrue(found["speaker_judge_callable"])
 
 
-def _gate(only: str, engines: Path, *extra: str) -> subprocess.CompletedProcess:
-    environment = {**os.environ, "NONOKA_QUALITY_ENGINES": str(engines), "PYTHONIOENCODING": "utf-8"}
+#: One replay case is enough here: the whole set runs in `tests/test_finesub_call_equivalence.py`.
+_REPLAY_CASE = r"""
+import json
+from tests.quality_harness import replay
+records = replay.run_all(["sample-stable-text-quality"])
+print(json.dumps({"exits": [record["exit"] for record in records.values()],
+                  "differences": replay.differences(records)}, ensure_ascii=False))
+"""
+
+
+def _child(code: str, engines: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "quality_gate.py"), "--only", only, *extra],
-        cwd=ROOT, env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+        [sys.executable, "-c", code], cwd=ROOT,
+        env={**os.environ, "NONOKA_QUALITY_ENGINES": str(engines), "PYTHONIOENCODING": "utf-8"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
     )
 
 
@@ -423,20 +433,15 @@ class DeletabilityTests(unittest.TestCase):
         from tests.test_worker_adapter import engines_without
 
         with tempfile.TemporaryDirectory() as temp:
-            completed = _gate("replay", engines_without(Path(temp), "finesub-transcribe"))
-            self.assertEqual(completed.returncode, 0, completed.stdout[-3000:] + completed.stderr[-3000:])
-            self.assertIn("[PASS] LLM replay", completed.stdout)
+            completed = _child(_REPLAY_CASE, engines_without(Path(temp), "finesub-transcribe"))
+            self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+            self.assertEqual(json.loads(completed.stdout.strip().splitlines()[-1]), {"exits": [0], "differences": {}})
 
     def test_without_the_correction_package_the_transcription_passes_its_gate(self) -> None:
         from tests.test_worker_adapter import engines_without
 
         with tempfile.TemporaryDirectory() as temp:
-            engines = engines_without(Path(temp), "finesub-correct")
-            completed = subprocess.run(
-                [sys.executable, "-c", _TRANSCRIPTION_SCENARIOS], cwd=ROOT,
-                env={**os.environ, "NONOKA_QUALITY_ENGINES": str(engines), "PYTHONIOENCODING": "utf-8"},
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-            )
+            completed = _child(_TRANSCRIPTION_SCENARIOS, engines_without(Path(temp), "finesub-correct"))
             self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
             result = json.loads(completed.stdout.strip().splitlines()[-1])
             self.assertGreater(len(result["names"]), 3, result["names"])

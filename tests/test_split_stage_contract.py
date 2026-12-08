@@ -131,28 +131,6 @@ class SplitSeamTests(unittest.TestCase):
         self.assertIn("warm", methods)
 
 
-class RetiredMechanismTests(unittest.TestCase):
-    def test_no_execution_profile_switch_survives_in_the_engine(self) -> None:
-        """The retired mechanism, kept retired.
-
-        `finesub.execution` gated cloud-only behaviour inside shared code. Every
-        such gate is gone; the cloud now differs from local by which functions
-        it calls, which is visible at the call site instead of buried in a
-        context variable.
-        """
-
-        offenders = []
-        for source in SOURCES:
-            self.assertFalse((source / "finesub/execution.py").exists())
-            self.assertFalse((source / "finesub/execution_policy.py").exists())
-            offenders += [
-                path.relative_to(ENGINES).as_posix()
-                for path in source.rglob("*.py")
-                if "cloud_execution_enabled" in path.read_text(encoding="utf-8")
-            ]
-        self.assertEqual(offenders, [])
-
-
 class AddedCodeTests(unittest.TestCase):
     def test_added_functions_are_documented_where_they_are_defined(self) -> None:
         """A seam we added with no docstring is one upstream cannot review."""

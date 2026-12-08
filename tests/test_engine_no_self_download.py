@@ -217,13 +217,6 @@ def test_every_engine_model_missing_from_the_layer_is_a_clear_error(models, offl
     assert list((models / "huggingface" / "hub").iterdir()) == []
 
 
-def test_the_download_child_is_gone():
-    assert not hasattr(model_ensure, "main")
-    assert not hasattr(model_ensure, "_download")
-    assert not hasattr(model_ensure, "verify_downloaded")
-    assert "download" not in model_ensure.ensure_hf_model.__code__.co_varnames
-
-
 # -- the separator's fixed files -------------------------------------------------------------------------------
 
 

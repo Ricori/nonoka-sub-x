@@ -338,8 +338,7 @@ class Normalizer:
 UNHASHED_ARTIFACTS = frozenset({"metadata_json"})
 #: Nonoka's own formats in the manifest (WP-L): derived from FineSub's
 #: products, not FineSub's, so not part of what the baseline pins (owner
-#: 2026-11-18, WP-L question 4). `tests/test_projection_equivalence.py` and
-#: `tests/test_correction_document.py` check them.
+#: 2026-11-18, WP-L question 4). `tests/test_projector.py` checks them.
 NONOKA_ARTIFACTS = frozenset({"transcript_json", "correction_json"})
 
 

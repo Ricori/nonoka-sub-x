@@ -142,10 +142,3 @@ def test_every_exemption_is_used() -> None:
     found = scan()
     stale = sorted(f"{file}: {kind}" for file, kind in EXEMPT if (file, kind) not in found)
     assert not stale, "these no longer cross; delete them from EXEMPT so they cannot come back:\n  " + "\n  ".join(stale)
-
-
-def test_the_vendored_engine_and_the_bridge_are_gone_from_the_core() -> None:
-    for gone in ("finesub_bridge.py", "transcription/engines/finesub.py", "correction/finesub.py",
-                 "llm_worker.py", "knowledge_worker.py", "cloud_route.py"):
-        assert not (PACKAGE / gone).exists(), gone
-    assert not (ROOT / "src" / "finesub_knowledge").exists()

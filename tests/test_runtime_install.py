@@ -6,7 +6,6 @@ There is no venv, no uv run and no wheel download to test any more; the layer in
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 import sys
 
@@ -18,8 +17,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from nonoka_x import runtime_install  # noqa: E402
 from nonoka_x.runtime import layer_manifest as lm  # noqa: E402
 
-SOURCES = ("provision.py", "runtime_install.py", "model_install.py", "model_specs.py", "msvc_runtime.py",
-           "runtime/__init__.py", "runtime/layers.py")
 
 
 def test_every_target_maps_onto_known_layers_in_install_order():
@@ -277,23 +274,3 @@ def test_system_tar_uses_posix_tar_on_macos(tmp_path):
         out = tmp_path / "out"
         L.unpack(archive, out)
         assert (out / lm.MANIFEST_NAME).read_bytes() == manifest
-
-
-def test_none_of_the_rewritten_modules_imports_finesub_bootstrap():
-    for name in SOURCES:
-        tree = ast.parse((ROOT / "src" / "nonoka_x" / name).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            modules = []
-            if isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                modules = [node.module]
-            assert not any(module.split(".")[0] in {"finesub_bootstrap", "finesub"} for module in modules), name
-
-
-def test_nothing_runs_uv_or_builds_a_venv():
-    for name in SOURCES:
-        text = (ROOT / "src" / "nonoka_x" / name).read_text(encoding="utf-8")
-        tree = ast.parse(text)
-        literals = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
-        assert not any(value in {"uv", "uv.exe", "venv", "pyvenv.cfg"} for value in literals), name

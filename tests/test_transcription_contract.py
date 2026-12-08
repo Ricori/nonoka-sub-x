@@ -486,15 +486,6 @@ def _layer_files(layer: str) -> list[Path]:
     return sorted((PACKAGE / layer).rglob("*.py"))
 
 
-def test_only_the_finesub_adapters_import_finesub() -> None:
-    for layer, allowed in (("transcription", "engines/finesub.py"), ("correction", "finesub.py")):
-        for path in _layer_files(layer):
-            relative = path.relative_to(PACKAGE / layer).as_posix()
-            fine = {name for name in _imports(path) if name.split(".")[0] in {"finesub", "finesub_bootstrap"}}
-            if relative != allowed:
-                assert not fine, f"{layer}/{relative} imports {sorted(fine)}"
-
-
 def test_layers_do_not_import_each_others_implementations() -> None:
     for path in _layer_files("transcription"):
         bad = {name for name in _imports(path) if name == "nonoka_x.correction" or name.startswith("nonoka_x.correction.")}

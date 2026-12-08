@@ -1,7 +1,7 @@
 """Nonoka's copy of the sentence DP gives what FineSub's original gave (plan 4.1 item 5).
 
 `expected/segmentation.json` was recorded on FineSub's `speech/postprocessing/segmentation.py` before the copy
-was made (`tests/fixtures/transcription/record_original.py`).
+was made (the recording script is in git history).
 """
 
 from __future__ import annotations
