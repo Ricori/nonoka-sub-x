@@ -40,6 +40,7 @@ export function addSegmentAt(tc: number) {
   if (arr.some(s => tc >= s.t0 && tc < s.t1)) { toast("此处已有字幕，请在空白处新建"); return; }
   // 新字幕只能落在本轨前后字幕之间的空隙里
   const v = viewStore.get();
+  if (v.t1 - tc < MIN_DUR) { toast("已到视频结尾，放不下新字幕"); return; }
   let lo = v.t0, hi = v.t1;
   arr.forEach(s => {
     if (s.t1 <= tc) lo = Math.max(lo, s.t1);

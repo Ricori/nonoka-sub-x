@@ -19,7 +19,7 @@ import { setTlEls, syncTlMetrics, tlScroll, tlStore } from '../store/tlStore';
 import { showCtx } from '../store/uiStore';
 import { clearVsel, setVideoActive } from '../store/vselStore';
 import {
-  ensureBlkWin, isFocused, setZoom, syncZoomRange, tAtClientX, viewDur, viewStore, xOf,
+  ensureBlkWin, innerWidth, isFocused, pastEnd, setZoom, syncZoomRange, tAtClientX, viewStore, xOf,
 } from '../store/viewStore';
 import { Lane } from './Lane';
 import { Ruler } from './Ruler';
@@ -50,7 +50,7 @@ const focusText = (lang: "ja" | "zh") =>
 export function Timeline() {
   docStore.use(s => s.version);
   // 聚焦成片时 inner 宽度是成片时长，片段一变就得跟着变
-  const { pps } = viewStore.use(
+  viewStore.use(
     s => ({ pps: s.pps, t0: s.t0, t1: s.t1, pieces: s.pieces, focus: s.focus }), shallowEqual);
   // rowH 决定各行高度，tlViewH 决定轨道区可视高度（tlCap）——少订阅一个，
   // 拖 hsplit 就只改了 store 不重渲染，看起来像「拖不动」
@@ -68,7 +68,7 @@ export function Timeline() {
     return () => setTlEls(null, null);
   }, []);
 
-  // 视口宽或时长变了 → 全览这一档也跟着变
+  // 视口宽或时长变了 → 缩放下限也跟着变
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -152,9 +152,10 @@ export function Timeline() {
     const clipN = clipboardCount();
     if (ti != null) {
       const tc = tAtClientX(e.clientX);
+      const out = pastEnd(e.clientX);   // 片尾之后放不了字幕
       const pasteItem: CtxItem = {
         label: clipN > 1 ? `粘贴（${clipN} 句） (Ctrl+V)` : "粘贴 (Ctrl+V)",
-        disabled: !clipN,
+        disabled: !clipN || out,
         onClick: () => pasteSegments({ ti, at: tc }),
       };
       if (onBlk) {
@@ -183,6 +184,7 @@ export function Timeline() {
         items.push(
           {
             label: "在当前位置新建字幕",
+            disabled: out,
             onClick: () => { setActiveTrack(ti, { silent: true }); addSegmentAt(tc); },
           },
           pasteItem,
@@ -224,7 +226,7 @@ export function Timeline() {
           })} />
         <div className="tl-scroll" id="tl-scroll" ref={scrollRef} onScroll={onScroll}>
           <div className="tl-inner" id="tl-inner" ref={innerRef}
-            style={{ width: (viewDur() * pps) + "px", paddingBottom: PAD_Y + "px" }}
+            style={{ width: innerWidth() + "px", paddingBottom: PAD_Y + "px" }}
             onPointerDown={onInnerDown} onContextMenu={onInnerCtx}>
             <Ruler left={left} w={w} />
             <CutShade />

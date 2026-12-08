@@ -1,5 +1,5 @@
 import { createStore } from '../../home/lib/createStore';
-import { BLK_MARGIN, MIN_DUR, ZOOM_FLOOR, ZOOM_MAX } from '../constants';
+import { BLK_MARGIN, MIN_DUR, TAIL_W, ZOOM_FLOOR, ZOOM_MAX, ZOOM_OUT } from '../constants';
 import { fmt } from '../utils';
 import { outToSrc, piecesDuration, srcToOut } from '../../subtitles/pieces.ts';
 import type { Piece } from '../../subtitles/pieces.ts';
@@ -42,6 +42,8 @@ export const viewDur = () => {
   const v = viewStore.get();
   return Math.max(0.001, isFocused() ? piecesDuration(v.pieces!) : v.t1 - v.t0);
 };
+/** 时间轴内容区的宽度：片长加上片尾的空白 */
+export const innerWidth = () => viewDur() * viewStore.get().pps + TAIL_W;
 /** 绝对秒 → 时间轴像素。聚焦时按成片时间摆：删掉的部分里的点都压在拼接点上 */
 export const xOf = (t: number) => {
   const v = viewStore.get();
@@ -67,6 +69,8 @@ export const fmtView = (t: number) => fmt(viewTime(t));
 export const viewOutDur = viewDur;
 /** 鼠标视口坐标 → 绝对秒 */
 export const tAtClientX = (clientX: number) => tOf(clientX - innerLeft());
+/** 鼠标落在片尾右边的空白里 */
+export const pastEnd = (clientX: number) => clientX - innerLeft() > viewDur() * viewStore.get().pps;
 
 /**
  * 视图内的句子在数组里必然是连续一段（同轨按 t0 有序、无重叠），所以聚焦时不过滤数组、
@@ -116,12 +120,11 @@ export function setDuration(d: number) {
 }
 
 // ── 缩放 ──────────────────────────────────────────────────────────
-/** 缩到最小时整条轴要能塞进视口：长视频下限就放宽到「全览」这一档 */
-export const fitPps = () => {
-  const w = tlStore.get().w;
-  return (w > 0 && viewDur() > 0) ? w / viewDur() : ZOOM_FLOOR;
-};
-export const zoomMin = () => Math.min(ZOOM_FLOOR, fitPps());
+/** 整条内容占 w 像素宽时的缩放；视口还没量到就给默认下限 */
+const ppsFor = (w: number) => w > 0 ? w / viewDur() : ZOOM_FLOOR;
+/** 「全览」：整条轴连同片尾空白正好铺满视口 */
+export const fitPps = () => ppsFor(tlStore.get().w - TAIL_W);
+export const zoomMin = () => Math.min(ZOOM_FLOOR, ppsFor(tlStore.get().w / ZOOM_OUT));
 
 // 滑块走对数刻度（0–1000 映射到 zoomMin()–ZOOM_MAX 像素/秒）：放大上限拉到 400px/s
 // 后再用线性刻度的话，常用的几十 px/s 会全挤在最左边一小截里
@@ -131,7 +134,7 @@ export const ppsToSlider = (p: number) => {
   return Math.round(1000 * Math.log(Math.max(p, lo) / lo) / Math.log(ZOOM_MAX / lo));
 };
 
-/** 缩放到 np 像素/秒，锚点默认视口中心；传 anchorClientX 则以光标处时间为锚点 */
+/** 缩放到 np 像素/秒，锚点默认视口里内容的中心；传 anchorClientX 则以光标处时间为锚点 */
 export function setZoom(np: number, anchorClientX?: number) {
   np = Math.min(Math.max(np, zoomMin()), ZOOM_MAX);
   if (np === viewStore.get().pps) return;
@@ -141,17 +144,17 @@ export function setZoom(np: number, anchorClientX?: number) {
   const rect = scroll ? scroll.getBoundingClientRect() : ({ left: 0 } as DOMRect);
   const ax = anchorClientX != null
     ? Math.min(Math.max(anchorClientX - rect.left, 0), vp.w)
-    : vp.w / 2;
+    : Math.min(vp.w, viewDur() * viewStore.get().pps - vp.left) / 2;
   const at = tOf(vp.left + ax);   // 锚点对应的时间
   viewStore.set({ pps: np });
   // 先把 inner 宽度写到位再挪 scrollLeft，否则浏览器会按旧宽度把它钳回去
   // （React 稍后渲染出的宽度与这里一致，不会打架）
   applyInnerWidth();
-  const left = Math.max(0, Math.min(xOf(at) - ax, viewDur() * np - vp.w));
+  const left = Math.max(0, Math.min(xOf(at) - ax, innerWidth() - vp.w));
   if (scroll) scroll.scrollLeft = left;
 }
 
-/** 视口宽或时长变了 → 全览这一档也跟着变：重新钳当前缩放 */
+/** 视口宽或时长变了 → 缩放下限也跟着变：重新钳当前缩放 */
 export function syncZoomRange() {
   const lo = zoomMin();
   if (viewStore.get().pps < lo - 1e-9) {
@@ -164,7 +167,7 @@ export function syncZoomRange() {
 
 export function applyInnerWidth() {
   const inner = tlInner();
-  if (inner) inner.style.width = (viewDur() * viewStore.get().pps) + "px";
+  if (inner) inner.style.width = innerWidth() + "px";
 }
 
 /** 时长/缩放/可视尺寸变了之后的整体重排：宽度 → 指标 → 块窗口 */

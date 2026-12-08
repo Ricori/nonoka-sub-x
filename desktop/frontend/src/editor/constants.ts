@@ -5,6 +5,10 @@ export const MIN_DUR = 0.3;
 // 时间轴缩放上下限（像素/秒）
 export const ZOOM_FLOOR = 18;
 export const ZOOM_MAX = 400;
+/** 缩到最小时整条内容只占视口的几分之一 */
+export const ZOOM_OUT = 2;
+/** 片尾右边留的空白（像素）：滚到底时末尾的字幕块不贴着边，好点好拖 */
+export const TAIL_W = 300;
 
 // 波形显示增益：0 = 自动（按整条音轨峰值顶满）
 export const WAVE_GAIN_MAX = 24;

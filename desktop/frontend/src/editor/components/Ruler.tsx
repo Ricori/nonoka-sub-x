@@ -5,9 +5,9 @@ import { fmt } from '../utils';
 import { joinPieces } from '../../subtitles/pieces.ts';
 
 // 放大到 400px/s 时 0.5s 一格太疏，补上 0.1/0.2 两档（标签显示到秒的两位小数）
-const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
+const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
 
-interface Tick { x: number; major: boolean; label?: string; endlab?: boolean }
+interface Tick { x: number; major: boolean; label?: string }
 
 /**
  * 一段时间连续的区间：原片上 [s0, s1) 这一截，标签从 o0 起算。
@@ -31,9 +31,8 @@ function spansOf(): Span[] {
  * 刻度按标签时间取整、逐截生成：成片时间跨过删掉的部分也是连续的，标签不会变成 00:13.4 这种零头。
  */
 function ticksFor(left: number, vw: number, pps: number): Tick[] {
-  const major = STEPS.find(s => s * pps >= 70) || 3600;
+  const major = STEPS.find(s => s * pps >= 70) || STEPS[STEPS.length - 1];
   const minor = major / 5;
-  const endX = xOf(viewStore.get().t1);
   const ta = tOf(left - vw * 0.5), tb = tOf(left + vw * 1.5);
   const ticks: Tick[] = [];
   let lastO = -Infinity;
@@ -49,8 +48,8 @@ function ticksFor(left: number, vw: number, pps: number): Tick[] {
       const isMajor = Math.abs(o / major - Math.round(o / major)) < 1e-6;
       ticks.push(isMajor
         // 亚秒刻度要带小数位，否则相邻标签一模一样
-        ? { x, major: true, label: major < 1 ? fmt(o) : fmt(o).slice(0, 5), endlab: endX - x < 46 }
-        : { x, major: isMajor });
+        ? { x, major: true, label: major < 1 ? fmt(o) : fmt(o).slice(0, -3) }
+        : { x, major: false });
     }
   });
   return ticks;
@@ -64,7 +63,7 @@ export function Ruler({ left, w }: { left: number; w: number }) {
   return (
     <div className="ruler" id="ruler" onPointerDown={e => bindScrub(e, false)}>
       {ticks.map(t => (
-        <div key={t.x.toFixed(2)} className={"tick" + (t.major ? " major" : "") + (t.endlab ? " endlab" : "")}
+        <div key={t.x.toFixed(2)} className={"tick" + (t.major ? " major" : "")}
           style={{ left: t.x + "px" }}>
           {t.label && <span>{t.label}</span>}
         </div>

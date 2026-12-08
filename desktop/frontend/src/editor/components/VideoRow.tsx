@@ -27,6 +27,8 @@ import { mediaLibrary } from '../../bridge/library.ts';
 
 const STEPS = [0.1, 0.2, 0.25, 0.5, 1, 2, 3, 5, 10, 15, 30, 60, 120, 300, 600];
 const TILE_FRAMES = 16;
+// 后端一张图最多盖 6000 秒，间隔大的档少拼几帧
+const tileFrames = (step: number) => Math.min(TILE_FRAMES, Math.floor(6000 / step));
 // 聚焦成片时视口里的原片跨度会被删掉的部分撑大，多留几张
 const DOM_TILES = 16;
 
@@ -57,11 +59,11 @@ function loadFilmTile(src: string, start: number, step: number, frames: number, 
 }
 
 /**
- * 每张图覆盖 16 帧；末尾那张按剩余时长少取几帧。不足一格的尾巴也要一帧，否则片尾一截
+ * 每张图最多 16 帧；末尾那张按剩余时长少取几帧。不足一格的尾巴也要一帧，否则片尾一截
  * 是空的——这一格越过了片尾，后端会把采样点收回到片尾之内。
  */
 function tilePlan(start: number, step: number, mediaDur: number) {
-  const frames = Math.max(1, Math.min(TILE_FRAMES, Math.ceil((mediaDur - start) / step - 1e-6)));
+  const frames = Math.max(1, Math.min(tileFrames(step), Math.ceil((mediaDur - start) / step - 1e-6)));
   return { frames, duration: frames * step };
 }
 
@@ -84,7 +86,7 @@ function Filmstrip({ height, left, w, pps }: { height: number; left: number; w: 
     const timer = window.setTimeout(async () => {
       if (!src) { setMessage(""); return; }
       if (audioOnly) { setTiles([]); setMessage("纯音频素材，没有画面"); return; }
-      const span = TILE_FRAMES * step;
+      const span = tileFrames(step) * step;
       const a = Math.max(0, tOf(left - w * .25));
       const b = Math.min(duration, tOf(left + w * 1.25));
       const starts: number[] = [];
@@ -125,7 +127,7 @@ function Filmstrip({ height, left, w, pps }: { height: number; left: number; w: 
   return <>
     {tiles.flatMap(tile => Array.from({ length: tile.frames }, (_, k) => {
       const at = tile.start + k * tile.step;
-      const slot = wOf(at, at + tile.step);
+      const slot = wOf(at, Math.min(at + tile.step, duration));   // 最后一格到片尾为止
       if (slot < 1) return [];
       const wNow = Math.min(slot, fw);
       return [

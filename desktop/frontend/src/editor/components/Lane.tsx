@@ -6,7 +6,7 @@ import { laneItems } from '../lib/laneItems';
 import { docStore, laneTint, segsOf } from '../store/docStore';
 import { dragStore } from '../store/dragStore';
 import { selStore, setActiveTrack, shownSel } from '../store/selectionStore';
-import { tAtClientX, viewStore, wOf, xOf } from '../store/viewStore';
+import { pastEnd, tAtClientX, viewStore, wOf, xOf } from '../store/viewStore';
 import type { Lang, Seg, Ti } from '../types';
 
 interface BlockProps {
@@ -77,6 +77,7 @@ export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
       onDoubleClick={e => {
         // 双击块 → 聚焦本 lane 对应的原文/译文编辑框；双击空白 → 在该轨该处新建字幕
         if ((e.target as HTMLElement).closest(".blk")) { onFocusText(lang); return; }
+        if (pastEnd(e.clientX)) return;
         setActiveTrack(ti, { silent: true });
         addSegmentAt(tAtClientX(e.clientX));
       }}>

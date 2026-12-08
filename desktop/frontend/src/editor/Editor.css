@@ -4234,8 +4234,10 @@ body.ctx-open .professional-editor .topbar {
   position: relative;
 }
 
+/* 内容比视口窄时，各行的底照样铺满 */
 .professional-editor .tl-inner {
   position: relative;
+  min-width: 100%;
   min-height: 100%;
 }
 
@@ -4278,12 +4280,6 @@ body.ctx-open .professional-editor .topbar {
   color: var(--faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* 轴末尾那个标签翻到刻度左边：否则它挑出轨道末端，凭空多出一截横向滚动 */
-.professional-editor .ruler .tick.endlab span {
-  left: auto;
-  right: 4px;
 }
 
 .professional-editor .waverow {

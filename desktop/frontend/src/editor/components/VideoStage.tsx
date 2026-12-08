@@ -92,7 +92,7 @@ export function VideoStage() {
       fitStage();
       fitCanvasToVideo();
       relayout();
-      if (syncZoomRange()) saveLayout();   // 时长变了，全览这一档跟着变
+      if (syncZoomRange()) saveLayout();   // 时长变了，缩放下限跟着变
       if (recovering) {
         const { t, play } = recovering;
         recovering = null;
