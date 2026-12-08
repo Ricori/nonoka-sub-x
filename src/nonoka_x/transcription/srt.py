@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from nonoka_x.runtime.fsops import replace_path
+
 from .model import TranscriptDocument, read_transcript
 
 #: The file the core writes in the task directory.
@@ -47,7 +49,7 @@ def write_raw_srt(transcript_json: str | Path, path: str | Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
     temporary.write_text(render_srt(read_transcript(transcript_json)), encoding="utf-8", newline="\n")
-    temporary.replace(target)
+    replace_path(temporary, target)
     return target
 
 

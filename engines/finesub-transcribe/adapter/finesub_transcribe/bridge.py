@@ -27,6 +27,7 @@ Two patches keep FineSub's network use the app's: its region answer is pinned
 to `global` without asking the network (the separator stage asks before it
 checks its files), and its route discovery and its API calls take the route
 the core resolved -- direct when there is none, never the system proxy (D17).
+A third makes its renames wait out a file that is briefly held open on Windows.
 
 What a package's process has in its environment is classified twice over:
 the neutral half (`nonoka_x.engine_host.CLASSIFICATION`), which the core
@@ -43,6 +44,7 @@ from collections.abc import Mapping
 from pathlib import Path
 import re
 import sys
+import time
 from typing import Any
 
 #: The prefix of every variable FineSub reads of its own.
@@ -63,6 +65,9 @@ LOCAL_HOSTS = "localhost,127.0.0.1,::1"
 
 _INSTALLED_ATTRIBUTE = "_nonoka_proxy_route_policy"
 _APP_POLICY_ATTRIBUTE = "_nonoka_app_proxy_policy"
+
+#: Seconds between the tries of a denied rename, about two in all.
+REPLACE_WAITS = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.3, 0.3, 0.3)
 
 
 # --- the classification table: the package's half (plan 4.5 item 27) -------------------------------------------
@@ -774,6 +779,32 @@ def install_region_policy() -> None:
     setattr(resolve_region, _INSTALLED_ATTRIBUTE, True)
     resolve_region.__doc__ = original.__doc__
     download_routes.resolve_region = resolve_region
+
+
+def install_replace_policy() -> None:
+    """Make `os.replace` (and `Path.replace`) in this process wait out a briefly held file on Windows.
+
+    FineSub's locked files publish with bare renames, some onto a file written a
+    moment before, which a virus scanner may be reading: WinError 5 ended the task.
+    """
+
+    original = os.replace
+    if os.name != "nt" or getattr(original, _INSTALLED_ATTRIBUTE, False):
+        return
+
+    def replace(src: Any, dst: Any, **kwargs: Any) -> None:
+        for wait in REPLACE_WAITS:
+            try:
+                return original(src, dst, **kwargs)
+            except PermissionError:
+                # A directory in the way is denied for good.
+                if os.path.isdir(dst):
+                    raise
+                time.sleep(wait)
+        return original(src, dst, **kwargs)
+
+    setattr(replace, _INSTALLED_ATTRIBUTE, True)
+    os.replace = replace
 
 
 def install_gemini_overlay_policy() -> None:

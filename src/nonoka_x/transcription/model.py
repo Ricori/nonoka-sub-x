@@ -23,11 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import json
 import math
-import os
 from pathlib import Path
 import re
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
+
+from nonoka_x.runtime.fsops import replace_path
 
 SCHEMA = 1
 FILENAME = "transcript.json"
@@ -312,7 +313,7 @@ def write_transcript(document: TranscriptDocument, path: str | Path) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f".{target.name}.part")
     partial.write_text(dumps_transcript(document), encoding="utf-8")
-    os.replace(partial, target)
+    replace_path(partial, target)
     return target
 
 

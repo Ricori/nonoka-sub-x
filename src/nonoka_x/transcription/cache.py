@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 from pathlib import Path
 from typing import Any, Callable, Mapping
+
+from nonoka_x.runtime.fsops import replace_path
 
 from .reporting import current_reporter
 
@@ -155,4 +156,4 @@ class CallCache:
 def _write_atomic(path: Path, data: Any) -> None:
     temporary = path.with_name(f"{path.name}.{threading.get_ident()}.part")  # identity.json: one per cache
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporary, path)
+    replace_path(temporary, path)

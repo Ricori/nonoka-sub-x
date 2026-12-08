@@ -228,6 +228,40 @@ def test_inherited_finesub_variables_do_not_reach_an_engine(tmp_path):
     assert environment["FINESUBX"] == "kept"
 
 
+#: Rewrites an SRT in place (FineSub's locked code) while a reader holds it open for `sys.argv[3]` seconds.
+_HELD_SRT = textwrap.dedent(
+    r"""
+    import importlib, sys, threading
+    from pathlib import Path
+
+    importlib.import_module(sys.argv[1] + ".__main__").apply_context({"paths": {"run": sys.argv[4]}}, None)
+    from finesub.subtitles.postprocess import postprocess_srt_file
+
+    path = Path(sys.argv[2])
+    path.write_text("1\n00:00:01,000 --> 00:00:02,000\nおはよう\n", encoding="utf-8")
+    reader = open(path, "rb")
+    threading.Timer(float(sys.argv[3]), reader.close).start()
+    postprocess_srt_file(path, validate=False)
+    """
+)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows denies a rename onto an open file")
+@pytest.mark.parametrize("package", [TRANSCRIBE, CORRECT], ids=lambda package: package.entry)
+@pytest.mark.parametrize(("held", "succeeds"), [(0.5, True), (4.0, False)])
+def test_a_subtitle_rewrite_waits_out_a_brief_reader(tmp_path, package, held, succeeds):
+    path, run = tmp_path / "raw.srt", tmp_path / "run"
+    run.mkdir()
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(str(root) for root in package.paths),
+                   "PYTHONIOENCODING": "utf-8"}
+    completed = subprocess.run([sys.executable, "-c", _HELD_SRT, package.entry, str(path), str(held), str(run)],
+                               env=environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
+
+    assert (completed.returncode == 0) is succeeds, completed.stderr
+    assert succeeds or "PermissionError" in completed.stderr
+    assert "おはよう" in path.read_text(encoding="utf-8")
+
+
 def test_the_task_knowledge_process_is_reached_through_the_context(tmp_path):
     endpoint = {"address": r"\\.\pipe\x", "family": "AF_PIPE", "authkey": "00", "pid": 1}
     context = {**_correction(tmp_path), "knowledge_endpoint": endpoint}
