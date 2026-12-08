@@ -3,8 +3,8 @@
 
   <h1>Nonoka Sub X</h1>
 
-  <p><strong>融合 Aegisub 的精准可控与现代 AI 流水线的桌面字幕工作台</strong></p>
-  <p>全链路转写翻译 · 画面文字识别与抹除 · JASSUB 所见即所得 · 本地 / 云端同源双模式</p>
+  <p><strong>把 AI 转写翻译和 ASS 字幕编辑放在一起的桌面软件</strong></p>
+  <p>语音转写与翻译 · 画面识字与抹字 · ASS 实时预览编辑 · 本地 / 云端都能跑</p>
 
   <p>
     <a href="https://github.com/Ricori/nonoka-sub-x/releases/latest">
@@ -23,10 +23,10 @@
 
   <p>
     <a href="#download"><strong>⬇️ 下载安装</strong></a> ·
-    <a href="#features">核心特性</a> ·
+    <a href="#features">主要功能</a> ·
     <a href="#showcase">界面预览</a> ·
     <a href="#modes">本地与云端</a> ·
-    <a href="#plugins">插件生态</a> ·
+    <a href="#plugins">插件扩展</a> ·
     <a href="#dev">开发与文档</a> ·
     <a href="./CHANGELOG.md">更新日志</a>
   </p>
@@ -39,73 +39,73 @@
     <img src="docs/assets/hero-dark.png" alt="Nonoka Sub X 字幕编辑器主界面" width="960" />
   </picture>
 
-  <p><sub>支持深色 / 浅色主题自适应 · 多说话人彩色分轨 · 实时波形与频谱图 · WebAssembly JASSUB 像素级预览</sub></p>
+  <p><sub>跟随系统深色 / 浅色外观 · 按说话人自动分轨 · 波形与 Aegisub 同款频谱图 · ASS 效果实时预览</sub></p>
 </div>
 
 <br />
 
-**Nonoka Sub X** 是专为外语视频翻译、烤肉切片与精校字幕制作打造的原生桌面应用。它将高精度 AI 转写流水线、画面花字 OCR 抹除与专业级 ASS 轨道编辑器融为一体，包体仅约 **20 MB**，兼顾 Aegisub 的精准可控与现代剪辑工具的直观顺滑。
+**Nonoka Sub X** 是一款做外语视频翻译、烤肉切片和精细字幕的桌面软件。从下载视频、语音转写翻译，到识别并擦掉画面上的原字、调整 ASS 样式和特效，都可以在同一个软件里做完。程序体积只有 **20 MB** 左右，既有 Aegisub 那种精细打轴和调特效的能力，平时用起来也更顺手。
 
 ---
 
 <a id="download"></a>
 ## ⬇️ 下载安装
 
-前往 **[GitHub Releases 最新发布页](https://github.com/Ricori/nonoka-sub-x/releases/latest)** 获取对应平台的客户端：
+去 **[GitHub Releases 页面](https://github.com/Ricori/nonoka-sub-x/releases/latest)** 下载对应系统的版本就行：
 
-| 平台 | 分发包 | 说明 |
+| 系统 | 文件名 | 说明 |
 | :--- | :--- | :--- |
-| **Windows** | `Nonoka-Sub-X-<版本>-windows-amd64.exe` | 免安装单文件，内置环境引导与系统托盘，双击即用 |
-| **macOS** | `Nonoka-Sub-X-<版本>-macOS.zip` | 适配 Apple Silicon 与 Intel 架构 |
+| **Windows** | `Nonoka-Sub-X-<版本>-windows-amd64.exe` | 单文件免安装，自带系统托盘，下载下来双击就能用 |
+| **macOS** | `Nonoka-Sub-X-<版本>-macOS.zip` | 支持 Apple Silicon 和 Intel 芯片 |
 
 > [!TIP]
-> **开箱即用，零门槛起步**
-> - Windows 首次启用本地转写时，应用会自动部署隔离的 Python 3.12 运行环境，无需手动安装 Python 或配置系统 `PATH`。
-> - 纠错与翻译环节既支持自定义 API Key，也可直接路由至本机已登录的 **Codex CLI / Antigravity CLI / CodeBuddy CLI**，免额外配置密钥。
+> **不用自己折腾环境**
+> - Windows 版第一次用本地转写时，软件会自动下载并配好独立的 Python 3.12 环境，不用自己装 Python，也不会改动系统的 `PATH`。
+> - 纠错和翻译除了填自己的 API Key，也可以直接调用电脑上已经登录好的 **Codex CLI / Antigravity CLI / CodeBuddy CLI**，不用另外配密钥。
 
 > [!WARNING]
-> 不支持从 `0.8.0` 之前的版本直接跨版本升级。旧版本用户请先升级至 `0.9.0` 并启动一次完成数据迁移，再更新到最新版本。
+> 如果你还在用 `0.8.0` 之前的老版本，不能直接升到最新版。请先升级到 `0.9.0` 并启动一次，等数据迁移完之后再更新到最新版。
 
 ---
 
 <a id="features"></a>
-## ✨ 核心特性
+## ✨ 主要功能
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎙️ 多引擎转写与知识库精翻</h3>
-      <p>内置人声分离与毫秒级对齐，支持 <b>Whisper 工程</b>、<b>本地 MOSS</b>、<b>MAI-Transcribe 2.5</b> 与 <b>ElevenLabs Scribe</b>；配合说话人自动分轨与持续学习的<b>知识库系统</b>（支持联网核对译名），告别生硬机翻。</p>
+      <h3>🎙️ 语音转写与翻译校对</h3>
+      <p>自带人声分离、时间轴对齐和说话人自动分轨，支持 <b>Whisper 工程</b>、<b>本地 MOSS</b>、<b>MAI-Transcribe 2.5</b>、<b>ElevenLabs Scribe</b> 等多种转写方式。翻译时会自动积累专有名词<b>知识库</b>，还能联网核对中文译名，越用越准。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🖼️ 画面文字识别与原字抹除</h3>
-      <p>整合 <b>FlowOCR（PP-OCRv6）</b> 自动识别画面花字并按出现时段智能分轨，可选匹配游戏剧本；结合 <b>LaMa 修补模型</b> 在编辑器内直接预览抹除原字效果，并一键替换压制导出。</p>
+      <h3>🖼️ 画面识字与抹掉原字</h3>
+      <p>用 <b>FlowOCR（PP-OCRv6）</b> 识别画面里的花字、标题或游戏对话框，自动按出现时间排进独立轨道，还能导入游戏剧本匹配官方译文；想把原字擦掉时，可以直接用 <b>LaMa</b> 模型抹字并压制导出（目前仅支持 Windows）。</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🎬 专业级 ASS 轨道与特效编辑</h3>
-      <p>依托 WebAssembly <b>JASSUB</b> 实现像素级实时渲染；支持 Aegisub 级频谱图、画布直拖位置 / 旋转 / 缩放 / 矢量遮罩、K 轴逐字时间、样式管理器、问题检查以及已有 <b>ASS / SRT 无损导入</b>。</p>
+      <h3>🎬 顺手的 ASS 字幕与特效编辑</h3>
+      <p>内置 <b>JASSUB</b> 渲染器，预览画面和主流播放器看到的效果一致。支持 Aegisub 同款频谱图、样式管理器、K 轴和问题检查，能在画面上直接拖位置、旋转、缩放和画遮罩；也可以导入现成的 <b>ASS / SRT</b> 接着改，没动过的内容导出时原样保留。</p>
     </td>
     <td width="50%" valign="top">
-      <h3>🧩 原生轻量 & 沙箱插件生态</h3>
-      <p>基于 <b>Wails v3 + Go + React 19</b> 打造，秒级启动、低内存占用；支持 YouTube / X / TikTok / Bilibili / niconico 等多平台视频下载，并开放权限受控的插件 API 安全复用宿主引擎与 LLM。</p>
+      <h3>🧩 轻量好开，还能装插件</h3>
+      <p>用 <b>Wails v3 + Go + React 19</b> 写成，启动快、占内存少。自带视频下载工具，支持 YouTube、X、TikTok、Bilibili、niconico 等常见网站；有额外需求还可以自己写插件，在沙箱里调用软件现成的转写引擎和大模型。</p>
     </td>
   </tr>
 </table>
 
-### 🔄 全链路处理流水线
+### 🔄 处理流程
 
 ```mermaid
 flowchart LR
-    A["🎬 导入视频 / 多平台下载"] --> B["🎵 人声分离 & VAD"]
-    B --> C["🎙️ 多引擎转写 & 说话人分轨"]
-    C --> D["🧠 知识库 + LLM 纠错翻译"]
-    A --> E["🖼️ FlowOCR 画面识字"]
-    E --> F["✨ LaMa 原字抹除"]
-    D --> G["🎚️ JASSUB 多轨精编 & 特效"]
+    A["🎬 导入或下载视频"] --> B["🎵 提取人声 & 断句"]
+    B --> C["🎙️ 语音转写 & 说话人分轨"]
+    C --> D["🧠 结合知识库纠错翻译"]
+    A --> E["🖼️ 识别画面文字"]
+    E --> F["✨ 抹掉画面原字"]
+    D --> G["🎚️ 多轨打轴 & 调样式特效"]
     F --> G
-    G --> H["📦 导出 ASS / SRT / 硬件压制视频"]
+    G --> H["📦 导出字幕或压制视频"]
 ```
 
 ---
@@ -113,22 +113,22 @@ flowchart LR
 <a id="showcase"></a>
 ## 🎨 界面预览
 
-### 媒体库 · 本地 / 云端统一管理与插件工具
-统一管理本地视频与云端同步工程，直观呈现转写进度、双模式引擎状态，并在左侧集成视频下载、批量转录等插件工具。
+### 媒体库与常用工具
+本地视频和云端同步的项目都在这里统一管理，能直接看到任务进度和当前引擎状态；左边栏还集成了视频下载等插件小工具。
 
 <div align="center">
   <img src="docs/assets/showcase-library.png" alt="Nonoka Sub X 媒体库与双模式工作区" width="920" />
 </div>
 
-### 画面文字识别（FlowOCR）× LaMa 原字抹除
-自动定位并翻译画面花字，支持在预览窗口内无缝抹除原字、叠加底板或直接替换压制，攻克综艺与游戏切片的嵌字难题。
+### 识别画面花字与抹除原字
+自动找出画面上的花字或对话框并翻译，可以给译文垫一层背景底板盖住原字，或者直接用 LaMa 把原字擦干净再压制，做综艺和游戏切片会省事很多。
 
 <div align="center">
   <img src="docs/assets/showcase-ocr.png" alt="画面文字识别与 LaMa 原字抹除预览" width="920" />
 </div>
 
-### 所见即所得 ASS 样式与画布视觉编辑
-支持按轨道或单句微调字体、描边、行距、动画与矢量遮罩，在视频画布上直接拖拽定位并自动对齐辅助线。
+### 调整样式与画面拖拽排版
+可以按整条轨道改样式，也能只改单句甚至某几个字；字体、描边、行距、渐变动画和遮罩都能调，直接在视频画面上拖字幕就能摆位置，还有辅助线帮忙对齐。
 
 <div align="center">
   <img src="docs/assets/showcase-style.png" alt="ASS 样式管理器与画布拖拽编辑" width="920" />
@@ -137,40 +137,42 @@ flowchart LR
 ---
 
 <a id="modes"></a>
-## ⚡ 本地与云端同源双模式
+## ⚡ 本地和云端两种跑法
 
-本地与云端运行完全一致的引擎与校验规则，无论在哪一端运行，都能获得一致的断句、时间轴与翻译质量：
+本地和云端跑的是同一套识别和校对逻辑，不管选哪边，断句、时间轴和成片质量都一样，按手头的设备选就行：
 
-| 对比维度 | 💻 本地模式（Local） | ☁️ 云端模式（Cloud） |
+| | 💻 本地模式 | ☁️ 云端模式 |
 | :--- | :--- | :--- |
-| **算力依赖** | NVIDIA GPU 本地推理，或接入第三方 API 转写引擎 | 一键调度云端 GPU，轻薄本 / macOS 同样高速出轴 |
-| **数据隐私** | 全程本地处理，素材不出机 | 仅提取并上传无损纯音频，原视频不离机 |
-| **LLM 接入** | 自持 API Key 或直连本机 **Codex / Antigravity / CodeBuddy CLI** | 账号统一调度，免繁琐多端配置 |
-| **容错与同步** | 本地乐观锁快照与历史版本落盘保护 | 断点自动保存续跑，按媒体指纹跨设备自动合并字幕 |
+| **电脑配置** | 用自己的 NVIDIA 显卡在本地跑，或者接第三方转写 API | 把吃显卡的语音识别交给云端跑，轻薄本和 Mac 也能很快出轴 |
+| **隐私方面** | 全程在自己电脑上处理，素材不出本机（选在线 API 引擎除外） | 本地只提取无损纯音频传上去识别，原视频留在自己电脑里 |
+| **纠错与翻译** | 用自己填的 API Key，或直接调电脑上已登录的 **Codex / Antigravity / CodeBuddy CLI** | 识别结果取回本机后，同样用你本地配好的模型做纠错翻译，不用把密钥交上云 |
+| **防丢与同步** | 本地自动保存历史版本，改错了能退回；任务中途关掉下次也能接着跑 | 云端任务断了能续跑；登录后还能跨电脑同步字幕，换台机器打开同一份视频就能接着改 |
 
 ---
 
 <a id="plugins"></a>
-## 🧩 插件生态
+## 🧩 插件扩展
 
-Nonoka Sub X 插件打包为 `.nonoka-plugin`（ZIP）格式，运行在隔离的 `iframe` 沙箱中，可在左侧「工具」分组扩展独立页面。所有宿主能力均须在 `nonoka-plugin.json` 中显式声明权限：
+如果想给软件加点顺手的小工具，可以写成 `.nonoka-plugin` 插件（其实就是改了后缀的 ZIP 包）。装好以后，主界面左边的「工具」栏里就会多出一个入口。
 
-| 核心权限 | 开放能力 |
+插件运行在独立的 `iframe` 沙箱里，不能直接读写电脑上的文件；需要用到主程序的什么能力，得先在 `nonoka-plugin.json` 里写明权限：
+
+| 常用权限 | 能做什么 |
 | :--- | :--- |
-| `llm.complete` | 插件提供 Prompt，由宿主调用用户已配置的模型或本地 CLI 返回文本，密钥不暴露给插件 |
-| `engine.run` / `engine.artifacts` | 将转写流水线推进至指定阶段（`vocal` / `aligned` / `raw-srt` / `final-srt` 等）并取回中间产物 |
-| `media.list` / `media.import` / `media.export-video` | 访问媒体库列表、导入新素材或调用宿主执行字幕压制 |
-| `document.read` / `document.write` | 读写字幕工程文档与 ASS 样式表（内置乐观锁版本保护） |
-| `tools.yt-dlp` / `ffmpeg.extract-audio` | 安全复用项目托管的 `yt-dlp` 与 `FFmpeg` 工具层 |
+| `llm.complete` | 插件只管给 Prompt，主程序调用你配好的模型或本地 CLI 把结果返回来，插件拿不到你的密钥 |
+| `engine.run` / `engine.artifacts` | 让转写流程只跑到指定的某一步（比如 `vocal`、`aligned`、`raw-srt`、`final-srt` 等），再把中间结果拿回来 |
+| `media.list` / `media.import` / `media.export-video` | 读取媒体库列表、把新视频加进库里，或者让主程序帮忙压制带字幕的视频 |
+| `document.read` / `document.write` | 读取和修改字幕内容与 ASS 样式表（自带版本检查，避免同时写入把改动冲掉） |
+| `tools.yt-dlp` / `ffmpeg.extract-audio` | 调用软件自带的 `yt-dlp` 下载视频，或用 `FFmpeg` 提取音频 |
 
-**官方示例与完整文档：**
-- 📖 **[插件开发完整文档（API v1）](desktop/docs/PLUGINS.md)** — Manifest 规范、权限清单、RPC 消息协议与主题适配指南
-- 🌱 **[Hello Tool 最小示例](desktop/examples/plugins/hello-tool)** — 快速复制起步的最小插件模板
-- 📥 **[视频下载器示例](desktop/examples/plugins/video-downloader)** — 基于受控 `yt-dlp` 下载视频并自动入库
-- 🧪 **[Subtitle Studio 示例](desktop/examples/plugins/subtitle-studio)** — 综合演示 `llm.complete`、`engine.run` 与 `engine.artifacts`
+**文档和现成例子：**
+- 📖 **[插件开发文档（API v1）](desktop/docs/PLUGINS.md)** — 完整的配置字段、权限清单、消息格式和深浅色主题适配说明
+- 🌱 **[Hello Tool 最小示例](desktop/examples/plugins/hello-tool)** — 最简单的模板，复制一份改改就能用
+- 📥 **[视频下载器示例](desktop/examples/plugins/video-downloader)** — 调用内置 `yt-dlp` 下载视频并自动导入媒体库
+- 🧪 **[Subtitle Studio 示例](desktop/examples/plugins/subtitle-studio)** — 演示怎么组合调用大模型、转写任务和中间结果
 
 <details>
-<summary><b>查看最小插件结构与打包示例</b></summary>
+<summary><b>查看最小插件的目录结构与打包方法</b></summary>
 
 ```text
 hello-tool/
@@ -195,7 +197,7 @@ hello-tool/
 ```
 
 ```powershell
-# 在插件目录内打包，随后在应用内「工具 → 插件管理」中安装
+# 在插件目录里打包并改好后缀，之后去软件「工具 → 插件管理」里安装就行
 Compress-Archive -Path .\nonoka-plugin.json,.\ui -DestinationPath .\hello-tool.zip
 Rename-Item .\hello-tool.zip hello-tool.nonoka-plugin
 ```
@@ -205,10 +207,10 @@ Rename-Item .\hello-tool.zip hello-tool.nonoka-plugin
 ---
 
 <a id="dev"></a>
-## 🛠️ 开发指南与技术文档
+## 🛠️ 开发与技术文档
 
 <details>
-<summary><b>🚀 从源码构建与常用开发命令（点击展开）</b></summary>
+<summary><b>🚀 从源码编译与常用开发命令（点击展开）</b></summary>
 
 ### 环境准备
 - **Go `1.25+`**
@@ -216,86 +218,86 @@ Rename-Item .\hello-tool.zip hello-tool.nonoka-plugin
 - **Python `3.12`**
 - **[Task](https://taskfile.dev/)**（推荐）：`go install github.com/go-task/task/v3/cmd/task@latest`
 
-### 启动桌面端开发
+### 启动桌面端开发模式
 ```bash
 cd desktop
 task dev
 ```
 
-### 常用桌面端命令（`desktop/` 目录下）
+### 常用桌面端命令（在 `desktop/` 目录下执行）
 | 命令 | 说明 |
 | :--- | :--- |
-| `task dev` | 启动开发模式（Wails 运行时 + Vite 热重载，端口 `9245`） |
-| `task verify` | 自动生成 bindings、装配 sidecar 资源并执行完整桌面校验 |
-| `task build` | 构建当前平台的生产可执行文件至 `bin/` |
-| `task package` | 产出分发包（Windows 单文件 `.exe`，macOS `.app`） |
-| `task run` | 运行已构建的桌面应用产物 |
-| `go test ./...` | 运行 Go 后端单元测试 |
+| `task dev` | 启动开发模式（同时拉起 Wails 后端和 Vite 前端热更新，端口 `9245`） |
+| `task verify` | 重新生成前后端绑定、准备好内置资源，并跑一遍完整的桌面端检查 |
+| `task build` | 编译当前系统的可执行文件，输出到 `bin/` |
+| `task package` | 打包成安装包（Windows 单文件 `.exe`，macOS `.app`） |
+| `task run` | 直接运行刚编译好的桌面程序 |
+| `go test ./...` | 跑 Go 后端单元测试 |
 | `npm --prefix frontend run typecheck` | 前端 TypeScript 类型检查 |
-| `npm --prefix frontend run test` | 前端单元测试 |
+| `npm --prefix frontend run test` | 跑前端单元测试 |
 
-### 算法引擎与质量闸门命令（仓库根目录）
+### 引擎与质量检查命令（在仓库根目录执行）
 | 命令 | 说明 |
 | :--- | :--- |
-| `python -m pytest -q tests/test_finesub_quality_lock.py` | 校验 FineSub 上锁算法文件未被改动 |
-| `python scripts/quality_gate.py` | 运行 FineSub 质量回归闸门 |
-| `python -m pytest -q` | 运行 Python 引擎契约、Projector 与文档存储测试 |
+| `python -m pytest -q tests/test_finesub_quality_lock.py` | 检查 FineSub 上锁的核心算法文件有没有被改动 |
+| `python scripts/quality_gate.py` | 跑 FineSub 质量回归检查 |
+| `python -m pytest -q` | 跑 Python 侧的引擎接口、字幕转换和文档存储测试 |
 
-### 项目结构
+### 目录结构
 ```text
 nonoka-sub-x/
-├── desktop/                  # 桌面端应用主工程（Wails v3）
-│   ├── main.go               # 桌面入口与资源装配
-│   ├── Taskfile.yml          # 开发、校验与打包任务编排
-│   ├── internal/             # Go 核心服务、流媒体网关、缓存、插件与自更新
-│   ├── frontend/             # React 19 前端（媒体库、JASSUB 编辑器、轨道视图）
-│   ├── docs/                 # 桌面端与插件开发文档
+├── desktop/                  # 桌面端主工程（Wails v3）
+│   ├── main.go               # 程序入口与资源挂载
+│   ├── Taskfile.yml          # 开发、检查和打包脚本
+│   ├── internal/             # Go 后端服务（本地流媒体、缓存、插件、自动更新等）
+│   ├── frontend/             # React 19 前端（媒体库、JASSUB 编辑器、多轨时间轴）
+│   ├── docs/                 # 桌面端和插件开发文档
 │   └── examples/plugins/     # 官方插件示例
-├── src/nonoka_x/             # Python 适配层、Artifact Projector 与 DocumentStore
-├── engines/                  # 引擎包（FineSub 转写/纠错、知识库、FlowOCR）
-├── scripts/                  # 质量闸门、上游对齐报告、构建与运维脚本
-└── docs/                     # 系统架构、引擎与接口规范文档
+├── src/nonoka_x/             # Python 适配层、产物转换与字幕文档存储
+├── engines/                  # 引擎包（FineSub 转写与纠错、知识库、FlowOCR）
+├── scripts/                  # 质量检查、上游同步和构建脚本
+└── docs/                     # 架构与接口规范文档
 ```
 
 </details>
 
 <details>
-<summary><b>📂 数据与存储路径说明（点击展开）</b></summary>
+<summary><b>📂 软件数据都存在哪儿（点击展开）</b></summary>
 
-应用在系统标准应用数据目录中维护配置、工程与运行环境（可通过环境变量 `NONOKA_DATA_DIR` 重定向）：
+软件默认把设置、字幕项目和运行环境放在系统的应用数据目录里（想换地方可以设置环境变量 `NONOKA_DATA_DIR`）：
 - **Windows**：`%APPDATA%\Nonoka X`
 - **macOS**：`~/Library/Application Support/Nonoka X`
 
-| 路径 | 用途 |
+| 目录 / 文件 | 放的是什么 |
 | :--- | :--- |
-| `videos/` | 大容量视频工作副本与预览代理缓存（受自定义 LRU 上限约束） |
-| `documents/` | 字幕工程文档（`document.json`）、波形缓存与编辑版本历史（`history/`） |
-| `tasks/` | 本地转写任务中间产物与日志 |
-| `thumbs/` | 媒体封面缩略图缓存 |
-| `runtime/` | 预制运行环境层（`tools`、`python`、`models`、`screen-text`），可在「设置 → 运行环境」整体迁移至其他磁盘 |
-| `config.json` / `library.json` | 全局偏好设置、窗口状态与本地媒体库索引 |
+| `videos/` | 导入的视频副本和预览转码缓存（超过设置的容量上限会自动清理旧缓存，在做的项目不受影响） |
+| `documents/` | 字幕工程文件（`document.json`）、波形缓存和历史修改记录（`history/`） |
+| `tasks/` | 本地跑转写任务时的中间文件和日志 |
+| `thumbs/` | 视频封面缩略图 |
+| `runtime/` | 下载好的运行环境（工具、Python、本地模型、文字识别层等），嫌占 C 盘可以在「设置 → 运行环境」里整体搬到别的盘 |
+| `config.json` / `library.json` | 软件设置、窗口状态和本地媒体库列表 |
 
 </details>
 
-### 📚 进阶架构与规范
-- 🏗️ **[系统架构与契约规范](docs/architecture.md)** — 系统分层、引擎沙箱、EditDocument 投影规则与云端同步契约
-- 🎙️ **[转写引擎与纠错引擎](docs/transcription-engines.md)** — 两层引擎契约、已注册引擎与新引擎接入指南
-- 🖼️ **[文字识别（FlowOCR 整合）说明](docs/screen-text.md)** — 可选文字识别层安装、按句定位与底板、LaMa 抹字压制与游戏剧本匹配
-- ✨ **[ASS 特效标签与渲染规范](docs/ass-tags.md)** — 行内样式、位置变换、动画与矢量遮罩支持细节
-- 🔌 **[Provider 接口规范](docs/provider-spec.md)** — 自建执行后端的数据模型、状态机、事件流与一致性检查清单
-- ⚙️ **[FineSub 引擎集成与质量锁](docs/engine.md)** · **[运行环境分层规范](docs/runtime-layers.md)**
+### 📚 架构与实现文档
+- 🏗️ **[系统架构与数据约定](docs/architecture.md)** — 前后端分层、引擎沙箱隔离、字幕文档格式，以及云端同步规则
+- 🎙️ **[转写引擎与纠错引擎](docs/transcription-engines.md)** — 转写和纠错两层怎么配合、目前已有哪些引擎、怎么接入新引擎
+- 🖼️ **[文字识别（FlowOCR）说明](docs/screen-text.md)** — 文字识别层怎么装、按句定位和铺底板、LaMa 抹字压制，以及怎么导入游戏剧本
+- ✨ **[ASS 特效标签支持说明](docs/ass-tags.md)** — 目前支持哪些行内标签、位置变换、渐变动画和矢量遮罩
+- 🔌 **[Provider 后端接口规范](docs/provider-spec.md)** — 如果想自己搭一套执行后端，需要对齐的数据格式、状态流转和检查清单
+- ⚙️ **[FineSub 引擎与质量锁](docs/engine.md)** · **[运行环境分层设计](docs/runtime-layers.md)**
 
 ---
 
 <a id="license"></a>
-## 📄 开源协议与致谢
+## 📄 开源协议
 
-本项目采用 **[GPL-3.0](./LICENSE)** 开源许可证。FineSub 算法代码采用 **GPL-3.0-or-later** 许可证（`0.5.0` 起，此前为 MIT），Prompt 模板遵循 **CC BY-SA 4.0** 许可。
+本项目使用 **[GPL-3.0](./LICENSE)** 协议开源。其中 FineSub 算法代码使用 **GPL-3.0-or-later** 协议（从 `0.5.0` 开始，更早版本为 MIT），Prompt 模板使用 **CC BY-SA 4.0** 协议。
 
 <details>
-<summary><b>查看内置模型与第三方核心组件许可清单</b></summary>
+<summary><b>查看用到的模型与第三方组件协议</b></summary>
 
-| 组成部分 | 用途 | 来源 | 许可证 |
+| 组件 | 用途 | 来源 | 协议 |
 | :--- | :--- | :--- | :--- |
 | **Nemotron-3-Diarization** | 说话人分离 | [nvidia/Nemotron-3-Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) | OpenMDW |
 | **WeSpeaker ResNet34** | 说话人声纹提取 | [pyannote/wespeaker-voxceleb-resnet34-LM](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM) | CC BY 4.0 |
