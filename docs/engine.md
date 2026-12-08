@@ -63,6 +63,7 @@ engines/
 - **转写进程在沙箱里**：`USERPROFILE`、`HOME`、`APPDATA`、`LOCALAPPDATA` 指向 `<数据目录>\engines\finesub-transcribe\sandbox\home\`（跨运行共用；`HOMEDRIVE`、`HOMEPATH` 也拆成这个目录的驱动器与路径，用户 2026-11-18 定），`TEMP`、`TMP` 指向 `sandbox\temp\<进程>\`（每个进程一份，里面的锚点文件 `!!nonoka-temp-anchor` 由启动方加锁开着，进程结束后整个删掉；启动时清掉没有活进程的残留）。当前目录是任务目录；纠错和知识库进程的当前目录是它自己的 run 目录。纠错、知识库进程不进沙箱，用真实的用户目录；本地 Agent CLI 的配置与证书变量只带给纠错进程（D16）。
 - `CUDA_VISIBLE_DEVICES`：请求是 `cuda:N` 时由转写适配器在调 `run_transcription` 之前无条件设成 `N`，其余情况不存在；父进程的值从不带进来。
 - **重命名会等一等**：上锁文件里直接调用 `os.replace`，Windows 上目标文件刚好被杀毒软件等打开时会报 WinError 5。`bridge.install_replace_policy` 让进程内的重命名最多重试约 2 秒（`tests/test_finesub_bridge.py`），上锁文件不动。
+- **agy 可以和用户自己的 hook 共存**：`agy /hooks` 把全局、插件、项目的 hook 一起列出，上锁文件却只接受恰好一条。纠错包的 `agy_hooks.install_agy_hook_policy` 仍按原样严格校验 FineSub 自己那条；别处来的 hook，停用的忽略，不介入工具调用的放行并警告，`PreToolUse` 和不认识的事件拒绝（它能改写工具参数，绕过读文件的限制）。注册后先存项目 id 再校验，失败重试不会再新建项目（`tests/test_agy_foreign_hooks.py`），上锁文件不动。
 
 证明在 `tests/test_engine_hermetic.py`（覆盖扫描、投毒、读取审计）、`tests/test_engine_sandbox.py`（沙箱、锚点、残留、两进程并发、`-I -B`），以及 `scripts/quality_gate.py --real` 的 `sandbox` 一项（运行前后对沙箱外的受保护位置做快照比对）。
 

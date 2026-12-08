@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import bridge
+from .agy_hooks import install_agy_hook_policy
 from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_text
 from .failures import describe_failure
 from .llm import Session, failure
@@ -105,6 +106,7 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     os.environ.update(variables)
     bridge.install_proxy_policy(context.get("proxy"))
     bridge.install_region_policy()
+    install_agy_hook_policy()
 
 
 def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:

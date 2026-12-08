@@ -121,7 +121,30 @@ def call(prompt: str, role: str = "lightweight") -> dict:
     return {"role": role, "messages": [{"role": "user", "content": prompt}], "max_tokens": 128}
 
 
+class NoEligibleTargetError(RuntimeError):
+    """Named as the engine's, carrying the route decision it attaches."""
+
+    def __init__(self, *candidates: dict) -> None:
+        super().__init__("No eligible target for role general_capable (provider_disabledx1).")
+        self._harness_route_decision = {"candidates": list(candidates)}
+
+
 class LLMWorkerTests(unittest.TestCase):
+    def test_a_refused_cli_says_why_and_is_looked_at_again(self) -> None:
+        refused = {"reason": "provider_disabled", "detail": "broken: agy hook"}
+        error = NoEligibleTargetError(refused, dict(refused), {"reason": "daily_exhausted"})
+        session = llm_worker.Session()
+        with engine():
+            first = session.client()
+            first.complete = lambda *args, **kwargs: (_ for _ in ()).throw(error)
+            with self.assertRaises(NoEligibleTargetError):
+                session.complete(call("one"))
+            message = llm_worker.failure(error)["error"]["message"]
+            self.assertTrue(session.complete(call("two"))["ok"])
+        self.assertTrue(first.closed)
+        self.assertEqual(FakeClient.built, 2)
+        self.assertTrue(message.startswith("broken: agy hook (No eligible target"), message)
+
     def test_repeated_calls_share_one_client(self) -> None:
         with engine():
             replies = run([call("one"), call("two")])

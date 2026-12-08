@@ -73,12 +73,18 @@ class Session:
             for item in request["messages"]
         ]
         client = self.cooldown_free_client() if request.get("ignore_cooldown") else self.client()
-        result = client.complete(
-            LLMRole(ENGINE_ROLES[role]),
-            messages,
-            max_tokens=int(request.get("max_tokens", 8192)),
-            temperature=float(request.get("temperature", 1.0)),
-        )
+        try:
+            result = client.complete(
+                LLMRole(ENGINE_ROLES[role]),
+                messages,
+                max_tokens=int(request.get("max_tokens", 8192)),
+                temperature=float(request.get("temperature", 1.0)),
+            )
+        except Exception as exc:
+            # A client remembers that a CLI was unusable; the next call must look again.
+            if refusal_details(exc):
+                self.close()
+            raise
         return {
             "ok": True,
             "content": result.content,
@@ -86,6 +92,18 @@ class Session:
             "backend": result.backend,
             "fallback_used": bool(result.fallback_used),
         }
+
+
+def refusal_details(exc: BaseException) -> str:
+    """Why local CLIs were skipped, when that left no model to call: "No eligible target" only counts them."""
+
+    if type(exc).__name__ != "NoEligibleTargetError":
+        return ""
+    decision = getattr(exc, "_harness_route_decision", None)
+    candidates = decision.get("candidates") if isinstance(decision, Mapping) else None
+    details = [str(item["detail"]) for item in candidates or ()
+               if isinstance(item, Mapping) and item.get("reason") == "provider_disabled" and item.get("detail")]
+    return "; ".join(dict.fromkeys(details))
 
 
 def failure(exc: BaseException) -> dict[str, Any]:
@@ -97,6 +115,9 @@ def failure(exc: BaseException) -> dict[str, Any]:
     """
 
     message = str(exc).strip() or type(exc).__name__
+    # First, because the settings page shows one line of it.
+    if details := refusal_details(exc):
+        message = f"{details} ({message})"
     code = "llm_failed"
     try:
         from finesub.llm.client import is_quota_or_rate_limit_error
