@@ -5,6 +5,7 @@ import type {
   TaskRequest,
   TaskSnapshot,
 } from "../providers/types.ts";
+import { DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 
 export interface PipelineState {
   snapshot: TaskSnapshot | null;
@@ -28,13 +29,18 @@ export async function startProviderTask(
     reportStartFailure?.(request.provider, request.provider === "local" ? "sidecar_unavailable" : "unknown");
     throw error;
   });
-  // `runtime.ready` 说的是识别那一档。日文轴不识别，只要纠错那一档；Provider 启动时
-  // 会按目标逐档检查并给出具体原因，这里只拦确定要在本地识别、却连识别档都没就绪的。
+  // 识别能不能跑，看请求选的引擎：本机 Provider 的 `runtime.ready` 只说默认的 FineSub，云 API 引擎
+  // 不要显卡和本地模型，看它自己的就绪。日文轴不识别，只要纠错那一档。Provider 启动时会按目标逐档
+  // 检查并给出具体原因，所以没列出的引擎也交给它拒绝，这里只拦确定识别不了的。
   const recognises = request.source.kind === "local_file" && !request.axis;
-  if (recognises && !capabilities.runtime?.ready) {
+  const engineID = request.transcription?.engine ?? DEFAULT_TRANSCRIPTION_ENGINE;
+  const ownReadiness = request.provider === "local" && engineID !== DEFAULT_TRANSCRIPTION_ENGINE;
+  const readiness = ownReadiness
+    ? capabilities.transcription_engines?.find((item) => item.id === engineID) ?? { ready: true, issues: [] }
+    : capabilities.runtime;
+  if (recognises && !readiness?.ready) {
     reportStartFailure?.(request.provider, "runtime_not_ready");
-    const issue = capabilities.runtime?.issues[0];
-    throw new Error(issue?.message ?? "Selected provider runtime is not ready");
+    throw new Error(readiness?.issues[0]?.message ?? "Selected provider runtime is not ready");
   }
   if (request.correction.media === "video" && !capabilities.features.video_multimodal) {
     reportStartFailure?.(request.provider, "invalid_request");

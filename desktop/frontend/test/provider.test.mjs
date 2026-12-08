@@ -436,6 +436,27 @@ test("PipelineController lets a source-text axis through without the ASR runtime
   await assert.rejects(() => new PipelineController(provider).start(request()), /AI 运行时缺失/);
 });
 
+test("a cloud API engine starts on its own readiness, not the local GPU runtime's", async () => {
+  const unsupported = { ready: false, issues: [{ code: "unsupported_platform", message: "本地 GPU 流水线当前仅支持 Windows x64/NVIDIA" }] };
+  const started = [];
+  const providerWith = (mai2) => ({
+    async capabilities() {
+      return capabilities({ runtime: unsupported, transcription_engines: [{ id: "finesub", ...unsupported }, { id: "mai2", ...mai2 }] });
+    },
+    async start(value) { started.push(value.transcription?.engine); return snapshot("queued"); },
+  });
+  const mai2 = { ...request(), transcription: { engine: "mai2", options: {} } };
+  await startProviderTask(providerWith({ ready: true, issues: [] }), mai2);
+  assert.deepEqual(started, ["mai2"]);
+  // Its own issue is the one shown, and FineSub is still refused for the platform.
+  const keyless = providerWith({ ready: false, issues: [{ code: "missing_key", message: "需要 Key" }] });
+  await assert.rejects(() => startProviderTask(keyless, mai2), /需要 Key/);
+  await assert.rejects(() => startProviderTask(keyless, { ...request(), transcription: { engine: "finesub", options: {} } }), /仅支持 Windows/);
+  // An engine the provider does not list is the provider's to refuse.
+  await startProviderTask(keyless, { ...request(), transcription: { engine: "gone", options: {} } });
+  assert.deepEqual(started, ["mai2", "gone"]);
+});
+
 test("preflight telemetry reports only a fixed code before refusing a start", async () => {
   const reported = [];
   const controller = new PipelineController({
