@@ -353,6 +353,41 @@ def test_a_client_that_dies_inside_the_write_lock_does_not_leave_it_taken(base):
             assert time.monotonic() < deadline, "the write lock stayed taken"
 
 
+OWNER_SCRIPT = textwrap.dedent(
+    """
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    from nonoka_x import engine_host
+    package = engine_host.knowledge_package(engine_host.discover(sys.argv[2]))
+    session = engine_host.TaskSession(contexts={package.id: {
+        "schema": 1, "package_id": package.id, "paths": {"knowledge_root": sys.argv[3]}}})
+    engine_host.start_knowledge_service(session, package)
+    print("served", flush=True)
+    """
+)
+
+
+def test_the_knowledge_process_ends_with_an_owner_nobody_has_reaped(tmp_path):
+    """The sidecar reads a worker's output to its end before it waits for the worker.
+
+    The knowledge process holds that output too, so it has to leave while its
+    owner is still a zombie, or the task never ends.
+    """
+
+    owner = subprocess.Popen(
+        [sys.executable, "-c", OWNER_SCRIPT, str(ROOT / "src"), str(ROOT / "engines"), str(tmp_path / "knowledge")],
+        cwd=ROOT, env=CHILD_ENVIRONMENT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+    )
+    try:
+        # Reads to the end of the output first; only then is the owner waited for.
+        output, _ = owner.communicate(timeout=30)
+    finally:
+        owner.kill()
+        owner.wait()
+    assert owner.returncode == 0, output
+    assert output.strip().splitlines()[-1] == "served"
+
+
 class Colour(enum.Enum):
     RED = "red"
 

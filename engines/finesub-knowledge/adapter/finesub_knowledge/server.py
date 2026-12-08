@@ -238,7 +238,11 @@ def _wait_for_exit(pid: int) -> None:
         return
     import time
 
-    while True:
+    # An exited process answers signal 0 until its parent reaps it, and the
+    # sidecar reaps a worker only once its output ends, which this process
+    # holds open. A child is handed to another parent at the exit itself.
+    child = os.getppid() == pid
+    while not child or os.getppid() == pid:
         try:
             os.kill(pid, 0)
         except OSError:
