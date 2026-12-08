@@ -7,6 +7,7 @@ import { curSegs, restoreSelection, select, selStore } from '../store/selectionS
 import { stageStore } from '../store/stageStore';
 import { toast } from '../store/uiStore';
 import { seek } from './playback';
+import { fitCanvasToVideo } from './playRes';
 import { syncSubs } from './subtitles';
 import { restorePieces } from './videoEdit';
 import { viewStore } from '../store/viewStore';
@@ -127,6 +128,7 @@ function applySnap(snap: Snapshot) {
   }
   // 渲染读的是 ass.ts 的单例：必须赶在下面 syncSubs 之前换回去，否则重画用的还是新样式
   setStyleSheet(snap.styles);
+  fitCanvasToVideo();   // 视频加载前存的快照还是默认画布
   restorePieces(snap.pieces ?? null);
   const curTrack = Math.min(snap.curTrack != null ? snap.curTrack : -1, snap.tracks.length - 1);
   restoreSelection(curTrack, -1);

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { shallowEqual } from '../../home/lib/createStore';
 import { isActiveVideo, setSubCanvasEl, setVideoEls } from '../lib/media';
 import { onStageDoubleClick, onStagePointerDown, shouldSwallowStageClick } from '../lib/stageDrag';
+import { fitCanvasToVideo } from '../lib/playRes';
 import { StageOverlay } from './StageOverlay';
 import { onPauseUI, onPlayUI, resetScrubWarned, setPlaying, isScrubbing } from '../lib/playback';
 import {
@@ -89,6 +90,7 @@ export function VideoStage() {
       if (!(isFinite(v.duration) && v.duration > 0)) return;
       setDuration(v.duration);
       fitStage();
+      fitCanvasToVideo();
       relayout();
       if (syncZoomRange()) saveLayout();   // 时长变了，全览这一档跟着变
       if (recovering) {

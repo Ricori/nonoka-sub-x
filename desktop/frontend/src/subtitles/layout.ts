@@ -14,7 +14,7 @@ import type { AssStyle } from './types.ts';
  *
  * 已知的近似（覆盖层要按同一口径，别单独「修」）：libass 的位置按 PlayResX→帧宽、
  * PlayResY→帧高各自缩放，而字号只按高度缩。这里把按字号算出的步进当成 PlayRes-X 单位，
- * 只在「帧宽高比 == PlayRes 宽高比」时精确。
+ * 只在「帧宽高比 == PlayRes 宽高比」时精确；默认画布会按画面换成同样的宽高比（见 canvas.ts）。
  */
 
 export interface Rect { left: number; top: number; width: number; height: number }

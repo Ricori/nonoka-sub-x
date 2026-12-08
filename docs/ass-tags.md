@@ -143,7 +143,7 @@ Nonoka Sub X 支持直接打开并编辑 Aegisub 等工具制作的 ASS/SSA 字�
 | `MarginL` / `MarginR` / `MarginV` | 样式页切「仅这句」→ **位置**（左/右/垂直边距） | 不为 0 时优先于样式边距参与折行与定位 |
 | `Effect` | 样式页切「仅这句」→ 其他 · **Effect** | 写了 Effect（如 `Banner`、`Scroll`）的句子自动跳过逐字特效；套了逐字特效的导入句导出时原句保留为 `Comment:`（`nnk-fx-src`），重新打开可还原 |
 | `[V4+ Styles]` / `[V4 Styles]` | **样式管理器**里增删改模板、导入导出 ASS；样式页「整条轨道」微调 | 未改动的 Style 行原样保留；改过的按原 Format 写出（若改了 V4 缺失的 V4+ 列会自动升级为标准 V4+ 23 列） |
-| `PlayResX` / `PlayResY` | 样式页底部显示当前画布尺寸，与视频不一致时点**改成视频尺寸** | 一键按 libass 方形像素口径缩放样式、边距、位置、遮罩、绘图、`\t` 与透传事件（尊重 `ScaledBorderAndShadow: no`），一步撤销 |
+| `PlayResX` / `PlayResY` | 样式页底部显示当前画布尺寸，与视频不一致时点**改成视频尺寸** | 不是从 ASS 打开的文档，画布还是默认的 1920×1080 而视频不是 16:9 时，打开后自动按视频宽高比改画布宽度（高度仍为 1080）；从 ASS 打开的保持原值。按钮一键按 libass 方形像素口径缩放样式、边距、位置、遮罩、绘图、`\t` 与透传事件（尊重 `ScaledBorderAndShadow: no`），一步撤销 |
 | `WrapStyle` | 样式页切「仅这句」→ 基础 · **折行**可用 `\q` 覆盖单句；文件级保留原值 | 预览按文件 `WrapStyle` 折行；预览/压制时会在折行处补 `\N` 适配 JASSUB，保存 `.ass` 时保持原句不插 `\N` |
 | `ScaledBorderAndShadow` / `[Script Info]` 其他项 | 原样保留 | 重采样时若原文件省略此项，会自动补写 `ScaledBorderAndShadow: yes` 以匹配缩放后的描边与阴影 |
 | `[Fonts]` / `[Graphics]` / `[Aegisub Project Garbage]` 等区段 | 原样保留 | 原文件独立存在文档旁（`ass/<sha>.ass`），不污染文档编辑历史 |

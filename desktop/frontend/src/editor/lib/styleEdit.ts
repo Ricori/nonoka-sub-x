@@ -1,6 +1,7 @@
 import { assStyles } from '../../bridge/assStyles';
 import { lanesUsingStyle, segsUsingStyle } from '../../subtitles/build';
 import type { StyleBinding } from '../../subtitles/build';
+import { onDefaultCanvas } from '../../subtitles/canvas';
 import { DEFAULT_EFFECT_TRACK_ID } from '../../subtitles/effects';
 import {
   cloneStyleText, patchStyleText, removeStyleText, resampleStyleText, safeStyleName, styleFieldsOf, styleLineSpacingOf, uniqueStyleName,
@@ -416,7 +417,7 @@ export const segsUsingStyleCount = (name: string): number => segsUsingStyle(docS
 /** 新文档的种子：本机默认模板，没有就用写死的那套 */
 export async function machineDefaultStyles(): Promise<string> {
   const stored = await assStyles.get().catch(() => "");
-  return stored?.trim() ? stored : DEFAULT_STYLE_SHEET;
+  return stored?.trim() ? onDefaultCanvas(stored) : DEFAULT_STYLE_SHEET;
 }
 
 /** 把当前视频这套存成本机默认，之后新视频都从它开头；轨道自己的微调不带过去 */

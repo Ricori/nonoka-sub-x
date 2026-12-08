@@ -14,6 +14,7 @@ import { playStore } from "../store/playStore";
 import { errText } from "../utils";
 import { unknownStyles } from "./assBuild";
 import { clearOpenedAss, loadOpenedAss } from "./assBase";
+import { fitCanvasToVideo } from "./playRes";
 import { machineDefaultStyles, setDocStyles } from "./styleEdit";
 import { DEFAULT_EFFECT_TRACK_ID, normalizeEffectBindings } from "../../subtitles/effects";
 import { CN_STYLE, ORIGIN_STYLE } from "../../subtitles/styles";
@@ -111,6 +112,7 @@ async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks |
     peaks,
   });
   setDocStyles(styles, { dirty: false });
+  fitCanvasToVideo();   // 视频信息先到的情形；后到的由 VideoStage 的 loadedmetadata 补上
   resetAutoGain();
   return { segs };
 }

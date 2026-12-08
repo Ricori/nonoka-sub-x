@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { assStyles } from "../bridge/assStyles.ts";
+import { mediaLibrary } from "../bridge/library.ts";
 import { desktopPlugins } from "../bridge/plugins.ts";
 import type { EngineTaskRequest, LLMRequest, MountedPluginTool } from "../bridge/plugins.ts";
 import { documentAss, documentSrt } from "../subtitles/document.ts";
@@ -87,12 +88,15 @@ export function PluginPageHost({ mounted, theme, onOpenManager, onOpenLibrary, o
           stored ? mergeAssBack(stored, params.document) : params.document);
       },
       "subtitle.ass": async (params) => {
-        const [document, styles] = await Promise.all([readDocument(params), storedStyles()]);
+        const [document, styles, media] = await Promise.all([
+          readDocument(params), storedStyles(), mediaLibrary.get(text(params.mediaId)).catch(() => null),
+        ]);
         const assText = document.ass_import
           ? await documents.assSource(text(params.mediaId)).then(res => res.text).catch(() => null)
           : null;
         const opened = document.ass_import && assText !== null ? openedAss(assText, document.ass_import) : null;
-        return { text: documentAss(document, styles, range(params), {}, opened), rev: document.rev };
+        const frame = media?.width && media.height ? { x: media.width, y: media.height } : undefined;
+        return { text: documentAss(document, styles, range(params), {}, opened, frame), rev: document.rev };
       },
       "subtitle.srt": async (params) => {
         const language = params.lang === "ja" || params.lang === "zh" ? params.lang : "both";
