@@ -8,6 +8,7 @@ import { buildRows, rowDisplayH } from '../lib/rows';
 import { selectAllItem, selectMenuItems } from '../lib/selectAll';
 import { withKey } from '../lib/shortcuts';
 import { splitHandler } from '../lib/split';
+import { editLineOnStage } from '../lib/stageDrag';
 import { trackMenuItems } from '../lib/trackMenu';
 import { deleteSelectedSegs, keepSelectedSegs } from '../lib/videoEdit';
 import { setComment } from '../lib/lineEdit';
@@ -17,7 +18,7 @@ import { layoutStore, saveLayout, tlCap } from '../store/layoutStore';
 import { playStore } from '../store/playStore';
 import { selStore, setActiveTrack } from '../store/selectionStore';
 import { setTlEls, syncTlMetrics, tlScroll, tlStore } from '../store/tlStore';
-import { showCtx } from '../store/uiStore';
+import { modalStore, showCtx } from '../store/uiStore';
 import { clearVsel, setVideoActive } from '../store/vselStore';
 import {
   ensureBlkWin, innerWidth, isFocused, pastEnd, setZoom, syncZoomRange, tAtClientX, viewStore, xOf,
@@ -45,8 +46,11 @@ function Marquee() {
     style={{ left: m.left + "px", top: m.top + "px", width: m.w + "px", height: m.h + "px" }} />;
 }
 
-const focusText = (lang: "ja" | "zh") =>
-  document.getElementById(lang === "zh" ? "insp-zh" : "insp-ja")?.focus();
+/** 打开右侧「字幕」页并聚焦原文/译文框；页面刚切过去，等它渲染出来再聚焦 */
+function focusText(lang: Lang) {
+  modalStore.set({ sideTab: "subtitle" });
+  requestAnimationFrame(() => document.getElementById("insp-" + lang)?.focus());
+}
 
 export function Timeline() {
   docStore.use(s => s.version);
@@ -143,6 +147,27 @@ export function Timeline() {
     startMarquee(e, ti == null ? selStore.get().curTrack : ti);
   }
 
+  /**
+   * 双击块 → 跳到这句、在画面上改字（画面上没有它就用右侧编辑框）；双击空白 → 在该处新建字幕。
+   * 按下时指针被 inner 捕获，dblclick 的 target 也成了 inner，所以按坐标找点中的是什么。
+   */
+  function onInnerDoubleClick(e: React.MouseEvent) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;   // 修饰键点选，不是要改字
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const lane = el?.closest<HTMLElement>(".lane");
+    if (!lane) return;
+    e.preventDefault();
+    const ti = +(lane.dataset.ti ?? "-1"), lang = lane.dataset.lang as Lang;
+    const blk = el?.closest<HTMLElement>(".blk");
+    if (blk) {
+      if (!editLineOnStage(ti, +(blk.dataset.i ?? "-1"), lang)) focusText(lang);
+      return;
+    }
+    if (lane.matches(".hiddenlane") || pastEnd(e.clientX)) return;
+    setActiveTrack(ti, { silent: true });
+    addSegmentAt(tAtClientX(e.clientX));
+  }
+
   /** 时间轴右键：字幕块上给复制/剪切/粘贴/删除字幕，空白处给新建/粘贴和轨道设置，都能全选，外加按选区剪视频轨（视频行有自己的菜单） */
   function onInnerCtx(e: React.MouseEvent) {
     const items: CtxItem[] = [];
@@ -228,7 +253,7 @@ export function Timeline() {
         <div className="tl-scroll" id="tl-scroll" ref={scrollRef} onScroll={onScroll}>
           <div className="tl-inner" id="tl-inner" ref={innerRef}
             style={{ width: innerWidth() + "px", paddingBottom: PAD_Y + "px" }}
-            onPointerDown={onInnerDown} onContextMenu={onInnerCtx}>
+            onPointerDown={onInnerDown} onDoubleClick={onInnerDoubleClick} onContextMenu={onInnerCtx}>
             <Ruler left={left} w={w} />
             <CutShade />
             {rows.map(r => r.kind === "video"
@@ -236,7 +261,7 @@ export function Timeline() {
               : r.kind === "wave"
                 ? <WaveRow key={r.key} height={rowDisplayH(r)} left={left} w={w} />
                 : <Lane key={r.key} ti={r.ti} lang={r.lang!} height={rowDisplayH(r)}
-                  fold={r.fold} vis={r.vis} onFocusText={focusText} />)}
+                  fold={r.fold} vis={r.vis} />)}
             <Playhead />
             <Marquee />
           </div>

@@ -1,12 +1,11 @@
 import { memo } from 'react';
 import { BLK_DETAIL_W } from '../constants';
-import { addSegmentAt } from '../lib/edits';
 import { onLanePointerDown } from '../lib/laneDrag';
 import { laneItems } from '../lib/laneItems';
 import { docStore, laneTint, segsOf } from '../store/docStore';
 import { dragStore } from '../store/dragStore';
-import { selStore, setActiveTrack, shownSel } from '../store/selectionStore';
-import { pastEnd, tAtClientX, viewStore, wOf, xOf } from '../store/viewStore';
+import { selStore, shownSel } from '../store/selectionStore';
+import { viewStore, wOf, xOf } from '../store/viewStore';
 import type { Lang, Seg, Ti } from '../types';
 
 interface BlockProps {
@@ -45,11 +44,9 @@ const AggBlock = memo(function AggBlock({ ti, i0, i1, left, width, sel, bg }: {
 
 interface LaneProps {
   ti: Ti; lang: Lang; height: number; fold: boolean; vis: boolean;
-  /** 双击块时要聚焦哪个编辑框 */
-  onFocusText(lang: Lang): void;
 }
 
-export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
+export function Lane({ ti, lang, height, fold, vis }: LaneProps) {
   docStore.use(s => s.version);
   const blkWin = viewStore.use(s => s.blkWin);
   viewStore.use(s => s.pps);
@@ -73,14 +70,7 @@ export function Lane({ ti, lang, height, fold, vis, onFocusText }: LaneProps) {
 
   return (
     <div className={cls} data-ti={ti} data-lang={lang} style={{ height: height + "px" }}
-      onPointerDown={e => onLanePointerDown(e, ti)}
-      onDoubleClick={e => {
-        // 双击块 → 聚焦本 lane 对应的原文/译文编辑框；双击空白 → 在该轨该处新建字幕
-        if ((e.target as HTMLElement).closest(".blk")) { onFocusText(lang); return; }
-        if (pastEnd(e.clientX)) return;
-        setActiveTrack(ti, { silent: true });
-        addSegmentAt(tAtClientX(e.clientX));
-      }}>
+      onPointerDown={e => onLanePointerDown(e, ti)}>
       {items.map(it => it.kind === "blk"
         ? <Block key={it.i} ti={ti} i={it.i}
           left={xOf(it.seg.t0)} width={Math.max(wOf(it.seg.t0, it.seg.t1), 8)}

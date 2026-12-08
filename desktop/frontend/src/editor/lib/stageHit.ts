@@ -264,6 +264,13 @@ export function boxForLane(lane: LaneRef, t = playStore.get().t): SubtitleBox | 
   };
 }
 
+/** 就地改这一句时框放哪：画面上它自己那块；还没写字的空句用轨道的「带」；不上画面的句为 null */
+export function editBoxFor(lane: LaneRef & { seg: Seg }): SubtitleBox | null {
+  const box = boxForLane(lane);
+  if (box?.seg === lane.seg) return box;
+  return box && !box.seg && !lane.seg[lane.lang].trim() ? box : null;
+}
+
 /** 命中测试只查文字紧致区域（content），避免默认全宽文本框拦截空白处的播放/暂停点击 */
 const inside = (box: SubtitleBox, px: number, py: number) => {
   let x = px, y = py;

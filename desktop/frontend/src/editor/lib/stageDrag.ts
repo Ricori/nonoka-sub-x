@@ -5,22 +5,24 @@ import { inkMetricsOf } from '../../subtitles/metrics';
 import { getPlayRes, getStyleSheet } from '../ass';
 import { layoutStore } from '../store/layoutStore';
 import { playStore } from '../store/playStore';
-import { locateSeg } from '../store/docStore';
+import { locateSeg, segsOf } from '../store/docStore';
 import { select, setActiveTrack } from '../store/selectionStore';
 import { clearStageSelection, selectLane, stageStore } from '../store/stageStore';
 import { modalStore } from '../store/uiStore';
+import { videoStore } from '../store/videoStore';
 import type { Handle } from '../store/stageStore';
 import { pushHistory } from './history';
-import { boxForLane, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './stageHit';
+import { boxForLane, editBoxFor, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './stageHit';
 import type { SubtitleBox } from './stageHit';
 import { ownStyleOf, patchStyle, styleFields } from './styleEdit';
 import { writeSegPos } from './segPos';
 import {
-  baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss,
+  baseFieldsOf, laneAssOf, outputLineOf, refreshLines, trackIdOf, writeLaneAss,
 } from './lineEdit';
+import { onPauseUI, seek, setPlaying } from './playback';
 import { lineOverrides, movedLane, setLineFields } from '../../subtitles/ass/lineEdit';
 import type { LaneAss } from '../../subtitles/types';
-import type { AssStyle, Lang, Seg, SegmentPos } from '../types';
+import type { AssStyle, Lang, Seg, SegmentPos, Ti } from '../types';
 
 /**
  * 预览画面里的拖动：移动改三个 Margin（保持文本框宽度不变）、拖左右柄改 MarginL/MarginR
@@ -400,6 +402,25 @@ export function openInlineEditForBox(box: SubtitleBox): boolean {
   select(at.i, { scroll: true });
   selectLane(laneOfBox(box));
   stageStore.set({ edit: { trackId: box.trackId, lang: box.lang, seg: box.seg } });
+  return true;
+}
+
+/** 停下播放、跳到这一句，并在画面上打开改字框；画面上改不了（注释行、没加载视频）返回 false */
+export function editLineOnStage(ti: Ti, i: number, lang: Lang): boolean {
+  const seg = segsOf(ti)[i];
+  if (!seg) return false;
+  setPlaying(false);
+  // pause 事件是异步的：先把播放态落下，否则改字框一开就被当成「正在播放」收起
+  if (playStore.get().playing) onPauseUI();
+  setActiveTrack(ti, { silent: true });
+  select(i, { scroll: true });
+  seek(seg.t0 + 0.01);
+  if (videoStore.get().fallbackOpen) return false;
+  const edit = { trackId: trackIdOf(ti), lang, seg };
+  const box = editBoxFor(edit);
+  if (!box) return false;
+  selectLane(laneOfBox(box));
+  stageStore.set({ edit });
   return true;
 }
 

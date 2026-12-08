@@ -8,7 +8,7 @@ import { baseFieldsOf, laneAssOf, outputLineOf, refreshLines, writeLaneAss } fro
 import { lineOverrides, setLineFields } from '../../subtitles/ass/lineEdit';
 import { TagHandles } from './stage/TagHandles';
 import { PathEditor } from './stage/PathEditor';
-import { boxForLane } from '../lib/stageHit';
+import { boxForLane, editBoxFor } from '../lib/stageHit';
 import type { SubtitleBox } from '../lib/stageHit';
 import { setSegText } from '../lib/edits';
 import { armPending, commitPending, disarmPending, pushHistory } from '../lib/history';
@@ -113,17 +113,18 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
 
   // 就地改字：只要那一句还在画面上就一直开着；起播、播放头离开这句就收起
   // 文字删空时画面上就没有这块了，框改用上一次量到的位置，别半路收起
-  const lastEditBox = useRef<SubtitleBox | null>(null);
+  const lastEdit = useRef<{ edit: typeof edit; box: SubtitleBox } | null>(null);
   const editing = !!edit && !playing && t >= edit.seg.t0 && t < edit.seg.t1;
-  const liveEditBox = editing ? boxForLane(edit) : null;
-  if (!edit) lastEditBox.current = null;
-  else if (liveEditBox?.seg === edit.seg) lastEditBox.current = liveEditBox;
+  if (lastEdit.current?.edit !== edit) lastEdit.current = null;
+  const editBox = editing ? editBoxFor(edit) : null;
+  // 空句的「带」只在还没有位置时用
+  if (editBox && (editBox.seg || !lastEdit.current)) lastEdit.current = { edit, box: editBox };
   useEffect(() => {
     if (edit && !editing) stageStore.set({ edit: null });
   }, [edit, editing]);
-  if (editing && edit && lastEditBox.current) {
+  if (editing && edit && lastEdit.current) {
     return <div className="stage-edit">
-      <InlineEditor box={lastEditBox.current} seg={edit.seg} stage={stageRef.current} />
+      <InlineEditor key={edit.trackId + edit.lang + edit.seg.t0} box={lastEdit.current.box} seg={edit.seg} stage={stageRef.current} />
     </div>;
   }
 
