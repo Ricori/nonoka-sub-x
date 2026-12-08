@@ -14,7 +14,7 @@
       <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-5865F2?style=flat-square" alt="Platform" />
     </a>
     <a href="https://wails.io/">
-      <img src="https://img.shields.io/badge/Wails%20v3-Go%201.25%20%2B%20React%2019-00ADD8?style=flat-square" alt="Wails v3" />
+      <img src="https://img.shields.io/badge/Wails%20v3-Go%201.26%20%2B%20React%2019-00ADD8?style=flat-square" alt="Wails v3" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=flat-square" alt="License" />
@@ -28,6 +28,7 @@
     <a href="#modes">本地与云端</a> ·
     <a href="#plugins">插件生态</a> ·
     <a href="#dev">开发与文档</a> ·
+    <a href="#contributing">参与贡献</a> ·
     <a href="./CHANGELOG.md">更新日志</a>
   </p>
 
@@ -162,11 +163,12 @@ Nonoka Sub X 插件打包为 `.nonoka-plugin`（ZIP）格式，运行在隔离�
 | `document.read` / `document.write` | 读写字幕工程文档与 ASS 样式表（内置乐观锁版本保护） |
 | `tools.yt-dlp` / `ffmpeg.extract-audio` | 安全复用项目托管的 `yt-dlp` 与 `FFmpeg` 工具层 |
 
-**官方示例与完整文档：**
+**官方与社区示例、完整文档：**
 - 📖 **[插件开发完整文档（API v1）](desktop/docs/PLUGINS.md)** — Manifest 规范、权限清单、RPC 消息协议与主题适配指南
 - 🌱 **[Hello Tool 最小示例](desktop/examples/plugins/hello-tool)** — 快速复制起步的最小插件模板
 - 📥 **[视频下载器示例](desktop/examples/plugins/video-downloader)** — 基于受控 `yt-dlp` 下载视频并自动入库
 - 🧪 **[Subtitle Studio 示例](desktop/examples/plugins/subtitle-studio)** — 综合演示 `llm.complete`、`engine.run` 与 `engine.artifacts`
+- ✂️ **[选片小助手（Clip Picker）](desktop/examples/plugins/clip-picker)** — 由 [@anson70242](https://github.com/anson70242) 贡献，把直播字幕切段并用 LLM 汇总成辅助剪辑表格
 
 <details>
 <summary><b>查看最小插件结构与打包示例</b></summary>
@@ -210,9 +212,9 @@ Rename-Item .\hello-tool.zip hello-tool.nonoka-plugin
 <summary><b>🚀 从源码构建与常用开发命令（点击展开）</b></summary>
 
 ### 环境准备
-- **Go `1.25+`**
-- **Node.js `18+`** 与 **npm**
-- **Python `3.12`**
+- **Go `1.26+`**
+- **Node.js `20+`** 与 **npm**
+- **Python `3.12+`**
 - **[Task](https://taskfile.dev/)**（推荐）：`go install github.com/go-task/task/v3/cmd/task@latest`
 
 ### 启动桌面端开发
@@ -283,6 +285,23 @@ nonoka-sub-x/
 - ✨ **[ASS 特效标签与渲染规范](docs/ass-tags.md)** — 行内样式、位置变换、动画与矢量遮罩支持细节
 - 🔌 **[Provider 接口规范](docs/provider-spec.md)** — 自建执行后端的数据模型、状态机、事件流与一致性检查清单
 - ⚙️ **[FineSub 引擎集成与质量锁](docs/engine.md)** · **[运行环境分层规范](docs/runtime-layers.md)**
+
+---
+
+<a id="contributing"></a>
+## 🤝 参与贡献
+
+无论你熟悉前端、Go、Python，还是只想给自己做个趁手的字幕小工具，都非常欢迎加入！你**不需要配齐整套 GPU / 全栈环境**也能参与：
+
+- 🧩 **写一个 `.nonoka-plugin` 插件**：只需 HTML/JS/CSS + 现成安装包即可开发，参考 [插件开发文档](desktop/docs/PLUGINS.md)。
+- 🎙️ **接入新的云端转写引擎**：纯 Python 实现，无需 GPU，参考 [转写引擎接入指南](docs/transcription-engines.md)。
+- 🎨 **改进编辑器与界面 / Go 桌面能力**：先挑一个 [`good first issue`](https://github.com/Ricori/nonoka-sub-x/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/Ricori/nonoka-sub-x/labels/help%20wanted)，完整分工与避坑清单见 **[CONTRIBUTING.md](./CONTRIBUTING.md)**。
+
+感谢每一位为 Nonoka Sub X 提交代码、插件与建议的贡献者：
+
+<a href="https://github.com/Ricori/nonoka-sub-x/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Ricori/nonoka-sub-x" alt="Contributors" />
+</a>
 
 ---
 
