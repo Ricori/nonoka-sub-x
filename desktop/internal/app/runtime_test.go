@@ -1,6 +1,7 @@
 package app
 
 import (
+	"embed"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,7 +13,17 @@ import (
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
 )
 
+// withoutBundledResources makes a test see a source-only build: a local build
+// leaves the staged sidecar and engines embedded in the test binary too.
+func withoutBundledResources(t *testing.T) {
+	t.Helper()
+	staged := bundledResources
+	bundledResources = embed.FS{}
+	t.Cleanup(func() { bundledResources = staged })
+}
+
 func TestSidecarConfigHonoursExplicitPaths(t *testing.T) {
+	withoutBundledResources(t)
 	root := t.TempDir()
 	script := filepath.Join(root, "run.py")
 	engines := filepath.Join(root, "engines")
@@ -39,6 +50,7 @@ func TestSidecarConfigHonoursExplicitPaths(t *testing.T) {
 }
 
 func TestSidecarConfigStartsWithoutEnginePackages(t *testing.T) {
+	withoutBundledResources(t)
 	root := t.TempDir()
 	script := filepath.Join(root, "run.py")
 	if err := os.WriteFile(script, []byte("# fixture\n"), 0o600); err != nil {
