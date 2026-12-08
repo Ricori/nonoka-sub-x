@@ -77,10 +77,7 @@ export function handleShortcut(e: KeyboardEvent) {
   const tag = active?.tagName;
   const typing = tag === "TEXTAREA" || tag === "INPUT" || !!active?.isContentEditable;
   if (typing && !COMMANDS[id].inText) return;
-  if (modalOpen() && !COMMANDS[id].inModal) {
-    if (id === "find") e.preventDefault();   // 别弹出浏览器自带的查找
-    return;
-  }
+  if (modalOpen() && !COMMANDS[id].inModal) return;
   if (RUN[id]() !== false) e.preventDefault();
 }
 

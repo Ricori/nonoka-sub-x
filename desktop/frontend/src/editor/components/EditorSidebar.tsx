@@ -4,7 +4,7 @@ import { DEFAULT_EFFECT_TRACK_ID } from '../../subtitles/effects';
 import { CustomSelect } from '../../components/CustomSelect';
 import { toggleFind } from '../lib/find';
 import { laneLangsOf } from '../lib/screenTextDoc';
-import { withKey } from '../lib/shortcuts';
+import { useShortcutHints, withKey } from '../lib/shortcuts';
 import { docStore, laneNames, trackName } from '../store/docStore';
 import { findStore } from '../store/findStore';
 import { curSegs, selStore, setActiveTrack } from '../store/selectionStore';
@@ -47,6 +47,7 @@ function SubtitleHead() {
   viewStore.use(state => ({ t0: state.t0, t1: state.t1, pieces: state.pieces, focus: state.focus }), shallowEqual);
   selStore.use(state => state.curTrack);
   const findOpen = findStore.use(state => state.open);
+  useShortcutHints();
   // 聚焦成片时只数成片里还有的句
   const n = listedIdx(curSegs()).length;
   return <div className="side-head">

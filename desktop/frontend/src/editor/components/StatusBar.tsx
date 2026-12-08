@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
-import { keyParts, type CommandId } from '../lib/shortcuts';
+import { keyParts, useShortcutHints, type CommandId } from '../lib/shortcuts';
+import { modalStore } from '../store/uiStore';
 
 const HINTS: [CommandId[], string][] = [
   [["play"], "播放/暂停"],
@@ -13,9 +14,12 @@ const HINTS: [CommandId[], string][] = [
 ];
 
 export function StatusBar() {
+  useShortcutHints();
   return (
     <footer className="statusbar">
-      {HINTS.map(([ids, text]) => <span key={text}>
+      <button type="button" id="btn-shortcuts" title="查看和修改快捷键"
+        onClick={() => modalStore.set({ shortcutsOpen: true })}>快捷键</button>
+      {HINTS.filter(([ids]) => ids.some(id => keyParts(id).length)).map(([ids, text]) => <span key={text}>
         {ids.map(id => <Fragment key={id}>{keyParts(id).map(k => <kbd key={k}>{k}</kbd>)}</Fragment>)}{text}
       </span>)}
       <span><kbd>Ctrl</kbd><kbd>C/X/V</kbd>复制/剪切/粘贴</span>

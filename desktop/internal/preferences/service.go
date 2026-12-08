@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,9 @@ type State struct {
 	// OnboardingCompleted records whether the user has finished (or exited after
 	// base environment readiness) the first-launch setup wizard.
 	OnboardingCompleted bool `json:"onboardingCompleted"`
+	// EditorShortcuts holds only the editor shortcuts the user changed: command
+	// id to keys ("Ctrl+Shift+Z"). The editor knows the commands and defaults.
+	EditorShortcuts map[string]string `json:"editorShortcuts"`
 }
 
 // DefaultTranscriptionEngine is FineSub on this machine.
@@ -60,7 +64,7 @@ func New(dataDirectory string) (*Service, error) {
 	}
 	service := &Service{
 		path: filepath.Join(root, "preferences.json"),
-		data: State{Schema: 2, HomeTheme: "light", EditorTheme: "dark", LibraryView: "grid", TranscriptionEngine: DefaultTranscriptionEngine, Bounds: map[string]WindowBounds{}},
+		data: State{Schema: 2, HomeTheme: "light", EditorTheme: "dark", LibraryView: "grid", TranscriptionEngine: DefaultTranscriptionEngine, Bounds: map[string]WindowBounds{}, EditorShortcuts: map[string]string{}},
 	}
 	service.load()
 	netproxy.SetCustom(service.data.Proxy)
@@ -129,6 +133,13 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 		}
 		next.OnboardingCompleted = completed
 	}
+	if value, exists := patch["editorShortcuts"]; exists {
+		shortcuts, err := decodeShortcuts(value)
+		if err != nil {
+			return s.data, err
+		}
+		next.EditorShortcuts = shortcuts
+	}
 	if err := writeAtomic(s.path, next); err != nil {
 		return s.data, err
 	}
@@ -162,6 +173,24 @@ func decodeProxy(value any) (*netproxy.Custom, error) {
 		return nil, err
 	}
 	return &normalized, nil
+}
+
+// decodeShortcuts reads the "editorShortcuts" patch value, which replaces the
+// whole set. Only size is checked here; the editor drops what it does not know.
+func decodeShortcuts(value any) (map[string]string, error) {
+	entries, ok := value.(map[string]any)
+	if !ok || len(entries) > 100 {
+		return nil, errors.New("editorShortcuts must be an object of keys by command")
+	}
+	result := make(map[string]string, len(entries))
+	for command, value := range entries {
+		keys, ok := value.(string)
+		if !ok || command == "" || keys == "" || len(command) > 64 || len(keys) > 64 {
+			return nil, errors.New("editorShortcuts must be an object of keys by command")
+		}
+		result[command] = keys
+	}
+	return result, nil
 }
 
 func (s *Service) GetWindowBounds(kind string) (WindowBounds, bool) {
@@ -220,6 +249,9 @@ func (s *Service) load() {
 	if state.Bounds == nil {
 		state.Bounds = map[string]WindowBounds{}
 	}
+	if state.EditorShortcuts == nil {
+		state.EditorShortcuts = map[string]string{}
+	}
 	if state.Proxy != nil {
 		// A hand-edited or damaged entry is dropped rather than half-applied:
 		// following the system proxy is what an unset value means anyway.
@@ -243,6 +275,7 @@ func cloneState(state State) State {
 	for kind, bounds := range state.Bounds {
 		result.Bounds[kind] = bounds
 	}
+	result.EditorShortcuts = maps.Clone(state.EditorShortcuts)
 	return result
 }
 

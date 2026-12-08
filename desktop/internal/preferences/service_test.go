@@ -214,3 +214,36 @@ func TestOnboardingCompletedDefaultsFalseAndPersists(t *testing.T) {
 		t.Fatal("refused save changed onboardingCompleted")
 	}
 }
+
+func TestEditorShortcutsPersistAndClear(t *testing.T) {
+	root := t.TempDir()
+	service, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := service.Get().EditorShortcuts; got == nil || len(got) != 0 {
+		t.Fatalf("default shortcuts = %#v", got)
+	}
+	if _, err := service.Save(map[string]any{"editorShortcuts": map[string]any{"addLine": "M", "save": "F2"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Other updates leave them alone, and so does a change to a returned copy.
+	if _, err := service.Save(map[string]any{"libraryView": "list"}); err != nil {
+		t.Fatal(err)
+	}
+	service.Get().EditorShortcuts["addLine"] = "X"
+	reloaded, err := New(root)
+	want := map[string]string{"addLine": "M", "save": "F2"}
+	if err != nil || !reflect.DeepEqual(reloaded.Get().EditorShortcuts, want) || !reflect.DeepEqual(service.Get().EditorShortcuts, want) {
+		t.Fatalf("reloaded = %#v, %v", reloaded.Get().EditorShortcuts, err)
+	}
+	for _, bad := range []any{nil, "M", map[string]any{"addLine": 1}, map[string]any{"addLine": ""}, map[string]any{"addLine": strings.Repeat("x", 65)}} {
+		if _, err := service.Save(map[string]any{"editorShortcuts": bad}); err == nil {
+			t.Fatalf("%#v was accepted", bad)
+		}
+	}
+	cleared, err := service.Save(map[string]any{"editorShortcuts": map[string]any{}})
+	if err != nil || len(cleared.EditorShortcuts) != 0 {
+		t.Fatalf("cleared = %#v, %v", cleared.EditorShortcuts, err)
+	}
+}

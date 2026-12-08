@@ -3,7 +3,7 @@ import { shallowEqual } from '../../home/lib/createStore';
 import { useTheme } from '../../home/hooks/useTheme';
 import { exportAss } from '../lib/exportAss';
 import { exportSrt } from '../lib/exportSrt';
-import { withKey } from '../lib/shortcuts';
+import { useShortcutHints, withKey } from '../lib/shortcuts';
 import type { SrtLang } from '../lib/srtBuild';
 import { docStore, laneNames } from '../store/docStore';
 import { openExport } from '../lib/openExport';
@@ -16,6 +16,7 @@ import { videoStore } from '../store/videoStore';
  * 按钮由系统画在 titleBarOverlay 里，故右侧留出 env(titlebar-area-*) 的空档。
  */
 export function TopBar() {
+  useShortcutHints();
   const { theme, toggleTheme } = useTheme();
   const title = docStore.use(s => s.title);
   const { stateText, stateCls } = saveStore.use(

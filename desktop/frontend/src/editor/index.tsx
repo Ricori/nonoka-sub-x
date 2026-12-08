@@ -12,6 +12,7 @@ import { installDragGuard } from "../app/dragGuard.ts";
 import { desktopWindows } from "../bridge/windows.ts";
 import { Editor } from "./Editor.tsx";
 import { requestClose } from "./lib/closeFlow.ts";
+import { loadShortcuts } from "./lib/shortcuts.ts";
 import "./Editor.css";
 
 function EditorWindow() {
@@ -26,6 +27,7 @@ function EditorWindow() {
         const nextTheme = preferences.editorTheme === "light" ? "light" : "dark";
         // 在挂载编辑器前同步落主题，隐藏窗口首次显示时就已经是最终配色。
         applyTheme(nextTheme);
+        loadShortcuts(preferences.editorShortcuts);
         setMedia(entry);
         setTheme(nextTheme);
       })

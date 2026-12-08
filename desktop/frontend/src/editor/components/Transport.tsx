@@ -3,7 +3,7 @@ import { shallowEqual } from '../../home/lib/createStore';
 import { gotoNext, gotoPrev } from '../lib/edits';
 import { isPreviewFullscreen, togglePreviewFullscreen } from '../lib/fullscreen';
 import { setPlaying, setUserRate } from '../lib/playback';
-import { keyText, withKey } from '../lib/shortcuts';
+import { keyText, useShortcutHints, withKey } from '../lib/shortcuts';
 import { playStore } from '../store/playStore';
 import { fmtView, viewOutDur, viewStore } from '../store/viewStore';
 import { fmt } from '../utils';
@@ -11,6 +11,7 @@ import { fmt } from '../utils';
 const RATES = [0.5, 0.75, 1, 1.5];
 
 export function Transport() {
+  useShortcutHints();
   const { t, playing, rate } = playStore.use(s => s, shallowEqual);
   // 进出聚焦、剪辑都会改总时长与时间码基准
   viewStore.use(s => ({ t0: s.t0, t1: s.t1, pieces: s.pieces, focus: s.focus }), shallowEqual);
@@ -54,7 +55,7 @@ export function Transport() {
             onClick={() => setUserRate(r)}>{r}×</button>
         ))}
       </div>
-      <button className="tbtn" id="btn-fullscreen" title={full ? `退出全屏 (${keyText("fullscreen")} / Esc)` : withKey("全屏预览", "fullscreen")}
+      <button className="tbtn" id="btn-fullscreen" title={full ? `退出全屏 (${[keyText("fullscreen"), "Esc"].filter(Boolean).join(" / ")})` : withKey("全屏预览", "fullscreen")}
         aria-label={full ? "退出全屏" : "全屏预览"} onClick={togglePreviewFullscreen}>
         {full ? (
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">

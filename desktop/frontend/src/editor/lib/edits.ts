@@ -9,7 +9,7 @@ import { askModal, toast } from '../store/uiStore';
 import { listedIdx, viewStore } from '../store/viewStore';
 import { pushHistory } from './history';
 import { seek } from './playback';
-import { keyText } from './shortcuts';
+import { withKey } from './shortcuts';
 import { syncSubs, syncSubsSoon } from './subtitles';
 import { removeEffectsForTrack } from './effects';
 import type { Lang, Seg } from '../types';
@@ -352,7 +352,7 @@ export async function deleteTrack(ti: number) {
   const name = trackName(ti);
   const okDel = await askModal({
     title: `删除轨道「${name}」？`,
-    hint: `连同它的 ${tr.segs.length} 句字幕一起删除，可用 ${keyText("undo")} 撤销。`,
+    hint: `连同它的 ${tr.segs.length} 句字幕一起删除，${withKey("可以撤销", "undo")}。`,
     okLabel: "删除轨道", danger: true,
   });
   if (!okDel || docStore.get().tracks[ti] !== tr) return;   // 取消，或等待期间轨道已变动

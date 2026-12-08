@@ -32,6 +32,12 @@ export interface State {
      * base environment readiness) the first-launch setup wizard.
      */
     "onboardingCompleted": boolean;
+
+    /**
+     * EditorShortcuts holds only the editor shortcuts the user changed: command
+     * id to keys ("Ctrl+Shift+Z"). The editor knows the commands and defaults.
+     */
+    "editorShortcuts": { [_ in string]?: string } | null;
 }
 
 export interface WindowBounds {

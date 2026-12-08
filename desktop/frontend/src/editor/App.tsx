@@ -12,6 +12,7 @@ import { ApplyStyleModal } from './components/modals/ApplyStyleModal';
 import { AskModal } from './components/modals/AskModal';
 import { CloseModal } from './components/modals/CloseModal';
 import { KaraokeModal } from './components/modals/KaraokeModal';
+import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { StyleManagerModal } from './components/modals/StyleManagerModal';
 import { useDesktopEvents } from './hooks/useDesktopEvents';
 import { useShortcuts } from './hooks/useShortcuts';
@@ -88,6 +89,7 @@ export function EditorApp() {
       <StyleManagerModal />
       <ApplyStyleModal />
       <KaraokeModal />
+      <ShortcutsModal />
       <AskModal />
       <ContextMenu />
       <Toast />

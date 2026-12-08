@@ -38,7 +38,7 @@ function resetTransientState() {
   stageStore.set({ sel: null, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null });
   modalStore.set({
     bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
-    sideTab: "subtitle",
+    shortcutsOpen: false, sideTab: "subtitle",
   });
   ctxStore.set({ menu: null });
   askStore.set({ dialog: null });

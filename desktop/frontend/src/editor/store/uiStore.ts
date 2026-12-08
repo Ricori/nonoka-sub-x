@@ -100,6 +100,7 @@ interface ModalState {
   applyFrom: { trackId: string; lang: Lang } | null;
   effectsOpen: boolean;    // 特效字幕管理
   karaokeOpen: boolean;    // K 轴（逐字时间）面板
+  shortcutsOpen: boolean;  // 快捷键
   bootDone: boolean;       // 加载遮罩是否撤掉
   /** 右侧工作区当前标签；放在 store 里，顶栏和快捷入口也能直接切换。 */
   sideTab: "subtitle" | "style" | "effects" | "track" | "screen-text" | "check";
@@ -107,13 +108,14 @@ interface ModalState {
 
 export const modalStore = createStore<ModalState>({
   closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
-  bootDone: false, sideTab: "subtitle",
+  shortcutsOpen: false, bootDone: false, sideTab: "subtitle",
 });
 
 /** 有弹窗盖着编辑器：后面的快捷键要停用 */
 export function modalOpen(): boolean {
   const m = modalStore.get();
-  return !!askStore.get().dialog || m.closeOpen || m.stylesOpen || !!m.applyFrom || m.effectsOpen || m.karaokeOpen;
+  return !!askStore.get().dialog || m.closeOpen || m.stylesOpen || !!m.applyFrom || m.effectsOpen || m.karaokeOpen
+    || m.shortcutsOpen;
 }
 
 // 顶栏是窗口拖动区，不派发鼠标事件给页面；菜单开着时得让它临时收起拖动，

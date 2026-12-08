@@ -1,7 +1,7 @@
 import { shallowEqual } from '../../home/lib/createStore';
 import { addSegmentAt, foldJa, newTrack, toggleFoldJa } from '../lib/edits';
 import { endScrub } from '../lib/playback';
-import { withKey } from '../lib/shortcuts';
+import { useShortcutHints, withKey } from '../lib/shortcuts';
 import {
   cutAtPlayhead, hasContiguous, keepSelectedSegs, mergeContiguous, resetVideoEdit, splitHere, toggleFocus,
 } from '../lib/videoEdit';
@@ -16,6 +16,7 @@ import { joinPieces } from '../../subtitles/pieces.ts';
 import type { CtxItem } from '../types';
 
 export function TimelineToolbar() {
+  useShortcutHints();
   docStore.use(s => s.version);
   const { snap, snapPlayhead, trimFollow, scrubAudio } = layoutStore.use(s => ({
     snap: s.snap, snapPlayhead: s.snapPlayhead, trimFollow: s.trimFollow, scrubAudio: s.scrubAudio,

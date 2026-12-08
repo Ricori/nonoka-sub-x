@@ -1288,6 +1288,125 @@ body.ctx-open .professional-editor .topbar {
   justify-content: flex-end;
 }
 
+/* ── 快捷键 ───── */
+.professional-editor .modal .box.sk-box {
+  width: min(520px, 94vw);
+  height: min(680px, 90vh);
+  outline: none;
+  --sd-field: color-mix(in srgb, var(--text) 6%, var(--panel));
+  --sd-field-hover: color-mix(in srgb, var(--text) 10%, var(--panel));
+}
+
+.professional-editor .sk-list {
+  flex: 1;
+  min-height: 0;
+  margin-right: -8px;
+  padding-right: 8px;
+  overflow-y: auto;
+}
+
+.professional-editor .sk-list h4 {
+  margin: 12px 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+
+.professional-editor .sk-list section:first-child h4 {
+  margin-top: 2px;
+}
+
+.professional-editor .sk-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.professional-editor .sk-name {
+  flex: 1;
+}
+
+.professional-editor .sk-row .side-text-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.professional-editor .sk-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 112px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--sd-field);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.professional-editor .sk-key:hover {
+  background: var(--sd-field-hover);
+}
+
+.professional-editor .sk-key.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.professional-editor .sk-key.fixed {
+  background: transparent;
+  cursor: default;
+}
+
+.professional-editor .sk-key em {
+  font-style: normal;
+  color: var(--faint);
+}
+
+.professional-editor .sk-row .sk-key kbd {
+  margin: 0 2px;
+  font-size: 11px;
+}
+
+.professional-editor .sk-note {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  color: var(--mut);
+}
+
+.professional-editor .sk-note.bad {
+  color: var(--warn);
+}
+
+.professional-editor .sk-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.professional-editor .sk-foot {
+  align-items: center;
+}
+
+.professional-editor .sk-foot .hint {
+  flex: 1;
+}
+
 /* ── 样式管理器 ───── */
 .professional-editor .modal .box.sm-box {
   width: min(860px, 94vw);
@@ -4703,6 +4822,23 @@ html.wails-fullscreen .professional-editor .topbar {
   overflow: hidden;
 }
 
+.professional-editor .statusbar button {
+  flex: none;
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--mut);
+  font: inherit;
+  cursor: pointer;
+}
+
+.professional-editor .statusbar button:hover {
+  color: var(--text);
+}
+
+.professional-editor .sk-key kbd,
 .professional-editor .statusbar kbd {
   font-family: var(--font-mono);
   font-size: 10px;
