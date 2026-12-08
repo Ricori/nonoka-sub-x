@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { mediaLibrary } from '../../../bridge/library.ts';
 import { readSubtitleFile } from '../../../subtitles/ass/file.ts';
 import { redo, undo } from '../../lib/history';
+import { commandOf } from '../../lib/shortcuts';
 import {
   changedDefaults, createTemplate, exportTemplates, importTemplates, isBuiltinTemplate, patchTemplate, removeTemplate,
   renameTemplate, restoreDefaults, saveAsMachineDefault, styleFields, styleLineSpacing, templateLabel, templateNames, templateLocked,
@@ -85,14 +86,14 @@ function StyleManager() {
 
   const onKey = (event: React.KeyboardEvent) => {
     const typing = event.target instanceof HTMLInputElement && event.target.type !== "range";
-    const key = event.key.toLowerCase();
+    const command = commandOf(event);
     if (event.key === "Escape") { event.preventDefault(); close(); }
-    else if ((event.ctrlKey || event.metaKey) && !typing && (key === "z" || key === "y")) {
+    else if (!typing && (command === "undo" || command === "redo")) {
       event.preventDefault();
-      if (key === "y" || event.shiftKey) redo(); else undo();
+      if (command === "redo") redo(); else undo();
     }
     // 别让空格、Delete 这些全局快捷键动到后面的时间轴；保存照常
-    if (!((event.ctrlKey || event.metaKey) && key === "s")) event.stopPropagation();
+    if (command !== "save") event.stopPropagation();
   };
 
   return (

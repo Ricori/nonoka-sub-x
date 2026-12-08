@@ -3,6 +3,7 @@ import { curSegs, selStore, setActiveTrack } from '../store/selectionStore';
 import { listedIdx } from '../store/viewStore';
 import type { CtxItem, Seg, Ti } from '../types';
 import { buildRows } from './rows';
+import { withKey } from './shortcuts';
 
 /** 一条轨里能选的句：成片视图里被整句剪掉的不算 */
 function selectable(ti: Ti): Seg[] {
@@ -36,7 +37,7 @@ export function selectTrackSegs(ti: Ti) {
 }
 
 export const selectAllItem = (): CtxItem =>
-  ({ label: "全选 (Ctrl+A)", disabled: !allSelectable().length, onClick: selectAllSegs });
+  ({ label: withKey("全选", "selectAll"), disabled: !allSelectable().length, onClick: selectAllSegs });
 
 /** 字幕轨右键菜单里的两项全选 */
 export const selectMenuItems = (ti: Ti): CtxItem[] => [

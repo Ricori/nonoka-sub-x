@@ -1,6 +1,7 @@
 import { shallowEqual } from '../../home/lib/createStore';
 import { addSegmentAt, foldJa, newTrack, toggleFoldJa } from '../lib/edits';
 import { endScrub } from '../lib/playback';
+import { withKey } from '../lib/shortcuts';
 import {
   cutAtPlayhead, hasContiguous, keepSelectedSegs, mergeContiguous, resetVideoEdit, splitHere, toggleFocus,
 } from '../lib/videoEdit';
@@ -33,7 +34,7 @@ export function TimelineToolbar() {
     // 成片只供预览：剪辑类的一概不给
     if (focused) { showCtx(e, items); return; }
     if (selStore.get().selSet.size) items.push({ label: "只保留选中字幕对应的视频范围", onClick: keepSelectedSegs });
-    items.push({ label: "在播放头处切分视频 (Ctrl+B)", onClick: cutAtPlayhead });
+    items.push({ label: withKey("在播放头处切分视频", "cutVideo"), onClick: cutAtPlayhead });
     if (pieces) {
       items.push("-");
       if (hasContiguous()) items.push({ label: "合并连续片段", onClick: mergeContiguous });
@@ -44,7 +45,7 @@ export function TimelineToolbar() {
 
   return (
     <div className="tl-toolbar">
-      <button className="tool" id="tool-add" title="在当前位置新建字幕 (N)"
+      <button className="tool" id="tool-add" title={withKey("在当前位置新建字幕", "addLine")}
         onClick={() => addSegmentAt(playStore.get().t)}>
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.6">
           <path d="M6.5 2v9M2 6.5h9" />
@@ -54,7 +55,7 @@ export function TimelineToolbar() {
       <div className="sep"></div>
       {/* 切分：点过视频轨就切视频，否则切当前字幕句（默认） */}
       <button className="tool" id="btn-split" onClick={splitHere}
-        title={videoActive && !focused ? "在播放头处把视频轨切成两段 (Ctrl+B)" : "在当前位置把当前句拆成两句 (D)"}>
+        title={videoActive && !focused ? withKey("在播放头处把视频轨切成两段", "cutVideo") : withKey("在当前位置把当前句拆成两句", "splitLine")}>
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1.3">
           <circle cx="3.2" cy="10" r="1.8" />
           <circle cx="9.8" cy="10" r="1.8" />

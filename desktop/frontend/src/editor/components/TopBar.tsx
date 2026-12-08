@@ -3,6 +3,7 @@ import { shallowEqual } from '../../home/lib/createStore';
 import { useTheme } from '../../home/hooks/useTheme';
 import { exportAss } from '../lib/exportAss';
 import { exportSrt } from '../lib/exportSrt';
+import { withKey } from '../lib/shortcuts';
 import type { SrtLang } from '../lib/srtBuild';
 import { docStore, laneNames } from '../store/docStore';
 import { openExport } from '../lib/openExport';
@@ -59,7 +60,7 @@ export function TopBar() {
               // 纯音频没有画面可以压字幕
               ...(audioOnly ? [] : ["-" as const, { label: "导出视频（内嵌字幕）", onClick: () => void openExport() }]),
             ], e.currentTarget)}>导出 ▾</button>
-          <button className="btn primary" id="btn-save" title="保存 (Ctrl+S)"
+          <button className="btn primary" id="btn-save" title={withKey("保存", "save")}
             onClick={() => void manualSave()}>保存</button>
         </div>
       </div>

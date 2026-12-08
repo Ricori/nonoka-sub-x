@@ -5,7 +5,9 @@ import {
   clearKaraoke, karaokeStateOf, karaokeSummary, karaokeTracks, kModeOf,
   readKaraokeFromWords, resetKaraokeOf, setKaraokeMode, setKaraokeOf, spreadKaraokeEvenly, type KMode,
 } from '../../lib/karaoke';
+import { redo, undo } from '../../lib/history';
 import { seek } from '../../lib/playback';
+import { commandOf } from '../../lib/shortcuts';
 import { effGain, waveAmp } from '../../lib/wave';
 import { docStore, laneNames, segsOf } from '../../store/docStore';
 import { modalStore, toast } from '../../store/uiStore';
@@ -157,6 +159,9 @@ export function KaraokeModal() {
   const [ti, setTi] = useState<Ti>(-1);
   const [lang, setLang] = useState<Lang>("ja");
   const [onlyMissing, setOnlyMissing] = useState(true);
+  const box = useRef<HTMLDivElement>(null);
+  // 焦点进弹窗，Esc 和撤销才收得到
+  useEffect(() => { if (open) box.current?.focus(); }, [open]);
 
   // 统计要扫全部句子，别放在渲染里按需算：轨道下拉每次重绘都会把整份文档过一遍
   const summaries = useMemo(() => karaokeTracks().map(item => karaokeSummary(item, lang)), [version, lang]);
@@ -196,10 +201,13 @@ export function KaraokeModal() {
   return <div className="modal kx-modal" onMouseDown={event => {
     if (event.target === event.currentTarget) close();
   }} onKeyDown={event => {
+    const command = commandOf(event);
     if (event.key === "Escape") { event.preventDefault(); close(); }
-    event.stopPropagation();
+    else if (command === "undo") { event.preventDefault(); undo(); }
+    else if (command === "redo") { event.preventDefault(); redo(); }
+    if (command !== "save") event.stopPropagation();
   }}>
-    <div className="box kx-box">
+    <div className="box kx-box" ref={box} tabIndex={-1}>
       <button className="x-close" title="关闭" onClick={close}>✕</button>
       <div className="fx-heading">
         <div><h3>K 轴（逐字时间）</h3>

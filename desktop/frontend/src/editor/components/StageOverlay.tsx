@@ -17,7 +17,7 @@ import { docStore, laneNames } from '../store/docStore';
 import { playStore } from '../store/playStore';
 import { patchScreenTextOptions, screenTextStore } from '../store/screenTextStore';
 import { clearStageSelection, stageStore } from '../store/stageStore';
-import { modalStore } from '../store/uiStore';
+import { modalOpen, modalStore } from '../store/uiStore';
 import type { Handle } from '../store/stageStore';
 import type { Seg } from '../types';
 import { hGroupOf, ignoresMarginV } from '../../subtitles/layout';
@@ -81,7 +81,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
   // 才挂捕获阶段抢过来挪字幕；其他页（尤其「字幕」页）方向键照旧切句、跳播放头。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!stageStore.get().sel) return;
+      if (!stageStore.get().sel || modalOpen()) return;
       const active = document.activeElement;
       const tag = active?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") return;

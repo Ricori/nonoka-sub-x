@@ -15,6 +15,7 @@ import { fmt, fmtLen } from '../utils';
 import { splitAtPlayhead } from './edits';
 import { armPending, commitPending, disarmPending, pushHistory } from './history';
 import { followEdge, seek } from './playback';
+import { keyText } from './shortcuts';
 import { OUT_EDGE_EPS, makeSnapper, snapOn, snapTargets } from './snap';
 
 // 视频轨剪辑：只改 viewStore.pieces（原片时间上的若干段），字幕数据一个字都不动。
@@ -109,7 +110,7 @@ export function splitHere() {
 export function deletePiece(i: number) {
   const cur = curPieces();
   if (!cur[i]) return;
-  if (setPieces(cur.filter((_, k) => k !== i))) toast(`已删除片段（${fmtLen(cur[i].t1 - cur[i].t0)}）· Ctrl+Z 撤销`);
+  if (setPieces(cur.filter((_, k) => k !== i))) toast(`已删除片段（${fmtLen(cur[i].t1 - cur[i].t0)}）· ${keyText("undo")} 撤销`);
 }
 
 export function deleteRange(a: number, b: number) {
@@ -137,13 +138,13 @@ export function mergeContiguous() {
   const cur = curPieces();
   const next = joinPieces(cur);
   if (next.length === cur.length) { toast("没有首尾相接的片段可合并"); return; }
-  if (setPieces(next)) toast(`已合并连续片段（${cur.length} 段 → ${next.length} 段）· Ctrl+Z 撤销`);
+  if (setPieces(next)) toast(`已合并连续片段（${cur.length} 段 → ${next.length} 段）· ${keyText("undo")} 撤销`);
 }
 
 export function resetVideoEdit() {
   if (!viewStore.get().pieces) return;
   setPieces(null);
-  toast("已恢复整片 · Ctrl+Z 撤销");
+  toast(`已恢复整片 · ${keyText("undo")} 撤销`);
 }
 
 /** 选中字幕句覆盖的时间并集 */

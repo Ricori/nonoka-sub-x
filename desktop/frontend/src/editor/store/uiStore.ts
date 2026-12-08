@@ -110,6 +110,12 @@ export const modalStore = createStore<ModalState>({
   bootDone: false, sideTab: "subtitle",
 });
 
+/** 有弹窗盖着编辑器：后面的快捷键要停用 */
+export function modalOpen(): boolean {
+  const m = modalStore.get();
+  return !!askStore.get().dialog || m.closeOpen || m.stylesOpen || !!m.applyFrom || m.effectsOpen || m.karaokeOpen;
+}
+
 // 顶栏是窗口拖动区，不派发鼠标事件给页面；菜单开着时得让它临时收起拖动，
 // 否则点顶栏关不掉菜单
 function syncDragLock() {

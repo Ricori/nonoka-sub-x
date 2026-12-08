@@ -6,6 +6,7 @@ import { addSegmentAt, deleteSegment } from '../lib/edits';
 import { laneTiAt, startMarquee } from '../lib/laneDrag';
 import { buildRows, rowDisplayH } from '../lib/rows';
 import { selectAllItem, selectMenuItems } from '../lib/selectAll';
+import { withKey } from '../lib/shortcuts';
 import { splitHandler } from '../lib/split';
 import { trackMenuItems } from '../lib/trackMenu';
 import { deleteSelectedSegs, keepSelectedSegs } from '../lib/videoEdit';
@@ -154,7 +155,7 @@ export function Timeline() {
       const tc = tAtClientX(e.clientX);
       const out = pastEnd(e.clientX);   // 片尾之后放不了字幕
       const pasteItem: CtxItem = {
-        label: clipN > 1 ? `粘贴（${clipN} 句） (Ctrl+V)` : "粘贴 (Ctrl+V)",
+        label: withKey(clipN > 1 ? `粘贴（${clipN} 句）` : "粘贴", "paste"),
         disabled: !clipN || out,
         onClick: () => pasteSegments({ ti, at: tc }),
       };
@@ -167,10 +168,10 @@ export function Timeline() {
         const segs = seg && sel.has(seg) ? segsOf(ti).filter(s => sel.has(s)) : seg ? [seg] : [];
         const note = !!(lang && seg?.ass?.[lang]?.comment);
         items.push(
-          { label: n > 1 ? `复制（${n} 句） (Ctrl+C)` : "复制 (Ctrl+C)", onClick: () => copySegments() },
-          { label: n > 1 ? `剪切（${n} 句） (Ctrl+X)` : "剪切 (Ctrl+X)", onClick: () => cutSegments() },
+          { label: withKey(n > 1 ? `复制（${n} 句）` : "复制", "copy"), onClick: () => copySegments() },
+          { label: withKey(n > 1 ? `剪切（${n} 句）` : "剪切", "cut"), onClick: () => cutSegments() },
           pasteItem,
-          { label: n > 1 ? `删除字幕（${n} 句） (Delete)` : "删除字幕 (Delete)", danger: true, onClick: () => deleteSegment() },
+          { label: withKey(n > 1 ? `删除字幕（${n} 句）` : "删除字幕", "deleteSel"), danger: true, onClick: () => deleteSegment() },
           "-",
           ...selectMenuItems(ti),
         );
@@ -183,7 +184,7 @@ export function Timeline() {
       } else {
         items.push(
           {
-            label: "在当前位置新建字幕 (N)",
+            label: withKey("在当前位置新建字幕", "addLine"),
             disabled: out,
             onClick: () => { setActiveTrack(ti, { silent: true }); addSegmentAt(tc); },
           },
@@ -192,9 +193,9 @@ export function Timeline() {
         if (n) {
           items.push(
             "-",
-            { label: n > 1 ? `复制选中字幕（${n} 句） (Ctrl+C)` : "复制选中字幕 (Ctrl+C)", onClick: () => copySegments() },
-            { label: n > 1 ? `剪切选中字幕（${n} 句） (Ctrl+X)` : "剪切选中字幕 (Ctrl+X)", onClick: () => cutSegments() },
-            { label: n > 1 ? `删除选中字幕（${n} 句） (Delete)` : "删除选中字幕 (Delete)", danger: true, onClick: () => deleteSegment() },
+            { label: withKey(n > 1 ? `复制选中字幕（${n} 句）` : "复制选中字幕", "copy"), onClick: () => copySegments() },
+            { label: withKey(n > 1 ? `剪切选中字幕（${n} 句）` : "剪切选中字幕", "cut"), onClick: () => cutSegments() },
+            { label: withKey(n > 1 ? `删除选中字幕（${n} 句）` : "删除选中字幕", "deleteSel"), danger: true, onClick: () => deleteSegment() },
           );
         }
         items.push("-", ...trackMenuItems(ti));

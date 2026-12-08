@@ -3,6 +3,7 @@ import { shallowEqual } from '../../home/lib/createStore';
 import { PIECE_EDGE_W } from '../constants';
 import { video } from '../lib/media';
 import { endScrub, resetScrubPlayed, scrubBlip, scrubSound, seek } from '../lib/playback';
+import { withKey } from '../lib/shortcuts';
 import {
   cutAtPlayhead, deletePiece, deleteRange, dragPieceEdge, hasContiguous, keepPiece, keepRange,
   mergeContiguous, resetVideoEdit, restoreRange, selectPiece,
@@ -157,14 +158,12 @@ function gapsOf(pieces: Piece[], duration: number): Piece[] {
   return out;
 }
 
-const CUT_HINT = "在播放头处切分 (Ctrl+B)";
-
 function pieceMenu(e: React.MouseEvent, i: number) {
   const edited = !!viewStore.get().pieces;
   const items: CtxItem[] = [
-    { label: CUT_HINT, onClick: cutAtPlayhead },
+    { label: withKey("在播放头处切分", "cutVideo"), onClick: cutAtPlayhead },
     "-",
-    { label: "删除此片段 (Delete)", onClick: () => deletePiece(i) },
+    { label: withKey("删除此片段", "deleteSel"), onClick: () => deletePiece(i) },
     { label: "只保留此片段", onClick: () => keepPiece(i) },
   ];
   if (edited) items.push("-", ...wholeItems());

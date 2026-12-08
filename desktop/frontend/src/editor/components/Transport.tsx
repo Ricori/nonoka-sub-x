@@ -3,6 +3,7 @@ import { shallowEqual } from '../../home/lib/createStore';
 import { gotoNext, gotoPrev } from '../lib/edits';
 import { isPreviewFullscreen, togglePreviewFullscreen } from '../lib/fullscreen';
 import { setPlaying, setUserRate } from '../lib/playback';
+import { keyText, withKey } from '../lib/shortcuts';
 import { playStore } from '../store/playStore';
 import { fmtView, viewOutDur, viewStore } from '../store/viewStore';
 import { fmt } from '../utils';
@@ -23,12 +24,12 @@ export function Transport() {
 
   return (
     <div className="transport">
-      <button className="tbtn" id="btn-prev" title="上一句 (↑)" onClick={gotoPrev}>
+      <button className="tbtn" id="btn-prev" title={withKey("上一句", "prevLine")} onClick={gotoPrev}>
         <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
           <path d="M3 2h2v10H3zM12 2v10L5.5 7z" />
         </svg>
       </button>
-      <button className="tbtn play" id="btn-play" title="播放/暂停 (Space)" onClick={() => setPlaying(!playing)}>
+      <button className="tbtn play" id="btn-play" title={withKey("播放/暂停", "play")} onClick={() => setPlaying(!playing)}>
         <svg id="ic-play" width="14" height="14" viewBox="0 0 14 14" fill="currentColor"
           style={{ display: playing ? "none" : undefined }}>
           <path d="M3.5 2l9 5-9 5z" />
@@ -38,7 +39,7 @@ export function Transport() {
           <path d="M3 2h3v10H3zM8 2h3v10H8z" />
         </svg>
       </button>
-      <button className="tbtn" id="btn-next" title="下一句 (↓)" onClick={gotoNext}>
+      <button className="tbtn" id="btn-next" title={withKey("下一句", "nextLine")} onClick={gotoNext}>
         <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
           <path d="M9 2h2v10H9zM2 2v10l6.5-5z" />
         </svg>
@@ -53,7 +54,7 @@ export function Transport() {
             onClick={() => setUserRate(r)}>{r}×</button>
         ))}
       </div>
-      <button className="tbtn" id="btn-fullscreen" title={full ? "退出全屏 (F / Esc)" : "全屏预览 (F)"}
+      <button className="tbtn" id="btn-fullscreen" title={full ? `退出全屏 (${keyText("fullscreen")} / Esc)` : withKey("全屏预览", "fullscreen")}
         aria-label={full ? "退出全屏" : "全屏预览"} onClick={togglePreviewFullscreen}>
         {full ? (
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">

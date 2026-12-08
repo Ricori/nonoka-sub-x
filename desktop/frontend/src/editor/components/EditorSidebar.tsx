@@ -4,6 +4,7 @@ import { DEFAULT_EFFECT_TRACK_ID } from '../../subtitles/effects';
 import { CustomSelect } from '../../components/CustomSelect';
 import { toggleFind } from '../lib/find';
 import { laneLangsOf } from '../lib/screenTextDoc';
+import { withKey } from '../lib/shortcuts';
 import { docStore, laneNames, trackName } from '../store/docStore';
 import { findStore } from '../store/findStore';
 import { curSegs, selStore, setActiveTrack } from '../store/selectionStore';
@@ -52,7 +53,7 @@ function SubtitleHead() {
     <TrackSelect />
     <span className="side-head-meta">{n} 句</span>
     <button type="button" className={"side-icon-btn" + (findOpen ? " on" : "")} id="btn-find"
-      title="查找 / 替换 (Ctrl+F)" aria-pressed={findOpen} onClick={toggleFind}>
+      title={withKey("查找 / 替换", "find")} aria-pressed={findOpen} onClick={toggleFind}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
     </button>
   </div>;
