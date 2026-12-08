@@ -1,5 +1,5 @@
 import { MIN_DUR } from '../constants';
-import { bumpDoc, docStore, laneNames, locateSeg, segsOf, trackName } from '../store/docStore';
+import { bumpDoc, docStore, laneNames, locateSeg, orderedTis, segsOf, trackName } from '../store/docStore';
 import { playStore } from '../store/playStore';
 import { markDirty } from '../store/saveStore';
 import {
@@ -231,18 +231,29 @@ export function nudgeToPlayhead(which: "in" | "out") {
   refreshAll(); markDirty();
 }
 
-/** V：当前句出点延长 300ms，最多到下一句入点（末句到视频结尾） */
-export function extendCurrent() {
-  const arr = curSegs();
-  const { sel } = selStore.get();
-  const s = arr[sel];
-  if (!s) return;
-  const hi = sel < arr.length - 1 ? arr[sel + 1].t0 : viewStore.get().t1;
-  const nt1 = Math.min(s.t1 + 0.3, hi);
-  if (nt1 <= s.t1 + 1e-9) { toast("已顶到下一句，无法再延长"); return; }
+/** V：选中的每句出点延长 300ms（可跨轨），各自最多到同轨下一句入点（末句到视频结尾） */
+export function extendSelected() {
+  const { sel, selSet } = selStore.get();
+  // 撤销后只剩主选中、selSet 是空的，这时延长主选中那句
+  const cur = curSegs()[sel];
+  const picked = selSet.size ? selSet : new Set(cur ? [cur] : []);
+  if (!picked.size) return;
+  const end = viewStore.get().t1;
+  const todo: [Seg, number][] = [];
+  orderedTis().forEach(ti => segsOf(ti).forEach((s, i, arr) => {
+    if (!picked.has(s)) return;
+    const t1 = Math.min(s.t1 + 0.3, arr[i + 1]?.t0 ?? end);
+    if (t1 > s.t1 + 1e-9) todo.push([s, t1]);
+  }));
+  const many = picked.size > 1;
+  if (!todo.length) { toast(many ? "选中的字幕都无法再延长" : "已顶到下一句，无法再延长"); return; }
   pushHistory();
-  s.t1 = nt1;
+  todo.forEach(([s, t1]) => { s.t1 = t1; });
   refreshAll(); markDirty();
+  if (many) {
+    const stuck = picked.size - todo.length;
+    toast(`已延长 ${todo.length} 句` + (stuck ? `，${stuck} 句无法再延长` : ""));
+  }
 }
 
 /**

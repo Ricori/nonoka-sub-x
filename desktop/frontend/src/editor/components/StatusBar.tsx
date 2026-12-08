@@ -7,7 +7,7 @@ export function StatusBar() {
       <span><kbd>I</kbd><kbd>O</kbd>设入点/出点到当前位置</span>
       <span><kbd>N</kbd>在当前位置新建字幕</span>
       <span><kbd>D</kbd>在当前位置拆分</span>
-      <span><kbd>V</kbd>延长本句</span>
+      <span><kbd>V</kbd>延长选中句</span>
       <span><kbd>Del</kbd>删除选中句</span>
       <span><kbd>Ctrl</kbd><kbd>C/X/V</kbd>复制/剪切/粘贴</span>
       <span><kbd>Ctrl</kbd><kbd>Enter</kbd>文本框内确认</span>
