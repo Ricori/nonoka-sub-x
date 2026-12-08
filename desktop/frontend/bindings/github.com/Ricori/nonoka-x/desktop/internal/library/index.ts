@@ -8,7 +8,6 @@ export {
 
 export type {
     CacheStatus,
-    Clip,
     Entry,
     EraseOptions,
     EraseResult,

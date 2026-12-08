@@ -63,7 +63,7 @@ TaskRequest
 
 ### 2.3 请求
 
-`TaskRequest.transcription = {"engine": "<ID>", "options": {}}`，缺省视为 `finesub`，`engine=finesub` 时规范化结果与不带此字段完全相同。引擎用不上的字段被丢掉并在任务日志里记一条（不用 GPU 的丢 `device`、`gpu_tier`、`gpu_budget_gb`，不做人声分离的丢 `separate`、`vocal_profile`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝；不在注册表里的引擎以 `unsupported_engine` 拒绝。完整规则见 [provider-spec.md](provider-spec.md) 4.2。
+`TaskRequest.transcription = {"engine": "<ID>", "options": {}}`，缺省视为 `finesub`，`engine=finesub` 时规范化结果与不带此字段完全相同。引擎用不上的字段被丢掉并在任务日志里记一条（不用 GPU 的丢 `device`、`gpu_tier`，不做人声分离的丢 `separate`、`vocal_profile`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝；不在注册表里的引擎以 `unsupported_engine` 拒绝。完整规则见 [provider-spec.md](provider-spec.md) 4.2。
 
 ### 2.4 `transcript.json`
 
@@ -160,8 +160,8 @@ TaskRequest
 
 | 包 | 操作 |
 | :--- | :--- |
-| 转写包 | `transcribe`（跑到 stable 并写 `transcript.json`）、`transcript_json`（从已有的 stable 写 `transcript.json`，一次性转换用）、`knowledge`（告诉它知识库进程的地址） |
-| 纠错包 | `begin`、`check`、`run`、`axis`（日文轴）、`describe`（投影时为 FineSub 自己的 stable 写 `stable` 模式的 `correction.json`）、`correction_json`（一次性转换用）、`catalog`、`product_rows`、`task_mode`、`knowledge`；sidecar 里常驻一个纠错进程，回答模型路由与目录这类要问 FineSub 的事 |
+| 转写包 | `transcribe`（跑到 stable 并写 `transcript.json`）、`knowledge`（告诉它知识库进程的地址） |
+| 纠错包 | `begin`、`check`、`run`、`axis`（日文轴）、`describe`（投影时为 FineSub 自己的 stable 写 `stable` 模式的 `correction.json`）、`catalog`、`task_mode`、`knowledge`；sidecar 里常驻一个纠错进程，回答模型路由与目录这类要问 FineSub 的事 |
 | 知识库包 | `prepare_subjects`、`serve`（成为本任务的知识库进程，回答连接地址）、`manage`（知识库页的列表、读、存） |
 | 文字识别包（`flowocr`） | `check`（检查驱动/显卡/模型与派生图标记）、`recognize`（识别视频文字并输出归一化的 `ocr.json`）、`inpaint`（按底板 ASS 用 LaMa 抹除画面原字并输出视频中间成片 `cleaned.mp4`） |
 

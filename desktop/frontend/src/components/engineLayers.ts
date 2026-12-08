@@ -20,7 +20,7 @@ function ordered(layers: Iterable<string>): string[] {
 }
 
 export interface EngineLayerStatus {
-  /** 读得到引擎要的层和各层的状态；旧版 sidecar、服务未连接、平台没有预制层时为 false。 */
+  /** 读得到引擎要的层和各层的状态；服务未连接、平台没有预制层时为 false。 */
   known: boolean;
   required: string[];
   /** 要的层里还没装好（未装、要更新或损坏）的。 */

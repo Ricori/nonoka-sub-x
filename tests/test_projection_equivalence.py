@@ -8,10 +8,9 @@ provider's own steps (the speaker tracks, the hidden source lane):
 
 - every LLM replay case of the quality gate (`tests/quality_harness/replay.py`;
   the five over the real sample when `test_data/` has them): `final` mode as the
-  run left it, the `stable` mode of the same products (a run that stopped at the
-  raw SRT), and the relaxed lining-up a cloud library entry was fetched with
-  (what the one-time conversion uses). They include a speaker case (the
-  multi-person sample, judge-text). The replay's `zh` case records
+  run left it, and the `stable` mode of the same products (a run that stopped
+  at the raw SRT). They include a speaker case (the multi-person sample,
+  judge-text). The replay's `zh` case records
   `correct_only: false`, so a recorded correct-only run is made here too;
 - every call-equivalence scenario (`tests/quality_harness/calls.py`), whose
   stand-ins leave products of other shapes: raw-srt targets with and without
@@ -43,10 +42,10 @@ from tests.quality_harness import calls, replay
 TITLE = "节目"
 
 
-def legacy(stable: Path, annotated: Path | None, final: Path | None, mode: Path | None, *, relaxed: bool = False) -> dict:
+def legacy(stable: Path, annotated: Path | None, final: Path | None, mode: Path | None) -> dict:
     return legacy_projector.project_edit_document(
         stable, annotated_csv=annotated, final_srt=final, correction_mode=mode,
-        video_id="v", title=TITLE, relaxed_srt=relaxed,
+        video_id="v", title=TITLE,
     )
 
 
@@ -107,9 +106,6 @@ class ProjectionEquivalenceTests(unittest.TestCase):
                 if annotated.is_file() and final.is_file():
                     self.assertEqual(json.loads(correction.read_text(encoding="utf-8"))["mode"], "final")
                     self.assertSameDocument(legacy(stable, annotated, final, mode), current(correction))
-                    relaxed = write_correction(task_dir / "relaxed.json", stable, annotated_csv=annotated,
-                                               final_srt=final, relaxed=True)
-                    self.assertSameDocument(legacy(stable, annotated, final, None, relaxed=True), current(relaxed))
                 else:
                     self.assertSameDocument(legacy(stable, None, None, mode), current(correction))
                 raw = write_correction(task_dir / "stable-mode.json", stable)

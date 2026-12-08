@@ -63,13 +63,6 @@ func Run(assets fs.FS) error {
 	managedtools.EnsureSearchPath()
 	announceOfflinePack()
 	selfupdate.CleanupReplacedExecutables()
-	migration, err := migrateDefaultDataDirectory()
-	if err != nil {
-		return err
-	}
-	if migration != nil {
-		return showDataDirectoryMigrationComplete(migration)
-	}
 	dataDirectory, err := DataDirectory()
 	if err != nil {
 		return err
@@ -293,25 +286,4 @@ func Run(assets fs.FS) error {
 	running.listen(windowService.revealWindow)
 	runErr := applicationInstance.Run()
 	return errors.Join(runErr, shutdown())
-}
-
-func showDataDirectoryMigrationComplete(migration *dataDirectoryMigration) error {
-	instance := application.New(application.Options{
-		Name:   "Nonoka Sub X",
-		Assets: application.AlphaAssets,
-	})
-	instance.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Nonoka Sub X",
-		Width:  1,
-		Height: 1,
-		Hidden: true,
-	})
-	instance.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		instance.Dialog.Info().
-			SetTitle("Nonoka Sub X 数据迁移完成").
-			SetMessage("数据已从旧目录迁移到：\n" + migration.Destination + "\n\n请重新启动 Nonoka Sub X。").
-			Show()
-		instance.Quit()
-	})
-	return instance.Run()
 }

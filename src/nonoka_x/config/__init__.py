@@ -7,7 +7,7 @@ can replace what is underneath (WP-R4) without touching the engine line
 
 Underneath is Nonoka's own storage (WP-R4): `<data dir>/settings.json`
 (`config.store`) and `<data dir>/secrets.json` (`config.secrets`, FineSub's
-envelope); `config.migrate` reads an old install's files into them.
+envelope).
 `settings.FineSubSettings` is the settings page's model on top of the two.
 
 - `key_pool(name)` reads a key pool from `secrets.json`;

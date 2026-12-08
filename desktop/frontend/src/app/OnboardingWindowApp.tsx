@@ -3,8 +3,6 @@ import { Events } from "@wailsio/runtime";
 import type { Snapshot as SidecarSnapshot } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/sidecar/models.js";
 import { cloudAccount, DEFAULT_CLOUD_BACKEND } from "../bridge/cloud.ts";
 import type { CloudSession } from "../bridge/cloud.ts";
-import { dataMigration } from "../bridge/migration.ts";
-import type { MigrationStatus } from "../bridge/migration.ts";
 import { desktopPreferences } from "../bridge/preferences.ts";
 import { fineSubRuntime } from "../bridge/runtime.ts";
 import type {
@@ -25,7 +23,6 @@ import type {
 import { localProviderBridge, sidecarStatus } from "../bridge/wails.ts";
 import { desktopWindows } from "../bridge/windows.ts";
 import { engineChoices } from "../components/engineChoices.ts";
-import { isMigratingError, migrationPollIntervalMs, migrationView } from "../components/migration.ts";
 import { OnboardingPage } from "../pages/OnboardingPage.tsx";
 import { LocalExecutionProvider } from "../providers/localProvider.ts";
 import { DEFAULT_TRANSCRIPTION_ENGINE, type Capabilities } from "../providers/types.ts";
@@ -59,8 +56,6 @@ export default function OnboardingWindowApp() {
   const [settings, setSettings] = useState<FineSubSettingsState | null>(null);
   const [runtimeProvision, setRuntimeProvision] = useState<RuntimeProvisionState | null>(null);
   const [provisionMessage, setProvisionMessage] = useState("");
-  const [migration, setMigration] = useState<MigrationStatus | null>(null);
-  const [migrationRetrying, setMigrationRetrying] = useState(false);
 
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [storageProgress, setStorageProgress] = useState<RelocationProgress | null>(null);
@@ -122,13 +117,6 @@ export default function OnboardingWindowApp() {
         setRuntimeProvision(null);
         return;
       }
-      const nextMigration = await dataMigration.status().catch(() => null);
-      setMigration(nextMigration);
-      if (nextMigration && nextMigration.dataOpen === false) {
-        setCapabilities(null);
-        setRuntimeProvision(null);
-        return;
-      }
       const [nextCapabilities, nextSettings, nextProvision] = await Promise.all([
         localProvider.capabilities(),
         fineSubSettings.read(),
@@ -137,10 +125,8 @@ export default function OnboardingWindowApp() {
       setCapabilities(nextCapabilities);
       setSettings(nextSettings);
       setRuntimeProvision(nextProvision);
-    } catch (value) {
-      if (isMigratingError(value)) {
-        setMigration(await dataMigration.status().catch(() => null));
-      }
+    } catch {
+      // 连不上时由下面的定时器重试
     }
   }, [localProvider]);
 
@@ -220,25 +206,6 @@ export default function OnboardingWindowApp() {
       if (!progress.active) void loadStorageStatus(true);
     });
   }, [loadStorageStatus]);
-
-  // 轮询旧版数据迁移进度
-  const migrationPanel = useMemo(() => migrationView(migration, { dismissed: false }), [migration]);
-  const migrationPolling = migrationPanel.polling;
-  useEffect(() => {
-    if (!migrationPolling) return;
-    let previous = migration;
-    const timer = window.setInterval(() => {
-      void dataMigration.status().then((next) => {
-        setMigration(next);
-        const opened = previous?.dataOpen === false && next.dataOpen !== false;
-        const downloaded = previous?.state === "downloading" && next.state !== "downloading";
-        previous = next;
-        if (opened || downloaded) void refresh();
-      }).catch(() => undefined);
-    }, migrationPollIntervalMs);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [migrationPolling, refresh]);
 
   // 登录态变化时刷新设置里的 LLM 提供商列表（Nonoka Cloud 提供商）
   const cloudAuthenticated = cloudSession?.authenticated;
@@ -372,17 +339,6 @@ export default function OnboardingWindowApp() {
     }
   }, [refresh]);
 
-  const retryMigration = useCallback(async () => {
-    setMigrationRetrying(true);
-    try {
-      setMigration(await dataMigration.retry());
-    } catch (value) {
-      setMigration((current) => current && { ...current, error: value instanceof Error ? value.message : String(value) });
-    } finally {
-      setMigrationRetrying(false);
-    }
-  }, []);
-
   const completeOnboarding = useCallback(() => {
     void desktopPreferences.save({ onboardingCompleted: true }).catch(() => undefined).finally(() => {
       void desktopWindows.completeOnboarding();
@@ -434,10 +390,6 @@ export default function OnboardingWindowApp() {
       setDrafts={setKeyDraft}
       onSaveKey={saveKeys}
       onDismissKeysMessage={() => setKeysMessage("")}
-      migration={migration}
-      migrationView={migrationPanel}
-      migrationRetrying={migrationRetrying}
-      onRetryMigration={() => void retryMigration()}
       onComplete={completeOnboarding}
     />
   );

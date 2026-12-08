@@ -316,7 +316,7 @@ FineSub 的流水线有六个阶段，每个阶段的产物存在就跳过，所
 | `translated-srt` | LLM 纠错与翻译 | 加上 `translated_srt` |
 | `final-srt` | 成品字幕 | 加上 `annotated_csv`、`final_srt`、`metadata_json` |
 
-插件能给的只有 `target`、`language`（默认 `ja`）、`skipSeparation`（默认否）和 `correction` 的几个旋钮（`media` / `retrieval` / `difficulty` / `fast` / `extraInfo` / `extraStyle`）。其余由宿主填：
+插件能给的只有 `target`、`language`（默认 `ja`）、`skipSeparation`（默认否）和 `correction` 的几个旋钮（`media` / `retrieval` / `difficulty` / `fast` / `extraInfo` / `extraStyle`）。`difficulty` 只收 `quality` / `intermediate` / `efficiency`，`fast` 只收 `auto` / `off`，其他值会报错。其余由宿主填：
 
 - **来源**用 `media.list` 给的 `mediaId` 解析，插件依旧拿不到本地路径。
 - **`device`、`gpu_tier`、`vocal_profile`** 是宿主的，与主界面同一套。

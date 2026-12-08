@@ -42,7 +42,6 @@ interface TranscriptionEngineSectionProps {
   messageTone?: NoticeTone;
   onDismissMessage?: () => void;
   provision: RuntimeProvisionState | null;
-  migrationActive?: boolean;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
   onSelect: (engine: string) => void;
@@ -54,7 +53,7 @@ function keyState(settings: FineSubSettingsState | null, name: string): FineSubK
   return settings?.engineKeys?.find((item) => item.name === name) ?? settings?.keys.find((item) => item.name === name) ?? null;
 }
 
-function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null, migrationActive: boolean): string {
+function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null): string {
   const parts = [KIND_NOTES[item.kind]];
   if (item.id === DEFAULT_TRANSCRIPTION_ENGINE || item.id === CLOUD_TRANSCRIPTION_ENGINE) parts.unshift(WHISPER_NOTE);
   if (item.id === "moss-local") {
@@ -62,14 +61,10 @@ function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null,
   }
   if (item.billing) parts.push(item.billing);
   if (item.kind === "local-gpu") {
-    if (migrationActive) {
-      parts.push("旧版升级正在更新运行环境。");
-    } else {
-      const status = engineLayerStatus(item.layers, provision);
-      if (status.known && status.missing.length) {
-        const missingBase = status.missing.some((layer) => layer !== "models" && layer !== "models-moss");
-        parts.push(missingBase ? "需先在下方「运行环境」完成基础环境初始化。" : `需在下方「运行环境」下载 AI 模型（约 ${formatStorageBytes(status.downloadBytes)}）。`);
-      }
+    const status = engineLayerStatus(item.layers, provision);
+    if (status.known && status.missing.length) {
+      const missingBase = status.missing.some((layer) => layer !== "models" && layer !== "models-moss");
+      parts.push(missingBase ? "需先在下方「运行环境」完成基础环境初始化。" : `需在下方「运行环境」下载 AI 模型（约 ${formatStorageBytes(status.downloadBytes)}）。`);
     }
   }
   const issue = item.issues[0]?.message;
@@ -103,7 +98,6 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
     messageTone = "warn",
     onDismissMessage,
     provision,
-    migrationActive = false,
     setDrafts,
     onSaveKey,
     onSelect,
@@ -153,7 +147,7 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
         {choices.map((item) => {
           const selected = item.id === current;
           const selectable = item.ready;
-          const tip = tooltipFor(item, provision, migrationActive);
+          const tip = tooltipFor(item, provision);
           return (
             <div className={`engine-row ${selected ? "selected" : ""} ${!selectable ? "disabled" : ""}`.trim()} key={item.id}>
               <div

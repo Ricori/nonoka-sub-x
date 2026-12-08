@@ -503,14 +503,6 @@ def correction_result(job: Mapping[str, Any], artifacts: Mapping[str, Path]) -> 
     )
 
 
-def product_rows(stable_json: str | Path) -> list[dict[str, Any]]:
-    """A task's stable lines with their speakers, as FineSub reads its own products (`document.product_rows`)."""
-
-    from .document import product_rows as rows
-
-    return rows(stable_json)
-
-
 # --- a source-text axis -----------------------------------------------------------
 
 

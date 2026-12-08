@@ -3,8 +3,8 @@
 Covers the plan's list: installing the three layers into an empty root from a local HTTP server, a
 resumed download, a wrong archive digest, an archive that does not unpack to its manifest, a process
 killed part way (while downloading, after unpacking, after the rename), and moving the whole root.
-Also: the path-depth refusal, the offline package, the quick and full checks, extra files, cleaning
-old versions, and completing moved models for the migration.
+Also: the path-depth refusal, the offline package, the quick and full checks, extra files, and cleaning
+old versions.
 """
 
 from __future__ import annotations
@@ -422,13 +422,6 @@ def test_a_version_with_open_files_is_left_whole(tmp_path, built, origin):
     assert layers.remove_unused()["removed"]
 
 
-def test_the_migrated_models_directory_is_never_a_leftover(tmp_path, built, origin):
-    layers = manager(tmp_path, built, origin)
-    (layers.paths.layer("models") / L.MIGRATED_NAME).mkdir(parents=True)
-
-    assert layers.unused() == []
-
-
 def test_the_task_check_reads_unfinished_snapshots(tmp_path, built, origin):
     paths = NonokaPaths.for_roots(tmp_path / "data")
     layers = L.LayerManager(paths, L.parse_index(fakes.index_bytes(built, origin.base)), routes=direct,
@@ -439,94 +432,6 @@ def test_the_task_check_reads_unfinished_snapshots(tmp_path, built, origin):
     assert layers._in_use()
     (task / "snapshot.json").write_text(json.dumps({"state": "completed"}), encoding="utf-8")
     assert not layers._in_use()
-
-
-# --- migration: completing moved models ----------------------------------------------------------------------
-
-
-def _moved_models(layers: L.LayerManager, built, *, drop: tuple[str, ...] = (), extra: dict[str, bytes] | None = None,
-                  old_stamp: bool = False) -> Path:
-    """What WP-M1 leaves: the old models root renamed to `layers\\models\\migrated`."""
-
-    directory = layers.paths.layer_version("models", L.MIGRATED_NAME)
-    files = fakes.default_files("models")
-    for name, data in files.items():
-        if name in drop:
-            continue
-        path = directory / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    if old_stamp:
-        # The engine stamped the time it found when the file was downloaded.
-        checkpoint = directory / fakes.SEPARATOR_FILE
-        os.utime(checkpoint, (1700000000, 1700000000))
-        stamp = json.dumps({"sha256": built["models"].manifest.by_path()[fakes.SEPARATOR_FILE].sha256,
-                            "size": checkpoint.stat().st_size, "mtime_ns": 1700000000 * 10**9})
-        (directory / f"{fakes.SEPARATOR_FILE}.verified").write_text(stamp, encoding="utf-8")
-    for name, data in (extra or {}).items():
-        path = directory / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    return directory
-
-
-def test_moved_models_that_all_match_are_registered_without_downloading(tmp_path, built, origin):
-    layers = manager(tmp_path, built, origin)
-    moved = _moved_models(layers, built, old_stamp=True,
-                          extra={f"{fakes.HF_DIRECTORY}/blobs/abc": b"old blob", "audio-separator/accel/x.so": b"aoti",
-                                 f"{fakes.HF_DIRECTORY}/refs/main": fakes.HF_REVISION.encode()})
-
-    report = layers.complete_models(moved)
-
-    assert origin.archive_requests() == [] and report.downloaded == 0 and report.fetched == ()
-    assert report.rebuilt == (f"{fakes.SEPARATOR_FILE}.verified",)
-    assert set(report.removed) == {f"{fakes.HF_DIRECTORY}/blobs/abc", "audio-separator/accel/x.so",
-                                   f"{fakes.HF_DIRECTORY}/refs/main"}
-    assert not moved.exists()
-    state = layers.state("models", full=True)
-    assert state.ready and not state.extra
-    assert int((state.path / fakes.SEPARATOR_FILE).stat().st_mtime) == lm.FIXED_MTIME
-
-
-def test_moved_models_with_missing_or_wrong_files_get_only_those_from_the_archive(tmp_path, built, origin):
-    layers = manager(tmp_path, built, origin)
-    moved = _moved_models(layers, built, drop=(f"{fakes.HF_SNAPSHOT}/model.bin",))
-    (moved / fakes.HF_SNAPSHOT / "config.json").write_bytes(b"{ }")
-    kept = moved / fakes.SEPARATOR_FILE
-    kept_identity = kept.stat().st_ino
-
-    report = layers.complete_models(moved)
-
-    assert set(report.fetched) == {f"{fakes.HF_SNAPSHOT}/model.bin", f"{fakes.HF_SNAPSHOT}/config.json"}
-    assert report.source == "network" and report.downloaded == built["models"].archive.stat().st_size
-    root = layers.paths.layer_version("models", built["models"].version)
-    assert (root / fakes.SEPARATOR_FILE).stat().st_ino == kept_identity  # kept, not unpacked again
-    assert layers.state("models", full=True).ready
-    assert not list(layers.downloads.glob("*.tar.zst"))
-
-
-def test_model_completion_takes_the_archive_from_the_offline_package(tmp_path, built, origin):
-    pack = fakes.publish(built, tmp_path / "pack")
-    (pack / L.OFFLINE_PACK_MARKER).write_text("{}", encoding="utf-8")
-    origin.fail_with = 500
-    layers = manager(tmp_path, built, origin, offline=lambda: pack)
-    moved = _moved_models(layers, built, drop=(fakes.SEPARATOR_FILE,))
-
-    report = layers.complete_models(moved)
-
-    assert report.source == "offline" and report.downloaded == 0 and origin.requests == []
-    assert layers.state("models", full=True).ready
-    assert (pack / built["models"].object_paths()[1]).is_file()
-
-
-def test_model_completion_can_run_again_after_an_interruption(tmp_path, built, origin):
-    layers = manager(tmp_path, built, origin)
-    moved = _moved_models(layers, built)
-    layers.complete_models(moved)
-
-    again = layers.complete_models(moved)  # the directory is already the layer version
-    assert again.kept == 0 and again.fetched == ()
-    assert layers.state("models").ready
 
 
 def test_a_link_inside_a_layer_makes_it_damaged_and_is_not_followed(tmp_path, built, origin):

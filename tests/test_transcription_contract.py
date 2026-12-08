@@ -564,7 +564,6 @@ def config_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for reset in resets:
         reset()
     store = ConfigStore.open(tmp_path)
-    store._settings.bind_environment()
     yield store
     for reset in resets:
         reset()

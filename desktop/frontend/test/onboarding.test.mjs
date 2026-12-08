@@ -5,8 +5,6 @@ import {
   detectHardware,
   friendlyBootstrapError,
   isBaseEnvironmentReady,
-  isMigrationWizardActive,
-  migrationWizardStep,
   planOnboardingInstall,
   shouldAutoCompleteExistingUser,
 } from "../src/components/onboarding.ts";
@@ -113,7 +111,7 @@ test("default local plan bundles base environment and AI models together", () =>
   assert.equal(cloudPlan.chainedTarget, null);
 });
 
-test("existing users auto-bypass onboarding unless a legacy migration is active", () => {
+test("existing users auto-bypass onboarding", () => {
   const empty = makeProvision();
   const baseDone = makeProvision({ tools: "ready", python: "ready" });
 
@@ -122,7 +120,6 @@ test("existing users auto-bypass onboarding unless a legacy migration is active"
     mediaCount: 0,
     cloudAuthenticated: false,
     provision: empty,
-    migration: null,
   }), false);
 
   assert.equal(shouldAutoCompleteExistingUser({
@@ -130,7 +127,6 @@ test("existing users auto-bypass onboarding unless a legacy migration is active"
     mediaCount: 2,
     cloudAuthenticated: false,
     provision: empty,
-    migration: null,
   }), true);
 
   assert.equal(shouldAutoCompleteExistingUser({
@@ -138,34 +134,7 @@ test("existing users auto-bypass onboarding unless a legacy migration is active"
     mediaCount: 0,
     cloudAuthenticated: false,
     provision: baseDone,
-    migration: null,
   }), true);
-
-  assert.equal(shouldAutoCompleteExistingUser({
-    onboardingCompleted: true,
-    mediaCount: 5,
-    cloudAuthenticated: true,
-    provision: baseDone,
-    migration: { schema: 1, state: "migrating", message: "正在升级", dataOpen: false },
-  }), false);
-});
-
-test("legacy migration wizard maps states cleanly across 3 steps", () => {
-  assert.equal(isMigrationWizardActive(null, false), false);
-  assert.equal(isMigrationWizardActive({ schema: 1, state: "not-needed", message: "", dataOpen: true }, false), false);
-
-  const migrating = { schema: 1, state: "migrating", message: "", dataOpen: false };
-  assert.equal(isMigrationWizardActive(migrating, false), true);
-  assert.equal(migrationWizardStep(migrating), 1);
-
-  const downloading = { schema: 1, state: "downloading", message: "", dataOpen: true };
-  assert.equal(isMigrationWizardActive(downloading, true), true);
-  assert.equal(migrationWizardStep(downloading), 2);
-
-  const completed = { schema: 1, state: "completed", message: "", dataOpen: true };
-  assert.equal(isMigrationWizardActive(completed, false), true);
-  assert.equal(isMigrationWizardActive(completed, true), false);
-  assert.equal(migrationWizardStep(completed), 3);
 });
 
 test("hardware detection recommends local GPU or cloud appropriately", () => {

@@ -201,7 +201,7 @@ def test_a_request_using_the_base_is_refused_without_the_package(tmp_path, monke
         # Nothing ran: the only record is the model-route overlay the worker
         # installs before it looks at the request's knowledge.
         assert {call["entry"] for call in refused["calls"]} <= {"model_routes.install_runtime_preferred"}, name
-    for name in ("raw-srt-legacy-gpu-budget", "raw-srt-zh-update-subject"):
+    for name in ("raw-srt-judge-text-downgraded", "raw-srt-zh-update-subject"):
         unaffected = calls.run_scenario(name, scratch)
         assert unaffected == json.loads(calls.baseline_path(name).read_text(encoding="utf-8")), name
 

@@ -204,12 +204,9 @@ export function ensureScreenTextStyle(current: string): string {
   return mergeStyleText(current, `[V4+ Styles]\n${ASS_STYLE_FORMAT}\n${DEFAULT_SCREEN_TEXT_STYLE}\n`).text;
 }
 
-/**
- * 文字识别生成的样式名：基础的 `文字识别`、每条识别轨各自的 `文字识别 2`、`文字识别 3`…，
- * 以及老版本按画面位置拆出来的 `文字识别-*`。
- */
+/** 文字识别生成的样式名：基础的 `文字识别`、每条识别轨各自的 `文字识别 2`、`文字识别 3`… */
 export const isScreenTextStyleName = (name: string): boolean =>
-  name === SCREEN_TEXT_STYLE || name.startsWith(`${SCREEN_TEXT_STYLE}-`) || /^文字识别 \d+$/.test(name);
+  name === SCREEN_TEXT_STYLE || /^文字识别 \d+$/.test(name);
 
 /**
  * 把 `incoming` 里尚未出现在 `current` 中的文字识别样式补进文档样式表，再补上 `names`
@@ -226,8 +223,7 @@ export function ensureScreenTextStyles(current: string, incoming?: string | null
   for (const name of [...inc.order, ...names]) {
     if (!isScreenTextStyleName(name) || cur.fields[name] || seen.has(name)) continue;
     seen.add(name);
-    const fields = name !== SCREEN_TEXT_STYLE && base && !name.startsWith(`${SCREEN_TEXT_STYLE}-`)
-      ? base : inc.fields[name] ?? base;
+    const fields = base ?? inc.fields[name];
     missing.push(fields ? styleLine(name, fields)
       : DEFAULT_SCREEN_TEXT_STYLE.replace(`Style: ${SCREEN_TEXT_STYLE},`, `Style: ${name},`));
   }

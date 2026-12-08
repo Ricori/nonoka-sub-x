@@ -188,8 +188,6 @@ type relayLocal struct {
 	actions    []string
 	syncRead   bool
 	attempts   int
-	// The state GET /v1/migration answers ("migrating" when empty).
-	migration string
 }
 
 func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any, result any) error {
@@ -200,12 +198,6 @@ func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any
 		return json.Unmarshal(encoded, result)
 	}
 	switch {
-	case method == http.MethodGet && endpoint == "/v1/migration":
-		state := p.migration
-		if state == "" {
-			state = "migrating"
-		}
-		return respond(map[string]any{"schema": 1, "state": state, "message": "迁移状态：" + state, "dataOpen": false})
 	case method == http.MethodPost && endpoint == "/v1/tasks":
 		p.attempts++
 		if p.refusal != nil {
@@ -505,64 +497,6 @@ func TestRelayFailsWithTheLocalProvidersRefusalAndRetriesIt(t *testing.T) {
 	}
 }
 
-// A sidecar still migrating an older installation's data answers 503
-// `migrating` (WP-M2): the local leg waits for it past the bound it gives a
-// sidecar that is not up, and carries on once the migration is done.
-func TestRelayWaitsForAMigratingSidecar(t *testing.T) {
-	local := &relayLocal{refusal: &sidecar.HTTPError{StatusCode: 503, Code: sidecar.MigratingCode, Message: "正在迁移旧版数据"}}
-	service, _, _ := newRelayService(t, local)
-	snapshot, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "final-srt"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := snapshot["task_id"].(string)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		local.mu.Lock()
-		attempts := local.attempts
-		local.mu.Unlock()
-		if attempts >= relayLocalWaits+5 {
-			break
-		}
-		if status, _ := service.TaskStatus(id); status["state"] == "failed" {
-			t.Fatalf("a migrating sidecar failed the relay after %d tries: %#v", attempts, status)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the local leg was tried %d times", attempts)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	if status, _ := service.TaskStatus(id); status["state"] == "failed" {
-		t.Fatalf("a migrating sidecar failed the relay: %#v", status)
-	}
-	local.mu.Lock()
-	local.refusal = nil
-	local.mu.Unlock()
-	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
-		t.Fatalf("relay after the migration = %#v", done)
-	}
-}
-
-// A migration that stopped (blocked, rolled back, failed) waits for the
-// user's retry, not for time: the relay fails with what the migration says.
-func TestRelayFailsWhenTheMigrationStopped(t *testing.T) {
-	for _, state := range []string{"blocked", "rolled-back", "failed"} {
-		t.Run(state, func(t *testing.T) {
-			local := &relayLocal{migration: state, refusal: &sidecar.HTTPError{StatusCode: 503, Code: sidecar.MigratingCode, Message: "正在迁移旧版数据"}}
-			service, _, _ := newRelayService(t, local)
-			snapshot, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "final-srt"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			failed := waitRelay(t, service, snapshot["task_id"].(string), "failed", "completed")
-			failure, _ := failed["error"].(map[string]any)
-			if failed["state"] != "failed" || failure["code"] != "migration_failed" || !strings.Contains(failure["message"].(string), "迁移状态："+state) {
-				t.Fatalf("relay = %#v", failed)
-			}
-		})
-	}
-}
-
 func TestRelayResubmitsWhenItsJobIsGone(t *testing.T) {
 	local := &relayLocal{}
 	service, backend, _ := newRelayService(t, local)
@@ -672,25 +606,6 @@ func TestRelayRefusesASourceTextAxisBeforeUploading(t *testing.T) {
 	}
 	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 0 {
 		t.Fatalf("submissions = %d", len(submitted))
-	}
-}
-
-// History rows from before the relay name ids the backend no longer keeps.
-// They settle as failed instead of polling forever.
-func TestLegacyCloudTasksSettle(t *testing.T) {
-	service, err := New(t.TempDir(), fakeProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(service.Close)
-	for _, id := range []string{"vid_0123456789abcdef01234567", "job_0123456789abcdef01234567"} {
-		snapshot, err := service.TaskStatus(id)
-		if err != nil || snapshot["state"] != "failed" || snapshot["task_id"] != id {
-			t.Fatalf("%s = %#v, %v", id, snapshot, err)
-		}
-		if _, err := service.RetryTask(id); err == nil {
-			t.Fatalf("%s retried", id)
-		}
 	}
 }
 
@@ -851,62 +766,5 @@ func TestRelayRefusesABackendWithAnotherResultFormat(t *testing.T) {
 	}
 	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 0 || extracted {
 		t.Fatalf("submitted %v, extracted %v", submitted, extracted)
-	}
-}
-
-// A relay an older desktop collected holds only the old stable.json, which
-// nothing reads any more. It is not continued from: it fails back to the
-// cloud leg, so a retry resubmits the media, without a second charge.
-func TestRelayWithAnOldCollectedResultResubmitsOnRetry(t *testing.T) {
-	local := &relayLocal{}
-	service, backend, _ := newRelayService(t, local)
-	snapshot, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "raw-srt"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := snapshot["task_id"].(string)
-	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
-		t.Fatalf("relay ended %#v", done)
-	}
-	// As an older desktop left it: collected, local leg not started, only stable.json.
-	service.stopRelayDriver(id)
-	if err := os.Remove(service.relayTranscriptPath(id)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(service.relayNativeDirectory(id)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(service.relayLegacyStablePath(id), []byte(relayStable), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	local.mu.Lock()
-	local.started = nil
-	local.mu.Unlock()
-	if _, err := service.updateRelay(id, func(next *relayRecord) ([]relayLine, error) {
-		next.Phase, next.LocalTaskID, next.State, next.Stage = relayPhaseLocal, "", "running", "handoff"
-		return nil, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	service.startRelayDriver(id)
-	failed := waitRelay(t, service, id, "failed")
-	if failure, _ := failed["error"].(map[string]any); failure["code"] != "cloud_result_outdated" {
-		t.Fatalf("relay = %#v", failed)
-	}
-	local.mu.Lock()
-	started := len(local.started)
-	local.mu.Unlock()
-	if started != 0 {
-		t.Fatal("the old stable.json was continued from")
-	}
-	// The first job is collected, so the retry submits the media again.
-	if _, err := service.RetryTask(id); err != nil {
-		t.Fatal(err)
-	}
-	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
-		t.Fatalf("retried relay = %#v", done)
-	}
-	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 2 {
-		t.Fatalf("submissions = %d, want the media submitted again", len(submitted))
 	}
 }

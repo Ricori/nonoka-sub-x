@@ -158,7 +158,7 @@ export function normalizeEffectBindings(value: unknown): SubtitleEffectBinding[]
       target,
       params: normalizeEffectParams(templateId, raw.params),
     };
-    // 插件或旧版本可能写入重复绑定；与运行时解析一致，后出现的那条覆盖前一条。
+    // 插件可能写入重复绑定；与运行时解析一致，后出现的那条覆盖前一条。
     byKey.set(effectBindingKey(templateId, target), binding);
   });
   return [...byKey.values()];

@@ -135,5 +135,5 @@ test("the engine list carries each engine's layers; the cloud's FineSub needs no
   assert.deepEqual(choices[0].layers, MAI2);
   assert.deepEqual(choices[1].layers, { required: [], optional: [] });
   // An older sidecar says nothing of layers.
-  assert.equal(engineChoices({ ...listed, transcription_engines: undefined }, { authenticated: true })[0].layers, undefined);
+  assert.equal(engineChoices(null, { authenticated: true })[0].layers, undefined);
 });

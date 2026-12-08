@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Snapshot as SidecarSnapshot } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/sidecar/models.js";
 import type { CloudSession } from "../bridge/cloud.ts";
-import type { MigrationStatus } from "../bridge/migration.ts";
 import { desktopPreferences, type ProxyStatus } from "../bridge/preferences.ts";
 import type {
   PythonBootstrapState,
@@ -26,16 +25,13 @@ import { layerLabel } from "../components/engineLayers.ts";
 import { LlmConfigurationCard } from "../components/LlmConfigurationCard.tsx";
 import { Mark } from "../components/Mark.tsx";
 import { Mascot, type MascotPose } from "../components/Mascot.tsx";
-import type { MigrationView } from "../components/migration.ts";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
 import {
   detectHardware,
   friendlyBootstrapError,
   isBaseEnvironmentReady,
-  isMigrationWizardActive,
   layerOverviewOf,
   layerStateOf,
-  migrationWizardStep,
   planOnboardingInstall,
   targetEngineForMode,
   type LocalEngineId,
@@ -82,21 +78,6 @@ const STAGE_ORDER: Record<string, number> = {
   installing_python: 3,
   installing_dependencies: 3,
   completed: 4,
-};
-
-const MIGRATION_STEP_LABELS: Record<string, string> = {
-  "runtime-root": "切换运行环境目录",
-  models: "移动已有模型",
-  settings: "迁移设置与密钥",
-  knowledge: "迁移知识库",
-  "limit-state": "迁移限流状态",
-  "task-products": "转换历史任务",
-  "old-environment": "清理旧运行环境",
-  caches: "清理旧缓存",
-  rebuildable: "清理旧辅助文件",
-  leftovers: "清理旧配置残留",
-  "model-completion": "核对并补齐模型",
-  "layer-download": "下载运行环境",
 };
 
 const KNOWN_LAYER_IDS = new Set<string>(["tools", "python", "models", "models-moss"]);
@@ -163,10 +144,6 @@ export interface OnboardingPageProps {
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
   onDismissKeysMessage: () => void;
-  migration: MigrationStatus | null;
-  migrationView: MigrationView;
-  migrationRetrying: boolean;
-  onRetryMigration: () => void;
   onComplete: () => void;
 }
 
@@ -210,15 +187,8 @@ export function OnboardingPage(props: OnboardingPageProps) {
     setDrafts,
     onSaveKey,
     onDismissKeysMessage,
-    migration,
-    migrationView,
-    migrationRetrying,
-    onRetryMigration,
     onComplete,
   } = props;
-
-  const migrationMode = isMigrationWizardActive(migration, false);
-  const migrationStep = migrationWizardStep(migration);
 
   const [step, setStep] = useState<OnboardingStep>(() => (provision?.job.state === "running" ? 3 : 1));
   const [mode, setMode] = useState<OnboardingMode>(() => {
@@ -239,7 +209,6 @@ export function OnboardingPage(props: OnboardingPageProps) {
   const [proxyModalOpen, setProxyModalOpen] = useState(false);
   const [proxyStatus, setProxyStatus] = useState<ProxyStatus | null>(null);
   const [chainedTarget, setChainedTarget] = useState<RuntimeInstallTarget | null>(null);
-  const [showMigrationLlm, setShowMigrationLlm] = useState(false);
   const [rechecking, setRechecking] = useState(false);
   const [keysSource, setKeysSource] = useState<"engine" | "llm">("llm");
 
@@ -296,8 +265,8 @@ export function OnboardingPage(props: OnboardingPageProps) {
   const serviceReady = Boolean(sidecar?.running && provision && !bootstrapBroken);
 
   const baseReady = isBaseEnvironmentReady(mode, provision, Boolean(sidecar?.running));
-  // 规则 3：必须有基础环境后才允许跳过（旧版迁移期间不允许跳过）
-  const canSkip = !migrationMode && baseReady;
+  // 规则 3：必须有基础环境后才允许跳过
+  const canSkip = baseReady;
 
   const installPlan = useMemo(
     () => planOnboardingInstall({ mode, localEngine, includeModels, provision }),
@@ -349,13 +318,6 @@ export function OnboardingPage(props: OnboardingPageProps) {
       }
     }
   }, [chainedTarget, job?.state, onInstall, provision]);
-
-  // 迁移完成后，如果报告里提示有需要重填的密钥，自动展开纠错配置区域方便用户处理
-  useEffect(() => {
-    if (migrationMode && migration?.state === "completed" && (migration.report?.settings?.unreadable?.length ?? 0) > 0) {
-      setShowMigrationLlm(true);
-    }
-  }, [migration?.report?.settings?.unreadable?.length, migration?.state, migrationMode]);
 
   const runtimeLocation = (storage?.locations ?? []).find((item) => item.target === "runtime") ?? null;
   const relocatingRuntime = storageProgress?.active === true && storageProgress.target === "runtime";
@@ -434,9 +396,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
     )
     : null;
 
-  const mascotPose: MascotPose = migrationMode
-    ? (migrationStep === 3 ? "wave" : migrationStep === 2 ? "idle" : "welcome")
-    : (step === 4 ? "wave" : step === 3 ? "idle" : "welcome");
+  const mascotPose: MascotPose = step === 4 ? "wave" : step === 3 ? "idle" : "welcome";
 
   const proxySummary = !proxyStatus
     ? "检测中"
@@ -444,35 +404,22 @@ export function OnboardingPage(props: OnboardingPageProps) {
       ? (proxyStatus.source === "custom" ? "自定义代理" : "系统代理")
       : "直连";
 
-  const wizardSteps = migrationMode
-    ? [
-      { id: 1, title: "升级旧版数据", desc: "迁移媒体、密钥与知识库" },
-      { id: 2, title: "更新运行环境", desc: "拉取新版基础组件" },
-      { id: 3, title: "确认并完成", desc: "查看升级报告" },
-    ]
-    : [
-      { id: 1, title: "欢迎与准备", desc: "初始化本地服务" },
-      { id: 2, title: "选择使用方式", desc: "本机、云端或云 API" },
-      { id: 3, title: "安装运行环境", desc: "确认目录并下载组件" },
-      { id: 4, title: "纠错与完成", desc: "配置大模型（可选）" },
-    ];
+  const wizardSteps = [
+    { id: 1, title: "欢迎与准备", desc: "初始化本地服务" },
+    { id: 2, title: "选择使用方式", desc: "本机、云端或云 API" },
+    { id: 3, title: "安装运行环境", desc: "确认目录并下载组件" },
+    { id: 4, title: "纠错与完成", desc: "配置大模型（可选）" },
+  ];
 
-  const currentStepNumber = migrationMode ? migrationStep : step;
   const totalSteps = wizardSteps.length;
 
-  const stepMeta = migrationMode
-    ? (migrationStep === 1
-      ? { title: migrationView.heading || "正在升级旧版数据", subtitle: migrationView.message || "检测到旧版本数据，正在为你无损迁移至新结构，完成前请勿关闭应用。" }
-      : migrationStep === 2
-        ? { title: migrationView.heading || "正在更新运行环境", subtitle: migrationView.message || "旧版数据已迁移完成，正在自动补齐新版所需的运行环境。" }
-        : { title: "旧版数据升级完成", subtitle: "你的历史任务、知识库与设置已迁移就绪，确认下方报告即可开始使用。" })
-    : (step === 1
-      ? { title: "欢迎使用 Nonoka Sub X", subtitle: "从语音转写、AI 翻译到精修时间轴，只需几步。" }
-      : step === 2
-        ? { title: "选择你的转写方式", subtitle: "决定默认如何识别视频语音。不同方式所需的下载体积不同，之后随时可在设置中切换。" }
-        : step === 3
-          ? { title: jobRunning ? "正在安装运行环境" : installPlan.allReady ? "运行环境已就绪" : "确认安装位置与组件", subtitle: jobRunning ? "组件将安装在独立目录中，不会改动你的系统环境。" : installPlan.allReady ? "所选转写方式需要的运行环境均已安装完毕。" : "选择安装目录并开始下载，磁盘紧张时建议放到非系统盘。" }
-          : { title: "配置 AI 纠错与翻译", subtitle: "用于将语音初稿自动校对并翻译为自然字幕。此步可跳过后仍可转写与编辑字幕。" });
+  const stepMeta = step === 1
+    ? { title: "欢迎使用 Nonoka Sub X", subtitle: "从语音转写、AI 翻译到精修时间轴，只需几步。" }
+    : step === 2
+      ? { title: "选择你的转写方式", subtitle: "决定默认如何识别视频语音。不同方式所需的下载体积不同，之后随时可在设置中切换。" }
+      : step === 3
+        ? { title: jobRunning ? "正在安装运行环境" : installPlan.allReady ? "运行环境已就绪" : "确认安装位置与组件", subtitle: jobRunning ? "组件将安装在独立目录中，不会改动你的系统环境。" : installPlan.allReady ? "所选转写方式需要的运行环境均已安装完毕。" : "选择安装目录并开始下载，磁盘紧张时建议放到非系统盘。" }
+        : { title: "配置 AI 纠错与翻译", subtitle: "用于将语音初稿自动校对并翻译为自然字幕。此步可跳过后仍可转写与编辑字幕。" };
 
   // 云 API 卡片内待保存的 Key
   const activeApiKeyUpdates = Object.fromEntries(
@@ -491,15 +438,15 @@ export function OnboardingPage(props: OnboardingPageProps) {
           <img className="onboarding-brand-icon" src="./assets/icon.png" alt="Nonoka Sub X" draggable={false} />
           <div>
             <strong>Nonoka Sub X</strong>
-            <span className="onboarding-brand-pill">{migrationMode ? "版本升级" : "首次配置"}</span>
+            <span className="onboarding-brand-pill">首次配置</span>
           </div>
         </div>
 
         <ol className="onboarding-stepper" aria-label="配置步骤">
           {wizardSteps.map((item) => {
-            const done = item.id < currentStepNumber;
-            const active = item.id === currentStepNumber;
-            const clickable = !migrationMode && !jobRunning && done && (item.id === 1 || serviceReady);
+            const done = item.id < step;
+            const active = item.id === step;
+            const clickable = !jobRunning && done && (item.id === 1 || serviceReady);
             return (
               <li key={item.id} className={`onboarding-step-item ${done ? "done" : active ? "active" : ""}`}>
                 <button
@@ -567,7 +514,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
         <header className="onboarding-header">
           <div className="onboarding-header-copy">
             <span className="onboarding-eyebrow">
-              {migrationMode ? `升级向导 · 步骤 ${currentStepNumber} / ${totalSteps}` : `步骤 ${currentStepNumber} / ${totalSteps}`}
+              步骤 {step} / {totalSteps}
             </span>
             <h1>{stepMeta.title}</h1>
             <p>{stepMeta.subtitle}</p>
@@ -584,183 +531,8 @@ export function OnboardingPage(props: OnboardingPageProps) {
         </header>
 
         <div className="onboarding-body">
-          {/* ================= 旧版数据迁移流程 ================= */}
-          {migrationMode && migration && (
-            <div className="onboarding-flow-stack">
-              {migrationStep === 1 && (
-                <>
-                  <div className={`onboarding-status-card tone-${migrationView.tone}`}>
-                    <div className="onboarding-status-head">
-                      <span className={`onboarding-status-badge tone-${migrationView.tone}`}>
-                        {migrationView.polling ? <span className="onboarding-spinner" aria-hidden="true" /> : "!"}
-                      </span>
-                      <div>
-                        <strong>{migrationView.stepLine || migrationView.heading}</strong>
-                        <p>{migrationView.error || migrationView.message || "正在检查并整理旧版本目录与任务文件…"}</p>
-                      </div>
-                    </div>
-                    {migrationView.blockers.length > 0 && (
-                      <ul className="onboarding-bullet-list">
-                        {migrationView.blockers.map((item) => <li key={item}>{item}</li>)}
-                      </ul>
-                    )}
-                  </div>
-
-                  {(migration.steps?.filter((s) => !s.download).length ?? 0) > 0 && (
-                    <div className="onboarding-checklist">
-                      {migration.steps!.filter((s) => !s.download).map((item) => (
-                        <div key={item.id} className={`onboarding-check-row state-${item.status}`}>
-                          <span className="onboarding-check-icon" aria-hidden="true">
-                            {item.status === "done" || item.status === "skipped"
-                              ? "✓"
-                              : item.status === "failed"
-                                ? "!"
-                                : item.status === "running"
-                                  ? "…"
-                                  : "○"}
-                          </span>
-                          <strong>{MIGRATION_STEP_LABELS[item.id] ?? item.title}</strong>
-                          <small>
-                            {item.status === "done"
-                              ? "已完成"
-                              : item.status === "skipped"
-                                ? "无需处理"
-                                : item.status === "running"
-                                  ? "处理中…"
-                                  : item.status === "failed"
-                                    ? "失败"
-                                    : "等待中"}
-                          </small>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {migrationStep === 2 && (
-                <>
-                  <div className={`onboarding-progress-box ${migrationView.tone === "error" ? "is-error" : ""}`}>
-                    <div className="onboarding-progress-top">
-                      <div>
-                        <small>自动更新运行环境</small>
-                        <strong>{migrationView.stepLine || migrationView.heading}</strong>
-                      </div>
-                      <b>{migrationView.percent !== null ? `${Math.round(migrationView.percent)}%` : migrationView.canRetry ? "已中断" : "处理中"}</b>
-                    </div>
-                    {migrationView.tone !== "error" && (
-                      <div className={`onboarding-progress-track ${migrationView.percent === null ? "indeterminate" : ""}`}>
-                        <span style={migrationView.percent !== null ? { width: `${migrationView.percent}%` } : undefined} />
-                      </div>
-                    )}
-                    <div className="onboarding-progress-meta">
-                      <span>{migrationView.error || migrationView.progressLine || "正在拉取新版工具层与 Python 环境层…"}</span>
-                    </div>
-                    {migrationView.canRetry && (
-                      <div className="onboarding-inline-actions">
-                        <button type="button" className="quiet-button btn-sm" onClick={() => setProxyModalOpen(true)}>
-                          配置网络代理
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {(migration.steps?.filter((s) => s.download).length ?? 0) > 0 && (
-                    <div className="onboarding-checklist">
-                      {migration.steps!.filter((s) => s.download).map((item) => (
-                        <div key={item.id} className={`onboarding-check-row state-${item.status}`}>
-                          <span className="onboarding-check-icon" aria-hidden="true">
-                            {item.status === "done" || item.status === "skipped"
-                              ? "✓"
-                              : item.status === "failed"
-                                ? "!"
-                                : item.status === "running"
-                                  ? "…"
-                                  : "○"}
-                          </span>
-                          <strong>{MIGRATION_STEP_LABELS[item.id] ?? item.title}</strong>
-                          <small>
-                            {item.status === "done"
-                              ? "已完成"
-                              : item.status === "skipped"
-                                ? "无需更新"
-                                : item.status === "running"
-                                  ? "下载中…"
-                                  : item.status === "failed"
-                                    ? "中断"
-                                    : "等待中"}
-                          </small>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {migrationStep === 3 && (
-                <>
-                  <div className="onboarding-status-card tone-success">
-                    <div className="onboarding-status-head">
-                      <span className="onboarding-status-badge tone-success">✓</span>
-                      <div>
-                        <strong>所有旧版数据与运行环境均已升级就绪</strong>
-                        <p>
-                          {migrationView.sections.length > 0
-                            ? "大部分设置已自动迁移，以下少量条目需要你留意或重新填写："
-                            : "媒体记录、知识库、历史任务与配置均已无损过渡到新版本。"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {migrationView.sections.map((section) => (
-                    <div className="onboarding-report-card" key={section.title}>
-                      <strong>{section.title}（{section.items.length}）</strong>
-                      <ul className="onboarding-bullet-list">
-                        {section.items.map((item) => <li key={item}>{item}</li>)}
-                      </ul>
-                    </div>
-                  ))}
-
-                  {settings && modelRouting && (
-                    <div className="onboarding-migration-llm">
-                      <div className="onboarding-migration-llm-bar">
-                        <span>纠错与翻译大模型配置{correctorReady ? "（已就绪）" : "（可在此补充）"}</span>
-                        <button
-                          type="button"
-                          className="inline-link"
-                          onClick={() => setShowMigrationLlm((v) => !v)}
-                        >
-                          {showMigrationLlm ? "收起" : "展开配置"}
-                        </button>
-                      </div>
-                      {showMigrationLlm && (
-                        <div className="onboarding-llm-embed">
-                          <LlmConfigurationCard
-                            keys={keys}
-                            baseUrls={baseUrls}
-                            modelRouting={modelRouting}
-                            searchKeys={searchKeys}
-                            correctorIssue={correctorIssue}
-                            drafts={drafts}
-                            busy={keysBusy}
-                            message={keysSource === "llm" ? keysMessage : ""}
-                            messageTone={keysTone}
-                            onDismissMessage={onDismissKeysMessage}
-                            setDrafts={setDrafts}
-                            onSave={saveFrom("llm")}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
           {/* ================= 新用户首次配置：Step 1 欢迎与准备 ================= */}
-          {!migrationMode && step === 1 && (
+          {step === 1 && (
             <div className="onboarding-flow-stack">
               <div className="onboarding-feature-grid">
                 <div className="onboarding-feature-item">
@@ -896,7 +668,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
           )}
 
           {/* ================= Step 2 选择使用方式 ================= */}
-          {!migrationMode && step === 2 && (
+          {step === 2 && (
             <div className="onboarding-flow-stack">
               <div className="onboarding-hardware-bar">
                 <span className={`onboarding-hw-dot ${hardware.hasGpu ? "gpu" : ""}`} aria-hidden="true" />
@@ -1152,7 +924,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
           )}
 
           {/* ================= Step 3 安装目录与下载 ================= */}
-          {!migrationMode && step === 3 && (
+          {step === 3 && (
             <div className="onboarding-flow-stack">
               <Notice
                 className="onboarding-inline-notice"
@@ -1520,7 +1292,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
           )}
 
           {/* ================= Step 4 纠错与翻译配置 & 完成 ================= */}
-          {!migrationMode && step === 4 && (
+          {step === 4 && (
             <div className="onboarding-flow-stack">
               <div className="onboarding-summary-strip">
                 <div className="onboarding-summary-pill">
@@ -1578,32 +1350,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
 
         {/* 底部操作栏 */}
         <footer className="onboarding-footer">
-          {migrationMode ? (
-            <>
-              <div className="onboarding-footer-hint">
-                {migrationStep === 1 && (migrationView.polling ? "请勿关闭窗口，迁移完成后会自动进入下一步" : "排除上方原因后点击重试")}
-                {migrationStep === 2 && (migrationView.polling ? "正在自动补齐新版基础运行环境…" : "检查网络或代理设置后点击重试")}
-                {migrationStep === 3 && "升级已完成，随时可在设置中调整偏好"}
-              </div>
-              <div className="onboarding-footer-actions">
-                {migrationView.canRetry && (
-                  <button
-                    type="button"
-                    className="primary-button"
-                    disabled={migrationRetrying}
-                    onClick={onRetryMigration}
-                  >
-                    {migrationRetrying ? "正在重试…" : "重试"}
-                  </button>
-                )}
-                {migrationStep === 3 && (
-                  <button type="button" className="primary-button" onClick={onComplete}>
-                    开始使用 Nonoka Sub X
-                  </button>
-                )}
-              </div>
-            </>
-          ) : step === 1 ? (
+          {step === 1 ? (
             <>
               <div className="onboarding-footer-hint">
                 {serviceReady ? "一切就绪，约需 1～2 分钟完成配置" : pythonInstalling ? "正在自动准备启动环境…" : "等待本地服务就绪"}

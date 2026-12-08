@@ -133,7 +133,7 @@ class RecorderSensitivityTests(unittest.TestCase):
 
     def test_an_argument_the_entry_point_does_not_take_fails_the_run(self) -> None:
         with self.assertRaises(TypeError):
-            self.recorded("a.ogg", gpu_budget_gb=8)
+            self.recorded("a.ogg", no_such_argument=8)
 
     def test_a_missing_required_argument_fails_the_run(self) -> None:
         with self.assertRaises(TypeError):

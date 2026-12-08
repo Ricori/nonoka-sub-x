@@ -225,7 +225,6 @@ def _worker_launch(run_dir: Path) -> tuple[list[str], dict[str, str], Path, list
     os.environ.update(clean)
     try:
         settings = FineSubSettings(run_dir / "config")
-        settings.bind_environment()
         provisioner = provisioner_for(data_dir, install_dir, index)
         provider = local_provider.LocalProvider(
             run_dir / "tasks", ENGINES, settings=settings, provisioner=provisioner, issues=[]

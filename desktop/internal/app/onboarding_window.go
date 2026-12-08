@@ -55,7 +55,7 @@ func (s *WindowService) OpenRuntimeSettings() {
 	}
 }
 
-// OpenOnboarding opens the dedicated setup/migration window and hides home
+// OpenOnboarding opens the dedicated setup window and hides home
 // once it is painted. When reopened is true (opened manually from Settings),
 // closing the window restores home; otherwise closing it exits the app.
 func (s *WindowService) OpenOnboarding(reopened bool) error {
@@ -209,7 +209,7 @@ func (s *WindowService) installOnboardingHooks(window *application.WebviewWindow
 			}
 			return
 		}
-		// First launch or active migration closed by user: exit cleanly instead
+		// First launch closed by user: exit cleanly instead
 		// of leaving a hidden home window running in the background.
 		if app != nil {
 			app.Quit()

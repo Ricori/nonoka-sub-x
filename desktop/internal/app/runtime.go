@@ -187,11 +187,6 @@ func DataDirectory() (string, error) {
 	return platformDataDirectory(runtime.GOOS, os.Getenv("APPDATA"), os.Getenv("HOME"))
 }
 
-type dataDirectoryMigration struct {
-	Source      string
-	Destination string
-}
-
 var (
 	fileOpRetryAttempts = 8
 	fileOpRetryBackoff  = 250 * time.Millisecond
@@ -226,58 +221,6 @@ func removeAllWithRetry(path string) error {
 	return retryFileOperation(func() error {
 		return os.RemoveAll(path)
 	})
-}
-
-// migrateDataDirectory moves the complete data root left by the final Finoka
-// release. The move happens before any service opens files in either tree. The
-// caller must terminate after a successful move so WebView, sidecar and storage
-// processes only ever start against one product root during a process lifetime.
-func migrateDataDirectory(goos, appData, home string) (*dataDirectoryMigration, error) {
-	destination, err := platformDataDirectory(goos, appData, home)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(destination); err == nil {
-		return nil, nil
-	} else if !os.IsNotExist(err) {
-		return nil, fmt.Errorf("inspect Nonoka X data directory: %w", err)
-	}
-
-	var source string
-	switch goos {
-	case "windows":
-		source = filepath.Join(appData, "Finoka")
-	case "darwin":
-		source = filepath.Join(home, "Library", "Application Support", "Finoka")
-	default:
-		return nil, nil
-	}
-	info, err := os.Stat(source)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("inspect previous data directory: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("previous data path is not a directory: %s", source)
-	}
-	if err := renamePathWithRetry(source, destination); err != nil {
-		return nil, fmt.Errorf("move previous data directory to Nonoka X: %w", err)
-	}
-	// Clearing legacy plugin registry and system plugins allows default built-in
-	// plugins (e.g. dev.nonoka.youtube-downloader) to start cleanly enabled.
-	_ = os.Remove(filepath.Join(destination, "plugin-registry.json"))
-	_ = os.RemoveAll(filepath.Join(destination, "system-plugins"))
-	return &dataDirectoryMigration{Source: source, Destination: destination}, nil
-}
-
-func migrateDefaultDataDirectory() (*dataDirectoryMigration, error) {
-	// An explicit destination belongs to the operator and is never moved.
-	if strings.TrimSpace(os.Getenv(dataEnvironment)) != "" {
-		return nil, nil
-	}
-	return migrateDataDirectory(runtime.GOOS, os.Getenv("APPDATA"), os.Getenv("HOME"))
 }
 
 func platformDataDirectory(goos, appData, home string) (string, error) {

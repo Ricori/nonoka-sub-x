@@ -132,7 +132,7 @@ function initialRequest(entry: MediaEntry, capabilities: Capabilities | null): T
 
 /** 设备下拉项；显存只有显卡才有意义，CPU 那一项不挂 GB。 */
 function deviceOptions(devices: Capabilities["devices"]): Array<{ value: string; label: string; hint?: string }> {
-  // 读不到能力时的兜底：旧版 sidecar 不报 CPU，此时唯一能说的仍是「交给引擎选卡」。
+  // 读不到能力时的兜底：只能说「交给引擎选卡」。
   if (devices.length === 0) return [{ value: "cuda", label: "自动选择 NVIDIA GPU" }];
   return devices.map((device) => device.id === "cpu"
     ? { value: device.id, label: "CPU（不使用显卡）", hint: CPU_DEVICE_HINT }
@@ -266,14 +266,13 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 它只挡纠错与翻译（那一格看 final-srt 档），不挡转写到原始字幕。
   const correctionPackageMissing = localStages.find((item) => item.id === "harness")?.issues
     .some((issue) => issue.code === "missing_engine") === true;
-  // 不报分档的旧版 sidecar：只能拿整体就绪状态兜底。
   const harnessIssue = !localCapabilities
     ? "本地服务尚未启动"
-    : localStages.some((item) => item.id === "harness") ? correctionPackageMissing ? "" : stageIssue("harness") : fineSubLocalUnavailable;
+    : correctionPackageMissing ? "" : stageIssue("harness");
   // 列出了引擎、当前引擎却不在其中：它的包被移除了，FineSub 也一样。
   const localEngineGone = engine === "local" && listedEngines !== undefined && engineInfo === null;
   // FineSub 照旧看整体就绪；其他本机引擎看它自己的就绪，再加上转写之后的续跑档。
-  // 引擎不在列表里（包被移除、旧版 sidecar）不静默换成别的：拦下，指回设置页。
+  // 引擎不在列表里（包被移除）不静默换成别的：拦下，指回设置页。
   const localUnavailable = localCapabilities && localEngineGone ? `转写引擎「${engineLabel}」不可用（可能已被移除），请到设置里重新选择`
     : transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE ? fineSubLocalUnavailable
       : !localCapabilities ? "本地服务尚未启动"
@@ -350,14 +349,14 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 说话人分离：轴里已经标了说话人时以轴为准，不再分离；日文轴不跑识别，也就无从分离。
   const diarizationAvailable = !translateOnly && speakers.length === 0 && engineCapabilities?.features.diarization === true
     && (engineInfo?.features.diarization_levels ?? ["acoustics"]).some((level) => level !== "off");
-  // 引擎声明的档位；没声明（旧版 sidecar、云端）就是全部。
+  // 引擎声明的档位；没声明（云端）就是全部。
   const levelOffered = (level: DiarizationLevel) => !engineInfo || engineInfo.features.diarization_levels.includes(level);
   // 语言同理：声明了列表才限制，空列表表示不限。
   const languageOffered = (language: string) => !engineInfo || engineInfo.features.languages.length === 0 || engineInfo.features.languages.includes(language);
   // 人声分离：云端 FineSub 与本机 FineSub 都做；其他引擎按声明。
   const separationOffered = engine === "cloud" || (engineInfo?.features.separate ?? localGpuEngine);
   // 本地模型没下载时不让选：先到设置页「运行环境」的「AI模型」下载。云端的模型在云端。
-  // 没报 optional_models 的旧版 sidecar 无从判断，按已安装处理，不在这里拦。
+  // 没报 optional_models（服务未连接）时无从判断，按已安装处理，不在这里拦。
   const optionalModels = localCapabilities?.runtime?.managed?.optional_models ?? [];
   const diarizationModelsMissing = localGpuEngine && optionalModels.length > 0
     && DIARIZATION_MODEL_IDS.some((id) => optionalModels.find((item) => item.id === id)?.state !== "ready");

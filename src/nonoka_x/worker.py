@@ -146,21 +146,14 @@ _KIND_LABELS = {
 def knowledge_subjects(request: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The subjects the user picked, as the provider normalized them.
 
-    Empty whenever the base is not read at all. A request queued before the
-    list existed carries one `knowledge_context`, which only ever applied
-    under `update`.
+    Empty whenever the base is not read at all.
     """
 
-    knowledge = request.get("knowledge")
-    if knowledge not in ("read", "update"):
+    if request.get("knowledge") not in ("read", "update"):
         return []
-    subjects = request.get("knowledge_subjects")
-    if subjects is None and knowledge == "update":
-        legacy = request.get("knowledge_context")
-        subjects = [legacy] if isinstance(legacy, Mapping) else []
     return [
         item
-        for item in (subjects or [])
+        for item in (request.get("knowledge_subjects") or [])
         if isinstance(item, Mapping) and str(item.get("subject") or "").strip()
     ]
 
@@ -332,11 +325,6 @@ def for_task_mode(request: Mapping[str, Any], correction: Any | None, record_dir
 def emit_request_notices(request: Mapping[str, Any], models_dir: str | Path | None = None) -> None:
     """Say once what the provider adjusted in this request, and why."""
 
-    if request.get("legacy_knowledge") == "collect":
-        emit("log", {
-            "message": "知识库模式「collect」已更名为「read」：只读取知识库，不再收集反馈；"
-                       "需要写回请选择自动更新",
-        })
     block = request.get("diarization")
     if diarization_kwargs(request)["diarize"] != "off" and diarization_models_missing(models_dir):
         emit("log", {
@@ -863,8 +851,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--task-dir", type=Path, required=True)
     # Where the engine packages are (`engine_host.default_engines_root()` when not given).
     parser.add_argument("--engines", type=Path, default=None)
-    # Accepted and ignored: a sidecar from before the engine packages still names the vendored engine.
-    parser.add_argument("--vendor", type=Path, default=None, help=argparse.SUPPRESS)
     # Where the engines read keys and find the managed runtime (WP5); a worker
     # started without them runs only the engines that need neither.
     parser.add_argument("--data-dir", type=Path, default=None)

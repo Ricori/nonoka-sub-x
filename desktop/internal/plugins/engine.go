@@ -655,20 +655,6 @@ func engineTaskPayload(request EngineTaskRequest, entry library.Entry) (map[stri
 
 func correctionPayload(correction EngineCorrection) (map[string]any, error) {
 	payload := map[string]any{}
-	// "on" stays accepted for plugins written against the earlier contract and
-	// is sent as "auto": the engine's "on" differs only by failing a run whose
-	// subtitles turn out too long for one window.
-	fast := correction.Fast
-	if fast == "on" {
-		fast = "auto"
-	}
-	// The engine's three tiers. "speed" was accepted here but is no value the
-	// engine knows, so a plugin that sent it failed at run time; it now means
-	// the cheapest tier, which is what it asked for.
-	difficulty := correction.Difficulty
-	if difficulty == "speed" {
-		difficulty = "efficiency"
-	}
 	for _, field := range []struct {
 		name    string
 		value   string
@@ -676,8 +662,8 @@ func correctionPayload(correction EngineCorrection) (map[string]any, error) {
 	}{
 		{"media", correction.Media, []string{"text", "audio", "video"}},
 		{"retrieval", correction.Retrieval, []string{"none", "local", "native"}},
-		{"difficulty", difficulty, []string{"quality", "intermediate", "efficiency"}},
-		{"fast", fast, []string{"auto", "off"}},
+		{"difficulty", correction.Difficulty, []string{"quality", "intermediate", "efficiency"}},
+		{"fast", correction.Fast, []string{"auto", "off"}},
 	} {
 		if field.value == "" {
 			continue

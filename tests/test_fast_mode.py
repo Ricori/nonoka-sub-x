@@ -19,13 +19,6 @@ class ResolveRequestFastTests(unittest.TestCase):
         self.assertEqual(resolve_request_fast(None, warn=warnings.append), "auto")
         self.assertEqual(warnings, [])
 
-    def test_retired_on_runs_as_auto_and_says_so(self) -> None:
-        # `on` only ever differed from `auto` by failing a run whose subtitles
-        # did not fit one window -- after recognition had already been paid for.
-        warnings: list[str] = []
-        self.assertEqual(resolve_request_fast({"fast": "on"}, warn=warnings.append), "auto")
-        self.assertEqual(len(warnings), 1)
-
     def test_unknown_mode_falls_back_to_auto(self) -> None:
         warnings: list[str] = []
         self.assertEqual(resolve_request_fast({"fast": "turbo"}, warn=warnings.append), "auto")

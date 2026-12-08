@@ -555,10 +555,8 @@ def _discard_mismatched_part(partial: Path, asset: DownloadAsset) -> None:
         recorded = expectation.read_text(encoding="utf-8").strip() if expectation.is_file() else ""
         if recorded != asset.sha256:
             partial.unlink()
-            _pieces_path(partial).unlink(missing_ok=True)
     else:
         expectation.unlink(missing_ok=True)
-        _pieces_path(partial).unlink(missing_ok=True)
     expectation.write_text(asset.sha256, encoding="utf-8")
 
 
@@ -566,8 +564,7 @@ def _discard_mismatched_part(partial: Path, asset: DownloadAsset) -> None:
 #
 # One request per file. When the connection breaks after bytes have arrived, the same route is asked
 # again from where it stopped; a route that has delivered nothing yet is not retried, the next one is
-# tried instead. Versions before 2026-11-30 fetched big files in pieces and left a whole-size `.part`
-# with `<part>.pieces` beside it; such a `.part` is cut back to the prefix it holds without gaps.
+# tried instead.
 
 #: Tries again on the same route for a stream that broke off after it had delivered bytes.
 STREAM_RETRIES = 4
@@ -575,38 +572,6 @@ STREAM_RETRIES = 4
 #: `PROGRESS_BYTES`, whichever comes first.
 PROGRESS_TICK_SEC = 0.25
 PROGRESS_BYTES = 1024 * 1024
-
-
-def _pieces_path(partial: Path) -> Path:
-    return Path(f"{partial}.pieces")
-
-
-def _make_contiguous(partial: Path, asset: DownloadAsset) -> None:
-    """Turn a `.part` an older version fetched in pieces back into a prefix one stream can resume."""
-
-    path = _pieces_path(partial)
-    if not path.exists():
-        return
-    prefix = 0
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        piece = int(data["piece"])
-        written = [int(value) for value in data["written"]]
-        if str(data["sha256"]) == asset.sha256 and int(data["size"]) == asset.size and piece > 0:
-            for index, count in enumerate(written):
-                whole = min(piece, asset.size - index * piece)
-                if count < 0 or count > whole:
-                    prefix = 0
-                    break
-                prefix += count
-                if count < whole:
-                    break
-    except (OSError, ValueError, KeyError, TypeError):
-        prefix = 0
-    if partial.is_file():
-        with partial.open("r+b") as target:
-            target.truncate(min(prefix, asset.size))
-    path.unlink(missing_ok=True)
 
 
 @dataclass
@@ -667,7 +632,6 @@ def _download_locked(
     session = _Session(started=time.perf_counter())
     if should_pause is not None and should_pause():
         raise DownloadPaused("Download paused")
-    _make_contiguous(partial, asset)
     _download_single(asset, partial, progress, should_pause, routes, session)
 
     if should_pause is not None and should_pause():
@@ -676,7 +640,6 @@ def _download_locked(
     if actual_size != asset.size:
         raise SizeMismatch(f"Expected {asset.size} bytes for {asset.url}, received {actual_size}")
     actual_digest = sha256_file(partial)
-    _pieces_path(partial).unlink(missing_ok=True)
     if actual_digest != asset.sha256:
         quarantine = partial.with_suffix(f"{partial.suffix}.bad")
         # Bare on purpose: a digest mismatch is already the failure being

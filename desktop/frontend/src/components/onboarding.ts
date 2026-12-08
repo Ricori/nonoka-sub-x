@@ -1,10 +1,8 @@
-import type { MigrationState, MigrationStatus } from "../bridge/migration.ts";
 import type { RuntimeInstallTarget, RuntimeLayerId, RuntimeLayerOverview, RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { Capabilities } from "../providers/types.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 
 export type OnboardingStep = 1 | 2 | 3 | 4;
-export type MigrationWizardStep = 1 | 2 | 3;
 export type OnboardingMode = "local" | "cloud" | "cloud-api";
 export type LocalEngineId = "finesub" | "moss-local";
 
@@ -97,36 +95,15 @@ export function layerStateOf(provision: RuntimeProvisionState | null, id: Runtim
 }
 
 /**
- * 旧版迁移在引导页里接管展示：除 `not-needed` 外均进入迁移流程，
- * `completed` 需等待用户点击「进入应用」后关闭。
- */
-export function isMigrationWizardActive(migration: MigrationStatus | null, dismissed: boolean): boolean {
-  if (!migration || migration.state === "not-needed") return false;
-  if (migration.state === "completed") return !dismissed;
-  return true;
-}
-
-const MIGRATION_DATA_STATES = new Set<MigrationState>(["checking", "migrating", "blocked", "rolled-back", "failed"]);
-const MIGRATION_DOWNLOAD_STATES = new Set<MigrationState>(["downloading", "download-failed"]);
-
-export function migrationWizardStep(migration: MigrationStatus | null): MigrationWizardStep {
-  if (!migration || MIGRATION_DATA_STATES.has(migration.state)) return 1;
-  if (MIGRATION_DOWNLOAD_STATES.has(migration.state)) return 2;
-  return 3;
-}
-
-/**
  * 判断老用户：已完成引导、媒体库已有条目、已登录云端，或基础环境已就绪时，
- * 静默放行，不打扰老用户（旧版数据迁移进行中除外）。
+ * 静默放行，不打扰老用户。
  */
 export function shouldAutoCompleteExistingUser(input: {
   onboardingCompleted: boolean;
   mediaCount: number;
   cloudAuthenticated: boolean;
   provision: RuntimeProvisionState | null;
-  migration: MigrationStatus | null;
 }): boolean {
-  if (input.migration && input.migration.state !== "not-needed") return false;
   if (input.onboardingCompleted) return true;
   if (input.mediaCount > 0 || input.cloudAuthenticated) return true;
   if (!input.provision || input.provision.bootstrap_error) return false;

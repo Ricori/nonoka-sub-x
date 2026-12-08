@@ -11,19 +11,13 @@ import { viewStore } from './viewStore';
 interface RawLayout {
   sideW?: number; pps?: number; lblW?: number; tlH?: number;
   rowH?: { video?: number; wave?: number; ja?: number; zh?: number };
-  waveGain?: number; spectrumGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean; rowV?: number;
+  waveGain?: number; spectrumGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean;
   snapPlayhead?: boolean; trimFollow?: boolean; lineTools?: boolean;
-  /** 旧版把「隐藏原文轨」存在本机，现在迁到服务端的 track_meta 里 */
-  hideJa?: boolean;
 }
 
 export const LAYOUT: RawLayout = (() => {
   try { return JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null") || {}; } catch { return {}; }
 })();
-
-// 行高上下限与默认值调整过（现为 36–60、默认 48），旧版按老规则存的行高一律作废重来，
-// 否则老值被钳在新下限上，看起来像"默认高度没生效"
-if (LAYOUT.rowV !== 2) { delete LAYOUT.rowH; LAYOUT.rowV = 2; }
 
 interface LayoutState {
   sideW: number;
@@ -81,7 +75,7 @@ function persistLayout() {
       sideW: l.sideW, pps: viewStore.get().pps, rowH: l.rowH, tlH: l.tlViewH,
       lblW: l.lblW, waveGain: l.waveGain, spectrumGain: l.spectrumGain, audioView: l.audioView,
       scrubAudio: l.scrubAudio, snapPlayhead: l.snapPlayhead, trimFollow: l.trimFollow,
-      lineTools: l.lineTools, rowV: 2,
+      lineTools: l.lineTools,
     }));
   } catch { /* 隐私模式下写不进去，忽略 */ }
 }

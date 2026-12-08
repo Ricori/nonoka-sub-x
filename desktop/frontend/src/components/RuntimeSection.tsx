@@ -27,7 +27,6 @@ interface RuntimeSectionProps {
   provision: RuntimeProvisionState | null;
   pythonBootstrap: PythonBootstrapState | null;
   sidecar: SidecarSnapshot | null;
-  migrationActive?: boolean;
   onInstall: (target: RuntimeInstallTarget) => Promise<void>;
   onInstallOffline?: (layer: RuntimeLayerId) => Promise<void>;
   onInstallPython: () => Promise<void>;
@@ -221,7 +220,6 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     provision,
     pythonBootstrap,
     sidecar,
-    migrationActive = false,
     onCancelInstall,
     onDismissProvisionMessage,
     onInstall,
@@ -281,8 +279,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
   const baseTarget: RuntimeInstallTarget = provision?.runtime_supported ? "runtime" : "media";
   const baseDownloadBytes = (toolsMissing ? toolsLayer?.archive_bytes ?? 0 : 0) + (pythonMissing ? pythonLayer?.archive_bytes ?? 0 : 0);
 
-  const showOnboardingCard = !migrationActive && (pythonInstalling || (baseMissing && !jobRunning));
-  const showPythonRecoveryCard = !migrationActive && !pythonInstalling && (
+  const showOnboardingCard = pythonInstalling || (baseMissing && !jobRunning);
+  const showPythonRecoveryCard = !pythonInstalling && (
     bootstrapBroken
     || pythonBootstrap?.state === "failed"
     || Boolean(pythonBootstrap && !pythonBootstrap.supported && !sidecar?.running)
@@ -302,7 +300,6 @@ export function RuntimeSection(props: RuntimeSectionProps) {
   const modelsMossNeedsUpdate = modelsMossLayer ? modelsMossLayer.state === "outdated" : mossModels.some((item) => item.state === "outdated");
   const modelsMossNeedsRepair = modelsMossLayer ? modelsMossLayer.state === "damaged" : mossModels.some((item) => item.state === "failed");
 
-  const migrationBlocked = migrationActive ? "旧版升级正在自动更新运行环境，请等待完成。" : "";
   const connectionBlocked = !provision
     ? connecting ? "正在连接本地服务…" : "本地执行服务尚未连接。"
     : bootstrapBroken ? `运行环境层不可用：${provision.bootstrap_error}` : "";
@@ -313,20 +310,19 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     : "";
   const jobBlocked = jobRunning ? "已有安装任务正在进行。" : "";
 
-  const toolsBlocked = migrationBlocked || connectionBlocked || (provision && !provision.media_supported ? "当前平台暂不支持工具层。" : "") || jobBlocked;
-  const pythonLayerBlocked = migrationBlocked || connectionBlocked || (provision && !provision.runtime_supported ? `本地 GPU 环境暂不支持 ${provision.platform}。` : "") || jobBlocked;
-  const modelsOfflineBlocked = migrationBlocked
-    || connectionBlocked
+  const toolsBlocked = connectionBlocked || (provision && !provision.media_supported ? "当前平台暂不支持工具层。" : "") || jobBlocked;
+  const pythonLayerBlocked = connectionBlocked || (provision && !provision.runtime_supported ? `本地 GPU 环境暂不支持 ${provision.platform}。` : "") || jobBlocked;
+  const modelsOfflineBlocked = connectionBlocked
     || (provision && !provision.runtime_supported ? `本地模型暂不支持 ${provision.platform}。` : "")
     || jobBlocked;
   const modelsBlocked = modelsOfflineBlocked
     || (provision && pythonState !== "ready" ? "请先完成基础环境初始化后再下载模型。" : "");
-  const removeModelsBlocked = migrationBlocked || connectionBlocked || jobBlocked || (!modelsInstalled ? "模型层尚未安装。" : "");
+  const removeModelsBlocked = connectionBlocked || jobBlocked || (!modelsInstalled ? "模型层尚未安装。" : "");
   const modelsMossOfflineBlocked = modelsOfflineBlocked
     || (provision && !modelsMossIndexed ? "当前版本尚未在 layers.json 中登记 MOSS 模型层。" : "");
   const modelsMossBlocked = modelsMossOfflineBlocked
     || (provision && pythonState !== "ready" ? "请先完成基础环境初始化后再下载模型。" : "");
-  const removeModelsMossBlocked = migrationBlocked || connectionBlocked || jobBlocked || (!modelsMossInstalled ? "MOSS 模型层尚未安装。" : "");
+  const removeModelsMossBlocked = connectionBlocked || jobBlocked || (!modelsMossInstalled ? "MOSS 模型层尚未安装。" : "");
 
   const screenText = provision?.screen_text;
   const screenTextAvailable = Boolean(screenTextLayer) || screenText?.available === true;
@@ -334,18 +330,18 @@ export function RuntimeSection(props: RuntimeSectionProps) {
   const screenTextInstalled = screenTextLayer ? screenTextLayer.current !== null : screenText?.state === "ready";
   const screenTextNeedsUpdate = screenTextLayer?.state === "outdated";
   const screenTextNeedsRepair = screenTextLayer?.state === "damaged";
-  const screenTextBlocked = migrationBlocked || connectionBlocked
+  const screenTextBlocked = connectionBlocked
     || (provision && !provision.runtime_supported ? "只支持 Windows。" : "")
     || (provision && !screenTextAvailable ? "这个版本还没有文字识别层。" : "")
     || jobBlocked;
-  const removeScreenTextBlocked = migrationBlocked || connectionBlocked || jobBlocked || (!screenTextInstalled ? "还没安装。" : "");
+  const removeScreenTextBlocked = connectionBlocked || jobBlocked || (!screenTextInstalled ? "还没安装。" : "");
 
   // 「其他工具」：yt-dlp 不在工具层里，单独安装、单独更新。
   const ytDlp = (provision?.resources ?? []).find((item) => item.id === "yt-dlp");
   const ytDlpState = ytDlp?.state ?? "missing";
   const ytDlpReady = ytDlpState === "ready";
   const ytDlpWorking = jobRunning && (job?.target === "yt-dlp" || job?.resource === "yt-dlp");
-  const ytDlpBlocked = migrationBlocked || connectionBlocked
+  const ytDlpBlocked = connectionBlocked
     || (provision && !provision.media_supported ? "当前平台暂不支持。" : "") || jobBlocked;
   const ytDlpActionLabel = ytDlpState === "outdated" ? "更新" : ytDlpState === "failed" ? "修复" : "安装";
   const ytDlpVersionText = !ytDlp?.version
@@ -359,14 +355,14 @@ export function RuntimeSection(props: RuntimeSectionProps) {
           : "";
 
   const installedLayers = (provision?.layers ?? []).filter((layer) => layer.current !== null);
-  const repairBlocked = migrationBlocked || connectionBlocked || jobBlocked
+  const repairBlocked = connectionBlocked || jobBlocked
     || (provision && provision.layers && installedLayers.length === 0 ? "还没有安装任何运行环境层。" : "");
 
   const cleanupItems: RuntimeCleanupItem[] = cleanup?.items
     ?? (provision?.unused_layers ?? []).map((item) => ({ ...item, reason: "old-version" as const, blocked: "" }));
   const cleanupChoice = cleanupView(cleanupItems, provision, []);
   const hasOldVersions = cleanupChoice.removable.length > 0 || cleanupChoice.held.length > 0;
-  const unusedBlocked = migrationBlocked || connectionBlocked || jobBlocked
+  const unusedBlocked = connectionBlocked || jobBlocked
     || (cleanupChoice.removable.length === 0 ? "旧版本有未结束的任务在用，请稍后清理。" : "");
 
   const pythonBlocked = !pythonBootstrap
@@ -390,10 +386,10 @@ export function RuntimeSection(props: RuntimeSectionProps) {
 
   const toolsSupported = provision?.media_supported ?? true;
   const pythonSupported = provision?.runtime_supported ?? true;
-  const toolsWorking = migrationActive || (jobRunning && (job?.resource === "tools" || job?.target === "offline:tools" || job?.target === "media" || job?.target === "runtime" || job?.target === "all"));
-  const pythonWorking = migrationActive || (jobRunning && (job?.resource === "python" || job?.target === "offline:python" || job?.target === "runtime" || job?.target === "all"));
-  const modelsWorking = migrationActive || (jobRunning && (job?.resource === "models" || job?.target === "offline:models" || job?.target === "models" || job?.target === "all"));
-  const modelsMossWorking = migrationActive || (jobRunning && (job?.resource === "models-moss" || job?.target === "offline:models-moss" || job?.target === "models-moss"));
+  const toolsWorking = jobRunning && (job?.resource === "tools" || job?.target === "offline:tools" || job?.target === "media" || job?.target === "runtime" || job?.target === "all");
+  const pythonWorking = jobRunning && (job?.resource === "python" || job?.target === "offline:python" || job?.target === "runtime" || job?.target === "all");
+  const modelsWorking = jobRunning && (job?.resource === "models" || job?.target === "offline:models" || job?.target === "models" || job?.target === "all");
+  const modelsMossWorking = jobRunning && (job?.resource === "models-moss" || job?.target === "offline:models-moss" || job?.target === "models-moss");
   const screenTextWorking = jobRunning && (job?.resource === "screen-text" || job?.target === "offline:screen-text" || job?.target === "screen-text");
 
   const activeDownloadLayer: RuntimeLayerId | null = (() => {
@@ -434,15 +430,11 @@ export function RuntimeSection(props: RuntimeSectionProps) {
       <article className="panel runtime-flat-panel">
         <Notice className="provision-message failed" message={provisionMessage} onDismiss={onDismissProvisionMessage} />
 
-        {migrationActive && (
-          <p className="provision-blocked" role="status">旧版升级正在后台更新运行环境，请查看页面顶部进度。</p>
-        )}
-
-        {!migrationActive && platformNotice !== "" && (
+        {platformNotice !== "" && (
           <p className="provision-blocked" role="status">{platformNotice}</p>
         )}
 
-        {!migrationActive && !showOnboardingCard && !connecting && connectionBlocked !== "" && (
+        {!showOnboardingCard && !connecting && connectionBlocked !== "" && (
           <p className={bootstrapBroken ? "provision-blocked failed" : "provision-blocked"} role="status">{connectionBlocked}</p>
         )}
 
@@ -520,14 +512,14 @@ export function RuntimeSection(props: RuntimeSectionProps) {
           </section>
         )}
 
-        {!migrationActive && jobRunning && job && (
+        {jobRunning && job && (
           <ProvisionProgress
             job={job}
             onCancel={onCancelInstall}
             onSwitchToOffline={activeDownloadLayer && onInstallOffline ? () => void onInstallOffline(activeDownloadLayer) : undefined}
           />
         )}
-        {!migrationActive && !jobRunning && !showOnboardingCard && (
+        {!jobRunning && !showOnboardingCard && (
           <Notice
             className={`provision-message ${job?.state ?? ""}`}
             message={jobMessageDismissed ? "" : (job?.message ?? "")}
@@ -550,7 +542,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
             <div className="runtime-layer-actions">
               {toolsLayer && toolsLayer.bytes > 0 && <span className="runtime-layer-size">{formatStorageBytes(toolsLayer.bytes)}</span>}
-              {!migrationActive && toolsSupported && pythonSupported && toolsState !== "ready" && onInstallOffline && (
+              {toolsSupported && pythonSupported && toolsState !== "ready" && onInstallOffline && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -561,7 +553,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   离线安装…
                 </button>
               )}
-              {!migrationActive && toolsSupported && toolsState !== "ready" && (
+              {toolsSupported && toolsState !== "ready" && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -587,7 +579,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
             <div className="runtime-layer-actions">
               {pythonLayer && pythonLayer.bytes > 0 && <span className="runtime-layer-size">{formatStorageBytes(pythonLayer.bytes)}</span>}
-              {!migrationActive && pythonSupported && pythonState !== "ready" && onInstallOffline && (
+              {pythonSupported && pythonState !== "ready" && onInstallOffline && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -598,7 +590,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   离线安装…
                 </button>
               )}
-              {!migrationActive && pythonSupported && pythonState !== "ready" && (
+              {pythonSupported && pythonState !== "ready" && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -624,7 +616,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
             <div className="runtime-layer-actions">
               {modelsSizeText && <span className="runtime-layer-size">{modelsSizeText}</span>}
-              {modelsInstalled && !migrationActive && (
+              {modelsInstalled && (
                 <button
                   className={confirmRemoveModels ? "runtime-remove-button runtime-compact-btn confirming" : "runtime-remove-button runtime-compact-btn"}
                   disabled={removeModelsBlocked !== ""}
@@ -643,7 +635,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   {confirmRemoveModels ? "确认删除" : "删除模型"}
                 </button>
               )}
-              {!modelsReady && !migrationActive && pythonSupported && onInstallOffline && (
+              {!modelsReady && pythonSupported && onInstallOffline && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -654,7 +646,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   离线安装…
                 </button>
               )}
-              {!modelsReady && !migrationActive && (
+              {!modelsReady && (
                 <button
                   className="primary-button runtime-compact-btn"
                   disabled={modelsBlocked !== ""}
@@ -681,7 +673,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
             <div className="runtime-layer-actions">
               {modelsMossSizeText && <span className="runtime-layer-size">{modelsMossSizeText}</span>}
-              {modelsMossInstalled && !migrationActive && onRemoveModelsMoss && (
+              {modelsMossInstalled && onRemoveModelsMoss && (
                 <button
                   className={confirmRemoveModelsMoss ? "runtime-remove-button runtime-compact-btn confirming" : "runtime-remove-button runtime-compact-btn"}
                   disabled={removeModelsMossBlocked !== ""}
@@ -700,7 +692,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   {confirmRemoveModelsMoss ? "确认删除" : "删除模型"}
                 </button>
               )}
-              {!modelsMossReady && !migrationActive && pythonSupported && onInstallOffline && (
+              {!modelsMossReady && pythonSupported && onInstallOffline && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -711,7 +703,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   离线安装…
                 </button>
               )}
-              {!modelsMossReady && !migrationActive && (
+              {!modelsMossReady && (
                 <button
                   className="primary-button runtime-compact-btn"
                   disabled={modelsMossBlocked !== ""}
@@ -738,7 +730,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             </div>
             <div className="runtime-layer-actions">
               {screenTextSizeText && <span className="runtime-layer-size">{screenTextSizeText}</span>}
-              {screenTextInstalled && !migrationActive && onRemoveScreenText && (
+              {screenTextInstalled && onRemoveScreenText && (
                 <button
                   className={confirmRemoveScreenText ? "runtime-remove-button runtime-compact-btn confirming" : "runtime-remove-button runtime-compact-btn"}
                   disabled={removeScreenTextBlocked !== ""}
@@ -757,7 +749,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   {confirmRemoveScreenText ? "确认删除" : "删除"}
                 </button>
               )}
-              {!screenTextReady && !migrationActive && screenTextAvailable && pythonSupported && onInstallOffline && (
+              {!screenTextReady && screenTextAvailable && pythonSupported && onInstallOffline && (
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
@@ -768,7 +760,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   离线安装…
                 </button>
               )}
-              {!screenTextReady && !migrationActive && screenTextAvailable && (
+              {!screenTextReady && screenTextAvailable && (
                 <button
                   className="primary-button runtime-compact-btn"
                   disabled={screenTextBlocked !== ""}
@@ -800,7 +792,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                 </div>
                 <div className="runtime-layer-actions">
                   {ytDlpVersionText && <span className="runtime-layer-size">{ytDlpVersionText}</span>}
-                  {!ytDlpReady && !migrationActive && (
+                  {!ytDlpReady && (
                     <button
                       type="button"
                       className="quiet-button runtime-compact-btn"
@@ -882,7 +874,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                   <button
                     type="button"
                     className="quiet-button runtime-compact-btn"
-                    disabled={storageBusy || storageActive || jobRunning || migrationActive}
+                    disabled={storageBusy || storageActive || jobRunning}
                     onClick={() => void onResetStorage("runtime")}
                   >
                     移回默认
@@ -891,7 +883,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                 <button
                   type="button"
                   className="quiet-button runtime-compact-btn"
-                  disabled={storageBusy || storageActive || jobRunning || migrationActive || choosing !== ""}
+                  disabled={storageBusy || storageActive || jobRunning || choosing !== ""}
                   onClick={() => void choose("runtime")}
                 >
                   {choosing === "runtime" ? "选择中…" : "更改位置…"}

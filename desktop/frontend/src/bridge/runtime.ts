@@ -104,10 +104,10 @@ export interface RuntimeProvisionState {
   moss_models?: RuntimeItem[];
   /** 文字识别层（编辑器「文字识别」用的独立层）；`available` 为 false 时这个版本没有发布它。 */
   screen_text?: RuntimeItem & { available: boolean };
-  /** 三层各自的状态；旧版 sidecar 没有这几个字段。 */
-  layers?: RuntimeLayerOverview[];
-  unused_layers?: RuntimeUnusedLayer[];
-  unused_bytes?: number;
+  /** 各层的状态。 */
+  layers: RuntimeLayerOverview[];
+  unused_layers: RuntimeUnusedLayer[];
+  unused_bytes: number;
   job: {
     state: "idle" | "running" | "completed" | "cancelled" | "failed";
     target: string;

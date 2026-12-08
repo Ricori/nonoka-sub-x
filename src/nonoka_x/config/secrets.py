@@ -15,10 +15,8 @@ is the one thing that differs by platform, and the token's prefix says which:
   open it. Wording must say "混淆", never "加密".
 
 The algorithms, prefixes, salts and lengths are FineSub's byte for byte, so a
-value sealed here opens with FineSub's own code and the other way round (the
-legacy `.env` migration, `config.migrate`, relies on it; so does the derived
-`.env` FineSub reads until WP-R5, `nonoka_x.settings`). What changed is the
-container: instead of a `.env` file, Nonoka keeps
+value sealed here opens with FineSub's own code and the other way round. What
+changed is the container: instead of a `.env` file, Nonoka keeps
 
     {"schema": 1, "keyring": "<finesub$kek$v1$... or finesub$obf$v1$...>",
      "values": {"<NAME>": "<the value as entered, key material replaced by fs$...>"}}
@@ -26,12 +24,6 @@ container: instead of a `.env` file, Nonoka keeps
 A pool's ``{label:key,label:key}`` / ``key,key`` spelling stays in the value and
 only the key material is sealed (FineSub's `_value_spans` rules), so the settings
 page can still show each key masked and say whether it is protected.
-
-The `.env` line layer is here too, for the two callers that still need FineSub's
-file format: reading an old install's `finesub.env` (`config.migrate`) and
-writing the `.env` FineSub reads in the transition (`nonoka_x.settings`). The
-name of the keyring line is a parameter: it is FineSub's, and only those two
-modules name it.
 
 What none of this protects against: code running as the current user -- the
 program must decrypt without user input. No key value is ever logged: warnings
@@ -676,146 +668,12 @@ class SecretStore:
             _write_private(self.path, text)
 
 
-# --- FineSub's `.env` line layer (FineSub, unchanged; the keyring line's name is the caller's) ------------------
-
-
-@dataclass(slots=True)
-class EnvLine:
-    body: str  # without the line terminator
-    ending: str  # "\n", "\r\n" or "" for the last line
-    name: str | None = None  # None for comments/blank/parse-skipped lines
-    rhs_start: int = 0  # offset of the value within body (after '=')
-
-    @property
-    def rhs(self) -> str:
-        return self.body[self.rhs_start:]
-
-
-def parse_env_lines(text: str) -> list[EnvLine]:
-    lines: list[EnvLine] = []
-    for raw in text.splitlines(keepends=True):
-        body = raw.rstrip("\r\n")
-        ending = raw[len(body):]
-        stripped = body.strip()
-        if not stripped or stripped.startswith("#") or "=" not in body:
-            lines.append(EnvLine(body, ending))
-            continue
-        eq = body.index("=")
-        name = body[:eq].strip()
-        lines.append(EnvLine(body, ending, name or None, eq + 1))
-    return lines
-
-
-@dataclass(frozen=True)
-class EnvRead:
-    """An old `.env` read without writing: the opened values, in file order, and what could not be opened."""
-
-    values: dict[str, str]
-    unreadable: tuple[str, ...]
-    names: tuple[str, ...]
-
-
-def read_env_text(text: str, keyring_name: str) -> EnvRead:
-    """Parse `.env` text and open its values (FineSub `read_env_file`). Pure.
-
-    `names` is every variable named, in order, the keyring line excepted;
-    `unreadable` the ones whose key material does not open here.
-    """
-
-    keyring_token: str | None = None
-    pending: list[tuple[str, str]] = []
-    for line in parse_env_lines(text):
-        if line.name is None:
-            continue
-        value = line.rhs.strip()
-        if line.name == keyring_name:
-            keyring_token = value
-            continue
-        pending.append((line.name, value))
-    values: dict[str, str] = {}
-    unreadable: list[str] = []
-    for name, value in pending:
-        if not _TOKEN_RE.search(value):
-            values[name] = value
-            continue
-        try:
-            if keyring_token is None:
-                raise SecretUnreadable("no keyring line")
-            values[name] = _open_value(value, _resolve_master(keyring_token))
-        except (SecretUnreadable, ProtectionUnavailable):
-            unreadable.append(name)
-    return EnvRead(values=values, unreadable=tuple(unreadable), names=tuple(name for name, _ in pending))
-
-
-#: The note above the keyring line (FineSub's wording, so the derived file reads like the old one).
-_HEADER_NOTE_PREFIX = "# FineSub 主密钥："
-
-
-def _header_note(bound: bool) -> str:
-    tail = "绑定当前 Windows 账户，勿手动修改或删除。" if bound else "仅作混淆（不是加密），勿手动修改或删除。"
-    return _HEADER_NOTE_PREFIX + tail
-
-
-def protect_env_text(text: str, keyring_name: str) -> tuple[str, bool]:
-    """Seal every plaintext span of `.env` text (FineSub `_protect_text` for a file with no keyring yet or one that opens).
-
-    Returns the text and whether it is protected; on failure the text comes back
-    unchanged. Used only for a file written whole from Nonoka's store, so the
-    unreadable-keyring branches of FineSub's version cannot arise.
-    """
-
-    lines = parse_env_lines(text)
-    ending = "\r\n" if "\r\n" in text else "\n"
-    todo: list[tuple[int, list[tuple[int, int]]]] = []
-    for index, line in enumerate(lines):
-        if line.name is None or line.name == keyring_name:
-            continue
-        spans = [(start, end) for start, end in _value_spans(line.rhs) if not is_protected(line.rhs[start:end])]
-        if spans:
-            todo.append((index, spans))
-    if not todo:
-        return text, True
-    try:
-        master = new_master()
-        keyring_token = wrap_master(master)
-    except ProtectionUnavailable as error:
-        _warn_once("env", "unavailable", f"本机无法保护密钥（{error}），继续使用明文")
-        return text, False
-    header = [
-        EnvLine(_header_note(account_bound(keyring_token)), ending),
-        EnvLine("# 导出明文密钥：finesub keys --reveal", ending),
-        EnvLine(f"{keyring_name}={keyring_token}", ending, keyring_name, len(keyring_name) + 1),
-    ]
-    lines = header + lines
-    todo = [(index + len(header), spans) for index, spans in todo]
-    for index, spans in todo:
-        line = lines[index]
-        body = line.body
-        for start, end in reversed(spans):
-            plaintext = line.rhs[start:end]
-            token = seal(plaintext, master)
-            if open_(token, master) != plaintext:
-                return text, False
-            offset = line.rhs_start
-            body = body[:offset + start] + token + body[offset + end:]
-        lines[index] = EnvLine(body, line.ending, line.name, line.rhs_start)
-    return "".join(line.body + line.ending for line in lines), True
-
-
-def write_private_text(path: Path, text: str) -> None:
-    """`_write_private` for the derived `.env` (FineSub `_write_env_text`)."""
-
-    _write_private(path, text)
-
-
 __all__ = [
     "FILE_NAME",
     "KEK_PREFIX",
     "OBF_PREFIX",
     "SCHEMA",
     "VALUE_PREFIX",
-    "EnvLine",
-    "EnvRead",
     "ProtectionUnavailable",
     "SecretStore",
     "SecretStoreError",
@@ -826,12 +684,8 @@ __all__ = [
     "iter_entries",
     "masked",
     "open_",
-    "parse_env_lines",
-    "protect_env_text",
-    "read_env_text",
     "seal",
     "set_backend",
     "unwrap_master",
     "wrap_master",
-    "write_private_text",
 ]

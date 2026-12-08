@@ -126,7 +126,7 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         # FineSub 0.7.1 it is all the packaged `codebuddy-capable` group has
         # (Hunyuan 4 Flash is rated low). 0.7.1 dropped `hy3` (the vendor made
         # it an alias of `hy4flash-free`), `glm-5.3-flash` and CodeBuddy's
-        # `deepseek-v4-pro`; `LEGACY_LOCAL_MODELS` moves saved routes off them.
+        # `deepseek-v4-pro`.
         #
         # ⚠ Which of these an account can actually reach is the account's
         # business, not the CLI version's: the vendor answers a wrong `--model`
@@ -231,37 +231,6 @@ LOCAL_AGENT_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, An
                 "quota_pool": "CODEBUDDY_CREDITS",
             },
         ),
-    },
-}
-
-#: Provider ids a saved route may still carry from before a rename.
-LEGACY_PROVIDER_IDS: Mapping[str, str] = {"local-workbuddy": "local-codebuddy"}
-
-#: Packaged models a sync removed, and the one a saved route moves to. A model
-#: that is gone with no entry here falls back to the provider's default.
-LEGACY_LOCAL_MODELS: Mapping[str, Mapping[str, str]] = {
-    "local-codex": {
-        "gpt-5.6-luna": "gpt-6-luna",
-        "gpt-5.6-terra": "gpt-6-luna",
-        "gpt-5.6-sol": "gpt-6.2-sol",
-        "gpt-6-sol": "gpt-6.2-sol",
-        "gpt-6-astra": "gpt-6.2-sol",
-        "gpt-6.1-sol": "gpt-6.2-sol",
-    },
-    "local-agy": {
-        "claude-opus-4-6-thinking": "claude-sonnet-5-5",
-        "gemini-3.7-flash": "gemini-3.8-flash",
-        "gemini-3.6-flash": "gemini-3.8-flash",
-        # FineSub 0.7.2: Argon left agy's packaged group; Neon took its place.
-        "gemini-4-argon": "gemini-4-neon",
-    },
-    "local-codebuddy": {
-        "deepseek-v4-flash": "deepseek-v4.1-flash",
-        # FineSub 0.7.1: the vendor made `hy3` an alias of `hy4flash-free`;
-        # GLM-5.3 Flash and CodeBuddy's V4-Pro go to the recommended row.
-        "hy3": "hy4flash-free",
-        "glm-5.3-flash": "deepseek-v4.1-flash",
-        "deepseek-v4-pro": "deepseek-v4.1-flash",
     },
 }
 
@@ -478,15 +447,14 @@ GEMINI_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]]
     },
 }
 
-#: Older packaged Gemini models removed from the desktop picker, and the model
-#: a saved route moves to. Their rows stay intact in FineSub's locked catalog
-#: for internal uses (Gemma search, media probe).
-LEGACY_GEMINI_MODELS: Mapping[str, Mapping[str, str]] = {
-    "gemini-free": {
-        "gemini/gemini-3.1-flash-lite": "gemini/gemini-3.5-flash-lite",
-        "gemini/gemini-2.5-flash": "gemini/gemini-3.5-flash-lite",
-        "gemini/gemma-4-31b-it": "gemini/gemini-3.5-flash-lite",
-    },
+#: Packaged Gemini models the desktop picker leaves out. Their rows stay intact in
+#: FineSub's locked catalog for internal uses (Gemma search, media probe).
+HIDDEN_GEMINI_MODELS: Mapping[str, frozenset[str]] = {
+    "gemini-free": frozenset({
+        "gemini/gemini-3.1-flash-lite",
+        "gemini/gemini-2.5-flash",
+        "gemini/gemma-4-31b-it",
+    }),
 }
 
 MODEL_PROVIDERS = frozenset(set(API_PROVIDER_BY_ID) | set(LOCAL_AGENT_PROVIDERS) | {CLOUD_PROVIDER_ID})
@@ -505,21 +473,12 @@ MODEL_ROUTE_SPECS: tuple[dict[str, str], ...] = (
 #:
 #: FineSub 0.6.0 folded the window planning and search-judge rounds into the
 #: preparation task, which routes through `research`; those two groups no
-#: longer exist (see `LEGACY_ROUTES`).
+#: longer exist.
 TASK_GROUPS_BY_ROUTE: dict[str, tuple[str, ...]] = {
     "correction": ("correction-mm", "correction-text"),
     "research": ("research",),
     "knowledge": ("knowledge",),
 }
-#: Routes an older build saved, with the engine task groups it pinned. Their
-#: keys are cleared from the config so no stale pin names a group the engine
-#: no longer knows; a saved `planning` choice moves to `research`, which now
-#: does that work, when `research` has none of its own.
-LEGACY_ROUTES: Mapping[str, tuple[str, ...]] = {
-    "planning": ("planning-mm", "planning-text"),
-    "search_judge": ("search_judge",),
-}
-
 MODEL_SETTING_NAMES = frozenset(
     {"LLM_DEFAULT_PROVIDER", "LLM_DEFAULT_MODEL"}
     | {
@@ -752,7 +711,7 @@ def _builtin_model_options() -> dict[str, list[dict[str, Any]]]:
         provider = tiers.get(entry["provider_tier"])
         if provider is None or entry["self_reported"]:
             continue
-        if entry["api_model_id"] in LEGACY_GEMINI_MODELS.get(provider, {}):
+        if entry["api_model_id"] in HIDDEN_GEMINI_MODELS.get(provider, ()):
             continue
         result[provider].append(
             {
@@ -814,15 +773,11 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
     """The `[nonoka_models]` writes that bring a saved config up to date.
 
     Pure: the caller decides whether to persist them. Empty when nothing is
-    stale, so applying it again is a no-op. Four kinds of staleness, all left
-    by an engine sync rather than by the user:
+    stale, so applying it again is a no-op. Two kinds of staleness:
 
-    * a route that no longer exists (`LEGACY_ROUTES`) -- cleared, its
-      `planning` choice moved to `research` when that has none;
-    * a renamed provider (`LEGACY_PROVIDER_IDS`);
-    * a local-agent model the engine stopped packaging -- moved to its named
-      successor (`LEGACY_LOCAL_MODELS`), else to the provider's default, so a
-      saved route never names a target the routing table cannot build;
+    * a local-agent model the engine stopped packaging -- moved to the
+      provider's default, so a saved route never names a target the routing
+      table cannot build;
     * a Nonoka Cloud model the backend no longer serves -- moved to the cloud
       default, which is the model that would answer anyway, so the windows
       are planned against its limits and the next save is not refused.
@@ -830,35 +785,12 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
 
     current = {key: value for key, value in config.items() if value not in (None, "")}
     updates: dict[str, str | None] = {}
-    research = _route_from_config(current, "research")
-    planning = _route_from_config(current, "planning")
-    if not research["provider"] and planning["provider"] and planning["model"]:
-        updates["research_provider"] = planning["provider"]
-        updates["research_model"] = planning["model"]
-    for route in LEGACY_ROUTES:
-        for field in ("provider", "model"):
-            if f"{route}_{field}" in current:
-                updates[f"{route}_{field}"] = None
-    current.update(updates)
     for prefix in ("default", *(spec["id"] for spec in MODEL_ROUTE_SPECS)):
         route = _route_from_config(current, prefix)
-        provider = LEGACY_PROVIDER_IDS.get(route["provider"], route["provider"])
-        if provider != route["provider"]:
-            updates[f"{prefix}_provider"] = provider
-        if not route["model"]:
-            continue
-        retired_gemini = LEGACY_GEMINI_MODELS.get(provider, {}).get(route["model"])
-        if retired_gemini is not None:
-            updates[f"{prefix}_model"] = retired_gemini
-            continue
+        provider = route["provider"]
         spec = CLOUD_PROVIDER if provider == CLOUD_PROVIDER_ID else LOCAL_AGENT_PROVIDERS.get(provider)
-        if spec is None:
-            continue
-        model = LEGACY_LOCAL_MODELS.get(provider, {}).get(route["model"], route["model"])
-        if model not in spec["models"]:
-            model = spec["models"][0]
-        if model != route["model"]:
-            updates[f"{prefix}_model"] = model
+        if spec is not None and route["model"] and route["model"] not in spec["models"]:
+            updates[f"{prefix}_model"] = spec["models"][0]
     return updates
 
 
@@ -922,21 +854,6 @@ class FineSubSettings:
         self.root.mkdir(parents=True, exist_ok=True)
         self.settings_store = SettingsStore.in_dir(self.root)
         self.secret_store = SecretStore.in_dir(self.root)
-        self.legacy_model_catalog_file = self.root / "model_catalog.psv"
-
-    def bind_environment(self) -> None:
-        """Start-up: remove what older builds left behind.
-
-        An old install's settings and keys are carried over by the migration
-        (`nonoka_x.migration`, its `settings` step), which the sidecar runs
-        before it opens any data (WP-M2); nothing here reads the old files.
-        """
-
-        from nonoka_x.migration.legacy import remove_transitional_engine_files
-
-        remove_transitional_engine_files(self.root)
-        # Generated by versions before engine 0.7.0, which refuses that format.
-        self.legacy_model_catalog_file.unlink(missing_ok=True)
 
     def values(self) -> dict[str, str]:
         """Every saved key and endpoint by its settings name, opened -- what reading the old key file gave."""
@@ -970,8 +887,6 @@ class FineSubSettings:
                 route, _, field = key.rpartition("_")
                 if route in ROUTES and field in ROUTE_FIELDS:
                     set_route_field(document, route, field, value)
-                # Anything else is a route an older build had (`LEGACY_ROUTES`):
-                # never stored here, so clearing it is already done.
 
         self.settings_store.change(apply)
 
@@ -1400,9 +1315,7 @@ class FineSubSettings:
                 entry.update(kind="http")
             return entry
 
-        # `[llm.preferred_targets]` is upstream 0.5.0's own overlay. A task
-        # group an older engine had (`LEGACY_ROUTES`) is never pinned: it would
-        # name a group the routing table refuses to load.
+        # `[llm.preferred_targets]` is upstream 0.5.0's own overlay.
         pins = [pin("default", routes["default"])]
         for spec in MODEL_ROUTE_SPECS:
             pins.extend(pin(group, routes[spec["id"]]) for group in TASK_GROUPS_BY_ROUTE[spec["id"]])

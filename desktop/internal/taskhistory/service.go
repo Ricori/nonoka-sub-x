@@ -18,7 +18,6 @@ const (
 	Limit          = 50
 	maxEncodedSize = 512 << 10
 	fileName       = "task-history.json"
-	legacyFileName = "preferences.json"
 	currentSchema  = 1
 )
 
@@ -42,19 +41,8 @@ func New(dataDirectory string) (*Service, error) {
 		path: filepath.Join(root, fileName),
 		data: State{Schema: currentSchema, Entries: []map[string]any{}},
 	}
-	loaded, err := service.load()
-	if err != nil {
+	if err := service.load(); err != nil {
 		return nil, err
-	}
-	if !loaded {
-		// First run after the split: adopt whatever preferences.json still
-		// carries so the user does not watch their history disappear.
-		if entries := readLegacyHistory(filepath.Join(root, legacyFileName)); len(entries) > 0 {
-			service.data.Entries = entries
-			if err := writeAtomic(service.path, service.data); err != nil {
-				return nil, err
-			}
-		}
 	}
 	return service, nil
 }
@@ -96,37 +84,22 @@ func (s *Service) Save(entries []any) ([]map[string]any, error) {
 	return cloneEntries(s.data.Entries), nil
 }
 
-// load reports whether an existing history file was read.
-func (s *Service) load() (bool, error) {
+func (s *Service) load() error {
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	var state State
 	if err := json.Unmarshal(data, &state); err != nil {
 		// A corrupt history is not worth blocking startup for; the tasks page
 		// simply starts empty and the next save rewrites the file.
-		return true, nil
+		return nil
 	}
 	s.data = State{Schema: currentSchema, Entries: trim(state.Entries)}
-	return true, nil
-}
-
-func readLegacyHistory(path string) []map[string]any {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var legacy struct {
-		TaskHistory []map[string]any `json:"taskHistory"`
-	}
-	if json.Unmarshal(data, &legacy) != nil {
-		return nil
-	}
-	return trim(legacy.TaskHistory)
+	return nil
 }
 
 func trim(entries []map[string]any) []map[string]any {

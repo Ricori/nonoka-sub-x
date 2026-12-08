@@ -450,18 +450,14 @@ def _normalize_knowledge_subjects(request: Mapping[str, Any], knowledge: str) ->
     """The subjects a task reads from and, under `update`, writes into.
 
     An item with an `id` names an existing entry; one without is a new subject
-    the worker creates before the run, which only `update` may do. A request
-    queued before the list existed carries a single `knowledge_context`, which
-    only ever meant anything under `update`, so it is lifted into a one-item
-    list there and dropped otherwise.
+    the worker creates before the run, which only `update` may do.
     """
 
     if knowledge == "none":
         return []
     raw = request.get("knowledge_subjects")
     if raw is None:
-        legacy = request.get("knowledge_context")
-        raw = [legacy] if knowledge == "update" and legacy is not None else []
+        raw = []
     if not isinstance(raw, list):
         raise ProviderError("invalid_request", "knowledge_subjects must be a list")
     if len(raw) > MAX_KNOWLEDGE_SUBJECTS:
@@ -502,11 +498,9 @@ def _normalize_knowledge_subjects(request: Mapping[str, Any], knowledge: str) ->
             continue
         seen.add(identity)
         subjects.append(subject)
-    # Writing back needs somewhere to write. Absence of both fields stays
-    # accepted so an already queued pre-field request can still be retried.
-    if knowledge == "update" and not subjects and (
-        "knowledge_subjects" in request or "knowledge_context" in request
-    ):
+    # Writing back needs somewhere to write. A request without the field stays
+    # accepted: `update` is the default, and no list leaves the subjects to the engine.
+    if knowledge == "update" and not subjects and "knowledge_subjects" in request:
         raise ProviderError(
             "invalid_request", "knowledge_subjects needs at least one subject when knowledge=update"
         )
@@ -516,7 +510,7 @@ def _normalize_knowledge_subjects(request: Mapping[str, Any], knowledge: str) ->
 #: What a request asks of the local GPU stack, dropped for an engine that runs
 #: on none (`environment.gpu == "none"`), and of the vocal separation, dropped
 #: for an engine that does not separate (WP5, owner 2026-11-13).
-GPU_FIELDS = ("device", "gpu_tier", "gpu_budget_gb")
+GPU_FIELDS = ("device", "gpu_tier")
 SEPARATION_FIELDS = ("separate", "vocal_profile")
 
 
@@ -642,11 +636,8 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
     if device_norm not in {"cuda", "cpu"}:
         if not (device_norm.startswith("cuda:") and device_norm.split(":", 1)[1].strip().isdigit()):
             raise ProviderError("invalid_request", f"unsupported device: {device!r}")
-    # `auto` is the engine's own default and detects the card; a request
-    # still carrying the retired `gpu_budget_gb` is converted at the worker
-    # (`nonoka_x.gpu_tier`), so nothing is defaulted over it here.
-    if "gpu_budget_gb" not in request:
-        request.setdefault("gpu_tier", "auto")
+    # `auto` is the engine's own default and detects the card.
+    request.setdefault("gpu_tier", "auto")
     # FineSub has one separator policy and the local worker no longer passes a
     # profile through to it, so this field survives only as a contract check:
     # a request asking for the cloud's cost tier is asking for something local
@@ -678,16 +669,9 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
             "invalid_request", "Local Provider only supports vocal_profile=quality"
         )
     knowledge = request.setdefault("knowledge", "update")
-    if knowledge == "collect":
-        # FineSub 0.6.0 renamed it. A task saved or queued before the upgrade
-        # still carries the old name; `read` is what it now means (the base is
-        # read, no feedback is collected), and the worker says so once.
-        knowledge = request["knowledge"] = "read"
-        request["legacy_knowledge"] = "collect"
     if knowledge not in KNOWLEDGE_MODES:
         raise ProviderError("invalid_request", "knowledge must be none, read, or update")
     subjects = _normalize_knowledge_subjects(request, knowledge)
-    request.pop("knowledge_context", None)
     if subjects:
         request["knowledge_subjects"] = subjects
     else:
@@ -1379,12 +1363,11 @@ class LocalProvider:
     def _cleanup_scope(self, engine: str | None) -> tuple[set[str] | None, set[str], dict[str, Any]]:
         """For "clean up unused": (the layers kept for `engine`, the layers unfinished tasks may use, the header).
 
-        `engine` is the desktop's current transcription engine. None (a desktop from before WP-UI) or an
+        `engine` is the desktop's current transcription engine. None or an
         engine this sidecar does not have keeps every layer, so only old versions are offered.
         """
 
         from . import runtime_cleanup
-        from .migration.legacy import TERMINAL_TASK_STATES
         from .runtime import LAYERS
         from .transcription import CLOUD_ENGINE, DEFAULT_ENGINE, ContractError, check_id
 
@@ -1413,7 +1396,7 @@ class LocalProvider:
                 snapshot = _read_json_when_free(snapshot_path)
             except (OSError, ValueError):
                 continue
-            if not isinstance(snapshot, Mapping) or snapshot.get("state") in TERMINAL_TASK_STATES:
+            if not isinstance(snapshot, Mapping) or snapshot.get("state") in TERMINAL:
                 continue
             task_layers = layers_of(str(snapshot.get("transcription_engine") or DEFAULT_ENGINE))
             busy |= set(LAYERS) if task_layers is None else {*task_layers, *correction, *runtime_cleanup.CORE_LAYERS}

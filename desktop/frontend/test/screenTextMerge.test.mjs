@@ -319,11 +319,9 @@ test("an erased video keeps plates for text recognized after the erase", () => {
 });
 
 test("a screen-text track has only its translation lane", () => {
-  const shown = { ...makeOcrTrack("ocr", "译文"), ja: lane(SCREEN_TEXT_STYLE, false) };
-  bootEditor(makeServerDoc({ tracks: [...makeServerDoc().tracks, shown] }));
+  bootEditor(makeServerDoc({ tracks: [...makeServerDoc().tracks, makeOcrTrack("ocr", "译文")] }));
   const keys = buildRows().map(row => row.key);
   assert.ok(keys.includes("ocr-zh") && !keys.includes("ocr-ja"), keys.join(","));
-  assert.equal(docStore.get().tracks.find(isOcrTrack).ja.hidden, true, "an older run's source lane no longer draws");
   assert.ok(!buildAss().includes("タイトル"));
 });
 

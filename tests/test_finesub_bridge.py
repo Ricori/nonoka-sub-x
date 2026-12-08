@@ -6,9 +6,8 @@ packages: each package's `__main__.apply_context`, built on its own copy of
 reach the engine as process variables and never as a file (D3); each half
 derives what it reads; the derived `finesub.toml` and `model_catalog.toml` are
 the texts the settings page used to write (the quality gate's environment
-baseline holds them byte for byte); a run directory lives exactly as long as
-its process; and an old install, migrated, hands the engine what it read
-before, for every setting Nonoka knows.
+baseline holds them byte for byte); and a run directory lives exactly as long
+as its process.
 
 The contexts are applied in a child interpreter with nothing on its path but
 the package's own roots, as the package's process applies them.
@@ -32,7 +31,7 @@ from finesub_correct import bridge  # noqa: E402
 
 from nonoka_x import engine_host  # noqa: E402
 from nonoka_x.runtime import layer_manifest  # noqa: E402
-from nonoka_x.settings import CORRECTION_SECRET_NAMES, KEY_SPECS, TRANSCRIPTION_SECRET_NAMES, FineSubSettings  # noqa: E402
+from nonoka_x.settings import CORRECTION_SECRET_NAMES, KEY_SPECS, TRANSCRIPTION_SECRET_NAMES  # noqa: E402
 
 PACKAGES = engine_host.discover(ROOT / "engines")
 TRANSCRIBE, CORRECT = PACKAGES["finesub-transcribe"], PACKAGES["finesub-correct"]
@@ -285,87 +284,6 @@ def test_the_sweep_removes_what_a_dead_owner_left(tmp_path):
         holder.kill()
         holder.wait()
     assert engine_host.sweep_runs([package]) == [held]
-
-
-def test_what_wp_r4_derived_is_removed_at_start_up(tmp_path):
-    from nonoka_x.migration.legacy import TRANSITIONAL_ENGINE_DIRECTORY
-
-    transitional = tmp_path / "engines" / TRANSITIONAL_ENGINE_DIRECTORY
-    transitional.mkdir(parents=True)
-    (transitional / "finesub.env").write_text("FINESUB_KEYRING=sealed\n", encoding="utf-8")
-    FineSubSettings(tmp_path).bind_environment()
-    assert not transitional.exists()
-
-
-# -- an old install, before and after the migration ----------------------------------------------------------------
-
-
-def test_the_engine_reads_the_same_known_settings_after_the_migration(tmp_path, monkeypatch):
-    """Plan WP-R5: the same old configuration means the same to the engine before and after, for every key Nonoka knows."""
-
-    from finesub.llm import llm_runtime
-    from finesub_bootstrap import secrets as finesub_secrets
-
-    from nonoka_x.local_provider import LocalProvider
-    from tests import test_config_migrate as old
-
-    monkeypatch.delenv("FINESUB_ENV_PROTECT", raising=False)  # the old key file sealed, as a real one is
-    data = old._old_install(tmp_path / "Nonoka X")
-    known = [*CORRECTION_SECRET_NAMES, *TRANSCRIPTION_SECRET_NAMES]
-    # Before: the engine pointed at the old key file, as the old sidecar did. The config
-    # file is left out: its `[pools]` table is one Nonoka does not know (dropped, and
-    # reported, by the migration).
-    before_environment = {
-        "FINESUB_ENV_FILE": str(data / old.OLD_ENV), "FINESUB_CONFIG_FILE": str(tmp_path / "none.toml"),
-        "FINESUB_CHECKOUT_DATA": "0", "FINESUB_ENV_PROTECT": "0",
-    }
-    before = _old_engine_reads(monkeypatch, before_environment, known)
-    before_gemini = llm_runtime.gemini_api_base(finesub_secrets.read_env_file(data / old.OLD_ENV))
-    before_models = tomllib.loads((data / old.OLD_TOML).read_text(encoding="utf-8"))["nonoka_models"]
-
-    from nonoka_x.config.migrate import migrate_settings
-
-    # Start-up runs the migration's settings step before it opens anything (WP-M2).
-    migrate_settings(data)
-    settings = FineSubSettings(data)
-    settings.bind_environment()
-    settings.refresh_model_routes()
-    provider = LocalProvider(data / "tasks", ROOT / "engines", issues=[], settings=settings)
-    try:
-        with provider.launch_contexts({CORRECT.id: CORRECT, TRANSCRIBE.id: TRANSCRIBE}) as built:
-            correction = apply(CORRECT, built.contexts[CORRECT.id], reads=CORRECTION_SECRET_NAMES)
-            transcription = apply(TRANSCRIBE, built.contexts[TRANSCRIBE.id], reads=TRANSCRIPTION_SECRET_NAMES)
-    finally:
-        provider.shutdown()
-
-    after = {**correction["keys"], **transcription["keys"]}
-    assert {name: [tuple(entry) for entry in entries] for name, entries in after.items()} == before
-    assert any(after.values())  # the fixture's keys were really read, not two empty answers
-    assert correction["gemini"] == before_gemini == "https://gemini.example.test/v1beta"
-    after_models = tomllib.loads(correction["files"]["finesub.toml"])["nonoka_models"]
-    # The routes table: the known keys, after the same route migration the old sidecar ran at start-up.
-    from nonoka_x.settings import migrate_model_config
-
-    known_routes = {f"{route}_{field}" for route in ("default", "correction", "research", "knowledge") for field in ("provider", "model")}
-    expected = {key: value for key, value in {**before_models, **migrate_model_config(before_models)}.items()
-                if key in known_routes and value}
-    assert after_models == expected
-
-
-def _old_engine_reads(monkeypatch, environment: dict[str, str], names) -> dict[str, list[tuple[str, str]]]:
-    """What FineSub's own key reader (`api_keys.key_entries`) gives for each name under `environment`, in this process."""
-
-    from finesub import api_keys
-
-    for name in [*os.environ, *environment]:
-        if name.upper().startswith("FINESUB_") or name in names or name in environment:
-            monkeypatch.setenv(name, "")
-            monkeypatch.delenv(name)
-    for name, value in environment.items():
-        monkeypatch.setenv(name, value)
-    api_keys._DOTENV_CACHE.clear()
-    dotenv = api_keys.read_dotenv()
-    return {name: [(entry.name, entry.key) for entry in api_keys.key_entries(name, dotenv)] for name in names}
 
 
 def test_derive_llm_files_serializes_nested_search_request_tables(tmp_path):

@@ -9,8 +9,7 @@ package's process; nothing here names an engine's variable or file.
   puts under `%LOCALAPPDATA%\\FineSub`, D21), `paths.run` (its own run directory, `engines\\<package>\\run\\<process>\\`,
   claimed here and released when the caller closes it), `paths.state_file`
   (the cross-process rate-limit state, in the correction package's directory)
-  and `paths.knowledge_root` (the knowledge base, in the knowledge package's),
-  where the migration moved them (WP-M2, `migration.legacy`);
+  and `paths.knowledge_root` (the knowledge base, in the knowledge package's);
 - a transcription package: `runtime` (the model layer, this package's cache
   directory under the big-file root, the Python layer's interpreter), the keys
   its `PACKAGE.json` names, the LLM routes (its preparation reads the route
@@ -38,7 +37,23 @@ from pathlib import Path
 from typing import Any
 
 from .engine_host import EngineRun, Package
-from .migration.legacy import knowledge_root, limit_state_file
+from .runtime.paths import NonokaPaths
+
+#: The packages whose private directories hold what every package process shares.
+KNOWLEDGE_PACKAGE = "finesub-knowledge"
+CORRECTION_PACKAGE = "finesub-correct"
+
+
+def knowledge_root(paths: NonokaPaths) -> Path:
+    """The knowledge base: `engines\\finesub-knowledge\\knowledge\\` (plan 4.4 item 25, 4.6 item 35a)."""
+
+    return paths.engine(KNOWLEDGE_PACKAGE) / "knowledge"
+
+
+def limit_state_file(paths: NonokaPaths) -> Path:
+    """The cross-process rate-limit state: `engines\\finesub-correct\\state`."""
+
+    return paths.engine_state(CORRECTION_PACKAGE)
 
 
 def proxy_context() -> dict[str, Any]:

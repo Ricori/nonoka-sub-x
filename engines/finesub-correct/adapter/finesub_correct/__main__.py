@@ -7,10 +7,9 @@ both). One process serves the whole task, so what FineSub keeps per process is
 what one worker process kept before.
 
 The sidecar's resident process answers single calls instead: `llm.complete`
-(the editor's and plugins' LLM calls, formerly `nonoka_x.llm_worker`),
-`catalog` (the packaged model catalog the settings page offers), and
-`product_rows` (the lines of a task's FineSub stable with their speakers, which
-the projection reads).
+(the editor's and plugins' LLM calls), `catalog` (the packaged model catalog
+the settings page offers), and `describe` (`correction.json` for a task that
+stopped at `stable`).
 """
 
 from __future__ import annotations
@@ -191,26 +190,6 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
     def catalog(_request: Mapping[str, Any]) -> Any:
         return PACKAGED.get("catalog") or catalog_facts()
 
-    def product_rows(request: Mapping[str, Any]) -> Any:
-        from .engine import product_rows as rows
-
-        return rows(request["stable_json"])
-
-    def correction_json(request: Mapping[str, Any]) -> Any:
-        """Stored FineSub products -> `correction.json` (the one-time conversions, WP-L and WP-M2)."""
-
-        from .document import ProjectionError, write_correction
-
-        try:
-            path = write_correction(
-                request["output"], request["stable_json"],
-                annotated_csv=request.get("annotated_csv"), final_srt=request.get("final_srt"),
-                correction_mode=request.get("correction_mode"), relaxed=bool(request.get("relaxed")),
-            )
-        except ProjectionError as error:
-            return {"error": str(error)}
-        return {"correction_json": str(path)}
-
     def describe(request: Mapping[str, Any]) -> Any:
         """`correction.json` for a task this engine did not take further (a target up to `stable`).
 
@@ -245,8 +224,6 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
                 "axis": axis,
                 "llm.complete": complete,
                 "catalog": catalog,
-                "product_rows": product_rows,
-                "correction_json": correction_json,
                 "describe": describe,
             },
             on_context=apply_context,

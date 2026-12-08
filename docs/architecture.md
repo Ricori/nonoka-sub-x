@@ -23,7 +23,7 @@ Nonoka X 是一个本地优先的 AI 字幕生产与编辑桌面应用，核心�
                 │ Nonoka X Execution Contract        │
 ┌───────────────▼──────────────────┐  ┌──────────────▼──────────────────┐
 │ Local Provider（loopback sidecar）│  │ Cloud Provider（Go 两段式 relay）│
-│ 配置与密钥 / 层管理器 / 迁移        │  │ Worker + Modal：只跑 FineSub 转写包│
+│ 配置与密钥 / 层管理器               │  │ Worker + Modal：只跑 FineSub 转写包│
 └───────────────┬──────────────────┘  └──────────────┬──────────────────┘
                 │ 每个任务一个 worker 进程（只做编排）    │ transcript.json + 附件，取回后
                 ▼                                     │ 以 cloud_transcript 交本机续跑
@@ -99,7 +99,7 @@ FineSub 按固定的上游 commit（`UPSTREAM.json`）分装成三个包，代�
 - 每个任务拉起一个隔离 worker 进程，worker 再拉起所需的包进程；应用退出时将任务标记为 `interrupted`，支持下次启动时断点续跑。
 - 持有 Nonoka 自己的配置与密钥（`settings.json`、`secrets.json`，`nonoka_x.config`）：密钥只按包声明的名字经进程环境变量交给包，不落盘；FineSub 要的 `finesub.toml` 等由包内桥接在包的进程里派生。
 - 管理运行环境层的安装与清理、用户自配的 LLM API Key，以及把 LLM 环节路由到本机 Codex CLI / Antigravity CLI 的本地 Agent 选项。
-- 启动时先检查旧版数据布局，需要时迁移（`nonoka_x.migration`）；迁移的本地步骤完成之前，除迁移接口外一律回 `503 migrating`。
+- 只认 0.9.0 起的数据与请求格式，不迁移也不清理更早版本留下的数据。
 
 ### 2.5 Cloud Provider（云端执行）
 通过 HTTPS 与 Nonoka 后端（Cloudflare Worker + Modal，仓库 `nonoka-sub-cloud`）通信：
@@ -358,7 +358,7 @@ FineSub 产物到这些项的对应（final SRT 的时间、annotated 表的纠�
 <数据目录>/
 ├── settings.json、secrets.json   Nonoka 的配置与密钥（唯一的事实来源；密钥绑定当前 Windows 账户保护）
 ├── storage.json                  搬过家的大目录记在这里（见下）
-├── runtime-state/                层管理器与迁移自己的小状态（如迁移日志 migration.json）
+├── runtime-state/                层管理器自己的小状态
 ├── documents/<video-id>/         字幕工程（见下）
 ├── tasks/<id>/                   本机任务：request.json、快照、事件、artifacts.json、
 │   │                             transcript.json、correction.json、字幕
@@ -449,8 +449,8 @@ ASS 样式表**跟着视频走**，整段 `[V4+ Styles]` 原文存在 `document.
 ### 5.3 本地任务自动同步流程
 媒体库只存 Nonoka 的格式和字幕（`docs/provider-spec.md` 7.5）：`transcript_json`、`correction_json`、`raw_srt`、`final_srt`。引擎自己的产物（FineSub 的 stable、annotated 表等）是任务目录里的私有附件，不上云。本地任务完成后，Go 后端自动触发同步：
 1. 校验产物路径必须位于 Nonoka X `tasks/` 白名单内。
-2. 提取上面四个（总计限制 $\le 32\text{ MB}$）；必须有 `transcript_json` 或 `correction_json`，否则为旧版格式任务，提示先迁移。
-3. 先调用 `POST /v1/library/sync/init` 只发送元数据与各产物的 `sha256` / `bytes`（两种文档格式都不带的请求服务端回 `426` 并提示升级）；服务端对比已有摘要，跳过内容未变的产物和已有封面。
+2. 提取上面四个（总计限制 $\le 32\text{ MB}$）；必须有 `transcript_json` 或 `correction_json`，否则为旧版格式任务，无法同步。
+3. 先调用 `POST /v1/library/sync/init` 只发送元数据与各产物的 `sha256` / `bytes`（两种文档格式都不带的请求服务端回 `400`）；服务端对比已有摘要，跳过内容未变的产物和已有封面。
 4. 仅对需要上传的产物逐个调用 `PUT /v1/library/{video_id}/artifacts/{name}`（原字节流 + `X-Content-SHA256`，R2 原生校验），随后 `POST /v1/library/{video_id}/sync/commit` 原子更新数据库；需要补封面时再以 `PUT /v1/library/{video_id}/thumbnail`（`Content-Type: image/jpeg`）流式直传 R2。不上传音视频，不扣减配额。
 
 取回（adopt）时桌面下载同样四个名字，交给 sidecar 的 `POST /v1/documents/project`：有 `correction.json` 就逐行照抄它，否则从 `transcript.json` 投影（`provider-spec.md` 7.1）。
@@ -483,7 +483,7 @@ ASS 样式表**跟着视频走**，整段 `[V4+ Styles]` 原文存在 `document.
 | `GET` | `/v1/tasks?limit={n}` | 查询当前 Key 的任务列表 | 无 |
 | `GET` | `/v1/tasks/{id}` | 查询指定任务详情与阶段快照 | 无 |
 | `GET` | `/v1/tasks/{id}/events` | 增量读取任务阶段事件与进度 | 无 |
-| `GET` | `/v1/tasks/{id}/artifacts[/{name}]` | 作业结果：`transcript_json` 与不透明附件（`finesub.stable_json`、`finesub.diar_json`）；旧名字 `stable_json`、`diar_json` 回 `426` 提示更新桌面 | 无 |
+| `GET` | `/v1/tasks/{id}/artifacts[/{name}]` | 作业结果：`transcript_json` 与不透明附件（`finesub.stable_json`、`finesub.diar_json`） | 无 |
 | `POST` | `/v1/tasks/{id}/cancel` | 取消任务执行并保留已完成阶段断点 | 无 |
 | `POST` | `/v1/tasks/{id}/retry`、`/resume` | 重跑 / 从中断处断点续跑 | 不重复扣减 |
 | `DELETE` | `/v1/tasks/{id}` | 结果已取回：释放云端资源，日志保留 | 无 |

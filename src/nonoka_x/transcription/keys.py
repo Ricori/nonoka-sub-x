@@ -12,11 +12,7 @@ environment or FineSub's `.env` (plan 4.5 item 30). Pool names:
 - `ELEVENLABS` (Scribe, from FineSub 0.7.1) -- the first 3, front to back, the last taken as the paid one.
 
 The last six are not settings keys yet; they are registered with `config.register_key_spec` on first use and
-read as empty until Nonoka's secret store holds them (WP-R4, WP5). Their names in FineSub's `.env`, for the
-migration of old installs (WP-R4's `config/migrate.py`): `FINESUB_KEY_VERCEL_STT` -> `VERCEL_STT_KEY`,
-`FINESUB_KEY_OPENROUTER_STT` -> `OPENROUTER_STT_KEY`,
-`FINESUB_KEY_AZURE_SPEECH` -> `AZURE_SPEECH_KEY`, `FINESUB_AZURE_SPEECH_ENDPOINT` -> `AZURE_SPEECH_ENDPOINT`;
-`MOSS_PRO` and `GEMINI_FREE` keep their names.
+read as empty until Nonoka's secret store holds them (WP-R4, WP5).
 
 **The ledger.** One key is used until its day is spent, then the next in pool order -- never alternating, so a
 failure stays attributable to one key. "Spent" is recorded per (provider, model, key): 35t's daily requests are

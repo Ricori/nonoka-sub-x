@@ -42,13 +42,13 @@ Provider 只负责**「把一个媒体源变成一组字幕产物」**，其余�
 | 阶段 | 做什么 | 失败后「重试」做什么 |
 | :--- | :--- | :--- |
 | 云端（`cloud`） | 上传音频、提交 `target=stable` 的作业，轮询状态并复制事件 | 作业还在就 `/retry` / `/resume`；作业已被清扫（404）就重新上传并提交，同一素材由票据免扣次 |
-| 取回（`fetch`） | 先下载附件（清单里 `<引擎>.<名字>` 形式的项，存为 `cloud-relays/<id>/native/<键>`），最后下载 `transcript.json`；每个都按云端公布的 sha256 校验，落盘后才 `DELETE` 云端作业。云端回 426（旧格式名）时失败并提示更新 | 重新下载；校验不过不会删除云端作业 |
-| 本地（`local`） | 以 `source.kind=cloud_transcript` 启动本地任务（见 4.2.1），复制其事件。旧版本桌面取回、只有 `stable.json` 的中继不续跑：失败并退回云端段，重试会重新上传识别（票据免扣次） | 本地任务已存在就 retry / resume（用引擎自己的断点）；本地拒绝启动（如未配置模型）就重新启动 |
+| 取回（`fetch`） | 先下载附件（清单里 `<引擎>.<名字>` 形式的项，存为 `cloud-relays/<id>/native/<键>`），最后下载 `transcript.json`；每个都按云端公布的 sha256 校验，落盘后才 `DELETE` 云端作业。| 重新下载；校验不过不会删除云端作业 |
+| 本地（`local`） | 以 `source.kind=cloud_transcript` 启动本地任务（见 4.2.1），复制其事件。| 本地任务已存在就 retry / resume（用引擎自己的断点）；本地拒绝启动（如未配置模型）就重新启动 |
 
 - **事件**：relay 把两段的事件重新编号成一条连续的游标序列，存在本机 `cloud-relays/<id>/events.jsonl`；云端作业删除后日志仍可读。云端自己的 `completed` 与本地任务的 `started`、以及本地对 vocal / aligned / stable 的「已有结果，跳过」不进入日志，交接处由 relay 写两条 `handoff`。
 - **快照**：`stage` 在云端段跟随作业；取回与等待本地启动期间为 `handoff`；本地段只在 `raw-srt` / `translated-srt` / `final-srt` 时跟随本地任务，进度条不会倒退。`requested_capabilities.target` 始终是用户要的最终目标。
 - **产物与同步**：本地段完成时已把文档投影好，`artifacts()` 返回本地任务的清单（`task_id` 换成 relay id）；云端库条目由完成后的流式同步（`/v1/library/sync/init` 等）创建，与本地任务一致。
-- **重启**：relay 记录与事件文件即状态；应用重启后每个未结束的 relay 从所在阶段继续。旧版的 `vid_` 云端任务 id 不再可查，统一报为失败（`legacy_cloud_task`）。
+- **重启**：relay 记录与事件文件即状态；应用重启后每个未结束的 relay 从所在阶段继续。
 
 ---
 
@@ -220,7 +220,7 @@ interface ExecutionProvider {
 | `target` | `raw-srt` \| `final-srt` | ✅ | 其他值以 `unsupported_target` 拒绝 |
 | `language` | 语言码 | — | 默认 `ja` |
 | `device` | `cpu` \| `cuda` \| `cuda:<n>` | — | 默认 `cuda`；应校验并在不支持时报错 |
-| `gpu_tier` | `auto` \| `cpu` \| `entry` \| `standard` \| `standard_large_vram` \| `high` | — | 默认 `auto`（由引擎探测本机显卡）。取代了 0.4.x 的 `gpu_budget_gb`；仍带旧字段的请求由 worker 按 `4→entry、8→standard、12/16→standard_large_vram` 转换一次并在任务日志里说明。`auto` 最高只选到 `standard_large_vram`，`high` 需要显卡自报 24GB 以上 |
+| `gpu_tier` | `auto` \| `cpu` \| `entry` \| `standard` \| `standard_large_vram` \| `high` | — | 默认 `auto`（由引擎探测本机显卡）。`auto` 最高只选到 `standard_large_vram`，`high` 需要显卡自报 24GB 以上 |
 | `separate` | `boolean` | — | 默认 `true`。仅在输入本身已是纯人声（已分离的人声轨、录音棚干声）时可设为 `false`：产物位置与格式不变（`<stem>-vocal.ogg`，16 kHz 单声道），只是由源音直接转出。本地与云端 Provider 都支持；非布尔值必须以 `invalid_request` 拒绝。⚠ 该分离而没分离不会报任何错，只是识别质量整体下降 |
 | `vocal_profile` | `cost` \| `quality` | — | 人声分离档位；不支持的档位必须显式报错 |
 | `correction.enabled` | `boolean` | — | `false` 时等价于跳过 LLM 环节 |
@@ -229,11 +229,11 @@ interface ExecutionProvider {
 | `correction.difficulty` | `efficiency` \| `intermediate` \| `quality` | — | LLM 质量档 |
 | `correction.fast` | `auto` \| `off` | — | 快速通道开关，默认 `auto`：字幕放得进单个窗口时走快速通道，放不下时走正常多窗口流程。 |
 | `correction.extra_info` / `extra_style` | `string` | — | 用户补充的背景信息与风格要求 |
-| `knowledge` | `none` \| `read` \| `update` | — | 需 `features.knowledge=true`。FineSub 0.6.0 把只读档 `collect` 改名为 `read`（只读取知识库，不再收集反馈）；仍带 `collect` 的旧请求由 Provider 映射为 `read` 并在任务日志里说明 |
-| `knowledge_subjects` | `[{id?, kind, subject, aliases, description}]` | `knowledge=update` 的新任务至少一项 | 用户手动选择的知识主体，最多 8 个，读取与写回共用。每项的 `kind` 为 `streamer`、`work` 或 `topic`，`subject` 是必填的官方/源语言名称，`aliases` 与 `description` 用于消歧。带 `id` 的是知识库里已有的主体；不带 `id` 的是新建主体，仅 `knowledge=update` 允许，Local Provider 会在任务开始前幂等建好词条。所选主体的词条常驻每个纠错窗口（引擎补丁 `0006`），`update` 时也固定为知识更新的写回目标。`read` 可不选，此时由模型按内容挑选条目；`none` 时忽略。旧版请求的单个 `knowledge_context` 在 `update` 下按一项列表处理，两个字段都没有的已排队请求仍可重试 |
+| `knowledge` | `none` \| `read` \| `update` | — | 需 `features.knowledge=true`。`read` 只读取知识库，`update` 还会写回 |
+| `knowledge_subjects` | `[{id?, kind, subject, aliases, description}]` | 带了就至少一项（`knowledge=update`） | 用户手动选择的知识主体，最多 8 个，读取与写回共用。每项的 `kind` 为 `streamer`、`work` 或 `topic`，`subject` 是必填的官方/源语言名称，`aliases` 与 `description` 用于消歧。带 `id` 的是知识库里已有的主体；不带 `id` 的是新建主体，仅 `knowledge=update` 允许，Local Provider 会在任务开始前幂等建好词条。所选主体的词条常驻每个纠错窗口（引擎补丁 `0006`），`update` 时也固定为知识更新的写回目标。`read` 可不选，此时由模型按内容挑选条目；`none` 时忽略。不带这个字段的请求照常接受，由引擎自己选主体 |
 | `llm_model` | `string` \| `{任务组: string}` | — | 本次运行的模型覆盖，等价于引擎的 `--llm-model`。字符串钉住所有任务组，对象只钉它点名的那些。值是模型组或路由 target；名字由引擎的路由加载器校验。⚠ 钉住即**替换整条链**——钉住的模型做不了的调用会直接失败，后面不再挂任何兜底 |
 | `diarization` | `{level, max_speakers?}` | — | 说话人分离，需 `features.diarization=true`；缺省或 `level=off` 即不分离。`level` 为 `acoustics`（按声音区分）、`judge-text` / `judge-audio`（再由 LLM 在纠错阶段按窗口复核，实验）。裁判只在 `final-srt` 下运行，其余目标降为 `acoustics`；云端的纠错只读文本，`judge-audio` 降为 `judge-text`。有日文轴时拒绝（不跑识别）。`max_speakers` 为 1–32，上游建议不设。结果写在 `correction.json` 各行的 `speaker` 里（7.3），只决定每行放进哪条说话人轨，不改变字幕文本与时间；`-diar.json`（说话人时间线）留作复用，删掉才会重算 |
-| `transcription` | `{engine, options?}` | — | 转写引擎选择。`engine` 是 `Capabilities.transcription_engines` 里的 ID，缺省（或整个字段缺省）视为 `finesub`；`options` 是交给该引擎的选项对象，缺省为 `{}`。旧请求和已落盘的任务不用迁移。引擎记在请求里，重试与续跑沿用原引擎。不在注册表里的引擎以 `unsupported_engine` 拒绝。`kind` 不是 `local-gpu` 的引擎只接受 `raw-srt` / `translated-srt` / `final-srt`（`unsupported_target`），不能与 `cloud_transcript` 或 `axis` 同用（`invalid_request`）；引擎用不上的字段被丢掉——不用 GPU 的引擎丢 `device`、`gpu_tier`、`gpu_budget_gb`，不做人声分离的引擎丢 `separate`、`vocal_profile`——并在任务日志里写一条 `log` 事件（`payload.fields = {engine, dropped}`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝。`engine=finesub` 时规范化结果与不带此字段时完全相同，块原样保留。桌面端：本机 FineSub 发 `{"engine":"finesub","options":{}}`；云端任务的请求记 `finesub-cloud`，但桌面不把它转发给云端，云端识别后的本机续跑请求（`cloud_transcript`）也不带此字段 |
+| `transcription` | `{engine, options?}` | — | 转写引擎选择。`engine` 是 `Capabilities.transcription_engines` 里的 ID，缺省（或整个字段缺省）视为 `finesub`；`options` 是交给该引擎的选项对象，缺省为 `{}`。旧请求和已落盘的任务不用迁移。引擎记在请求里，重试与续跑沿用原引擎。不在注册表里的引擎以 `unsupported_engine` 拒绝。`kind` 不是 `local-gpu` 的引擎只接受 `raw-srt` / `translated-srt` / `final-srt`（`unsupported_target`），不能与 `cloud_transcript` 或 `axis` 同用（`invalid_request`）；引擎用不上的字段被丢掉——不用 GPU 的引擎丢 `device`、`gpu_tier`，不做人声分离的引擎丢 `separate`、`vocal_profile`——并在任务日志里写一条 `log` 事件（`payload.fields = {engine, dropped}`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝。`engine=finesub` 时规范化结果与不带此字段时完全相同，块原样保留。桌面端：本机 FineSub 发 `{"engine":"finesub","options":{}}`；云端任务的请求记 `finesub-cloud`，但桌面不把它转发给云端，云端识别后的本机续跑请求（`cloud_transcript`）也不带此字段 |
 | `correction.engine` | 纠错引擎 ID | — | 缺省为 `finesub`；界面不提供选择 |
 | `cleanup_intermediate` | `boolean` | — | 完成后是否清理中间产物 |
 | `axis` | `Axis` | — | 用户导入的已有产物；见 4.2.2。只在 `kind="ja"` 时出现，其余轴型不进任务请求 |
@@ -479,7 +479,6 @@ interface UploadedAudioSource {
 | `missing_key` | 503 | 所选转写引擎缺少它要的密钥（如 MAI-Transcribe-2 没配 OpenRouter STT 或 Azure Speech）；同时出现在该引擎 `transcription_engines[].issues` 与 `runtime.stages` 的 `raw-srt` 档里 |
 | `missing_diarization_model` | 503 | 请求要说话人分离，而所选本机引擎要用的说话人模型（模型层里的 `nemotron3`、`speaker-embedding`）没装；不跑到一半才丢掉说话人。云端续跑、日文轴与云 API 引擎不受影响 |
 | `missing_knowledge_package` | 503 | 知识库包不在，而任务读写知识库、从知识库取 ASR 上下文，或要做纠错与翻译（纠错从知识库读取风格目录，`knowledge` 为 `none` 也一样）；只到原始字幕的任务不受影响 |
-| `migrating` | 503 | 本地 Provider 正在把旧版数据迁移到新布局；迁移的本地步骤完成之前，除 `GET /v1/migration`、`POST /v1/migration/retry` 外的路由都这样回答（见第 9 节） |
 | *运行时就绪 issue code* | 503 | `start()` 时目标阶段未就绪，直接返回该 issue |
 | `internal_error` | 500 | 未归类的内部异常 |
 
@@ -563,17 +562,15 @@ interface UploadedAudioSource {
 | `mode` | `-annotated.csv` 与 final SRT 都在 → `final`；否则 `stable`。只给其一时报错 |
 | `correct_only` | `llm-artifacts\correction-mode.json` 的 `correct_only is true`（缺失或读不了算翻译）；只在 `final` 模式 |
 | stable 模式的每行 | stable 的**产品层**（`-stable.json` + `-diar-rows.json` 的声学切分 + 说话人裁判的改动，FineSub 的 `read_product`），一行一句 |
-| final 模式的每行 | `-annotated.csv` 的一行（`sub` / `insert`），按表头解析（0.6.0 的 10 列；无表头按旧的 9 列） |
-| `start` / `end` | stable 模式：产品层行的起止，零时长补到 0.04 秒且不越过下一行；final 模式：这一行对应的 final SRT cue 的起止（cue 也做同样的修补）。cue 与行的对应：条数相同就逐条；只差「译文为空的行」时这些行没有 cue；对不上就报错（`relaxed` 时按位置取、缺的补）。没有 cue 的行取源行（`position` 里的 id）的首起点与末终点；`insert` 行没有源行时接在上一行之后，时长取 `duration`（至少 0.04 秒） |
+| final 模式的每行 | `-annotated.csv` 的一行（`sub` / `insert`），按表头解析，没有表头就报错 |
+| `start` / `end` | stable 模式：产品层行的起止，零时长补到 0.04 秒且不越过下一行；final 模式：这一行对应的 final SRT cue 的起止（cue 也做同样的修补）。cue 与行的对应：条数相同就逐条；只差「译文为空的行」时这些行没有 cue；对不上就报错。没有 cue 的行取源行（`position` 里的 id）的首起点与末终点；`insert` 行没有源行时接在上一行之后，时长取 `duration`（至少 0.04 秒） |
 | `source` | stable 模式：行文字（去首尾空白）；final 模式：annotated 的 `corrected` 列（`\n` 解码为换行，连续换行合并） |
 | `translation` | final 模式：对应 cue 的文字，cue 为空或没有 cue 时取 annotated 的 `translation` 列 |
 | `speaker` | final 模式：annotated 的 `spk` 列的主说话人（`+` 前第一个、`<` 左边，去掉 `?` `*` 与括号），没有时取源行中第一个有说话人的；stable 模式：产品层行的 `speaker` 对象（人写的 `labels[].name` 优先，其次 `tracks[0]` / `track`，再次 `mark.tier="filled"` 的 `mark.track`，记为 `s<编号>`） |
-| `low_confidence` | stable 模式：行的 `low_conf` / `low_confidence` / `confidence_label=="low"`；final 模式：annotated 的 `conf` 为 `low`（兼容 1–9：≥7 high、≥4 median、其余 low），或任一源行低置信 |
+| `low_confidence` | stable 模式：行的 `low_conf` / `low_confidence` / `confidence_label=="low"`；final 模式：annotated 的 `conf` 为 `low`，或任一源行低置信 |
 | `words` | 源行（`position` 里的 id，按顺序）的 `words` 拼起来，原样；stable 模式为该行自己的 `words` |
 
 产物对不齐时（上表里的「报错」），纠错包不写 `correction.json`，在结果的 `metadata.correction_error` 里给出原因；worker 把它写进清单顶层的 `projection_error`，宿主投影时以它失败（7.1）。这与 WP-L 之前「投影时失败」的时机和消息相同；不要求文档的任务（`projection: none`）不受影响。
-
-一次性转换（云端媒体库的旧条目、WP-M2 的本地旧任务）调纠错包的 `correction_json` 操作（与上面同一份代码；云端条目用 `relaxed`，因为桌面取回云端条目时一直是放宽对齐的），转写包的 `transcript_json` 操作从旧 stable 写 `transcript.json`。
 
 ### 7.5 云端媒体库同步
 
@@ -586,7 +583,7 @@ interface UploadedAudioSource {
 | `raw_srt` | `…/raw_srt.raw.srt` | |
 | `final_srt` | `…/final_srt.srt` | |
 
-一次同步必须带 `transcript_json` 或 `correction_json`。两者都不带的同步请求（旧版桌面端）服务端回 `426`，`detail` 为「云端媒体库已升级，请把 Nonoka X 更新到最新版本后再同步」，什么都不存；带了未知名字回 `400`。桌面上只有引擎旧产物、没有这两个文件的旧任务同步时报「这个任务是旧版本生成的，需要先迁移到新的数据格式才能同步」。取回时桌面把下载到的文本交给 sidecar 的 `POST /v1/documents/project`（`artifacts` 只收这四个名字，至少要有一个文档格式），不再有放宽对齐的 `relaxed_srt`。
+一次同步必须带 `transcript_json` 或 `correction_json`。两者都不带、或带了未知名字的同步请求，服务端回 `400`，什么都不存。桌面上只有引擎旧产物、没有这两个文件的旧任务同步时报「这个任务是旧版本生成的，无法同步」。取回时桌面把下载到的文本交给 sidecar 的 `POST /v1/documents/project`（`artifacts` 只收这四个名字，至少要有一个文档格式）。
 
 ---
 
@@ -648,10 +645,6 @@ interface UploadedAudioSource {
 | `GET` / `DELETE` | `/v1/runtime/cache` | 统计 / 清空缓存：未装完的层压缩包与转写引擎的编译缓存 |
 | `GET` | `/v1/settings` | 读取配置快照（**不得**回传密钥明文）；`engineKeys` 另列转写引擎自己的 Key（与 `keys` 同形，只有掩码），不交给 FineSub |
 | `PUT` | `/v1/settings/keys` | 写入用户自持 API Key |
-| `GET` | `/v1/migration` | 旧版数据迁移的状态（`state`：`checking`、`migrating`、`blocked`、`rolled-back`、`failed`、`downloading`、`download-failed`、`completed` 等，`nonoka_x.migration.startup`）；没有要迁移的数据时为 `{"schema":1,"state":"not-needed","dataOpen":true}` |
-| `POST` | `/v1/migration/retry` | 迁移被阻断、回滚或下载失败后重试（202） |
-
-内置的本地 Provider 启动时先检查旧版数据布局：要迁移时服务照常握手，但迁移的本地步骤完成之前，除上面两条迁移路由外一律回 `503 migrating`；之后的下载（模型补齐、Python 环境层与工具层）在后台进行，期间 FineSub 转写报未就绪。
 
 ### 9.1 隔离 Worker 的 NDJSON 约定（可选实现范式）
 

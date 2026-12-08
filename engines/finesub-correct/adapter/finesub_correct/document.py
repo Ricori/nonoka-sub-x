@@ -24,9 +24,7 @@ unchanged, so that the core reads one Nonoka file instead
   `low_confidence` only when true; each only when there is one.
 
 `correction_document` is the one conversion: the correction engine calls it at
-the end of every run, and the one-time conversion of the cloud library and of
-old local tasks calls it on stored products (`relaxed=True` reproduces how a
-cloud library entry was projected when it was fetched).
+the end of every run.
 """
 
 from __future__ import annotations
@@ -138,39 +136,17 @@ def _decode_cell(value: str) -> str:
 
 def _confidence(value: str) -> str | None:
     normalized = (value or "").strip().lower()
-    if normalized in {"high", "median", "low"}:
-        return normalized
-    try:
-        legacy = int(normalized)
-    except ValueError:
-        return None
-    if not 1 <= legacy <= 9:
-        return None
-    return "high" if legacy >= 7 else "median" if legacy >= 4 else "low"
+    return normalized if normalized in {"high", "median", "low"} else None
 
 
-#: FineSub 0.6.0 writes a header naming the columns and adds `spk` (the
-#: speaker tracks of the line's source segments) just before `note` -- `note`
-#: stays last because it is the one cell allowed to hold a raw `|`. Files from
-#: older engines, and cloud results fetched from them, have no header and the
-#: nine columns below `spk`'s.
-_LEGACY_ANNOTATED_COLUMNS = (
-    "type", "position", "duration", "gap", "corrected", "translation", "conf", "char_count", "note",
-)
+def _annotated_columns(line: str) -> tuple[str, ...] | None:
+    """The columns a `#` line names when it is the table's header, else None.
 
+    `note` is last because it is the one cell allowed to hold a raw `|`.
+    """
 
-def _annotated_columns(text: str) -> tuple[str, ...]:
-    for raw_line in (text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if line.startswith("#"):
-            columns = tuple(cell.strip() for cell in line.lstrip("#").split("|"))
-            if "position" in columns and columns[-1] == "note":
-                return columns
-            continue
-        break
-    return _LEGACY_ANNOTATED_COLUMNS
+    columns = tuple(cell.strip() for cell in line.lstrip("#").split("|"))
+    return columns if "position" in columns and columns[-1] == "note" else None
 
 
 def speaker_id(value: Any) -> str:
@@ -206,12 +182,17 @@ def speaker_id(value: Any) -> str:
 
 
 def parse_annotated(text: str) -> list[dict[str, Any]]:
-    columns = _annotated_columns(text)
+    columns: tuple[str, ...] | None = None
     rows: list[dict[str, Any]] = []
     for line_number, raw_line in enumerate((text or "").splitlines(), start=1):
         line = raw_line.strip()
-        if not line or line.startswith("#"):
+        if not line:
             continue
+        if line.startswith("#"):
+            columns = columns or _annotated_columns(line)
+            continue
+        if columns is None:
+            raise ProjectionError(f"annotated.csv line {line_number} comes before the header")
         fields = line.split("|", len(columns) - 1)
         if len(fields) != len(columns):
             raise ProjectionError(
@@ -339,7 +320,7 @@ def recorded_correct_only(path: str | Path | None) -> bool:
 
 
 def _cues_by_row(
-    annotated: list[dict[str, Any]], cues: list[SrtCue], *, relaxed: bool
+    annotated: list[dict[str, Any]], cues: list[SrtCue]
 ) -> list[SrtCue | None]:
     """The final SRT cue of each annotated row, None for a row that has none.
 
@@ -357,8 +338,6 @@ def _cues_by_row(
         for index, cue in zip(with_text, cues):
             by_row[index] = cue
         return by_row
-    if relaxed:
-        return [cues[index] if index < len(cues) else None for index in range(len(annotated))]
     raise ProjectionError(
         "annotated.csv and final SRT row counts differ "
         f"({len(annotated)} vs {len(cues)}); refusing positional truncation"
@@ -385,16 +364,12 @@ def correction_document(
     annotated_csv: str | Path | None = None,
     final_srt: str | Path | None = None,
     correction_mode: str | Path | None = None,
-    relaxed: bool = False,
 ) -> dict[str, Any]:
     """`correction.json` for FineSub's products of one task.
 
     `annotated_csv` and `final_srt` come together (a run that reached the LLM)
     or not at all (one that stopped at the raw SRT). `correction_mode` is the
-    task's `correction-mode.json`. `relaxed` lines the final SRT up the way a
-    cloud library entry was lined up when it was fetched: an SRT that does not
-    parse, or does not match the annotated rows, is recovered row by row
-    instead of refused.
+    task's `correction-mode.json`.
     """
 
     stable_segments, stable_by_id = _load_stable(Path(stable_json))
@@ -409,18 +384,8 @@ def correction_document(
         return document
 
     annotated = parse_annotated(Path(annotated_csv).read_text(encoding="utf-8"))
-    if relaxed:
-        # Cloud artifacts produced by older engines are not guaranteed to
-        # obey one exact SRT block layout. Consume any cues we can recognize,
-        # then recover missing timing and text from the row-aligned
-        # annotated/stable artifacts.
-        try:
-            cues = parse_srt(Path(final_srt).read_text(encoding="utf-8"))
-        except ProjectionError:
-            cues = []
-    else:
-        cues = parse_srt(Path(final_srt).read_text(encoding="utf-8"))
-    cue_of_row = _cues_by_row(annotated, cues, relaxed=relaxed)
+    cues = parse_srt(Path(final_srt).read_text(encoding="utf-8"))
+    cue_of_row = _cues_by_row(annotated, cues)
     previous_end = 0.0
     for index, row in enumerate(annotated):
         words = _words_for(row["source_ids"], stable_by_id)
@@ -479,7 +444,6 @@ def write_correction(
     annotated_csv: str | Path | None = None,
     final_srt: str | Path | None = None,
     correction_mode: str | Path | None = None,
-    relaxed: bool = False,
 ) -> Path:
     """`correction_document` written to `output`. A product that is not a file counts as absent."""
 
@@ -494,7 +458,6 @@ def write_correction(
             annotated_csv=annotated if together else None,
             final_srt=final if together else None,
             correction_mode=present(correction_mode),
-            relaxed=relaxed,
         ),
         output,
     )

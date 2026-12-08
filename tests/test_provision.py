@@ -212,20 +212,6 @@ def test_a_new_yt_dlp_pin_downloads_only_yt_dlp_and_keeps_the_previous_copy(tmp_
 
 
 @WINDOWS
-def test_the_copy_in_an_older_tool_layer_counts_as_an_outdated_yt_dlp(tmp_path, index, origin):
-    page = provisioner(tmp_path, index)
-    page.start("media")
-    assert wait(page)["state"] == "completed"
-    page.standalone["yt-dlp"].remove_all()
-
-    legacy = page.paths.layer_version("tools", page.layers.pointer("tools")) / "yt-dlp"
-    assert _yt_dlp_row(page)["state"] == "outdated"
-    assert page.standalone_dir("yt-dlp") == legacy
-    page.ensure_required_tools()
-    assert wait(page)["state"] == "completed" and _yt_dlp_row(page)["state"] == "ready"
-
-
-@WINDOWS
 def test_remove_all_takes_yt_dlp_too(tmp_path, index, origin):
     page = provisioner(tmp_path, index)
     page.start("yt-dlp")

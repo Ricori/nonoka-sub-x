@@ -75,7 +75,6 @@ def bind_settings(data_dir: Path, profile: str) -> Any:
     from nonoka_x.settings import FineSubSettings
 
     settings = FineSubSettings(data_dir)
-    settings.bind_environment()
     spec = SETTINGS_PROFILES[profile]
     if "cloud_account" in spec:
         settings.set_cloud_account(*spec["cloud_account"])
@@ -161,7 +160,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     ),
     "stable-ja-cpu-tier": _scenario("stable", device="cpu", gpu_tier="cpu", knowledge="none"),
     "raw-srt-ja-defaults": _scenario("raw-srt"),
-    "raw-srt-legacy-gpu-budget": _scenario("raw-srt", gpu_budget_gb=8, knowledge="none"),
     "raw-srt-judge-text-downgraded": _scenario(
         "raw-srt", diarization={"level": "judge-text", "max_speakers": None}, knowledge="none"
     ),
@@ -194,9 +192,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "media": "audio", "retrieval": "local", "difficulty": "quality",
             "fast": "off", "extra_info": "嘉宾：戌神ころね", "extra_style": "口语化，保留语气词",
         },
-    ),
-    "final-srt-fast-on-retired": _scenario(
-        "final-srt", knowledge="none", correction={"media": "text", "fast": "on"}
     ),
     "final-srt-judge-audio-max2-update-new-subject": _scenario(
         "final-srt",
@@ -243,12 +238,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "final-srt-llm-model-table": _scenario(
         "final-srt", knowledge="none", correction={"media": "text"},
         llm_model={"correction": "local-agy-gemini-3_8-flash", "research": "local-agy-gemini-3_8-flash"},
-    ),
-    "final-srt-legacy-collect-and-context": _scenario(
-        "final-srt", setup=["subject"], knowledge="collect", correction={"media": "text"},
-    ),
-    "final-srt-legacy-update-context": _scenario(
-        "final-srt", knowledge="update", knowledge_context=SUBJECT_NEW, correction={"media": "text"},
     ),
     "final-srt-cloud-route-proofread-off": _scenario(
         "final-srt", settings="cloud", knowledge="none", correction={"media": "text", "difficulty": "quality"},

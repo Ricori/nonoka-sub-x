@@ -12,10 +12,6 @@ import type { CloudEntry, CloudSession } from "../bridge/cloud.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
 import type { FineSubSettingsState } from "../bridge/settings.ts";
 import { fineSubRuntime } from "../bridge/runtime.ts";
-import { dataMigration } from "../bridge/migration.ts";
-import type { MigrationStatus } from "../bridge/migration.ts";
-import { MigrationPanel } from "../components/MigrationPanel.tsx";
-import { isMigratingError, migrationPollIntervalMs, migrationView } from "../components/migration.ts";
 import type { PythonBootstrapState, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeLayerId, RuntimeProvisionState } from "../bridge/runtime.ts";
 import { desktopPreferences } from "../bridge/preferences.ts";
 import { desktopTaskHistory } from "../bridge/taskHistory.ts";
@@ -39,7 +35,7 @@ import { AccountPage } from "../pages/AccountPage.tsx";
 import { AboutPage } from "../pages/AboutPage.tsx";
 import { AdminKeysPage } from "../pages/AdminKeysPage.tsx";
 import { SettingsPage, type SettingsAnchor } from "../pages/SettingsPage.tsx";
-import { isMigrationWizardActive, shouldAutoCompleteExistingUser } from "../components/onboarding.ts";
+import { shouldAutoCompleteExistingUser } from "../components/onboarding.ts";
 import { engineChoices } from "../components/engineChoices.ts";
 import { DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { KnowledgePage } from "../pages/KnowledgePage.tsx";
@@ -65,8 +61,8 @@ const cloudOfflinePollIntervalMs = 15_000;
 const focusRevalidateMs = 10_000;
 const syncRetryBackoffMs = [60_000, 300_000, 900_000, 3_600_000];
 const isPermanentSyncFailure = (detail: string) =>
-  /cloud HTTP (400|411|413|422|426)\b/.test(detail)
-  || detail.includes("先迁移到新的数据格式")
+  /cloud HTTP (400|411|413|422)\b/.test(detail)
+  || detail.includes("这个任务是旧版本生成的，无法同步")
   || detail.includes("exceed the sync limit");
 // Attempts per cloud cover before it is left blank for the session.
 const cloudCoverAttemptLimit = 3;
@@ -164,7 +160,7 @@ export default function App() {
   const activeTaskByMedia = useMemo(() => activeTasksByMedia(taskHistory), [taskHistory]);
   const [settings, setSettings] = useState<FineSubSettingsState | null>(null);
   const [runtimeProvision, setRuntimeProvision] = useState<RuntimeProvisionState | null>(null);
-  // 「清理未使用的」现在会删什么，以当前转写引擎为准（WP-UI）；旧版 sidecar 没有这条路由时为 null。
+  // 「清理未使用的」现在会删什么，以当前转写引擎为准（WP-UI）；服务未连接时为 null。
   const [cleanupPlan, setCleanupPlan] = useState<RuntimeCleanupPlan | null>(null);
   // Failures of the install/cancel/remove actions used to land in `message`,
   // which the runtime page only renders while capabilities are missing — so a
@@ -186,17 +182,10 @@ export default function App() {
     setSettingsAnchor((current) => ({ target, seq: (current?.seq ?? 0) + 1 }));
   }, []);
   const [pythonBootstrap, setPythonBootstrap] = useState<PythonBootstrapState | null>(null);
-  // The sidecar's start-up migration of an old data directory (WP-M2). While
-  // its data is closed every other call answers 503 `migrating`: the sidecar is
-  // busy, not broken, so the workspace shows the migration instead of errors.
-  const [migration, setMigration] = useState<MigrationStatus | null>(null);
-  const [migrationDismissed, setMigrationDismissed] = useState(false);
-  const [migrationRetrying, setMigrationRetrying] = useState(false);
   const [onboardingCompletedPref, setOnboardingCompletedPref] = useState<boolean | null>(null);
   const [initialRefreshDone, setInitialRefreshDone] = useState(false);
   const [initialLibraryDone, setInitialLibraryDone] = useState(false);
   const onboardingEvaluated = useRef(false);
-  const migrationWindowOpened = useRef(false);
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
   const [keysBusy, setKeysBusy] = useState(false);
   const [keysMessage, setKeysMessage] = useState("");
@@ -376,16 +365,6 @@ export default function App() {
         setLoadState("error");
         return;
       }
-      // A sidecar of an older build has no migration route: treat it as open.
-      const nextMigration = await dataMigration.status().catch(() => null);
-      setMigration(nextMigration);
-      if (nextMigration && nextMigration.dataOpen === false) {
-        setCapabilities(null);
-        setRuntimeProvision(null);
-        setMessage("");
-        setLoadState("loading");
-        return;
-      }
       const [nextCapabilities, nextSettings, nextRuntimeProvision] = await Promise.all([
         localProvider.capabilities(),
         fineSubSettings.read(),
@@ -396,12 +375,6 @@ export default function App() {
       setRuntimeProvision(nextRuntimeProvision);
       setLoadState("ready");
     } catch (value) {
-      if (isMigratingError(value)) {
-        // The migration closed the data between the two reads: show it, not an error.
-        setMigration(await dataMigration.status().catch(() => null));
-        setLoadState("loading");
-        return;
-      }
       setLoadState("error");
       const detail = value instanceof Error ? value.message : String(value ?? "");
       setMessage(detail || "无法连接 Wails 桌面桥接");
@@ -917,7 +890,6 @@ export default function App() {
   }, [hydrateThumbnails]);
 
   useEffect(() => Events.On("home:refresh", () => {
-    setMigrationDismissed(true);
     void loadLibrary();
     void refresh({ silent: true });
     void loadCloud({ background: true });
@@ -1868,22 +1840,16 @@ export default function App() {
   }, [installPython, onboardingCompletedPref, pythonBootstrap, sidecar?.running]);
 
   // 首次启动判定：老用户（已有媒体/已登录云端/基础环境已就绪/已标记完成）直接显示主窗口；
-  // 真正的新用户或旧版迁移则拉起独立的原生引导窗口，避免出现双层套娃窗口。
+  // 真正的新用户则拉起独立的原生引导窗口，避免出现双层套娃窗口。
   useEffect(() => {
     if (onboardingEvaluated.current || onboardingCompletedPref === null || !initialRefreshDone || !initialLibraryDone) return;
     onboardingEvaluated.current = true;
-    if (isMigrationWizardActive(migration, migrationDismissed)) {
-      migrationWindowOpened.current = true;
-      void desktopWindows.openOnboarding(false).catch(() => void desktopWindows.showHome().catch(() => undefined));
-      return;
-    }
     if (onboardingCompletedPref) return;
     if (shouldAutoCompleteExistingUser({
       onboardingCompleted: false,
       mediaCount: media.length,
       cloudAuthenticated: cloudSession?.authenticated === true,
       provision: runtimeProvision,
-      migration,
     })) {
       setOnboardingCompletedPref(true);
       void desktopPreferences.save({ onboardingCompleted: true }).catch(() => undefined);
@@ -1896,19 +1862,9 @@ export default function App() {
     initialLibraryDone,
     initialRefreshDone,
     media.length,
-    migration,
-    migrationDismissed,
     onboardingCompletedPref,
     runtimeProvision,
   ]);
-
-  // 老用户版本升级触发迁移时，同样交给独立引导窗口承接。
-  useEffect(() => {
-    if (!onboardingEvaluated.current || migrationWindowOpened.current) return;
-    if (!isMigrationWizardActive(migration, migrationDismissed)) return;
-    migrationWindowOpened.current = true;
-    void desktopWindows.openOnboarding(false).catch(() => undefined);
-  }, [migration, migrationDismissed]);
 
   const openOnboardingWizard = useCallback(() => {
     void desktopWindows.openOnboarding(true).catch(() => undefined);
@@ -1940,47 +1896,6 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [pythonBootstrap?.state, refresh]);
-
-  const migrationTaskTitles = useMemo(
-    () => Object.fromEntries(taskHistory.map((item) => [item.taskId, item.title])),
-    [taskHistory],
-  );
-  const migrationPanel = useMemo(
-    () => migrationView(migration, { dismissed: migrationDismissed, taskTitles: migrationTaskTitles }),
-    [migration, migrationDismissed, migrationTaskTitles],
-  );
-  const migrationBlocking = migrationPanel.blocking;
-
-  // Follow the migration while it works. Once it opens the data -- or finishes
-  // the downloads, which makes FineSub's transcription ready -- read everything
-  // again, since nothing else could be read before.
-  const migrationPolling = migrationPanel.polling;
-  useEffect(() => {
-    if (!migrationPolling) return;
-    let previous = migration;
-    const timer = window.setInterval(() => {
-      void dataMigration.status().then((next) => {
-        setMigration(next);
-        const opened = previous?.dataOpen === false && next.dataOpen !== false;
-        const downloaded = previous?.state === "downloading" && next.state !== "downloading";
-        previous = next;
-        if (opened || downloaded) void refresh({ silent: true });
-      }).catch(() => undefined);
-    }, migrationPollIntervalMs);
-    return () => window.clearInterval(timer);
-    // `migration` seeds `previous` only; restarting the timer on every status would be pointless.
-  }, [migrationPolling, refresh]);
-
-  const retryMigration = useCallback(async () => {
-    setMigrationRetrying(true);
-    try {
-      setMigration(await dataMigration.retry());
-    } catch (value) {
-      setMigration((current) => current && { ...current, error: errorText(value) });
-    } finally {
-      setMigrationRetrying(false);
-    }
-  }, []);
 
   const runtimeReady = capabilities?.runtime?.ready === true;
   const issues = capabilities?.runtime?.issues ?? [];
@@ -2237,9 +2152,6 @@ export default function App() {
             </div>
           </header>
 
-          <MigrationPanel view={migrationPanel} retrying={migrationRetrying} onRetry={() => void retryMigration()} onDismiss={() => setMigrationDismissed(true)} />
-
-          {!migrationBlocking && <>
           {section === "library" && (
             <LibraryPage
               items={libraryItems}
@@ -2362,7 +2274,6 @@ export default function App() {
                 provision: runtimeProvision,
                 pythonBootstrap,
                 sidecar,
-                migrationActive: Boolean(migration && (migration.state === "downloading" || migration.state === "download-failed" || migration.dataOpen === false)),
                 onCancelInstall: cancelRuntimeInstall,
                 onInstall: installRuntime,
                 onInstallOffline: installLayerOffline,
@@ -2385,7 +2296,6 @@ export default function App() {
           )}
 
           {section === "about" && <AboutPage update={selfUpdate} />}
-          </>}
         </div>
       </main>
 

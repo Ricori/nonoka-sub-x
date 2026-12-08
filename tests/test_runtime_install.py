@@ -1,4 +1,4 @@
-"""`nonoka_x.runtime_install`: install targets in layers, the VC++ check, migration's layer-download step (WP-E3).
+"""`nonoka_x.runtime_install`: install targets in layers, the VC++ check (WP-E3).
 
 There is no venv, no uv run and no wheel download to test any more; the layer installs themselves are
 `tests/test_layers.py`'s.
@@ -9,7 +9,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 
 import pytest
 
@@ -51,73 +50,6 @@ def test_the_vc_runtime_is_checked_only_for_the_python_layer():
 def test_the_vc_runtime_check_uses_the_msvc_module_words(monkeypatch):
     monkeypatch.setattr(runtime_install, "msvc_runtime_problem", lambda *, platform: f"checked on {platform}")
     assert runtime_install.vc_runtime_problem(["python"], platform="win32") == "checked on win32"
-
-
-class _Context(SimpleNamespace):
-    def __init__(self) -> None:
-        super().__init__(paths=None, migrated_models=None, lines=[])
-
-    def log(self, message: str) -> None:
-        self.lines.append(message)
-
-
-def test_layer_download_installs_the_python_and_tool_layers(monkeypatch):
-    installed: list[str] = []
-    manager = SimpleNamespace(install=lambda layer: installed.append(layer) or SimpleNamespace(state="ready", wanted="v"))
-    monkeypatch.setattr(runtime_install, "msvc_runtime_problem", lambda *, platform: None)
-    context = _Context()
-
-    runtime_install.LayerDownloadHook(lambda _context: manager).run(context)
-
-    assert installed == ["tools", "python"]
-    assert any("python ready" in line for line in context.lines)
-
-
-def test_layer_download_stops_before_downloading_without_a_vc_runtime(monkeypatch):
-    manager = SimpleNamespace(install=lambda layer: pytest.fail("nothing may be downloaded"))
-    monkeypatch.setattr(runtime_install, "msvc_runtime_problem", lambda *, platform: "缺少 VC++ 运行库")
-
-    with pytest.raises(RuntimeError, match="VC"):
-        runtime_install.LayerDownloadHook(lambda _context: manager).run(_Context())
-
-
-def test_layer_download_says_how_much_it_fetches_without_touching_anything(monkeypatch):
-    from nonoka_x.runtime import layers as L
-
-    entry = lambda size: SimpleNamespace(archive=SimpleNamespace(size=size))  # noqa: E731
-    index = SimpleNamespace(layers={"python": 1, "tools": 1, "models": 1},
-                            entry=lambda layer: entry({"python": 100, "tools": 10, "models": 1000}[layer]))
-    monkeypatch.setattr(L, "load_index", lambda: index)
-    assert runtime_install.LayerDownloadHook().download_bytes(_Context()) == 110
-
-    monkeypatch.setattr(L, "load_index", lambda: (_ for _ in ()).throw(L.LayerIndexError("none")))
-    assert runtime_install.LayerDownloadHook().download_bytes(_Context()) is None
-
-
-def test_layer_download_installs_only_tools_on_macos(monkeypatch):
-    from nonoka_x.runtime import layers as L
-    from nonoka_x.runtime import manifest_tools
-
-    monkeypatch.setattr(sys, "platform", "darwin")
-    entry = lambda size: SimpleNamespace(archive=SimpleNamespace(size=size))  # noqa: E731
-    index = SimpleNamespace(
-        platform=lm.PLATFORM,
-        layers={"python": 1, "tools": 1},
-        entry=lambda layer: entry({"python": 100, "tools": 10}[layer]),
-    )
-    monkeypatch.setattr(L, "load_index", lambda: index)
-    monkeypatch.setattr(L, "LayerManager", lambda *a, **k: pytest.fail("Windows LayerManager must not open on macOS"))
-
-    installed: list[str] = []
-    fake_tools = SimpleNamespace(install=lambda layer: installed.append(layer) or SimpleNamespace(state="ready", wanted="macv"))
-    monkeypatch.setattr(manifest_tools, "open_tools_manager", lambda paths: fake_tools)
-
-    hook = runtime_install.LayerDownloadHook()
-    context = _Context()
-    assert hook.download_bytes(context) > 0
-    hook.run(context)
-    assert installed == ["tools"]
-    assert any("python skipped" in line for line in context.lines)
 
 
 def test_manifest_tools_manager_installs_verifies_and_repairs(tmp_path):

@@ -208,12 +208,6 @@ func (s *Service) relayNativeDirectory(id string) string {
 	return filepath.Join(s.relayDirectory(id), "native")
 }
 
-// relayLegacyStablePath is where a desktop before the new result format kept
-// the cloud's stable.json. Only looked for, to tell such a relay to resubmit.
-func (s *Service) relayLegacyStablePath(id string) string {
-	return filepath.Join(s.relayDirectory(id), "stable.json")
-}
-
 // relayAttachments are the attachments collected for this relay, by key.
 func (s *Service) relayAttachments(id string) (map[string]string, error) {
 	entries, err := os.ReadDir(s.relayNativeDirectory(id))
@@ -428,24 +422,6 @@ func (r *relayRecord) snapshot() map[string]any {
 	}
 }
 
-// legacyCloudSnapshot settles a history row from before the relay. Those ids
-// named records the backend no longer keeps, so polling them would fail for
-// as long as the row stayed active.
-func legacyCloudSnapshot(id string) map[string]any {
-	now := relayNow()
-	return map[string]any{
-		"schema": 1, "task_id": id, "provider": "cloud", "state": "failed", "stage": "failed",
-		"progress": nil, "engine": map[string]any{"version": "", "commit": ""},
-		"requested_capabilities": map[string]any{}, "effective_capabilities": map[string]any{},
-		"error":       map[string]any{"code": "legacy_cloud_task", "message": "这是旧版云端任务，新版本已无法查询；如需字幕请重新提交"},
-		"last_cursor": 0, "created_at": now, "updated_at": now,
-	}
-}
-
-func isLegacyCloudTask(id string) bool {
-	return validLibraryID.MatchString(id) || validJobID.MatchString(id)
-}
-
 // --- driving ---------------------------------------------------------------
 
 func (s *Service) startRelayDriver(id string) {
@@ -607,10 +583,6 @@ func (s *Service) stepRelayFetch(ctx context.Context, record *relayRecord) {
 			next.LocalCursor = 0
 			next.LocalWaits = 0
 			return []relayLine{relayNote("log", "识别结果已校验并保存在本机")}, nil
-		}
-		if errors.As(err, &status) && status.Status == http.StatusUpgradeRequired {
-			next.fail("cloud_result_format", status.Detail)
-			return []relayLine{relayNote("failed", next.Error.Message)}, nil
 		}
 		if errors.As(err, &status) && status.Status == http.StatusNotFound {
 			next.fail("cloud_job_missing", "云端作业已不存在（可能已超过保留期限）；重试会重新上传音频，不会再次扣次")
@@ -809,25 +781,8 @@ func (s *Service) stepRelayLocal(ctx context.Context, record *relayRecord) {
 // startRelayLocal hands the downloaded result to the local provider. A
 // refusal -- no model configured, the launcher missing the harness -- fails
 // the relay with the provider's own words; a sidecar that is not up yet is
-// waited for, within a bound. One still migrating an older installation's data
-// (503 `migrating`, WP-M2) is waited for without a bound, for as long as the
-// migration goes on; a migration that stopped -- blocked, rolled back,
-// failed -- fails the relay with its own words.
+// waited for, within a bound.
 func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
-	if s.relayHoldsLegacyResult(record.ID) {
-		// Collected by a desktop from before the new result format: the cloud
-		// job is gone and nothing here reads that file any more. Back to the
-		// cloud leg, so a retry resubmits the media (the ticket is reused).
-		_, _ = s.updateRelay(record.ID, func(next *relayRecord) ([]relayLine, error) {
-			if next.Phase != relayPhaseLocal || next.LocalTaskID != "" {
-				return nil, errors.New("relay moved on")
-			}
-			next.Phase = relayPhaseCloud
-			next.fail("cloud_result_outdated", "这条任务的云端识别结果是旧版本取回的，新版本不再读取；重试会重新上传音频识别，不会再次扣次")
-			return []relayLine{relayNote("failed", next.Error.Message)}, nil
-		})
-		return
-	}
 	request, err := s.continuationRequest(record)
 	var snapshot map[string]any
 	if err == nil {
@@ -837,13 +792,6 @@ func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
 		return
 	}
 	taskID, _ := snapshot["task_id"].(string)
-	migrationStopped := ""
-	if sidecar.IsMigrating(err) {
-		migrationStopped = s.stoppedMigration(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-	}
 	var refused *sidecar.HTTPError
 	_, _ = s.updateRelay(record.ID, func(next *relayRecord) ([]relayLine, error) {
 		if next.Phase != relayPhaseLocal || next.LocalTaskID != "" {
@@ -861,11 +809,6 @@ func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
 			return []relayLine{{Leg: "relay", Event: relayEvent{Type: "handoff", Payload: map[string]any{"stage": "handoff", "message": message, "local_task_id": taskID}}}}, nil
 		case err == nil:
 			next.fail("local_start_failed", "本地服务返回了无效的任务 id")
-		case sidecar.IsMigrating(err) && migrationStopped != "":
-			next.fail("migration_failed", migrationStopped)
-		case sidecar.IsMigrating(err):
-			// The migration is under way: it ends on its own, so the wait has no bound.
-			return nil, nil
 		case errors.Is(err, sidecar.ErrNotRunning) && next.LocalWaits < relayLocalWaits:
 			next.LocalWaits++
 			return nil, nil
@@ -880,39 +823,6 @@ func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
 		}
 		return []relayLine{relayNote("failed", next.Error.Message)}, nil
 	})
-}
-
-// migrationStoppedStates are the sidecar's migration states that keep its data
-// closed with nothing running towards opening it (`nonoka_x.migration.startup`):
-// only the user's retry moves them on.
-var migrationStoppedStates = map[string]bool{"blocked": true, "rolled-back": true, "failed": true}
-
-// stoppedMigration says why the sidecar's migration stopped, or "" while it is
-// still under way (or its status cannot be read: then it is waited for too).
-func (s *Service) stoppedMigration(ctx context.Context) string {
-	var status map[string]any
-	if err := s.provider.DoJSON(ctx, http.MethodGet, "/v1/migration", nil, &status); err != nil {
-		return ""
-	}
-	state, _ := status["state"].(string)
-	if !migrationStoppedStates[state] {
-		return ""
-	}
-	message, _ := status["message"].(string)
-	if message == "" {
-		message = state
-	}
-	return "本机旧版数据迁移没有完成（" + message + "）：请在迁移提示里重试迁移，完成后再重试这条任务"
-}
-
-// relayHoldsLegacyResult says whether the relay's only result is the
-// stable.json an older desktop collected.
-func (s *Service) relayHoldsLegacyResult(id string) bool {
-	if _, err := os.Stat(s.relayTranscriptPath(id)); err == nil {
-		return false
-	}
-	_, err := os.Stat(s.relayLegacyStablePath(id))
-	return err == nil
 }
 
 // continuationRequest is the local leg's TaskRequest: the dialog's settings for
@@ -965,11 +875,7 @@ func (s *Service) continuationRequest(record *relayRecord) (map[string]any, erro
 		if correction, ok := options["correction"].(map[string]any); ok {
 			request["correction"] = correction
 		}
-		knowledge := stringOption(options, "knowledge", "none")
-		if knowledge == "collect" {
-			knowledge = "read"
-		}
-		request["knowledge"] = knowledge
+		request["knowledge"] = stringOption(options, "knowledge", "none")
 		for _, key := range []string{"knowledge_subjects", "llm_model"} {
 			if value, exists := options[key]; exists && value != nil {
 				request[key] = value

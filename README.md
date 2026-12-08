@@ -228,7 +228,7 @@ nonoka-x/
 - **数据根目录**（可通过 `NONOKA_DATA_DIR` 环境变量重定向）：
   - **Windows**: `%APPDATA%\Nonoka X`
   - **macOS**: `~/Library/Application Support/Nonoka X`
-- 首次运行改名后的版本时，如果新目录尚不存在而旧的 `Finoka` 数据目录存在，应用会完整移动该目录、提示迁移完成并退出；重新启动后使用新目录。
+- 不能从 0.8.0 之前的版本直接升级：先升级到 0.9.0 并启动一次完成数据迁移，再升级到新版本。
 - **核心子目录与文件**：
   - `videos/`：大容量视频工作副本缓存（受 LRU 上限约束）。
   - `documents/`：字幕工程、波形缓存与编辑版本历史（`document.json`、`history/` 等）。

@@ -9,14 +9,6 @@ export interface CacheStatus {
     "files": number;
 }
 
-export interface Clip {
-    "id": string;
-    "name": string;
-    "t0": number;
-    "t1": number;
-    "createdAt": number;
-}
-
 export interface Entry {
     "id": string;
     "sourcePath": string;
@@ -39,12 +31,6 @@ export interface Entry {
      * but nothing that needs frames (filmstrip, burned-in export) can.
      */
     "audioOnly"?: boolean;
-
-    /**
-     * Clips is the retired named-range list. Nothing reads it any more, but it
-     * is kept so an older library.json survives a round trip untouched.
-     */
-    "clips"?: Clip[] | null;
     "videoEdit"?: VideoEdit | null;
 
     /**

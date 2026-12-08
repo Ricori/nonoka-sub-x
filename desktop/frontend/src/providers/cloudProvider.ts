@@ -21,8 +21,7 @@ export interface CloudProviderBridge {
   taskArtifacts(taskID: string): Promise<unknown>;
 }
 
-/** 云端任务现在都是 relay：云端识别到 stable.json，本机接着跑完。旧版的 `vid_` 任务
- *  不再可查，Go 侧会把它们报成失败。 */
+/** 云端任务都是 relay：云端识别到 stable.json，本机接着跑完。 */
 export function isRelayTaskId(taskId: string): boolean {
   return /^rly_[0-9a-f]{24}$/.test(taskId);
 }

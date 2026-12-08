@@ -326,11 +326,6 @@ class WorkerAdapterTests(unittest.TestCase):
             ),
             "原始背景",
         )
-        # A request queued before the list existed still carries its subject.
-        legacy = worker.compose_knowledge_context(
-            {"knowledge": "update", "knowledge_context": subjects[1]}
-        )
-        self.assertIn("Minecraft", legacy)
 
     def test_knowledge_subjects_resolve_existing_and_create_new(self) -> None:
         from finesub.llm.knowledge.node.repo import KnowledgeRepo
@@ -511,7 +506,7 @@ class WorkerAdapterTests(unittest.TestCase):
                 "target": "raw-srt",
                 "language": "ja",
                 "device": "cuda:0",
-                "gpu_budget_gb": 8,
+                "gpu_tier": "standard",
                 "diarization": {"level": "acoustics", "max_speakers": 3},
                 "correction": {"media": "audio", "retrieval": "local", "difficulty": "quality",
                                "extra_info": "背景"},
@@ -529,12 +524,10 @@ class WorkerAdapterTests(unittest.TestCase):
             # for another one, so two tasks must never share it (WP3).
             self.assertEqual(job.cache_dir, task_dir / "cache")
             self.assertEqual((job.target, job.language), ("raw-srt", "ja"))
-            # In TaskRequest terms, resolved: the device as requested, the
-            # legacy budget migrated to a tier (upstream 0.5.0 retired
-            # `--gpu-budget-gb`), the speaker block as the provider gave it.
+            # In TaskRequest terms: the device and tier as requested, the
+            # speaker block as the provider gave it.
             self.assertEqual(job.options["device"], "cuda:0")
             self.assertEqual(job.options["gpu_tier"], "standard")
-            self.assertNotIn("gpu_budget_gb", job.options)
             self.assertEqual(dict(job.options["diarization"]), {"level": "acoustics", "max_speakers": 3})
             self.assertEqual((job.options["title"], job.options["task_id"]), ("video", "abc123"))
             self.assertEqual((job.options["extra_info"], job.options["knowledge"]), ("背景", "none"))
@@ -757,7 +750,7 @@ raise SystemExit(worker.main(sys.argv[1:]))
                 **BASE,
                 "target": "final-srt",
                 "device": "cuda",
-                "gpu_budget_gb": 8,
+                "gpu_tier": "standard",
                 "correction": {"media": "text", "retrieval": "none", "difficulty": "quality"},
                 "axis": {
                     "kind": "ja",

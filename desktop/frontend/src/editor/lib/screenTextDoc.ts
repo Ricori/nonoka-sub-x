@@ -81,8 +81,6 @@ export function mapDocumentTracks(rawTracks: readonly EditTrack[] | null | undef
     };
     const source = normalizeTrackSource(track.source);
     if (source) out.source = source;
-    // Older runs left the source lane showing; it has no row any more, so it must not draw either
-    if (isOcrTrack(out)) out.ja.hidden = true;
     return out;
   });
 }

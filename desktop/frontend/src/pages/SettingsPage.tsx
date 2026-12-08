@@ -140,7 +140,6 @@ export function SettingsPage(props: SettingsPageProps) {
           setDrafts={setDrafts}
           onSaveKey={saveFrom("engine")}
           provision={runtime.provision}
-          migrationActive={runtime.migrationActive}
           onSelect={onSelectEngine}
           onOpenAccount={onOpenAccount}
         />

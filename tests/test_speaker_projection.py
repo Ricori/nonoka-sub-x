@@ -75,12 +75,6 @@ class AnnotatedLayoutTests(unittest.TestCase):
         self.assertEqual(rows[0]["spk"], "s1")
         self.assertEqual(rows[0]["translation"], "你好")
 
-    def test_legacy_files_without_spk_still_parse(self) -> None:
-        legacy = "sub|1|1.0|0.0|こんにちは|你好|high|2|a note\n"
-        self.assertEqual(parse_annotated(legacy)[0]["spk"], "")
-        headed = "# type|position|duration|gap|corrected|translation|conf|char_count|note\n" + legacy
-        self.assertEqual(parse_annotated(headed)[0]["translation"], "你好")
-
 
 class DiarizedProjectionTests(unittest.TestCase):
     def test_stable_projection_carries_speakers_and_splits_into_tracks(self) -> None:

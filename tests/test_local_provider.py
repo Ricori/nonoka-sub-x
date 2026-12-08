@@ -97,7 +97,7 @@ class ProviderFixture(unittest.TestCase):
             "target": "raw-srt",
             "language": "ja",
             "device": "cuda",
-            "gpu_budget_gb": 8,
+            "gpu_tier": "standard",
             "correction": {"enabled": False, "media": "audio"},
             "knowledge": "none",
             "cleanup_intermediate": False,
@@ -280,25 +280,16 @@ class LocalProviderTests(ProviderFixture):
         """The two defaults the desktop relies on when a request omits them.
 
         `auto` is the engine's own default and detects the card; separation on
-        is what every input that is not already a vocal track needs. A request
-        that still carries the retired `gpu_budget_gb` is left alone here and
-        converted at the worker, so the migration lives in one place.
+        is what every input that is not already a vocal track needs.
         """
 
         from nonoka_x.local_provider import validate_request
 
         request = self.request()
-        request.pop("gpu_budget_gb", None)
+        request.pop("gpu_tier")
         normalized = validate_request(request)
         self.assertEqual(normalized["gpu_tier"], "auto")
         self.assertTrue(normalized["separate"])
-
-        # A request queued before the upgrade keeps its number and gains no
-        # tier here: the worker converts it, so there is one mapping and not
-        # two that could disagree.
-        legacy = validate_request(self.request())
-        self.assertNotIn("gpu_tier", legacy)
-        self.assertEqual(legacy["gpu_budget_gb"], 8)
 
     def test_knowledge_subjects_are_validated_for_reading_and_writing(self) -> None:
         from nonoka_x.local_provider import MAX_KNOWLEDGE_SUBJECTS, validate_request
@@ -348,37 +339,11 @@ class LocalProviderTests(ProviderFixture):
         request["knowledge"] = "none"
         self.assertNotIn("knowledge_subjects", validate_request(request))
 
-    def test_legacy_knowledge_context_becomes_a_one_subject_list(self) -> None:
-        from nonoka_x.local_provider import validate_request
-
-        request = self.request()
-        request["target"] = "final-srt"
-        request["knowledge"] = "update"
-        request["knowledge_context"] = {
-            "kind": "streamer", "subject": "猫又おかゆ", "aliases": "", "description": ""
-        }
-        normalized = validate_request(request)
-        self.assertNotIn("knowledge_context", normalized)
-        self.assertEqual(
-            normalized["knowledge_subjects"],
-            [{"kind": "streamer", "subject": "猫又おかゆ", "aliases": "", "description": ""}],
-        )
-
-        request["knowledge"] = "read"
-        normalized = validate_request(request)
-        self.assertNotIn("knowledge_context", normalized)
-        self.assertNotIn("knowledge_subjects", normalized)
-
-    def test_legacy_collect_mode_is_read_now(self) -> None:
+    def test_an_unknown_knowledge_mode_is_refused(self) -> None:
         from nonoka_x.local_provider import ProviderError, validate_request
 
         request = self.request()
         request["target"] = "final-srt"
-        request["knowledge"] = "collect"
-        normalized = validate_request(request)
-        self.assertEqual(normalized["knowledge"], "read")
-        self.assertEqual(normalized["legacy_knowledge"], "collect")
-
         request["knowledge"] = "sometimes"
         with self.assertRaisesRegex(ProviderError, "none, read, or update"):
             validate_request(request)
@@ -417,14 +382,13 @@ class LocalProviderTests(ProviderFixture):
             with self.assertRaises(ProviderError):
                 validate_request(request)
 
-    def test_pre_field_update_request_remains_retryable(self) -> None:
+    def test_update_without_a_subject_list_is_accepted(self) -> None:
         from nonoka_x.local_provider import validate_request
 
         request = self.request()
         request["target"] = "final-srt"
         request["knowledge"] = "update"
         normalized = validate_request(request)
-        self.assertNotIn("knowledge_context", normalized)
         self.assertNotIn("knowledge_subjects", normalized)
 
     def test_cancel_and_resume_interrupted_task(self) -> None:
@@ -1220,11 +1184,11 @@ class EngineSelectionTests(ProviderFixture):
 
         request = self.mai2(separate=False, gpu_tier="auto", vocal_profile="quality")
         validated = validate_request(request)
-        for name in ("separate", "device", "gpu_tier", "gpu_budget_gb", "vocal_profile"):
+        for name in ("separate", "device", "gpu_tier", "vocal_profile"):
             self.assertNotIn(name, validated)
         self.assertEqual(validated["transcription"], {"engine": "mai2", "options": {"split_length_scale": 1.2}})
         self.assertEqual(dropped_fields(request, validated),
-                         ["separate", "vocal_profile", "device", "gpu_tier", "gpu_budget_gb"])
+                         ["separate", "vocal_profile", "device", "gpu_tier"])
 
     def test_a_cloud_engine_runs_only_to_a_subtitle(self) -> None:
         from nonoka_x.local_provider import validate_request
@@ -1348,7 +1312,7 @@ class EngineSelectionTests(ProviderFixture):
         events = provider.events(task["task_id"])["events"]
         notice = next(event for event in events if event["payload"].get("fields", {}).get("dropped"))
         self.assertEqual(notice["type"], "log")
-        self.assertEqual(notice["payload"]["fields"]["dropped"], ["device", "gpu_budget_gb"])
+        self.assertEqual(notice["payload"]["fields"]["dropped"], ["device", "gpu_tier"])
         self.assertIn("MAI-Transcribe-2", notice["payload"]["message"])
         stored = json.loads((self.root / "tasks" / task["task_id"] / "request.json").read_text(encoding="utf-8"))
         self.assertNotIn("device", stored)

@@ -12,7 +12,6 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from nonoka_x.config import migrate  # noqa: E402
 from finesub_correct.bridge import custom_target
 from finesub_correct.engine import correction_proofread as _package_proofread
 
@@ -115,7 +114,6 @@ class FineSubSettingsTests(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as temporary:
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys(
                     {
                         "GEMINI_FREE": "primary:gemini-secret",
@@ -166,7 +164,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "OPENAI_API_KEY": "openai-secret",
@@ -261,7 +258,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 selection = {"LLM_DEFAULT_PROVIDER": provider, "LLM_DEFAULT_MODEL": model}
                 # Another service's credentials cannot enable this provider.
                 settings.update_keys({"OPENAI_COMPAT_API_KEY": "compat-secret"})
@@ -307,7 +303,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             selection = {"LLM_DEFAULT_PROVIDER": "nonoka-cloud", "LLM_DEFAULT_MODEL": "gpt-6.1-terra"}
             cloud = settings.snapshot()["modelRouting"]["providers"][0]
             self.assertEqual(
@@ -375,19 +370,13 @@ class FineSubSettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
-            config_path = Path(temporary) / "finesub.toml"
-            config_path.write_text(
-                "[nonoka_models]\n"
-                'default_provider = "nonoka-cloud"\n'
-                'default_model = "gpt-6-luna"\n'
-                'correction_provider = "nonoka-cloud"\n'
-                'correction_model = "gpt-6-luna"\n',
-                encoding="utf-8",
-            )
             settings = FineSubSettings(temporary)
-            # Start-up runs the migration's settings step before it opens anything (WP-M2).
-            migrate.migrate_settings(temporary)
-            settings.bind_environment()
+            settings._save_model_config({
+                "default_provider": "nonoka-cloud",
+                "default_model": "gpt-6-luna",
+                "correction_provider": "nonoka-cloud",
+                "correction_model": "gpt-6-luna",
+            })
             settings.set_cloud_account("https://cloud.example", "cloud-secret")
             routing = settings.snapshot()["modelRouting"]
             self.assertEqual(routing["defaultRoute"], {"provider": "nonoka-cloud", "model": "gpt-6.1-terra"})
@@ -418,7 +407,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             providers = {
                 item["id"]: item
                 for item in settings.snapshot()["modelRouting"]["providers"]
@@ -448,7 +436,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             providers = {
                 item["id"]: item
                 for item in settings.snapshot()["modelRouting"]["providers"]
@@ -490,12 +477,6 @@ class FineSubSettingsTests(unittest.TestCase):
                         "LLM_DEFAULT_PROVIDER": "gemini-free",
                         "LLM_DEFAULT_MODEL": retired,
                     })
-                from nonoka_x.settings import migrate_model_config
-
-                self.assertEqual(
-                    migrate_model_config({"default_provider": "gemini-free", "default_model": retired}),
-                    {"default_model": "gemini/gemini-3.5-flash-lite"},
-                )
 
         cases = (
             ("gemini-free", "GEMINI_FREE", "gemini/gemini-4-hydrogen", "gemini-free-4-hydrogen", 194_000, False),
@@ -509,7 +490,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys({
                     key_name: "gemini-secret",
                     "LLM_DEFAULT_PROVIDER": provider,
@@ -543,7 +523,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys({"GEMINI_FREE": "gemini-secret"})
             self.assertTrue(snapshot["llmKeyConfigured"])
             self.assertFalse(snapshot["llmReady"])
@@ -561,7 +540,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "GEMINI_FREE": "gemini-secret",
@@ -577,7 +555,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -597,7 +574,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with patch("nonoka_x.settings.shutil.which", return_value="/usr/local/bin/codex"):
                 self.assertFalse(settings.snapshot()["llmReady"])
                 snapshot = settings.update_keys(
@@ -617,7 +593,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "LLM_DEFAULT_PROVIDER": "local-codex",
@@ -688,7 +663,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys({
                     "LLM_DEFAULT_PROVIDER": provider,
                     "LLM_DEFAULT_MODEL": model,
@@ -720,7 +694,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             for model in ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"):
                 settings.update_keys({"LLM_DEFAULT_PROVIDER": "local-codex", "LLM_DEFAULT_MODEL": model})
                 _derive(temporary)
@@ -745,7 +718,6 @@ class FineSubSettingsTests(unittest.TestCase):
             ):
                 install_runtime_preferred({})
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys({"LLM_DEFAULT_PROVIDER": provider, "LLM_DEFAULT_MODEL": model})
                 selected = next(p for p in snapshot["modelRouting"]["providers"] if p["id"] == provider)
                 option = next(item for item in selected["models"] if item["id"] == model)
@@ -768,7 +740,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "LLM_DEFAULT_PROVIDER": "local-agy",
@@ -826,7 +797,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "LLM_ROUTE_CORRECTION_PROVIDER": "local-agy",
@@ -842,7 +812,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "LLM_DEFAULT_PROVIDER": "local-codebuddy",
@@ -908,7 +877,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             providers = {
                 item["id"]: item
                 for item in settings.snapshot()["modelRouting"]["providers"]
@@ -924,7 +892,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "not available in local-codebuddy"):
                 settings.update_keys(
                     {
@@ -933,70 +900,11 @@ class FineSubSettingsTests(unittest.TestCase):
                     }
                 )
 
-    def test_routes_saved_by_an_older_engine_are_migrated_at_startup(self) -> None:
-        """FineSub 0.6.0 renamed WorkBuddy, dropped models and two task groups.
-
-        A config written by the previous build has to come back meaning the
-        nearest current thing, with nothing left that names a group or a
-        target the routing table would refuse to load.
-        """
-
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(
-            os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
-        ):
-            config_path = Path(temporary) / "finesub.toml"
-            config_path.write_text(
-                "[nonoka_models]\n"
-                'default_provider = "local-workbuddy"\n'
-                'default_model = "deepseek-v4-flash"\n'
-                'correction_provider = "local-codex"\n'
-                'correction_model = "gpt-5.6-terra"\n'
-                'planning_provider = "local-agy"\n'
-                'planning_model = "claude-opus-4-6-thinking"\n'
-                'search_judge_provider = "local-codex"\n'
-                'search_judge_model = "gpt-6-astra"\n'
-                "\n[llm.preferred_targets]\n"
-                'planning-mm = "local-agy-opus-4_6"\n'
-                'planning-text = "local-agy-opus-4_6"\n'
-                'search_judge = "local-codex-gpt-6-astra"\n',
-                encoding="utf-8",
-            )
-            settings = FineSubSettings(temporary)
-            # Start-up runs the migration's settings step before it opens anything (WP-M2).
-            migrate.migrate_settings(temporary)
-            settings.bind_environment()
-            # Read before startup has written anything: already the new meaning.
-            routing = settings.snapshot()["modelRouting"]
-            self.assertEqual(routing["defaultRoute"], {"provider": "local-codebuddy", "model": "deepseek-v4.1-flash"})
-            routes = {item["id"]: item["route"] for item in routing["taskRoutes"]}
-            self.assertEqual(set(routes), {"correction", "research", "knowledge"})
-            self.assertEqual(routes["correction"], {"provider": "local-codex", "model": "gpt-6-luna"})
-            # Planning's work moved into the preparation task, routed as research.
-            self.assertEqual(routes["research"], {"provider": "local-agy", "model": "claude-sonnet-5-5"})
-
-            settings.refresh_model_routes()
-            config = _derived(temporary, "finesub.toml").read_text(encoding="utf-8")
-            for stale in ("planning", "search_judge", "workbuddy", "deepseek-v4-flash", "gpt-5", "opus-4"):
-                self.assertNotIn(stale, config)
-            self.assertIn('default = "local-codebuddy-deepseek-v4_1-flash"', config)
-            self.assertIn('research = "local-agy-sonnet-5_5"', config)
-
-            from finesub.llm.routing.model_routes import default_model_routes
-
-            _derive(temporary)
-            _reset_engine_caches()
-            routes_table = default_model_routes()
-            binding, _ = routes_table.resolve_binding(
-                routes_table.active_preset_id, "correction-text", "quality"
-            )
-            self.assertEqual(binding.target_ids, ("local-codex-gpt-6-luna",))
-
     def test_retired_route_names_are_not_settings(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "Unknown FineSub key setting"):
                 settings.update_keys({"LLM_ROUTE_PLANNING_PROVIDER": "local-codex"})
 
@@ -1005,7 +913,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "not available in local-agy"):
                 settings.update_keys(
                     {
@@ -1070,7 +977,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             for model in ("gpt-5.6-terra", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol"):
                 with self.assertRaisesRegex(ValueError, "not available in local-codex"):
                     settings.update_keys(
@@ -1088,42 +994,32 @@ class FineSubSettingsTests(unittest.TestCase):
                         }
                     )
 
-    def test_saved_routes_on_models_finesub_0_7_1_dropped_move_to_their_successors(self) -> None:
+    def test_a_saved_model_the_engine_no_longer_has_moves_to_the_provider_default(self) -> None:
+        from nonoka_x.settings import LOCAL_AGENT_PROVIDERS
+
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
-            (Path(temporary) / "finesub.toml").write_text(
-                "[nonoka_models]\n"
-                'default_provider = "local-codebuddy"\n'
-                'default_model = "hy3"\n'
-                'correction_provider = "local-codex"\n'
-                'correction_model = "gpt-6.1-sol"\n'
-                'research_provider = "local-codebuddy"\n'
-                'research_model = "deepseek-v4-pro"\n'
-                'knowledge_provider = "local-codebuddy"\n'
-                'knowledge_model = "glm-5.3-flash"\n',
-                encoding="utf-8",
-            )
             settings = FineSubSettings(temporary)
-            migrate.migrate_settings(temporary)
-            settings.bind_environment()
+            settings._save_model_config({
+                "default_provider": "local-codebuddy",
+                "default_model": "gone-model",
+                "correction_provider": "local-codex",
+                "correction_model": "gone-model",
+            })
+            # Read before startup has written anything: already the new meaning.
             routing = settings.snapshot()["modelRouting"]
-            self.assertEqual(routing["defaultRoute"], {"provider": "local-codebuddy", "model": "hy4flash-free"})
             routes = {item["id"]: item["route"] for item in routing["taskRoutes"]}
-            self.assertEqual(routes["correction"], {"provider": "local-codex", "model": "gpt-6.2-sol"})
-            self.assertEqual(routes["research"], {"provider": "local-codebuddy", "model": "deepseek-v4.1-flash"})
-            self.assertEqual(routes["knowledge"], {"provider": "local-codebuddy", "model": "deepseek-v4.1-flash"})
+            for provider, route in (("local-codebuddy", routing["defaultRoute"]), ("local-codex", routes["correction"])):
+                self.assertEqual(route, {"provider": provider, "model": next(iter(LOCAL_AGENT_PROVIDERS[provider]["models"]))})
             settings.refresh_model_routes()
-            config = _derived(temporary, "finesub.toml").read_text(encoding="utf-8")
-            for stale in ("hy3", "gpt-6.1-sol", "gpt-6_1-sol", "glm-5.3-flash", "glm-5_3-flash", "deepseek-v4-pro"):
-                self.assertNotIn(stale, config)
+            self.assertNotIn("gone-model", _derived(temporary, "finesub.toml").read_text(encoding="utf-8"))
 
     def test_unknown_local_codex_model_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "not available in local-codex"):
                 settings.update_keys(
                     {
@@ -1137,7 +1033,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             snapshot = settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -1174,7 +1069,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 settings.update_keys({
                     "OPENAI_API_KEY": "test-secret",
                     "LLM_DEFAULT_PROVIDER": "openai",
@@ -1202,7 +1096,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 settings.update_keys({
                     "DASHSCOPE_API_KEY": "test-secret",
                     "LLM_DEFAULT_PROVIDER": "aliyun-bailian",
@@ -1236,7 +1129,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -1287,7 +1179,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "ANTHROPIC_COMPAT_API_KEY": "compat-secret",
@@ -1325,7 +1216,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -1341,16 +1231,8 @@ class FineSubSettingsTests(unittest.TestCase):
             )
 
             restarted = FineSubSettings(temporary)
-            restarted.bind_environment()
             restarted.refresh_model_routes()
             self.assertIn("max_output_tokens = 384000", _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8"))
-
-    def test_a_catalog_in_the_retired_format_is_removed_at_startup(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            legacy = Path(temporary) / "model_catalog.psv"
-            legacy.write_text("fact_id|provider_tier\n", encoding="utf-8")
-            FineSubSettings(temporary).bind_environment()
-            self.assertFalse(legacy.exists())
 
     def test_a_correction_on_nonoka_cloud_is_not_proofread(self) -> None:
         from finesub.llm.routing.model_routes import install_runtime_preferred
@@ -1360,7 +1242,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             _derive(temporary)
             _reset_engine_caches()
             self.assertEqual(correction_proofread({"difficulty": "quality"}), "auto")
@@ -1375,7 +1256,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -1425,7 +1305,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             settings.update_keys(
                 {
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
@@ -1455,7 +1334,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "base URL is required"):
                 settings.update_keys(
                     {
@@ -1470,7 +1348,6 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            settings.bind_environment()
             with self.assertRaisesRegex(ValueError, "API key is required"):
                 settings.update_keys(
                     {"LLM_DEFAULT_PROVIDER": "openai", "LLM_DEFAULT_MODEL": "gpt-custom"}
@@ -1495,7 +1372,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys({
                     key_name: f"{provider}-secret",
                     "LLM_DEFAULT_PROVIDER": provider,
@@ -1528,7 +1404,6 @@ class FineSubSettingsTests(unittest.TestCase):
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
                 settings = FineSubSettings(temporary)
-                settings.bind_environment()
                 snapshot = settings.update_keys({
                     key_name: f"{provider}-secret",
                     **extra,

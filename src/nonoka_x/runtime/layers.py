@@ -28,7 +28,7 @@ archive, and adopts a finished version the pointer never reached once it checks 
 
 Readiness (`state`): the pointer names the version the index wants, that directory exists, its
 manifest is the one the index names, and the tree matches it -- the quick check compares the file list
-and sizes, the full check (repair, migration, on request) hashes every file. Files the manifest does not
+and sizes, the full check (repair, on request) hashes every file. Files the manifest does not
 list do not make a layer unready: they are reported by name (`LayerState.extra`; numba writes its
 compile cache next to librosa's sources until the worker environment sets `NUMBA_CACHE_DIR`, WP-R5 /
 WP-H) and go away with a repair. Missing, resized or changed files, and links, do make it unready.
@@ -37,11 +37,6 @@ Old versions -- anything but the wanted version and the one the pointer names --
 nothing is using them (`in_use`; by default, no unfinished task in the data directory). A version is
 renamed aside before it is deleted, so one whose files are still open is left alone rather than
 half-deleted.
-
-Model completion for the migration (4.4 item 25, owner 2026-11-13): `complete_models` checks a
-directory of moved models against the model layer's manifest, keeps every file that matches, and only
-when something is missing or wrong unpacks just those files from the model layer archive; then the
-directory matches the manifest exactly and is registered as the current model layer version.
 """
 
 from __future__ import annotations
@@ -85,8 +80,8 @@ RETIRED_SUFFIX = ".retired"
 DOWNLOADS_DIRECTORY = "downloads"
 #: Beside each layer's versions: serializes installs of that layer across processes.
 LOCK_NAME = ".install.lock"
-#: The moved model directory WP-M1 leaves (`migration.hooks.MIGRATED_MODELS_NAME`): never a leftover.
-MIGRATED_NAME = "migrated"
+#: Task states that mean nothing is running (`local_provider.TERMINAL`).
+TERMINAL_TASK_STATES = frozenset({"completed", "failed", "cancelled"})
 
 #: Set by the desktop for the sidecar and its children (`download_route.OFFLINE_PACK_ENVIRONMENT`).
 OFFLINE_PACK_ENVIRONMENT = "NONOKA_OFFLINE_PACK"
@@ -297,12 +292,6 @@ class Inspection:
             + [f"empty directory not in the manifest: {path}" for path in self.extra_dirs]
         )
 
-    @property
-    def wrong(self) -> list[str]:
-        """Manifest files that are not there as listed: what a completion has to fetch."""
-
-        return sorted(set(self.missing) | set(self.resized) | set(self.changed) | set(self.links))
-
 
 _REPARSE_POINT = 0x400
 
@@ -458,7 +447,6 @@ def unpack(
     archive: Path,
     destination: Path,
     *,
-    members: Iterable[str] | None = None,
     sizes: Mapping[str, int] | None = None,
     report: Callable[[int], None] | None = None,
     should_pause: Callable[[], bool] | None = None,
@@ -468,21 +456,15 @@ def unpack(
 
     bsdtar keeps the modification times the archive carries (it is never given `-m`), refuses
     absolute and `..` member names, and is the tool WP-E1 built and checked the archives with.
-    `members` limits it to those manifest paths. `report` gets the bytes unpacked so far, counted
-    from `sizes` as tar names each member. A pause stops tar; the caller removes what it left.
+    `report` gets the bytes unpacked so far, counted from `sizes` as tar names each
+    member. A pause stops tar; the caller removes what it left.
     """
 
     destination.mkdir(parents=True, exist_ok=True)
     # Windows' built-in bsdtar uses ANSI argv, so non-ASCII paths (e.g. Chinese on an English locale)
-    # get mangled if passed via -f / -C / -T. Passing destination as cwd (CreateProcessW Unicode),
-    # streaming the archive on stdin (-f -), and keeping the member list as a local ASCII filename
-    # keeps every argv token pure ASCII.
+    # get mangled if passed via -f / -C. Passing destination as cwd (CreateProcessW Unicode),
+    # and streaming the archive on stdin (-f -) keeps every argv token pure ASCII.
     command = [str(tar or SYSTEM_TAR), "-x", "-v", "-f", "-"]
-    listing: Path | None = None
-    if members is not None:
-        listing = destination / ".nonoka-unpack-members.txt"
-        listing.write_text("\n".join(members) + "\n", encoding="utf-8")
-        command += ["-T", listing.name]
     archive_stream = archive.open("rb")
     zstd_reader = _open_zstd_reader(archive_stream)
     stdin_target: Any = subprocess.PIPE if zstd_reader is not None else archive_stream
@@ -495,8 +477,6 @@ def unpack(
         if zstd_reader is not None:
             zstd_reader.close()
         archive_stream.close()
-        if listing is not None:
-            listing.unlink(missing_ok=True)
         raise
     tail: list[str] = []
     done = 0
@@ -540,8 +520,6 @@ def unpack(
         if feeder is not None:
             feeder.join(timeout=5)
         archive_stream.close()
-        if listing is not None:
-            listing.unlink(missing_ok=True)
     if process.returncode != 0 or feeder_errors:
         details = [*feeder_errors, *tail[-5:]]
         raise LayerMismatch(f"tar could not unpack {archive.name} ({process.returncode}): " + " | ".join(details))
@@ -667,36 +645,26 @@ class UnusedVersion:
         return {"layer": self.layer, "name": self.name, "path": str(self.path), "bytes": self.bytes}
 
 
-@dataclass(frozen=True)
-class CompletionReport:
-    """What `complete_models` did."""
-
-    version: str
-    kept: int
-    #: Manifest paths taken from the archive.
-    fetched: tuple[str, ...]
-    #: Manifest paths written from the manifest itself (markers whose bytes it pins).
-    rebuilt: tuple[str, ...]
-    #: Paths removed because the manifest does not list them.
-    removed: tuple[str, ...]
-    #: Bytes downloaded (0 when nothing was fetched or the offline package had the archive).
-    downloaded: int
-    source: str  # "" | "offline" | "network"
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "version": self.version, "kept": self.kept, "fetched": list(self.fetched), "rebuilt": list(self.rebuilt),
-            "removed": list(self.removed), "downloaded": self.downloaded, "source": self.source,
-        }
-
-
 def _no_task_running(paths: NonokaPaths) -> Callable[[], bool]:
     def in_use() -> bool:
-        from nonoka_x.migration.legacy import running_tasks
-
-        return bool(running_tasks(paths.data))
+        try:
+            tasks = list(paths.tasks.iterdir())
+        except OSError:
+            return False
+        return any(_unfinished(task) for task in tasks)
 
     return in_use
+
+
+def _unfinished(task: Path) -> bool:
+    """Whether the task's snapshot says it has not ended; one that cannot be read does not count."""
+
+    try:
+        snapshot = json.loads((task / "snapshot.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    state = snapshot.get("state") if isinstance(snapshot, dict) else None
+    return isinstance(state, str) and state not in TERMINAL_TASK_STATES
 
 
 def _tree_bytes(path: Path) -> int:
@@ -719,11 +687,6 @@ def _tree_bytes(path: Path) -> int:
             except OSError:
                 continue
     return total
-
-
-def _set_fixed_times(root: Path, manifest: lm.LayerManifest) -> None:
-    for item in manifest.files:
-        os.utime(root / item.path, (lm.FIXED_MTIME, lm.FIXED_MTIME))
 
 
 class LayerManager:
@@ -1096,8 +1059,8 @@ class LayerManager:
     def _cleanup_partial_download(self, entry: LayerEntry) -> None:
         base = self.downloads / f"{entry.archive.sha256}.tar.zst"
         partial = base.with_name(base.name + ".part")
-        for candidate in (base, partial, partial.with_name(partial.name + ".pieces"),
-                          partial.with_name(partial.name + ".expect"), base.with_suffix(base.suffix + ".lock")):
+        for candidate in (base, partial, partial.with_name(partial.name + ".expect"),
+                          base.with_suffix(base.suffix + ".lock")):
             try:
                 candidate.unlink(missing_ok=True)
             except OSError:
@@ -1261,7 +1224,7 @@ class LayerManager:
             except OSError:
                 continue
             for entry in entries:
-                if entry.name in keep or entry.name == MIGRATED_NAME or entry.name.startswith("."):
+                if entry.name in keep or entry.name.startswith("."):
                     continue
                 if not entry.is_dir() or lm.is_link(entry):
                     continue
@@ -1314,14 +1277,14 @@ class LayerManager:
         return {"removed": removed, "kept": kept, "freed": freed}
 
     def _version_dirs(self, layer: str) -> list[Path]:
-        """Every version directory of `layer` (current, wanted, old, leftovers); never `migrated` or links."""
+        """Every version directory of `layer` (current, wanted, old, leftovers); never links."""
 
         directory = self.paths.layer(layer)
         if not directory.is_dir():
             return []
         return [
             entry for entry in sorted(directory.iterdir())
-            if not entry.name.startswith(".") and entry.is_dir() and not lm.is_link(entry) and entry.name != MIGRATED_NAME
+            if not entry.name.startswith(".") and entry.is_dir() and not lm.is_link(entry)
         ]
 
     def versions(self, layer: str) -> list[UnusedVersion]:
@@ -1399,210 +1362,6 @@ class LayerManager:
     def _layer_bytes(self, layer: str, state: LayerState) -> int:
         return 0 if state.path is None else self._size_of(state.path)
 
-    # -- migration: completing moved models --------------------------------------------------------------------
-
-    def complete_models(
-        self,
-        directory: Path,
-        *,
-        progress: ProgressCallback | None = None,
-        should_pause: PauseCheck | None = None,
-        log: Callable[[str], None] = lambda _message: None,
-    ) -> CompletionReport:
-        """Check moved models against the model layer, fetch only what is missing or wrong, register it.
-
-        Every file is hashed. A file the manifest lists and that matches is kept (its modification time
-        set to the layer's, which the separator stamps state); a marker or stamp whose bytes the
-        manifest pins and Nonoka's own manifests determine is written afresh when it is the only thing
-        off; whatever is still missing or wrong is unpacked from the model layer archive (offline
-        package first), and only those members. Files the manifest does not list are removed. When the
-        tree then matches the manifest exactly it is renamed to the version and `current.json` points
-        at it. Safe to run again after an interruption.
-        """
-
-        layer = "models"
-        report = progress if progress is not None else (lambda _value: None)
-        entry = self.index.entry(layer)
-        target = self.paths.layer_version(layer, entry.version)
-        directory = Path(directory)
-        with holding_lock(self.paths.layer(layer) / LOCK_NAME, should_pause=should_pause,
-                          on_pause=lambda: DownloadPaused("Completion paused")):
-            if not directory.is_dir():
-                if self.state(layer, fresh=True).ready:
-                    return CompletionReport(entry.version, 0, (), (), (), 0, "")
-                raise lm.LayerError(f"没有要核对的模型目录：{directory}")
-            manifest, data = self.fetch_manifest(layer, should_pause=should_pause)
-            check_path_length(layer, target, manifest)
-            check_path_length(layer, directory, manifest)
-            if os.path.lexists(target) and target.resolve() != directory.resolve():
-                raise lm.LayerError(f"模型层的目标位置已经存在：{target}")
-            self._unlink_file_links(directory, manifest, log)
-            total = manifest.total_size()
-            report(LayerProgress(layer, "checking", "正在核对搬过来的模型", 0, total))
-            found = inspect(manifest, directory, full=True,
-                            report=lambda done: report(LayerProgress(layer, "checking", "正在核对搬过来的模型", done, total)))
-            removed = self._remove_extra(directory, found, log)
-            wrong = found.wrong
-            rebuilt = self._rebuild_markers(directory, manifest, wrong)
-            wrong = [path for path in wrong if path not in rebuilt]
-            downloaded, source, fetched = 0, "", tuple(wrong)
-            if wrong:
-                log(f"model layer: {len(wrong)} file(s) to fetch: {', '.join(wrong[:10])}")
-                self._free_space_check(layer, lm.LayerManifest(layer, [item for item in manifest.files if item.path in wrong]),
-                                       0 if self._offline_object(entry.archive) else entry.archive.size)
-                archive, was_downloaded = self.fetch_archive(layer, report, should_pause)
-                source = "network" if was_downloaded else "offline"
-                downloaded = entry.archive.size if was_downloaded else 0
-                staging = directory.with_name(directory.name + ".complete")
-                remove_tree(staging)
-                sizes = {item.path: item.size for item in manifest.files}
-                needed = sum(sizes[path] for path in wrong)
-                unpack(archive, staging, members=wrong, sizes=sizes, should_pause=should_pause, tar=self._tar,
-                       report=lambda done: report(LayerProgress(layer, "unpacking", "正在解出缺少的模型文件", done, needed)))
-                expected = manifest.by_path()
-                for path in wrong:
-                    source_file = staging / path
-                    if not source_file.is_file() or lm.sha256_file(source_file) != expected[path].sha256:
-                        raise LayerMismatch(f"模型层压缩包里的 {path} 与清单不符")
-                    destination = directory / path
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    if os.path.lexists(destination) and not destination.is_file():
-                        remove_tree(destination)
-                    replace_path(source_file, destination)
-                remove_tree(staging)
-                if was_downloaded:
-                    archive.unlink(missing_ok=True)
-            (directory / lm.MANIFEST_NAME).write_bytes(data)
-            os.utime(directory / lm.MANIFEST_NAME, (lm.FIXED_MTIME, lm.FIXED_MTIME))
-            _set_fixed_times(directory, manifest)
-            # Every kept file was hashed above, every fetched or rebuilt one on its way in.
-            final = inspect(manifest, directory, full=False)
-            if final.problems:
-                raise LayerMismatch("补齐后的模型目录仍与清单不符：" + "；".join(final.problems[:10]))
-            if directory.resolve() != target.resolve():
-                replace_path(directory, target)
-            self._write_pointer(layer, entry.version)
-            self.forget(layer)
-            kept = len(manifest.files) - len(fetched) - len(rebuilt)
-            return CompletionReport(entry.version, kept, fetched, tuple(rebuilt), tuple(removed), downloaded, source)
-
-    def _unlink_file_links(self, directory: Path, manifest: lm.LayerManifest, log: Callable[[str], None]) -> None:
-        """A Hugging Face snapshot entry that links to its blob becomes a copy of the blob (when the blob is inside)."""
-
-        root = directory.resolve()
-        for item in manifest.files:
-            path = directory / item.path
-            if not lm.is_link(path):
-                continue
-            try:
-                target = path.resolve(strict=True)
-                target.relative_to(root)
-            except (OSError, ValueError):
-                path.unlink(missing_ok=True)
-                continue
-            if not target.is_file():
-                path.unlink(missing_ok=True)
-                continue
-            temporary = path.with_name(path.name + ".copy")
-            shutil.copyfile(target, temporary)
-            path.unlink()
-            os.replace(temporary, path)
-            log(f"model layer: {item.path} was a link; replaced by a copy of what it pointed at")
-
-    @staticmethod
-    def _remove_extra(directory: Path, found: Inspection, log: Callable[[str], None]) -> list[str]:
-        removed: list[str] = []
-        for path in found.extra:
-            if path == lm.MANIFEST_NAME:
-                continue
-            (directory / path).unlink(missing_ok=True)
-            removed.append(path)
-        for path in found.links:
-            target = directory / path
-            if lm.is_link(target):
-                try:
-                    os.unlink(target)
-                except OSError:
-                    os.rmdir(target)
-        # Directories emptied by the removal, deepest first.
-        for current, subdirectories, files in sorted(os.walk(directory), key=lambda item: -len(item[0])):
-            path = Path(current)
-            if path != directory and not any(path.iterdir()):
-                path.rmdir()
-        if removed:
-            log(f"model layer: removed {len(removed)} file(s) the manifest does not list")
-        return removed
-
-    @staticmethod
-    def _rebuild_markers(directory: Path, manifest: lm.LayerManifest, wrong: list[str]) -> list[str]:
-        """Write the engine's markers whose content the manifest pins, where that is all that is off.
-
-        A separator `.verified` stamp states its file's sha256, size and modification time, and the
-        layer's carry `FIXED_MTIME`; an engine that verified the moved file stamped the time it found.
-        A Hugging Face `.finesub-verified.json` states the repo, revision and a digest of the model's
-        manifest entry. Both are derived the way the build derives them (`scripts/build_layers.py`)
-        and written only if their sha256 is the manifest's; anything else is fetched.
-        """
-
-        expected = manifest.by_path()
-        rebuilt: list[str] = []
-        sources = {str(item.get("directory")): item for item in manifest.sources.get("models") or ()}
-        for path in wrong:
-            content = _marker_content(path, expected, sources)
-            if content is None or lm.digest_of(content) != expected[path].sha256 or len(content) != expected[path].size:
-                continue
-            target = directory / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if os.path.lexists(target) and not target.is_file():
-                continue
-            temporary = target.with_name(target.name + ".tmp")
-            temporary.write_bytes(content)
-            os.replace(temporary, target)
-            rebuilt.append(path)
-        return rebuilt
-
-
-def _marker_content(path: str, expected: Mapping[str, lm.LayerFile], sources: Mapping[str, Any]) -> bytes | None:
-    pure = PurePosixPath(path)
-    if pure.name.endswith(lm.VERIFIED_SUFFIX) and pure.parent.as_posix() == lm.SEPARATOR_DIR:
-        stamped = pure.parent / pure.name[: -len(lm.VERIFIED_SUFFIX)]
-        item = expected.get(stamped.as_posix())
-        if item is None:
-            return None
-        stamp = {"sha256": item.sha256, "size": item.size, "mtime_ns": lm.FIXED_MTIME * 10**9}
-        return json.dumps(stamp).encode("utf-8")
-    if pure.name == lm.HF_MARKER_NAME:
-        source = sources.get(pure.parent.as_posix())
-        if source is None or not source.get("repo"):
-            return None
-        from nonoka_x.runtime import manifests
-
-        spec = next((entry for entry in manifests.model_manifest().get("models", {}).values()
-                     if entry.get("repo") == source.get("repo") and entry.get("revision") == source.get("revision")), None)
-        if spec is None:
-            return None
-        marker = {"manifest": _engine_entry_digest(spec), "repo": spec["repo"], "revision": spec["revision"]}
-        return json.dumps(marker, ensure_ascii=False).encode("utf-8")
-    return None
-
-
-def _engine_entry_digest(spec: Mapping[str, Any]) -> str:
-    """`finesub_bootstrap.hf_verify.entry_digest` of a model-manifest entry (as `build_layers.engine_entry_digest`)."""
-
-    import hashlib
-
-    payload = json.dumps(
-        {
-            "repo": spec.get("repo", ""),
-            "revision": spec.get("revision", ""),
-            "files": [{"name": item["name"], "size": item.get("size"), "sha256": item.get("sha256", "")}
-                      for item in spec.get("files", [])],
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
-
 
 def open_manager(paths: NonokaPaths, index_path: Path | None = None, **options: Any) -> LayerManager:
     return LayerManager(paths, load_index(index_path), **options)
@@ -1612,7 +1371,6 @@ __all__ = [
     "INDEX_FILE",
     "MAX_PATH_CHARS",
     "PATH_TOO_DEEP_MESSAGE",
-    "CompletionReport",
     "Inspection",
     "LayerBusy",
     "LayerEntry",

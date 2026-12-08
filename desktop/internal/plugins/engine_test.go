@@ -312,6 +312,18 @@ func TestPluginCannotStartScreenTextTargets(t *testing.T) {
 	}
 }
 
+func TestPluginCorrectionValuesOutsideTheContractAreRefused(t *testing.T) {
+	for _, correction := range []EngineCorrection{{Fast: "on"}, {Difficulty: "speed"}} {
+		if _, err := correctionPayload(correction); err == nil {
+			t.Fatalf("%#v was accepted", correction)
+		}
+	}
+	payload, err := correctionPayload(EngineCorrection{Fast: "off", Difficulty: "efficiency"})
+	if err != nil || payload["fast"] != "off" || payload["difficulty"] != "efficiency" {
+		t.Fatalf("payload = %#v, %v", payload, err)
+	}
+}
+
 func fileURI(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

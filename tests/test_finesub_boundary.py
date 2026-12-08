@@ -38,15 +38,10 @@ _PACKAGE_IDS = ("finesub-transcribe", "finesub-correct", "finesub-knowledge")
 
 #: (file, kind) -> why it may. Not transitional: none of these goes away with a work package.
 EXEMPT: dict[tuple[str, str], str] = {
-    # The migration has to recognise the old layout it replaces: the one inventory module may name
-    # FineSub's old files and the old key file's variable names (owner 2026-11-12, WP-M1; WP-R4),
-    # and where their contents go -- the private directories of the packages that use them (4.4 item 25).
-    ("migration/legacy.py", "file:finesub"): "WP-M1",
-    ("migration/legacy.py", "env:FINESUB_"): "WP-R4",
-    ("migration/legacy.py", "package:finesub-knowledge"): "WP-M1",
-    ("migration/legacy.py", "package:finesub-correct"): "WP-M1",
-    # And where an old task's transcription outputs go: its package's directory in the task (4.6 item 34, WP-M2).
-    ("migration/legacy.py", "package:finesub-transcribe"): "WP-M2",
+    # Where the knowledge base and the rate-limit state live: the private directories of the packages
+    # that use them (4.4 item 25).
+    ("engine_contexts.py", "package:finesub-knowledge"): "WP-M2",
+    ("engine_contexts.py", "package:finesub-correct"): "WP-M2",
     # The model layer carries the engine's own verification markers, written at build time so the
     # engine accepts the models as they are (owner 2026-11-12, appendix B question 53, WP-E1).
     ("runtime/layer_manifest.py", "file:finesub"): "WP-E1",

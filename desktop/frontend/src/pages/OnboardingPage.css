@@ -1208,43 +1208,6 @@ html:not(.wails-frameless) .onboarding-header {
   border-color: var(--line-soft);
 }
 
-.onboarding-report-card {
-  padding: 13px 15px;
-  border: 1px solid var(--line-soft);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--raised) 40%, var(--panel));
-  display: grid;
-  gap: 8px;
-  font-size: 12.5px;
-}
-
-.onboarding-bullet-list {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--mut);
-  line-height: 1.5;
-}
-
-.onboarding-migration-llm {
-  display: grid;
-  gap: 10px;
-}
-
-.onboarding-migration-llm-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border: 1px solid var(--line-soft);
-  border-radius: 11px;
-  background: var(--panel);
-  font-size: 13px;
-  font-weight: 600;
-}
-
 /* --------------------------------------------------------------------------
    代理设置弹窗
    -------------------------------------------------------------------------- */

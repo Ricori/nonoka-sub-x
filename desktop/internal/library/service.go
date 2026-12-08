@@ -58,23 +58,12 @@ type Entry struct {
 	Cached             bool    `json:"cached"`
 	// AudioOnly marks a source with no picture: transcription runs as usual,
 	// but nothing that needs frames (filmstrip, burned-in export) can.
-	AudioOnly bool `json:"audioOnly,omitempty"`
-	// Clips is the retired named-range list. Nothing reads it any more, but it
-	// is kept so an older library.json survives a round trip untouched.
-	Clips     []Clip     `json:"clips,omitempty"`
+	AudioOnly bool       `json:"audioOnly,omitempty"`
 	VideoEdit *VideoEdit `json:"videoEdit,omitempty"`
 	// ErasedFrom is the original video when SourcePath is a copy with the
 	// on-screen text erased by LaMa (see screen_text_erase.go). Text
 	// recognition still reads the original, and the editor can switch back.
 	ErasedFrom string `json:"erasedFrom,omitempty"`
-}
-
-type Clip struct {
-	ID        string  `json:"id"`
-	Name      string  `json:"name"`
-	T0        float64 `json:"t0"`
-	T1        float64 `json:"t1"`
-	CreatedAt int64   `json:"createdAt"`
 }
 
 type ImportFailure struct {

@@ -8,7 +8,7 @@ import {
 } from '../../subtitles/styleEdit';
 import type { StylePatch } from '../../subtitles/styleEdit';
 import {
-  asTemplates, lookOf, renameStyleText, SEG_COPY_PREFIX, templateNamesOf, templateOf, templatesAss, templatesText,
+  asTemplates, lookOf, renameStyleText, templateNamesOf, templateOf, templatesAss, templatesText,
 } from '../../subtitles/styleTemplates';
 import {
   CN_STYLE, isScreenTextStyleName, mergeStyleText, ORIGIN_STYLE, parseSheet, SCREEN_TEXT_STYLE,
@@ -379,15 +379,7 @@ export function importTemplates(incoming: string): { added: string[]; updated: s
 /** 样式管理器里的模板写成一份 ASS */
 export const exportTemplates = (): string => templatesAss(docStore.get().styles, templateNames(), getPlayRes());
 
-// 以前「跟随轨道」开关关掉时给单句复制出来的样式，名字都带这个前缀（专属样式_你好世界…）。
-// 这个功能已经去掉（单句改样子用「仅这句」写 ASS 标签）；老文档里还有的，句子改回轨道样式、
-// 这份样式又没人用了，就顺手从样式表里删掉。用户自己建的样式不会带这个前缀，不会被误删。
-const isSegCopy = (name: string) => name.startsWith(SEG_COPY_PREFIX);
-
-/**
- * 这一句的 Style 字段：用哪个样式（null 跟随轨道），一个撤销步。改回轨道样式时，
- * 老文档留下的单句副本（见上）没人用了就一起删掉。
- */
+/** 这一句的 Style 字段：用哪个样式（null 跟随轨道），一个撤销步。 */
 export function setSegStyle(seg: Seg, lang: Lang, name: string | null) {
   const own = seg.style?.[lang];
   if ((own ?? null) === name) return;
@@ -398,12 +390,8 @@ export function setSegStyle(seg: Seg, lang: Lang, name: string | null) {
     delete seg.style![lang];
     if (!seg.style!.ja && !seg.style!.zh) delete seg.style;
   }
-  if (own && isSegCopy(own) && !stylesInUse(own).some(b => b.direct) && !segsUsingStyle(docSource(), own)) {
-    setDocStyles(removeStyleText(docStore.get().styles, own));
-  } else {
-    dropUnusedCopy(own);
-    markDirty();
-  }
+  dropUnusedCopy(own);
+  markDirty();
   refreshAll();
 }
 

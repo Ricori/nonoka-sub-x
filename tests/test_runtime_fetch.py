@@ -298,46 +298,6 @@ def test_a_big_file_is_one_request(server, tmp_path):
     assert not fetch.part_path(destination).exists()
 
 
-def test_a_partial_left_in_pieces_by_an_older_version_resumes_from_its_prefix(server, tmp_path):
-    origin = server(BIG)
-    asset = _asset(origin.base, BIG)
-    destination = tmp_path / "layer.tar.zst"
-    partial = fetch.part_path(destination)
-    # What an interrupted segmented run left: the whole-size `.part`, pieces 0 and 2 done, piece 1 half done.
-    written = [PIECE, PIECE // 2, PIECE, 0, 0, 0, 0, 0]
-    image = bytearray(len(BIG))
-    for index, count in enumerate(written):
-        image[index * PIECE:index * PIECE + count] = BIG[index * PIECE:index * PIECE + count]
-    partial.write_bytes(bytes(image))
-    Path(f"{partial}.expect").write_text(asset.sha256, encoding="utf-8")
-    fetch._pieces_path(partial).write_text(
-        json.dumps({"sha256": asset.sha256, "size": len(BIG), "piece": PIECE, "written": written}), encoding="utf-8",
-    )
-
-    download_file(asset, destination, routes=_direct)
-
-    assert destination.read_bytes() == BIG
-    assert _ranges(origin) == [f"bytes={PIECE + PIECE // 2}-"]
-    assert not fetch._pieces_path(partial).exists()
-
-
-def test_a_pieces_record_for_other_bytes_starts_over(server, tmp_path):
-    origin = server(BIG)
-    asset = _asset(origin.base, BIG)
-    destination = tmp_path / "layer.tar.zst"
-    partial = fetch.part_path(destination)
-    partial.write_bytes(BIG)
-    Path(f"{partial}.expect").write_text(asset.sha256, encoding="utf-8")
-    fetch._pieces_path(partial).write_text(
-        json.dumps({"sha256": "f" * 64, "size": len(BIG), "piece": PIECE, "written": [PIECE] * 8}), encoding="utf-8",
-    )
-
-    download_file(asset, destination, routes=_direct)
-
-    assert destination.read_bytes() == BIG
-    assert _ranges(origin) == [None]
-
-
 def test_a_stream_that_breaks_off_resumes_on_the_same_route(server, no_wait, tmp_path):
     cuts = [3 * PIECE + 10]  # The first answer hangs up part of the way in.
 

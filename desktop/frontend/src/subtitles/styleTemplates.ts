@@ -10,9 +10,6 @@ import { ASS_EVENTS_HEAD, ASS_FMT_DEFAULT, ASS_STYLE_FORMAT } from './constants.
 // 用户只认「样式模板」：轨道套用一个模板，在轨道上微调时才给它单独复制一份。
 // 那份副本照样是一条 Style，靠扩展注释里的 template=模板名 认出来，不进模板列表。
 
-/** 老版本给单句复制出来的样式都带这个前缀，同样不算模板 */
-export const SEG_COPY_PREFIX = "专属样式_";
-
 /** 轨道副本照着哪个模板来的；是模板本身就返回 null */
 export const templateOf = (sheetText: string, name: string): string | null =>
   parseSheet(sheetText).ext[name]?.[TEMPLATE_KEY] || null;
@@ -20,7 +17,7 @@ export const templateOf = (sheetText: string, name: string): string | null =>
 /** names 里能当模板选的那些 */
 export function templateNamesOf(sheetText: string, names: readonly string[]): string[] {
   const { ext } = parseSheet(sheetText);
-  return names.filter(name => !ext[name]?.[TEMPLATE_KEY] && !name.startsWith(SEG_COPY_PREFIX)
+  return names.filter(name => !ext[name]?.[TEMPLATE_KEY]
     && (name === SCREEN_TEXT_STYLE || !isScreenTextStyleName(name)));
 }
 

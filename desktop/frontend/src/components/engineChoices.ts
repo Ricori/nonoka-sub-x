@@ -11,15 +11,14 @@ export interface EngineChoice {
   issues: ReadinessIssue[];
   billing: string;
   keys: string[];
-  /** 要的运行环境层；读不到（旧版 sidecar、服务未连接）时缺省。云端 FineSub 不要本机的层。 */
+  /** 要的运行环境层；读不到（服务未连接）时缺省。云端 FineSub 不要本机的层。 */
   layers?: EngineLayers;
 }
 
 /**
  * What the list offers: the local provider's engines (FineSub first, as
- * registered), then Nonoka Cloud's FineSub. A sidecar that does not list its
- * engines yet (an older one, or one still starting) is taken to have only
- * FineSub, ready as far as its runtime says.
+ * registered), then Nonoka Cloud's FineSub. Until the sidecar has
+ * answered, the list has only FineSub, not ready.
  */
 export function engineChoices(capabilities: Capabilities | null, cloud: { authenticated: boolean; remaining?: number }): EngineChoice[] {
   const listed = capabilities?.transcription_engines;
@@ -32,8 +31,8 @@ export function engineChoices(capabilities: Capabilities | null, cloud: { authen
       id: DEFAULT_TRANSCRIPTION_ENGINE,
       label: transcriptionEngineLabel(DEFAULT_TRANSCRIPTION_ENGINE),
       kind: "local-gpu",
-      ready: capabilities?.runtime?.ready === true,
-      issues: capabilities ? capabilities.runtime?.issues ?? [] : [{ code: "sidecar_unavailable", message: "本地服务尚未启动" }],
+      ready: false,
+      issues: [{ code: "sidecar_unavailable", message: "本地服务尚未启动" }],
       billing: "",
       keys: [],
     }];

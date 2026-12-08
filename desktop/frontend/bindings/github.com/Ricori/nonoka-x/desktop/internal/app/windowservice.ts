@@ -57,7 +57,7 @@ export function OpenEditor(id: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenOnboarding opens the dedicated setup/migration window and hides home
+ * OpenOnboarding opens the dedicated setup window and hides home
  * once it is painted. When reopened is true (opened manually from Settings),
  * closing the window restores home; otherwise closing it exits the app.
  */

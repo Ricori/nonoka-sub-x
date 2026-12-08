@@ -385,32 +385,24 @@ class RuntimeProvisioner:
         return items
 
     def _standalone_item(self, tool_id: str) -> dict[str, Any]:
-        """A standalone tool's row. The copy still in an older tool layer counts as an outdated one."""
+        """A standalone tool's row."""
 
         tool = self.standalone[tool_id]
         state = tool.state()
         item: dict[str, Any] = {"id": tool_id, "version": tool.version, "current": state.current,
                                 "source": "managed", "download_bytes": tool.download_bytes}
         kind = state.state
-        if kind == "missing" and self._legacy_tool_dir(tool_id) is not None:
-            kind = "outdated"
         if kind == "ready":
             return item | {"state": "ready"}
         detail = TOOL_DETAILS[kind].format(version=tool.version, size=_size_label(tool.download_bytes),
                                            problem=(state.problems or ("?",))[0])
         return item | {"state": "failed" if kind == "damaged" else kind, "detail": detail}
 
-    def _legacy_tool_dir(self, tool_id: str) -> Path | None:
-        """The copy an older tool layer still carries (before yt-dlp left it), or None."""
-
-        return self.layers.tool_dir(tool_id) if self.layers is not None else None
-
     def standalone_dir(self, tool_id: str) -> Path | None:
-        """Where a standalone tool's files are: its own install, else the older tool layer's copy."""
+        """Where a standalone tool's files are, or None until it is installed."""
 
         tool = self.standalone.get(tool_id)
-        found = tool.package_dir() if tool is not None else None
-        return found if found is not None else self._legacy_tool_dir(tool_id)
+        return tool.package_dir() if tool is not None else None
 
     # -- the install job -----------------------------------------------------------------------------------------
 
@@ -505,8 +497,8 @@ class RuntimeProvisioner:
     def ensure_required_tools(self) -> None:
         """The sidecar's startup call: bring an installed yt-dlp up to the pinned version.
 
-        Only when an older copy is in use (its own older version, or the one an older tool layer
-        carries): a few MB, through the ordinary install job. Nothing installed means nothing started.
+        Only when an older version is installed: a few MB, through the ordinary install job.
+        Nothing installed means nothing started.
         """
 
         for tool_id in self.standalone:

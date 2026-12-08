@@ -1,7 +1,6 @@
 package taskhistory
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,37 +58,6 @@ func TestHistoryKeepsTheTranscriptionEngine(t *testing.T) {
 	snapshot, _ := entries[0]["snapshot"].(map[string]any)
 	if len(entries) != 1 || snapshot["transcription_engine"] != "mai2" {
 		t.Fatalf("reloaded = %#v", entries)
-	}
-}
-
-func TestHistoryMigratesFromLegacyPreferences(t *testing.T) {
-	root := t.TempDir()
-	legacy := map[string]any{
-		"homeTheme":   "dark",
-		"taskHistory": []any{map[string]any{"taskId": "task-legacy", "provider": "cloud"}},
-	}
-	data, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "preferences.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	service, err := New(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries := service.Get()
-	if len(entries) != 1 || entries[0]["taskId"] != "task-legacy" {
-		t.Fatalf("migrated = %#v", entries)
-	}
-	// An empty history must not resurrect the legacy entries on the next launch.
-	if _, err := service.Save([]any{}); err != nil {
-		t.Fatal(err)
-	}
-	reloaded, err := New(root)
-	if err != nil || len(reloaded.Get()) != 0 {
-		t.Fatalf("reloaded = %#v, %v", reloaded.Get(), err)
 	}
 }
 

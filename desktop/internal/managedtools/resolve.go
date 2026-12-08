@@ -157,20 +157,12 @@ func FindYTDLP(dataDirectory string) (YTDLP, error) {
 		return YTDLP{Executable: native}, nil
 	}
 	notInstalled := errors.New("Nonoka X yt-dlp is not installed; install it from 运行环境 first")
-	// yt-dlp is installed on its own (layers\yt-dlp\<version>\); an older tool
-	// layer's copy still serves until that install exists.
-	packageRoot := ""
-	for _, candidate := range []string{standaloneDirectory(dataDirectory, "yt-dlp"), toolDirectory(dataDirectory, "yt-dlp")} {
-		// yt_dlp/__init__.py is the required file the manifest declares.
-		if candidate == "" {
-			continue
-		}
-		if info, err := os.Stat(filepath.Join(candidate, "yt_dlp", "__init__.py")); err == nil && info.Mode().IsRegular() {
-			packageRoot = candidate
-			break
-		}
-	}
+	packageRoot := standaloneDirectory(dataDirectory, "yt-dlp")
 	if packageRoot == "" {
+		return YTDLP{}, notInstalled
+	}
+	// yt_dlp/__init__.py is the required file the manifest declares.
+	if info, err := os.Stat(filepath.Join(packageRoot, "yt_dlp", "__init__.py")); err != nil || !info.Mode().IsRegular() {
 		return YTDLP{}, notInstalled
 	}
 	python := findPython(dataDirectory)

@@ -58,7 +58,7 @@ const request = () => ({
   target: "raw-srt",
   language: "ja",
   device: "cuda:0",
-  gpu_budget_gb: 8,
+  gpu_tier: "standard",
   vocal_profile: "quality",
   correction: {
     enabled: false,

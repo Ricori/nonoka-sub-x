@@ -31,7 +31,6 @@ def project_edit_document(
     annotated_csv: Path | None = None,
     final_srt: Path | None = None,
     correction_mode: Path | None = None,
-    relaxed_srt: bool = False,
     video_id: str,
     title: str,
 ) -> dict:
@@ -40,7 +39,7 @@ def project_edit_document(
     with tempfile.TemporaryDirectory() as temp:
         correction = write_correction(
             Path(temp) / "correction.json", stable, annotated_csv=annotated_csv, final_srt=final_srt,
-            correction_mode=correction_mode, relaxed=relaxed_srt,
+            correction_mode=correction_mode,
         )
         return projector.project_edit_document(correction_json=correction, video_id=video_id, title=title)
 
@@ -410,23 +409,15 @@ class ProjectorTests(unittest.TestCase):
         self.assertEqual((first["t0"], first["t1"]), (1.0, 1.04))
         self.assertEqual(first["zh"], "早上好")
 
-    def test_cloud_projection_recovers_from_unusable_final_srt(self) -> None:
+    def test_a_table_without_its_header_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            invalid_srt = Path(temp) / "invalid.srt"
-            invalid_srt.write_text("溶于清水的身体\n", encoding="utf-8")
-            document = project_edit_document(
-                FIXTURES / "sample-stable.json",
-                annotated_csv=FIXTURES / "sample-annotated.csv",
-                final_srt=invalid_srt,
-                video_id="video-1",
-                title="Sample",
-                relaxed_srt=True,
-            )
-
-        self.assertEqual(len(document["subtitles"]), 2)
-        self.assertEqual((document["subtitles"][0]["t0"], document["subtitles"][0]["t1"]), (1.0, 3.0))
-        self.assertEqual(document["subtitles"][0]["zh"], "早上好")
-        self.assertEqual(document["subtitles"][1]["zh"], "再见")
+            annotated = Path(temp) / "bare-annotated.csv"
+            annotated.write_text("sub|1|1.0|0.0|B|乙|high|1|\n", encoding="utf-8")
+            with self.assertRaisesRegex(ProjectionError, "before the header"):
+                project_edit_document(
+                    FIXTURES / "sample-stable.json", annotated_csv=annotated,
+                    final_srt=FIXTURES / "sample-final.srt", video_id="video-1", title="Sample",
+                )
 
 
 class DocumentStoreTests(unittest.TestCase):
@@ -592,35 +583,6 @@ class NonokaFormatProjectionTests(unittest.TestCase):
     def test_nothing_to_project_from_is_an_error(self) -> None:
         with self.assertRaisesRegex(projector.ProjectionError, "neither"):
             projector.project_edit_document(video_id="v", title="t")
-
-
-class CorrectionThroughThePackageTests(unittest.TestCase):
-    """`correction.json` made by a correction package's own process (the conversions' way in) equals this process's."""
-
-    def test_the_package_process_writes_what_this_process_writes(self) -> None:
-        from nonoka_x import engine_host
-
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            here = write_correction(
-                root / "here.json", FIXTURES / "sample-stable.json",
-                annotated_csv=FIXTURES / "sample-annotated.csv", final_srt=FIXTURES / "sample-final.srt",
-            )
-            answer = engine_host.ask_once("correction", "correction_json", {
-                "output": str(root / "there.json"),
-                "stable_json": str(FIXTURES / "sample-stable.json"),
-                "annotated_csv": str(FIXTURES / "sample-annotated.csv"),
-                "final_srt": str(FIXTURES / "sample-final.srt"),
-            })
-            self.assertEqual(Path(answer["correction_json"]).read_bytes(), here.read_bytes())
-            refused = engine_host.ask_once("correction", "correction_json", {
-                "output": str(root / "bad.json"),
-                "stable_json": str(FIXTURES / "sample-stable.json"),
-                "annotated_csv": str(FIXTURES / "sample-annotated.csv"),
-                "final_srt": str(FIXTURES / "sample-stable.json"),
-            })
-            self.assertIn("no timing lines", refused["error"])
-            self.assertFalse((root / "bad.json").exists())
 
 
 if __name__ == "__main__":

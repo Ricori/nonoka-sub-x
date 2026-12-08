@@ -240,7 +240,7 @@ class ProviderAxisTests(unittest.TestCase):
             "target": "final-srt",
             "language": "ja",
             "device": "cuda",
-            "gpu_budget_gb": 8,
+            "gpu_tier": "standard",
             "correction": {"enabled": True, "media": "text"},
             "knowledge": "none",
             "cleanup_intermediate": False,

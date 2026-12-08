@@ -144,7 +144,6 @@ func Start(s *Service, editorOpen func() bool) {
 	s.editorOpen = editorOpen
 	s.mu.Unlock()
 	s.setStage("checking", false)
-	removeLegacyPendingMarker(s.root)
 	go func() {
 		for {
 			s.check(context.Background())
@@ -367,13 +366,6 @@ func (s *Service) publish(status Status) {
 }
 
 func (s *Service) releaseNotesPath() string { return filepath.Join(s.root, "release-notes.json") }
-
-// removeLegacyPendingMarker clears the marker builds up to 0.2.1 wrote to
-// schedule an install for the next launch. Installing now happens on the way
-// out, so the file is only litter.
-func removeLegacyPendingMarker(root string) {
-	_ = os.Remove(filepath.Join(root, "update-pending.json"))
-}
 
 func releaseMandatory(release *wailsupdater.Release, current string) bool {
 	if release == nil || release.Metadata == nil {
