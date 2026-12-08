@@ -16,6 +16,7 @@ import secrets
 import signal
 import sys
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -233,6 +234,42 @@ class SidecarHandler(BaseHTTPRequestHandler):
             self._json(500, {"error": {"code": "internal_error", "message": "Sidecar request failed"}})
 
 
+def wait_for_exit(pid: int, interval: float = 1.0) -> None:
+    """Return once the process `pid` is gone. Raises OSError where it cannot be watched."""
+
+    if sys.platform == "win32":
+        import _winapi
+
+        # SYNCHRONIZE. `os.kill(pid, 0)` is no probe on Windows: 0 is CTRL_C_EVENT.
+        handle = _winapi.OpenProcess(0x00100000, False, pid)
+        try:
+            _winapi.WaitForSingleObject(handle, _winapi.INFINITE)
+        finally:
+            _winapi.CloseHandle(handle)
+        return
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            pass  # alive, under another user
+        time.sleep(interval)
+
+
+def stop_with_parent(pid: int, stop) -> None:
+    """Call `stop` when the desktop `pid` ends without stopping the sidecar (a crash, a forced quit)."""
+
+    def watch() -> None:
+        try:
+            wait_for_exit(pid)
+        except OSError:
+            return  # unwatchable is not gone: keep serving
+        stop()
+
+    threading.Thread(target=watch, daemon=True, name="nonoka-parent-watch").start()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -243,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     # Where the multi-gigabyte install root lives. Optional so an older or
     # hand-written launch line keeps the historical layout under --data-dir.
     parser.add_argument("--install-dir", type=Path, default=None)
+    # The desktop that started this sidecar; without one (a hand-written launch line) nothing is watched.
+    parser.add_argument("--parent-pid", type=int, default=None)
     args = parser.parse_args(argv)
     token = secrets.token_urlsafe(32)
     # The desktop's proxy setting lives in its preferences.json; naming it here
@@ -270,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, stop)
+    if args.parent_pid:
+        stop_with_parent(args.parent_pid, server.shutdown)
     try:
         server.serve_forever()
     finally:

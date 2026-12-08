@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,6 +225,19 @@ func TestPythonConfigCarriesTheInstallDirectoryOnlyWhenRelocated(t *testing.T) {
 	index := slices.Index(config.Args, "--install-dir")
 	if index < 0 || config.Args[index+1] != install {
 		t.Fatalf("install directory missing from %v", config.Args)
+	}
+}
+
+// The sidecar ends itself when this process is gone without having stopped it.
+func TestPythonConfigNamesThisProcessAsTheParent(t *testing.T) {
+	root := t.TempDir()
+	config, err := PythonConfig("python", filepath.Join(root, "run_local_sidecar.py"), filepath.Join(root, "Nonoka X"), "", "")
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	index := slices.Index(config.Args, "--parent-pid")
+	if index < 0 || config.Args[index+1] != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("parent pid missing from %v", config.Args)
 	}
 }
 

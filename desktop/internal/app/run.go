@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/assstyles"
@@ -170,6 +171,34 @@ func Run(assets fs.FS) error {
 		return err
 	}
 
+	shutdown := sync.OnceValue(func() error {
+		running.release()
+		// Relays first: a driver polling a sidecar that is shutting down would
+		// count that as the sidecar being away. Their state is on disk, and the
+		// next launch resumes each one.
+		cloudService.Close()
+		shutdownContext, cancel := context.WithTimeout(context.Background(), lifecycleTimeout)
+		stopErr := manager.Stop(shutdownContext)
+		cancel()
+		closeErr := libraryService.Close()
+		// Last thing before the process ends: a build downloaded during this
+		// session is swapped in by a helper that waits for us to exit, so the next
+		// launch comes up on it.
+		selfupdate.InstallOnExit(updateService)
+		return errors.Join(stopErr, closeErr)
+	})
+	// On macOS quitting ends the process inside AppKit and Run never returns, so
+	// the shutdown has to happen in the last hook before that. On Windows Run
+	// returns, and closing the last window does not reach the hook at all.
+	var postShutdown func()
+	if runtime.GOOS == "darwin" {
+		postShutdown = func() {
+			if err := shutdown(); err != nil {
+				log.Printf("shutdown: %v", err)
+			}
+		}
+	}
+
 	applicationInstance := application.New(application.Options{
 		Name:        "Nonoka Sub X",
 		Description: "Nonoka Sub X",
@@ -195,7 +224,8 @@ func Run(assets fs.FS) error {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
-		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(dataDirectory, "webview")},
+		Windows:      application.WindowsOptions{WebviewUserDataPath: filepath.Join(dataDirectory, "webview")},
+		PostShutdown: postShutdown,
 	})
 	homeOptions := applyWindowOptions(preferencesService, "home", applyWindowTheme(preferencesService, "home", application.WebviewWindowOptions{
 		Name:            "home",
@@ -262,20 +292,7 @@ func Run(assets fs.FS) error {
 	attachFileDrop(applicationInstance, home)
 	running.listen(windowService.revealWindow)
 	runErr := applicationInstance.Run()
-	running.release()
-	// Relays first: a driver polling a sidecar that is shutting down would
-	// count that as the sidecar being away. Their state is on disk, and the
-	// next launch resumes each one.
-	cloudService.Close()
-	shutdownContext, cancel := context.WithTimeout(context.Background(), lifecycleTimeout)
-	stopErr := manager.Stop(shutdownContext)
-	cancel()
-	closeErr := libraryService.Close()
-	// Last thing before the process ends: a build downloaded during this
-	// session is swapped in by a helper that waits for us to exit, so the next
-	// launch comes up on it.
-	selfupdate.InstallOnExit(updateService)
-	return errors.Join(runErr, stopErr, closeErr)
+	return errors.Join(runErr, shutdown())
 }
 
 func showDataDirectoryMigrationComplete(migration *dataDirectoryMigration) error {

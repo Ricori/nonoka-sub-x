@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -95,6 +96,9 @@ func PythonConfig(python, script, dataDir, enginesDir, installDir string) (Confi
 		}
 		arguments = append(arguments, "--install-dir", resolvedInstall)
 	}
+	// Stop is how the sidecar ends; this is for a desktop that crashed or was
+	// killed and never got to call it.
+	arguments = append(arguments, "--parent-pid", strconv.Itoa(os.Getpid()))
 	return Config{
 		Executable: python,
 		Args:       arguments,
