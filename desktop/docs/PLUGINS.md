@@ -211,7 +211,7 @@ token 由一个外部 provider 生成，它分两半：yt-dlp 插件，和真正
 | 资源 id | 是什么 | 来源 |
 | --- | --- | --- |
 | `pot-provider` | yt-dlp 插件 **和** token 生成端 | **需自行构建发布**，见下 |
-| `node` | JavaScript 运行时 | Node.js 官方 win-x64 zip |
+| `node` | JavaScript 运行时 | Node.js 官方 win-x64 zip；macOS 官方只有 tar 包，清单用 `members` 只取 `bin/node` 和许可证 |
 
 插件和生成端上游是**配套版本**，拆成两个独立 pin 的资源会给「版本漂移」留口子，所以打成同一个包：解压出的目录同时是 `PYTHONPATH` 和 `server_home` 指向的地方，两个解析器各查各的标志文件。
 
@@ -225,12 +225,14 @@ token 由一个外部 provider 生成，它分两半：yt-dlp 插件，和真正
 npm ci && npx tsc && npm prune --omit=dev
 ```
 
+macOS 的 arm64 和 x64 两个包分别用对应架构的 Node.js 跑上面的命令（x64 可以在 Apple 芯片上经 Rosetta 跑），`canvas` 会按 Node 的架构取预编译文件。`node_modules/.bin/` 里是符号链接，安装器会拒绝，打 macOS 包时要去掉。
+
 然后把 `build/`、裁剪后的 `node_modules/`，以及同一份检出里 `plugin/yt_dlp_plugins/` 的插件代码打进同一个 zip —— 两半必须来自同一个 tag，上游是配套版本。
 
 两点必须注意：
 
 - **bgutil-ytdlp-pot-provider 是 GPL-3.0。** 再分发构建产物需要随包附上许可证与对应源码，脚本因此把 `LICENSE` 和 `src/`、`package.json`、`package-lock.json`、`tsconfig.json` 一并打进包里。
-- **产物是平台绑定的。** `canvas` 是原生模块，Windows x64 上构建的包只能给 Windows x64，正好与清单声明的平台一致。
+- **产物是平台绑定的。** `canvas` 是原生模块，每个平台各用一个包：`pot-provider-<版本>-windows-amd64.zip`、`-macos-arm64.zip`、`-macos-amd64.zip`，分别写进对应平台的清单。**先上传包，再发布带新清单的版本**，否则工具层会整层安装失败。
 
 ### Cookie 的处理
 

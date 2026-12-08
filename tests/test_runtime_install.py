@@ -261,6 +261,73 @@ def test_manifest_tools_manager_installs_verifies_and_repairs(tmp_path):
         server.server_close()
 
 
+def _tarball(path: Path, entries: list[tuple[str, bytes | None, int]]) -> Path:
+    """A `.tar.gz` of `(name, content, mode)`; content None makes the entry a symbolic link."""
+
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tf:
+        for name, content, mode in entries:
+            info = tarfile.TarInfo(name)
+            info.mode = mode
+            if content is None:
+                info.type, info.linkname = tarfile.SYMTYPE, "../../outside"
+                tf.addfile(info)
+            else:
+                info.size = len(content)
+                tf.addfile(info, io.BytesIO(content))
+    return path
+
+
+def test_tar_members_takes_only_the_named_files(tmp_path):
+    import os
+    from nonoka_x.runtime.manifest_tools import _extract_tar_members
+
+    archive = _tarball(tmp_path / "node.tar.gz", [
+        ("node/bin/npm", None, 0o777), ("node/LICENSE", b"license", 0o644),
+        ("node/lib/npm.js", b"npm", 0o644), ("node/bin/node", b"binary", 0o755),
+    ])
+    out = tmp_path / "out"
+    _extract_tar_members(archive, out, ["node/LICENSE", "node/bin/node"])
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if not p.is_dir()) == ["node/LICENSE", "node/bin/node"]
+    assert (out / "node/bin/node").read_bytes() == b"binary"
+    if os.name != "nt":
+        assert os.access(out / "node/bin/node", os.X_OK)
+
+
+def test_tar_members_refuses_links_missing_files_and_damage(tmp_path):
+    from nonoka_x.runtime.layers import LayerMismatch
+    from nonoka_x.runtime.manifest_tools import _extract_tar_members
+
+    archive = _tarball(tmp_path / "node.tar.gz", [("node/bin/node", None, 0o777), ("node/LICENSE", b"x" * 4096, 0o644)])
+    with pytest.raises(LayerMismatch, match="不是普通文件"):
+        _extract_tar_members(archive, tmp_path / "link", ["node/bin/node"])
+    with pytest.raises(LayerMismatch, match="缺少文件"):
+        _extract_tar_members(archive, tmp_path / "missing", ["node/bin/absent"])
+    broken = tmp_path / "broken.tar.gz"
+    broken.write_bytes(archive.read_bytes()[:40])
+    with pytest.raises(LayerMismatch, match="损坏"):
+        _extract_tar_members(broken, tmp_path / "broken", ["node/LICENSE"])
+
+
+@pytest.mark.parametrize("platform_id", ["macos-arm64", "macos-amd64"])
+def test_macos_tool_layer_carries_what_the_downloader_asks_for(platform_id):
+    """desktop/internal/plugins/downloader.go reports `node` and `pot-provider` missing until they are in the layer."""
+
+    from nonoka_x.runtime import manifests
+    from nonoka_x.runtime.manifest_tools import _resources_from
+
+    tools = {item["id"]: item for item in _resources_from(manifests.tool_manifest_for(platform_id))}
+    assert set(tools) == {"ffmpeg", "ffprobe", "node", "pot-provider"}
+    assert set(tools["node"]["required_files"]) <= set(tools["node"]["members"])
+    assert platform_id in tools["pot-provider"]["asset"]["url"]
+    # What managedtools.FindPOTServer and FindPOTPlugin look for, and one version for every platform.
+    windows = next(item for item in manifests.tool_manifest()["resources"] if item["id"] == "pot-provider")
+    assert tools["pot-provider"]["required_files"] == windows["required_files"]
+    assert tools["pot-provider"]["version"] == windows["version"]
+
+
 def test_system_tar_uses_posix_tar_on_macos(tmp_path):
     import io
     import tarfile

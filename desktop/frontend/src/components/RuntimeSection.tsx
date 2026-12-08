@@ -544,7 +544,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
               <InfoTip
                 text={pythonSupported
                   ? "默认安装，支持更新。包含 FFmpeg、FFprobe、tokcount 与在线视频下载用的 aria2c、Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"
-                  : "包含 FFmpeg、FFprobe，用于视频导入、转码导出与云端转写。yt-dlp 在下方「其他工具」单独更新。"}
+                  : "包含 FFmpeg、FFprobe，用于视频导入、转码导出与云端转写，以及在线视频下载用的 Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"}
                 label="工具层"
               />
             </div>

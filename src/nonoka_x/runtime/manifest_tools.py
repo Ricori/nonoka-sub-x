@@ -1,8 +1,8 @@
 """Direct-manifest tool layer manager for platforms without prebuilt `.tar.zst` layers (macOS).
 
 Windows ships prebuilt `.tar.zst` layers indexed by `resources/layers.json`. macOS (`macos-arm64`,
-`macos-amd64`) pins its media and download tools (`ffmpeg`, `ffprobe`, `yt-dlp`) in
-`resources/runtime-manifest.<platform>.json` with exact byte sizes and sha256 digests.
+`macos-amd64`) pins its media and download tools (`ffmpeg`, `ffprobe`, `node`, `pot-provider`,
+`yt-dlp`) in `resources/runtime-manifest.<platform>.json` with exact byte sizes and sha256 digests.
 
 `ManifestToolsManager` subclasses `LayerManager` and materialises those pinned archives into the
 exact same on-disk layer layout (`layers/tools/<version>/<tool_id>/`, `.nonoka-layer.json`, and
@@ -14,14 +14,17 @@ work uniformly on macOS without a separate code path.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import gzip
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
 import stat
+import tarfile
 from typing import Any
 import zipfile
+import zlib
 
 from nonoka_x.runtime import layer_manifest as lm
 from nonoka_x.runtime.fetch import (
@@ -89,14 +92,22 @@ def _resources_from(manifest_data: Mapping[str, Any]) -> list[dict[str, Any]]:
             raise LayerIndexError(f"tool {tool_id}: invalid asset metadata")
         directory = lm.check_path(str(item.get("directory") or tool_id))
         required = [lm.check_path(str(entry)) for entry in (item.get("required_files") or ())]
-        resources.append({
+        archive_type = str(item.get("archive_type") or "zip")
+        members = [lm.check_path(str(entry)) for entry in (item.get("members") or ())]
+        if (archive_type == "tar.gz") != bool(members):
+            raise LayerIndexError(f"tool {tool_id}: members go with tar.gz archives, and only with them")
+        resource = {
             "id": tool_id,
             "version": str(item.get("version") or ""),
             "directory": directory,
-            "archive_type": str(item.get("archive_type") or "zip"),
+            "archive_type": archive_type,
             "required_files": required,
             "asset": {"url": url, "size": size, "sha256": sha256},
-        })
+        }
+        # Only where declared: the layer version is a digest of these entries.
+        if members:
+            resource["members"] = members
+        resources.append(resource)
     if not resources:
         raise LayerIndexError("tool manifest has no installable resources")
     return resources
@@ -162,6 +173,43 @@ def _extract_zip(archive: Path, destination: Path, should_pause: PauseCheck | No
                     os.chmod(target, unix_perm)
     except zipfile.BadZipFile as error:
         raise LayerMismatch(f"工具压缩包损坏，无法解压（{archive.name}）：{error}") from error
+
+
+def _extract_tar_members(
+    archive: Path, destination: Path, members: list[str], should_pause: PauseCheck | None = None
+) -> None:
+    """Extract just `members`, regular files all, from a `.tar.gz` into `destination`.
+
+    Node.js ships for macOS only as a tarball, with npm and links to it beside the one binary used
+    here. Naming the files leaves those out, and no link is ever written.
+    """
+
+    wanted = set(members)
+    try:
+        with tarfile.open(archive, "r:gz") as tf:
+            for info in tf:
+                if should_pause is not None and should_pause():
+                    raise DownloadPaused("Unpacking paused")
+                if info.name not in wanted:
+                    continue
+                source = tf.extractfile(info) if info.isreg() else None
+                if source is None:
+                    raise LayerMismatch(f"压缩包 {archive.name} 中的 {info.name} 不是普通文件，已拒绝解压")
+                target = destination / lm.check_path(info.name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with source, target.open("wb") as dst:
+                    while chunk := source.read(_CHUNK_BYTES):
+                        if should_pause is not None and should_pause():
+                            raise DownloadPaused("Unpacking paused")
+                        dst.write(chunk)
+                os.chmod(target, 0o755 if info.mode & 0o111 else 0o644)
+                wanted.discard(info.name)
+                if not wanted:
+                    break
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as error:
+        raise LayerMismatch(f"工具压缩包损坏，无法解压（{archive.name}）：{error}") from error
+    if wanted:
+        raise LayerMismatch(f"压缩包 {archive.name} 中缺少文件：{'、'.join(sorted(wanted))}")
 
 
 def _ensure_executable(path: Path) -> None:
@@ -279,7 +327,7 @@ class ManifestToolsManager(LayerManager):
                 url = asset["url"]
                 size = int(asset["size"])
                 sha256 = asset["sha256"]
-                suffix = ".whl" if url.lower().endswith(".whl") else ".zip"
+                suffix = ".whl" if url.lower().endswith(".whl") else f".{item['archive_type']}"
                 dest = self.downloads / f"{sha256}-{res_id}{suffix}"
 
                 def _on_download(
@@ -319,10 +367,13 @@ class ManifestToolsManager(LayerManager):
                     res_id = item["id"]
                     if progress is not None:
                         progress(LayerProgress("tools", "unpacking", f"正在解压{label}（{res_id}）", idx - 1, len(self._resources)))
-                    if item["archive_type"] != "zip":
-                        raise LayerMismatch(f"不支持的工具归档格式：{item['archive_type']}")
                     tool_dest = staging / item["directory"]
-                    _extract_zip(archive, tool_dest, should_pause=should_pause)
+                    if item["archive_type"] == "zip":
+                        _extract_zip(archive, tool_dest, should_pause=should_pause)
+                    elif item["archive_type"] == "tar.gz":
+                        _extract_tar_members(archive, tool_dest, item["members"], should_pause=should_pause)
+                    else:
+                        raise LayerMismatch(f"不支持的工具归档格式：{item['archive_type']}")
                     for req in item["required_files"]:
                         req_path = tool_dest / req
                         if not req_path.is_file():

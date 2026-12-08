@@ -29,6 +29,41 @@
       }
     },
     {
+      "id": "node",
+      "version": "24.20.0",
+      "destination": "runtime",
+      "directory": "node",
+      "archive_type": "tar.gz",
+      "members": [
+        "node-v24.20.0-darwin-x64/LICENSE",
+        "node-v24.20.0-darwin-x64/bin/node"
+      ],
+      "required_files": [
+        "node-v24.20.0-darwin-x64/bin/node"
+      ],
+      "asset": {
+        "url": "https://nodejs.org/dist/v24.20.0/node-v24.20.0-darwin-x64.tar.gz",
+        "size": 54021618,
+        "sha256": "9e5b2644cf107befb6aefca676b96d3296bc10138096f022ed378d6233ed81f4"
+      }
+    },
+    {
+      "id": "pot-provider",
+      "version": "1.3.2",
+      "destination": "runtime",
+      "directory": "pot-provider",
+      "archive_type": "zip",
+      "required_files": [
+        "build/generate_once.js",
+        "yt_dlp_plugins/extractor/getpot_bgutil_http.py"
+      ],
+      "asset": {
+        "url": "https://github.com/Ricori/nonoka-sub-x/releases/download/pot-provider/pot-provider-1.3.2-macos-amd64.zip",
+        "size": 20505751,
+        "sha256": "6b33a4a95dca5e623054d3905bf08d3461dc2e46b8912c45f995c544e7dcf749"
+      }
+    },
+    {
       "id": "yt-dlp",
       "version": "2026.11.23",
       "destination": "runtime",
