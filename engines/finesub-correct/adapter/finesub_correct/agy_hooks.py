@@ -2,6 +2,8 @@
 
 `agy /hooks` lists global, plugin and project hooks together, but FineSub
 accepts only a list of exactly its own one (GitHub issue 13).
+
+Remove this when syncing a FineSub that fixes caca2331/finesub#23: it would hide upstream's own rules.
 """
 
 from __future__ import annotations
