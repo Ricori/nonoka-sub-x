@@ -183,7 +183,7 @@ export function Timeline() {
       } else {
         items.push(
           {
-            label: "在当前位置新建字幕",
+            label: "在当前位置新建字幕 (N)",
             disabled: out,
             onClick: () => { setActiveTrack(ti, { silent: true }); addSegmentAt(tc); },
           },
