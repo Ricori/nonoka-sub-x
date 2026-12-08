@@ -500,6 +500,46 @@ func TestDownloadFailureExplainsTheUnreachableCase(t *testing.T) {
 	}
 }
 
+func TestDownloadFailureExplainsTheHandshakeCase(t *testing.T) {
+	output := "Exception: [AbstractCommand.cc:351] errorCode=1 URI=https://rr4---sn-ajogu5-5i.googlevideo.com/videoplayback?expire=1" +
+		newlineForTest + "  -> [SocketCore.cc:1019] errorCode=1 SSL/TLS handshake failure: Error: 操作成功完成。" +
+		newlineForTest + "ERROR: aria2c exited with code 1" +
+		newlineForTest + "[info] Maximum number of downloads reached, stopping due to --max-downloads"
+	if explained := explainDownloadFailure(output, "youtube"); explained != handshakeDownloadHelp {
+		t.Fatalf("handshake failure was not explained: %q", explained)
+	}
+}
+
+func TestMaxDownloadsExitDoesNotHideAFailedTransfer(t *testing.T) {
+	directory := t.TempDir()
+	written := filepath.Join(directory, "video.mp4")
+	if err := os.WriteFile(written, []byte("video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(directory, "missing.mp4")
+	const destination = "[download] Destination: video.mp4\n"
+	const failure = "ERROR: aria2c exited with code 1\n"
+	const limit = "[info] Maximum number of downloads reached, stopping due to --max-downloads\n"
+	cases := []struct {
+		name, log, output string
+		exitCode          int
+		want              bool
+	}{
+		{"finished", destination + limit, written, ytDLPMaxDownloadsExit, true},
+		{"nothing written", destination + failure + limit, missing, ytDLPMaxDownloadsExit, false},
+		{"only the audio arrived", destination + failure + destination + limit, missing, ytDLPMaxDownloadsExit, false},
+		{"truncated file", destination + failure + limit, written, ytDLPMaxDownloadsExit, false},
+		{"failed before any transfer", failure + limit, written, ytDLPMaxDownloadsExit, false},
+		{"earlier entry skipped", failure + destination + limit, written, ytDLPMaxDownloadsExit, true},
+		{"ordinary failure", destination, written, 1, false},
+	}
+	for _, test := range cases {
+		if got := downloadSucceeded(test.exitCode, test.log, test.output); got != test.want {
+			t.Errorf("%s: got %v, want %v", test.name, got, test.want)
+		}
+	}
+}
+
 func TestAria2cProxySupport(t *testing.T) {
 	if !aria2cSupportsProxy("") || !aria2cSupportsProxy("http://127.0.0.1:7890") {
 		t.Fatal("aria2c was refused a direct or HTTP-proxied transfer")

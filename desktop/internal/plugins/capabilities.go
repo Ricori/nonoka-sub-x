@@ -236,6 +236,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		return DownloadedMedia{}, errors.New("Nonoka X FFmpeg is not installed; install it from 运行环境 first")
 	}
 	args := append([]string(nil), ytDLP.Prefix...)
+	args = append(args, "-S", compatibleFormatSort)
 	args = append(args, pluginArgs...)
 	args = append(args,
 		"--no-playlist",
@@ -331,7 +332,7 @@ func (s *Service) RunYTDLP(pluginID, rawURL string, pluginArgs []string) (Downlo
 		command.Env = append(os.Environ(), environment...)
 	}
 	configurePluginCommand(command)
-	if err := s.streamDownload(command, pluginID, platform); err != nil {
+	if err := s.streamDownload(command, pluginID, platform, output); err != nil {
 		if s.downloadCancelled.Load() {
 			// Shaped like cancelling the save dialog: nothing went wrong, there is
 			// just nothing to import. The half-written file is ours -- we chose the
@@ -391,12 +392,30 @@ func jsRuntimeArgs(dataDirectory string) []string {
 	return nil
 }
 
+// compatibleFormatSort prefers H.264 and AAC at equal resolution: yt-dlp's own
+// order picks AV1, which many PCs cannot decode. A later -S takes precedence.
+const compatibleFormatSort = "res,fps,vcodec:h264,acodec:aac"
+
 // ytDLPDownloadTimeout bounds one download end to end.
 const ytDLPDownloadTimeout = 20 * time.Minute
 
-// ytDLPMaxDownloadsExit is how yt-dlp exits once --max-downloads is met, which
-// for this command means the one video was downloaded.
+// ytDLPMaxDownloadsExit is how yt-dlp exits once --max-downloads is met. A failed
+// transfer counts towards that limit too, so it does not prove success.
 const ytDLPMaxDownloadsExit = 101
+
+// downloadSucceeded tells a finished video from a failed one behind exit 101.
+// The log matters too: --no-part leaves a truncated file at the output path.
+func downloadSucceeded(exitCode int, log, output string) bool {
+	if exitCode != ytDLPMaxDownloadsExit {
+		return exitCode == 0
+	}
+	if info, err := os.Stat(output); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	// An error before the last transfer belongs to an earlier, skipped entry.
+	log = "\n" + log
+	return strings.LastIndex(log, "\nERROR:") <= strings.LastIndex(log, "\n[download] Destination:")
+}
 
 // drainGrace bounds how long output draining may outlive the process itself.
 const drainGrace = 2 * time.Second
@@ -412,7 +431,7 @@ var downloadProgressPattern = regexp.MustCompile(`^\[download\]\s+([0-9.]+)%`)
 // buffering everything until exit. A slow download and a hung one look
 // identical otherwise, so percentages are forwarded as they arrive while the
 // bounded tail is still kept for the failure message.
-func (s *Service) streamDownload(command *exec.Cmd, jobID, platform string) error {
+func (s *Service) streamDownload(command *exec.Cmd, jobID, platform, output string) error {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return err
@@ -469,7 +488,7 @@ func (s *Service) streamDownload(command *exec.Cmd, jobID, platform string) erro
 	}
 	_ = reader.Close()
 	<-drained
-	if waitErr != nil && command.ProcessState.ExitCode() != ytDLPMaxDownloadsExit {
+	if waitErr != nil && !downloadSucceeded(command.ProcessState.ExitCode(), outputLog.String(), output) {
 		detail := strings.TrimSpace(outputLog.String())
 		if detail == "" {
 			detail = waitErr.Error()
@@ -502,6 +521,9 @@ func explainDownloadFailure(output, platform string) string {
 	if platform == "youtube" && (strings.Contains(trimmed, "HTTP Error 403") || strings.Contains(trimmed, "status=403")) {
 		return forbiddenDownloadHelp
 	}
+	if strings.Contains(trimmed, "aria2c exited") && strings.Contains(trimmed, "SSL/TLS handshake failure") {
+		return handshakeDownloadHelp
+	}
 	if strings.Contains(trimmed, "aria2c exited") && strings.Contains(trimmed, "Network problem has occurred") {
 		return unreachableDownloadHelp
 	}
@@ -523,6 +545,8 @@ func explainDownloadFailure(output, platform string) string {
 const (
 	loginRequiredHelp  = "这个视频可能要登录才能下载。请粘贴该网站的 cookies 再试；已经粘贴过的，请重新导出一份。"
 	unsupportedURLHelp = "这个链接里没有找到能下载的视频，请换成视频页面的链接再试。"
+	// aria2c has its own TLS stack, so yt-dlp's downloader often still connects.
+	handshakeDownloadHelp = "aria2c 连不上视频服务器。请在「高级选项」里把下载器换成「yt-dlp 内置」再试；还不行就换个代理节点。"
 )
 
 // unreachableDownloadHelp explains aria2c timing out against the media host. By
