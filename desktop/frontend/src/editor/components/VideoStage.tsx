@@ -6,7 +6,7 @@ import { fitCanvasToVideo } from '../lib/playRes';
 import { StageOverlay } from './StageOverlay';
 import { onPauseUI, onPlayUI, resetScrubWarned, setPlaying, isScrubbing } from '../lib/playback';
 import {
-  attachChosen, cancelTranscode, pickVideoFile, showPlaybackError, showVideoFallback, transcodeToH264,
+  attachChosen, cancelTranscode, pickVideoFile, showPlaybackError, showVideoFallback, transcodeToH264, warnNoPicture,
 } from '../lib/videoSource';
 import { isSmokeMode } from '../session';
 import { docStore } from '../store/docStore';
@@ -93,6 +93,8 @@ export function VideoStage() {
       fitCanvasToVideo();
       relayout();
       if (syncZoomRange()) saveLayout();   // 时长变了，缩放下限跟着变
+      // 画面解不了但声音能解时不会触发 error，只是宽度为 0
+      if (!v.videoWidth) void warnNoPicture();
       if (recovering) {
         const { t, play } = recovering;
         recovering = null;

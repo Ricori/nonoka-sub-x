@@ -44,6 +44,16 @@ export function showPlaybackError(message: string) {
   videoStore.set({ canTranscode: true, playError: true });
 }
 
+/** 播放器没有画面：不是纯音频的话，就是解不了它的视频编码，提示转码 */
+export async function warnNoPicture() {
+  const { src } = videoStore.get();
+  // store 里的 audioOnly 可能比视频加载得晚，直接问媒体库
+  const entry = await mediaLibrary.get(getVid()).catch(() => null);
+  const now = videoStore.get();
+  if (!entry || entry.audioOnly || now.src !== src || now.transcoding) return;
+  showPlaybackError("这个视频只有声音，没有画面：电脑不支持它的视频编码（常见于 AV1、HEVC）。可以转码成 H.264，或改选其它文件：");
+}
+
 /**
  * 挂视频。4K、1440p 这类重素材每次 seek 都要从远处的关键帧整帧解码，拖播放头会排成长队；
  * 它们在后台转一份 720p 的预览代理（关键帧密），做好之前先播原片，做好后自动换上
@@ -74,7 +84,9 @@ export async function switchToProxy() {
   if (!preview.proxy) { videoStore.set({ badge: null }); return; }
   const swap = () => {
     if (videoStore.get().src === preview.url) return;
-    videoStore.set({ src: preview.url, badge: null });
+    // 原片解不了时弹过提示，代理能播就收起来
+    const solved = videoStore.get().playError && !videoStore.get().transcoding;
+    videoStore.set({ src: preview.url, badge: null, ...(solved ? { fallbackOpen: false, playError: false } : {}) });
     toast("已换用 720p 预览代理，拖动更流畅；导出仍使用原片");
   };
   proxyWait?.();
