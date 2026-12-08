@@ -1,11 +1,11 @@
 name: 💡 功能需求 / 建议
-description: 提出新功能想法、体验改进或工作流痛点
+description: 提出新功能想法、体验改进或工作流改进
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: 遇到的痛点或场景
+      label: 遇到的困难或场景
       description: 你在制作字幕时遇到了什么不方便的地方？
     validations:
       required: true
