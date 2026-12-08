@@ -8,6 +8,7 @@ import { togglePreviewFullscreen } from '../lib/fullscreen';
 import { redo, undo } from '../lib/history';
 import { isScrubbing, scrubSound, seek, setPlaying } from '../lib/playback';
 import { video } from '../lib/media';
+import { selectAllSegs } from '../lib/selectAll';
 import { cutAtPlayhead, deleteVsel } from '../lib/videoEdit';
 import { manualSave } from '../store/saveStore';
 import { playStore } from '../store/playStore';
@@ -46,8 +47,13 @@ export function useShortcuts() {
       if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) {
         e.preventDefault(); redo(); return;
       }
-      // 字幕轴复制/剪切/粘贴：Ctrl+C / Ctrl+X / Ctrl+V；页面上手动拖选了文字时 Ctrl+C 让给原生复制
+      // 字幕轴全选/复制/剪切/粘贴：Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V；页面上手动拖选了文字时 Ctrl+C 让给原生复制
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        if (e.key === "a" || e.key === "A") {
+          e.preventDefault();
+          selectAllSegs();
+          return;
+        }
         if (e.key === "c" || e.key === "C") {
           if (window.getSelection?.()?.toString()) return;
           if (!selStore.get().selSet.size) return;

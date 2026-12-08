@@ -5,6 +5,7 @@ import { clipboardCount, copySegments, cutSegments, pasteSegments } from '../lib
 import { addSegmentAt, deleteSegment } from '../lib/edits';
 import { laneTiAt, startMarquee } from '../lib/laneDrag';
 import { buildRows, rowDisplayH } from '../lib/rows';
+import { selectAllItem, selectMenuItems } from '../lib/selectAll';
 import { splitHandler } from '../lib/split';
 import { trackMenuItems } from '../lib/trackMenu';
 import { deleteSelectedSegs, keepSelectedSegs } from '../lib/videoEdit';
@@ -141,7 +142,7 @@ export function Timeline() {
     startMarquee(e, ti == null ? selStore.get().curTrack : ti);
   }
 
-  /** 时间轴右键：字幕块上给复制/剪切/粘贴/删除字幕，空白处给新建/粘贴和轨道设置，外加按选区剪视频轨（视频行有自己的菜单） */
+  /** 时间轴右键：字幕块上给复制/剪切/粘贴/删除字幕，空白处给新建/粘贴和轨道设置，都能全选，外加按选区剪视频轨（视频行有自己的菜单） */
   function onInnerCtx(e: React.MouseEvent) {
     const items: CtxItem[] = [];
     const onBlk = !!(e.target as HTMLElement).closest(".blk");
@@ -169,6 +170,8 @@ export function Timeline() {
           { label: n > 1 ? `剪切（${n} 句） (Ctrl+X)` : "剪切 (Ctrl+X)", onClick: () => cutSegments() },
           pasteItem,
           { label: n > 1 ? `删除字幕（${n} 句） (Delete)` : "删除字幕 (Delete)", danger: true, onClick: () => deleteSegment() },
+          "-",
+          ...selectMenuItems(ti),
         );
         if (lang && segs.length) {
           const count = segs.length > 1 ? `（${segs.length} 句）` : "";
@@ -194,16 +197,17 @@ export function Timeline() {
         }
         items.push("-", ...trackMenuItems(ti));
       }
+    } else {
+      items.push(selectAllItem());
     }
     // 按选中字幕剪视频轨只在完整片里给：成片只供预览
     if (n && !isFocused()) {
-      if (items.length) items.push("-");
       items.push(
+        "-",
         { label: `剪辑视频：只保留对应范围（${n} 句）`, onClick: keepSelectedSegs },
         { label: `剪辑视频：剪掉对应片段（${n} 句）`, danger: true, onClick: deleteSelectedSegs },
       );
     }
-    if (!items.length) return;
     showCtx(e, items);
   }
 

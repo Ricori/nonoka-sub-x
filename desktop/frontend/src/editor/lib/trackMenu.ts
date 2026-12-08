@@ -6,6 +6,7 @@ import { deleteTrack, renameTarget } from './edits';
 import { trackIdOf } from './lineEdit';
 import { buildRows, resetRowHeights, resizedRows } from './rows';
 import { laneLangsOf } from './screenTextDoc';
+import { selectMenuItems } from './selectAll';
 
 async function renameTrack(ti: Ti) {
   const tr = docStore.get().tracks[ti];
@@ -28,6 +29,8 @@ export function heightMenuItems(own: (r: RowSpec) => boolean): CtxItem[] {
 /** 字幕轨的右键菜单项：轨道名栏和时间轴空白处共用 */
 export function trackMenuItems(ti: Ti): CtxItem[] {
   const items: CtxItem[] = [
+    ...selectMenuItems(ti),
+    "-",
     { label: "重命名轨道", onClick: () => void renameTrack(ti) },
     ...laneLangsOf(ti < 0 ? null : docStore.get().tracks[ti]).map(lang => ({
       label: `调整${laneNames()[lang]}样式`,
