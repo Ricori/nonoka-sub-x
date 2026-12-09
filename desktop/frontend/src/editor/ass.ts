@@ -42,9 +42,10 @@ export function styleRgb(name: string | null, fallback: string): string {
 // ── 缺字检测 ──────────────────────────────────────────────
 // 随包字体之外，样式表里引用的字体得靠系统装了同名的。
 // document.fonts.check() 对本地字体不可靠，用经典的 canvas 宽度比对法：
-// 拿目标字体和一个必然不存在的族名量同一串字，宽度不同就说明目标字体真被用上了。
+// 「目标, 基线」和单独「基线」量同一串字，宽度不同就说明目标字体真被用上了。
+// 基线要多备几个：目标字体本身可能就是某个默认回退（zh-CN 的 Win11 上 sans-serif 就是 Noto Sans SC）。
 const PROBE = "汉字AWMil測試0123";
-const BOGUS = '"__nonoka_no_such_font__"';
+const BASELINES = ["monospace", "serif", "sans-serif"];
 const cssFam = (n: string) => `"${n.replace(/["\\]/g, "\\$&")}"`;
 
 /**
@@ -59,6 +60,6 @@ export async function fontsMissing(names: string[]): Promise<string[]> {
   const cv = document.createElement("canvas").getContext("2d");
   if (!cv) return [];
   const width = (f: string) => { cv.font = `40px ${f}`; return cv.measureText(PROBE).width; };
-  const bogus = width(BOGUS);
-  return list.filter(n => width(`${cssFam(n)}, ${BOGUS}`) === bogus);
+  const base = BASELINES.map(width);
+  return list.filter(n => BASELINES.every((b, i) => width(`${cssFam(n)}, ${b}`) === base[i]));
 }
