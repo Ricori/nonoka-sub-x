@@ -1,4 +1,4 @@
-﻿# 一键发布：版本号取 CHANGELOG.md 最上面的小节，说明见 docs/UPDATE.md
+﻿# 一键发布：先判断改动能否热更新；整包的版本号取 CHANGELOG.md 最上面的小节，说明见 docs/UPDATE.md
 param([switch]$SkipTests)
 
 $ErrorActionPreference = "Stop"
@@ -6,6 +6,7 @@ $desktop = Split-Path -Parent $PSScriptRoot
 $repo = Split-Path -Parent $desktop
 $utf8 = [Text.UTF8Encoding]::new($false)
 $liveManifest = "https://cloudfile.nonoka.online/desktop-updates/latest.json"
+$liveHot = "https://cloudfile.nonoka.online/desktop-updates/hot.json"
 
 function Invoke-Checked {
     param([string]$Name, [scriptblock]$Command)
@@ -24,9 +25,9 @@ function Set-VersionInFile {
 }
 
 function Get-ActiveRun {
-    param([string]$Commit, [int]$Attempts)
+    param([string]$Commit, [int]$Attempts, [string]$Workflow = "release.yml")
     for ($i = 0; $i -lt $Attempts; $i++) {
-        $json = gh run list --workflow release.yml --commit $Commit --json "databaseId,status"
+        $json = gh run list --workflow $Workflow --commit $Commit --json "databaseId,status"
         if ($LASTEXITCODE -ne 0) { throw "查询 GitHub Actions 失败" }
         $runs = $json | ConvertFrom-Json
         $active = $runs | Where-Object { $_.status -ne "completed" } | Select-Object -First 1
@@ -35,8 +36,139 @@ function Get-ActiveRun {
     }
 }
 
+function Get-Count {
+    param($Items)
+    @($Items | Where-Object { $_ }).Count
+}
+
+function Assert-CleanMain {
+    if ((git branch --show-current) -ne "main") { throw "请先切到 main 分支" }
+    $dirty = @(git status --porcelain | Where-Object { $_ -notmatch '^.. CHANGELOG\.md$' })
+    if ($dirty) { throw "还有没提交的改动，请先处理：`n$($dirty -join "`n")" }
+    git fetch --quiet origin main
+    if ($LASTEXITCODE -ne 0) { throw "git fetch 失败" }
+    git merge-base --is-ancestor origin/main HEAD
+    if ($LASTEXITCODE -ne 0) { throw "本地 main 落后于远端，请先 git pull" }
+}
+
+function Read-Platforms {
+    param([string]$Prompt)
+    do {
+        $answer = (Read-Host $Prompt).Trim()
+    } until ($answer -in "", "1", "2")
+    switch ($answer) { "1" { "windows" } "2" { "darwin" } default { "windows", "darwin" } }
+}
+
+function Get-LiveHot {
+    try { Invoke-RestMethod $liveHot -Headers @{ "Cache-Control" = "no-cache" } } catch { $null }
+}
+
+# 热更新：只发前端和 Python，用户下次启动生效。不看 CHANGELOG
+function Publish-Hotfix {
+    param([string]$Base, [bool]$AllowSoft, [bool]$PythonChanged)
+    Assert-CleanMain
+
+    # 补丁号：线上的加一；HEAD 上已有没发布完的补丁就沿用它的号
+    $live = Get-LiveHot
+    $published = if ($live -and $live.base -eq $Base) { [int]$live.patch } else { 0 }
+    $pending = @(git tag --points-at HEAD -l "hotfix/$Base-*" | ForEach-Object { [int]($_ -replace "^hotfix/$([regex]::Escape($Base))-", "") } | Where-Object { $_ -gt $published } | Sort-Object)
+    $patch = if ($pending) { $pending[-1] } else { $published + 1 }
+    $tag = "hotfix/$Base-$patch"
+    Write-Host "`n发布热更新：$Base 热修复 $patch" -ForegroundColor Green
+    $platforms = Read-Platforms "`n热更新发哪些平台？[回车] 全平台  [1] 仅 Windows  [2] 仅 macOS"
+
+    if (-not (Test-Path "scripts/node_modules")) {
+        Invoke-Checked "安装发布脚本依赖" { npm.cmd --prefix scripts ci }
+    }
+    if (-not $SkipTests) {
+        Invoke-Checked "前端类型检查" { npm.cmd --prefix frontend run typecheck }
+        Invoke-Checked "前端测试" { npm.cmd --prefix frontend test }
+        Invoke-Checked "发布脚本测试" { node --test scripts/release-scope.test.mjs scripts/publish-hotfix.test.mjs }
+        if ($PythonChanged) {
+            Push-Location $repo
+            try {
+                Invoke-Checked "Python 测试" { python -m pytest -q tests/test_vendor_contract.py tests/test_finesub_quality_lock.py tests/test_provision.py }
+            } finally {
+                Pop-Location
+            }
+        }
+    }
+
+    if (-not (git tag -l $tag)) {
+        Invoke-Checked "打标签 $tag" { git tag $tag }
+    }
+    Invoke-Checked "推送 main 和标签" { git push origin main "refs/tags/$tag" }
+
+    Write-Host "`n==> 等待 GitHub Actions 打包补丁（约 5 分钟）" -ForegroundColor Cyan
+    $commit = git rev-parse HEAD
+    $allow = if ($AllowSoft) { "true" } else { "false" }
+    Invoke-Checked "启动打包" { gh workflow run hotfix.yml --ref $tag -f "base=$Base" -f "patch=$patch" -f "allow_soft=$allow" }
+    $run = Get-ActiveRun $commit 12 "hotfix.yml"
+    if (-not $run) { throw "没有找到打包任务，请到 GitHub Actions 页面查看" }
+    Invoke-Checked "打包补丁" { gh run watch $run --exit-status --interval 10 }
+
+    $output = Join-Path $desktop "bin/hotfix/$Base-$patch"
+    if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output -Recurse -Force }
+    New-Item -ItemType Directory -Path $output | Out-Null
+    Invoke-Checked "下载补丁" { gh run download $run --dir $output --pattern "hotfix-*" } | Out-Host
+    foreach ($platform in $platforms) {
+        $name = "nonoka-hot-$Base-$patch-$platform.zip"
+        $file = Get-ChildItem -LiteralPath $output -Recurse -Filter $name | Select-Object -First 1
+        if (-not $file) { throw "打包产物里没有 $name" }
+        Move-Item -LiteralPath $file.FullName -Destination (Join-Path $output $name)
+    }
+    Get-ChildItem -LiteralPath $output -Directory | Remove-Item -Recurse -Force
+
+    Invoke-Checked "上传热更新" { node scripts/publish-hotfix.mjs --dir $output --base $Base --patch $patch }
+
+    # 确认用户实际能拿到的清单
+    $live = Get-LiveHot
+    $missing = @($platforms | Where-Object { @($live.artifacts.platform) -notcontains $_ })
+    if (-not $live -or $live.base -ne $Base -or [int]$live.patch -ne $patch -or $missing) { throw "已上传，但线上清单还不是这次的内容：$liveHot" }
+    Write-Host "`n$Base 热修复 $patch 发布完成，用户下次启动生效" -ForegroundColor Green
+}
+
 Push-Location $desktop
 try {
+    if (-not (Test-Path ".env.release")) { throw "缺少 desktop/.env.release，配置方法见 docs/UPDATE.md" }
+
+    # 判断自上次正式发版以来的改动能不能热更新
+    $base = [regex]::Match([IO.File]::ReadAllText((Join-Path $desktop "internal/selfupdate/service.go")), '(?m)^const Version = "([^"]+)"').Groups[1].Value
+    git fetch --quiet --tags origin
+    if ($LASTEXITCODE -ne 0) { throw "git fetch 失败" }
+    if (-not (git tag -l "v$base")) { throw "找不到正式版本 v$base 的标签" }
+    if (-not (Test-Path "scripts/node_modules")) {
+        Invoke-Checked "安装发布脚本依赖" { npm.cmd --prefix scripts ci }
+    }
+    $scopeJson = node scripts/release-scope.mjs --base "v$base"
+    if ($LASTEXITCODE -ne 0) { throw "判断改动范围失败" }
+    $scope = ($scopeJson -join "`n") | ConvertFrom-Json
+    $mode = "full"
+    $allowSoft = $false
+    if (Get-Count $scope.hard) {
+        Write-Host "`n这些改动只能整包更新：" -ForegroundColor Yellow
+        $scope.hard | ForEach-Object { Write-Host "  $_" }
+    } elseif (Get-Count $scope.soft) {
+        Write-Host "`n这些文件没法自动判断能否热更新：" -ForegroundColor Yellow
+        $scope.soft | ForEach-Object { Write-Host "  $_" }
+        do {
+            $answer = (Read-Host "`n[回车] 整包更新  [h] 仍然热更新").Trim().ToLowerInvariant()
+        } until ($answer -in "", "h")
+        if ($answer -eq "h") { $mode = "hot"; $allowSoft = $true }
+    } elseif (Get-Count $scope.hot) {
+        Write-Host "`n自 v$base 以来的改动可以热更新：" -ForegroundColor Green
+        $scope.hot | ForEach-Object { Write-Host "  $_" }
+        do {
+            $answer = (Read-Host "`n[回车] 热更新  [f] 整包更新").Trim().ToLowerInvariant()
+        } until ($answer -in "", "f")
+        if ($answer -eq "") { $mode = "hot" }
+    }
+    if ($mode -eq "hot") {
+        $pythonChanged = [bool](@($scope.hot) | Where-Object { $_ -notmatch '^desktop/frontend/' })
+        Publish-Hotfix $base $allowSoft $pythonChanged
+        return
+    }
+
     # 版本号和更新说明
     $changelog = [IO.File]::ReadAllText((Join-Path $repo "CHANGELOG.md"))
     $section = [regex]::Match($changelog, '(?ms)^##[ \t]+([^\r\n]*?)[ \t]*\r?$(.*?)(?=^##[ \t]|\z)')
@@ -46,7 +178,6 @@ try {
     if (-not $notes) { throw "CHANGELOG.md 的 $version 小节是空的" }
 
     # 缺什么先报，别等编译完才发现
-    if (-not (Test-Path ".env.release")) { throw "缺少 desktop/.env.release，配置方法见 docs/UPDATE.md" }
     $tags = gh release list --limit 100 --exclude-drafts --json tagName --jq ".[].tagName"
     if ($LASTEXITCODE -ne 0) { throw "读取 GitHub Releases 失败，请先运行 gh auth login" }
     $released = @($tags) -contains "v$version"
@@ -56,21 +187,12 @@ try {
     if ($released) {
         Write-Host "`nv$version 已在 GitHub 发布过，这次只重发应用内更新，新代码不会进去。" -ForegroundColor Yellow
     } else {
-        if ((git branch --show-current) -ne "main") { throw "请先切到 main 分支" }
-        $dirty = @(git status --porcelain | Where-Object { $_ -notmatch '^.. CHANGELOG\.md$' })
-        if ($dirty) { throw "还有没提交的改动，请先处理：`n$($dirty -join "`n")" }
-        git fetch --quiet origin main
-        if ($LASTEXITCODE -ne 0) { throw "git fetch 失败" }
-        git merge-base --is-ancestor origin/main HEAD
-        if ($LASTEXITCODE -ne 0) { throw "本地 main 落后于远端，请先 git pull" }
+        Assert-CleanMain
         Write-Host "`n会推送 main 上的 $(git rev-list --count origin/main..HEAD) 个本地提交，外加版本号提交。"
     }
 
     # 两个选项，直接回车就是默认值
-    do {
-        $answer = (Read-Host "`n应用内更新发哪些平台？[回车] 全平台  [1] 仅 Windows  [2] 仅 macOS").Trim()
-    } until ($answer -in "", "1", "2")
-    $platforms = switch ($answer) { "1" { "windows" } "2" { "darwin" } default { "windows", "darwin" } }
+    $platforms = Read-Platforms "`n应用内更新发哪些平台？[回车] 全平台  [1] 仅 Windows  [2] 仅 macOS"
 
     do {
         $answer = (Read-Host "强制更新？[回车] 不强制  [y] 所有旧版本  [x.y.z] 低于该版本的").Trim()
@@ -80,16 +202,12 @@ try {
         if (-not $valid) { Write-Host "请填不高于 $version 的版本号" -ForegroundColor Yellow }
     } until ($valid)
 
-    if (-not (Test-Path "scripts/node_modules")) {
-        Invoke-Checked "安装发布脚本依赖" { npm.cmd --prefix scripts ci }
-    }
-
     if (-not $released) {
         if (-not $SkipTests) {
             Invoke-Checked "Go 测试" { go test ./... }
             Invoke-Checked "前端类型检查" { npm.cmd --prefix frontend run typecheck }
             Invoke-Checked "前端测试" { npm.cmd --prefix frontend test }
-            Invoke-Checked "发布脚本测试" { node --test scripts/publish-update.test.mjs }
+            Invoke-Checked "发布脚本测试" { node --test scripts/publish-update.test.mjs scripts/publish-hotfix.test.mjs scripts/release-scope.test.mjs }
         }
 
         $jsonVersion = '(?m)^(  "version": ")[^"]+(")'

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
@@ -31,10 +33,16 @@ const (
 	manifestEnvironment = "NONOKA_UPDATE_MANIFEST"
 	baseEnvironment     = "NONOKA_UPDATE_URL"
 	disableEnvironment  = "NONOKA_DISABLE_UPDATE"
+	hotEnvironment      = "NONOKA_HOT_MANIFEST"
 	defaultUpdateBase   = "https://cloudfile.nonoka.online/desktop-updates"
 	checkInterval       = 4 * time.Hour
 	retryInterval       = time.Minute
+	// Let the full-build check go first: a new build supersedes any patch.
+	hotStartDelay = 30 * time.Second
 )
+
+// Hot patch retries after a failed download, then every 15 minutes until it lands.
+var hotRetryDelays = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
 
 // Status mirrors the download lifecycle for the renderer. Stage is one of
 // idle, checking, download, verify, unpack, ready, waiting-editor, installing
@@ -64,6 +72,8 @@ type Service struct {
 	tracking   bool
 	handedOff  bool
 	editorOpen func() bool
+	hot        *hotpatch.Store
+	hotActive  *hotpatch.Active
 }
 
 func New(dataDirectory string) (*Service, error) {
@@ -76,7 +86,7 @@ func New(dataDirectory string) (*Service, error) {
 
 // Attach wires the Wails updater to the release manifest and mirrors its
 // progress events onto the service status. Package level so the method set
-// bound to the renderer stays limited to the four calls below.
+// bound to the renderer stays limited to its exported methods.
 func Attach(s *Service, app *application.App) error {
 	provider, err := endpoint.New(endpoint.Config{URL: manifestURL(), Channel: "stable", HTTPClient: newHTTPClient(stallTimeout)})
 	if err != nil {
@@ -129,11 +139,34 @@ func (s *Service) trackProgress(mutate func(*Status)) {
 	s.publish(status)
 }
 
+// HotPatchAllowed reports whether this build loads and fetches hot patches.
+// Development builds only do so against an explicit test manifest, since
+// they run on the real data directory.
+func HotPatchAllowed() bool {
+	if os.Getenv(disableEnvironment) == "1" {
+		return false
+	}
+	return productionBuild || strings.TrimSpace(os.Getenv(hotEnvironment)) != ""
+}
+
+// AttachHotPatch hands the service the patch store and the patch this launch runs on.
+func AttachHotPatch(s *Service, store *hotpatch.Store, active *hotpatch.Active) {
+	s.mu.Lock()
+	s.hot, s.hotActive = store, active
+	s.mu.Unlock()
+}
+
 // Start begins the background check loop. editorOpen reports whether an editor
 // window is holding unsaved work, which defers a mandatory install.
 func Start(s *Service, editorOpen func() bool) {
 	if os.Getenv(disableEnvironment) == "1" {
 		return
+	}
+	s.mu.Lock()
+	hot := s.hot
+	s.mu.Unlock()
+	if hot != nil && HotPatchAllowed() {
+		go s.hotLoop()
 	}
 	// A development build must not pull a release over itself. Pointing
 	// NONOKA_UPDATE_MANIFEST at a test manifest is the deliberate opt-in.
@@ -150,6 +183,42 @@ func Start(s *Service, editorOpen func() bool) {
 			time.Sleep(checkInterval)
 		}
 	}()
+}
+
+// hotLoop stages hot patches quietly; nothing of it reaches the update status.
+func (s *Service) hotLoop() {
+	time.Sleep(hotStartDelay)
+	client := newHTTPClient(stallTimeout)
+	failures := 0
+	for {
+		s.mu.Lock()
+		hot, active, fullPending := s.hot, s.hotActive, s.status.Ready || s.status.Mandatory
+		s.mu.Unlock()
+		if fullPending {
+			time.Sleep(checkInterval)
+			continue
+		}
+		err := hot.Check(context.Background(), client, hotManifestURL(), active)
+		if err == nil {
+			failures = 0
+			time.Sleep(checkInterval)
+			continue
+		}
+		log.Printf("hot patch: %v", err)
+		time.Sleep(hotRetryDelays[min(failures, len(hotRetryDelays)-1)])
+		failures++
+	}
+}
+
+func hotManifestURL() string {
+	if configured := strings.TrimSpace(os.Getenv(hotEnvironment)); configured != "" {
+		return configured
+	}
+	base := strings.TrimSpace(os.Getenv(baseEnvironment))
+	if base == "" {
+		base = defaultUpdateBase
+	}
+	return strings.TrimRight(base, "/") + "/hot.json"
 }
 
 func manifestURL() string {
@@ -256,7 +325,26 @@ func (s *Service) GetStatus() Status {
 }
 
 // CurrentVersion is the running build, shown in the UI next to the update button.
-func (s *Service) CurrentVersion() string { return Version }
+func (s *Service) CurrentVersion() string {
+	s.mu.Lock()
+	active := s.hotActive
+	s.mu.Unlock()
+	if active != nil {
+		return fmt.Sprintf("%s 热修复 %d", Version, active.Patch)
+	}
+	return Version
+}
+
+// ReportReady is called by the renderer once the main window has mounted; it
+// is what confirms a hot patch as healthy.
+func (s *Service) ReportReady() {
+	s.mu.Lock()
+	hot, active := s.hot, s.hotActive
+	s.mu.Unlock()
+	if hot != nil {
+		hot.MarkHealthy(active)
+	}
+}
 
 // InstallUpdate swaps in the staged build and restarts. It reports false when
 // nothing is staged or the restart could not be handed off.

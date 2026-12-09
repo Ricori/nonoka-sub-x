@@ -1,0 +1,106 @@
+name: Hotfix
+
+# 热更新补丁：只打包前端和 Python 资源，由 desktop/scripts/release-update.ps1 触发
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "补丁适用的版本（x.y.z，必须和该版本的 Go 代码一致）"
+        required: true
+      patch:
+        description: "补丁号"
+        required: true
+      allow_soft:
+        description: "放行无法自动判断的改动（发布脚本里已手动确认）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  WAILS_VERSION: v3.1.0
+  NODE_VERSION: "24"
+
+jobs:
+  scope:
+    name: Check change scope
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # 发布脚本已判断过，这里再查一次：改到 Go 或依赖时补丁会和客户端不匹配
+      - name: Only renderer and sidecar changed
+        env:
+          BASE: ${{ inputs.base }}
+          ALLOW_SOFT: ${{ inputs.allow_soft }}
+        run: |
+          flag=""
+          if [ "$ALLOW_SOFT" = "true" ]; then flag="--allow-soft"; fi
+          node desktop/scripts/release-scope.mjs --base "v$BASE" --head HEAD --check $flag
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows
+            os: windows-latest
+          - target: darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      # Staging precompiles the engine code with the interpreter the environment layer pins.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.1"
+
+      - name: Install wails3
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build renderer and stage resources
+        working-directory: desktop
+        shell: bash
+        run: |
+          wails3 task common:build:frontend BUILD_FLAGS="-tags production"
+          wails3 task common:stage:resources
+
+      - name: Pack patch
+        working-directory: desktop
+        shell: bash
+        env:
+          NAME: nonoka-hot-${{ inputs.base }}-${{ inputs.patch }}-${{ matrix.target }}.zip
+        run: |
+          mkdir -p ../dist
+          go run ./build/tools/hotpatch -output "../dist/$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotfix-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

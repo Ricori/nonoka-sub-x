@@ -1,3 +1,4 @@
+import { useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 // styles.css is the base sheet and must be emitted before the per-page sheets that
 // theme on top of it: bundlers order CSS by module-graph position, so importing it
@@ -11,6 +12,7 @@ import OnboardingWindowApp from "./app/OnboardingWindowApp.tsx";
 import { installWindowsTitlebar } from "./bridge/window.ts";
 import { installScrollbarHover } from "./app/scrollbars.ts";
 import { installDragGuard } from "./app/dragGuard.ts";
+import { desktopUpdate } from "./bridge/update.ts";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Nonoka X root element is missing");
@@ -20,7 +22,15 @@ if (isOnboardingWindow) {
   document.body.classList.add("onboarding-window");
 }
 
-createRoot(root).render(isOnboardingWindow ? <OnboardingWindowApp /> : <App />);
+// Its effect runs only after the app tree commits, which is what vouches for a hot patch.
+function ReportReady({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    void desktopUpdate.reportReady().catch(() => undefined);
+  }, []);
+  return children;
+}
+
+createRoot(root).render(<ReportReady>{isOnboardingWindow ? <OnboardingWindowApp /> : <App />}</ReportReady>);
 
 installScrollbarHover();
 installDragGuard();

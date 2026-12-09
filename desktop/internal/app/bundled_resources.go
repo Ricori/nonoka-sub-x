@@ -12,10 +12,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 )
 
 const bundledResourcePrefix = "bundled/nonoka_x"
@@ -40,7 +43,19 @@ type stagedResource struct {
 	Size int64  `json:"size"`
 }
 
+// activePatch is the hot patch this process runs on, set once at startup.
+var activePatch *hotpatch.Active
+
 func ensureBundledResources(dataDirectory string) (string, error) {
+	if activePatch != nil {
+		root, err := extractBundledResources(activePatch.Resources(), "nonoka_x", dataDirectory)
+		if err == nil && root != "" {
+			return root, nil
+		}
+		// Fall back to the embedded sources and keep this launch from vouching for the patch.
+		log.Printf("hot patch %d resources: %v", activePatch.Patch, err)
+		activePatch.Fail()
+	}
 	return extractBundledResources(bundledResources, bundledResourcePrefix, dataDirectory)
 }
 

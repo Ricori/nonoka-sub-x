@@ -17,6 +17,8 @@ export const desktopUpdate = {
   currentVersion: () => UpdateService.CurrentVersion(),
   install: () => UpdateService.InstallUpdate(),
   consumeReleaseNotes: () => UpdateService.ConsumeReleaseNotes(),
+  /** Confirms the running hot patch once the main window has mounted. */
+  reportReady: () => UpdateService.ReportReady(),
   onStatus: (handler: (status: UpdateStatus) => void) => on<UpdateStatus>("update:status", handler),
   onReady: (handler: (ready: UpdateReady) => void) => on<UpdateReady>("update:ready", handler),
 };

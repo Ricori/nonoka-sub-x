@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ricori/nonoka-x/desktop/internal/assstyles"
 	"github.com/Ricori/nonoka-x/desktop/internal/cloud"
+	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
 	"github.com/Ricori/nonoka-x/desktop/internal/plugins"
@@ -72,6 +73,15 @@ func Run(assets fs.FS) error {
 		return nil
 	}
 	defer running.release()
+	// After the instance claim: every Select counts one trial launch of the patch.
+	hotStore := hotpatch.Open(dataDirectory, selfupdate.Version)
+	if selfupdate.HotPatchAllowed() {
+		activePatch = hotStore.Select()
+	}
+	if activePatch != nil {
+		log.Printf("running hot patch %d", activePatch.Patch)
+		assets = activePatch.Frontend()
+	}
 	libraryService, err := library.New(dataDirectory)
 	if err != nil {
 		return err
@@ -122,6 +132,10 @@ func Run(assets fs.FS) error {
 		cancel()
 		if startErr != nil {
 			log.Printf("sidecar startup: %v", startErr)
+			// Not vouched for this launch; repeated failures drop the patch.
+			if activePatch != nil {
+				activePatch.Fail()
+			}
 		}
 	}
 	providerService, err := provider.New(manager, pythonBootstrap)
@@ -163,6 +177,7 @@ func Run(assets fs.FS) error {
 	if err != nil {
 		return err
 	}
+	selfupdate.AttachHotPatch(updateService, hotStore, activePatch)
 
 	shutdown := sync.OnceValue(func() error {
 		running.release()

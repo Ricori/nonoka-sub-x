@@ -37,3 +37,11 @@ export function GetStatus(): $CancellablePromise<$models.Status> {
 export function InstallUpdate(): $CancellablePromise<boolean> {
     return $Call.ByID(867706792);
 }
+
+/**
+ * ReportReady is called by the renderer once the main window has mounted; it
+ * is what confirms a hot patch as healthy.
+ */
+export function ReportReady(): $CancellablePromise<void> {
+    return $Call.ByID(3425179687);
+}
