@@ -27,8 +27,12 @@ const KIND_NOTES: Record<EngineChoice["kind"], string> = {
 
 const WHISPER_NOTE = "来源于 finesub，是 whisper + qwen 等模型组合而成的最佳实践方案。";
 
+const FREE_QUOTA_GUIDE_URL = "https://github.com/Ricori/nonoka-sub-x/blob/main/docs/api-free-quota-guide.md";
+
 const ENGINE_KEY_LINKS: Record<string, { label: string; href: string }> = {
-  "moss-pro": { label: "白嫖点此", href: "https://platform.moss.cn/app/api-keys" },
+  "gemini-transcribe": { label: "白嫖教程点此", href: FREE_QUOTA_GUIDE_URL },
+  "moss-pro": { label: "白嫖教程点此", href: FREE_QUOTA_GUIDE_URL },
+  mai2: { label: "白嫖教程点此", href: FREE_QUOTA_GUIDE_URL },
   scribe: { label: "获取 key", href: "https://elevenlabs.io/app/settings/api-keys" },
 };
 

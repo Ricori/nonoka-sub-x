@@ -50,8 +50,12 @@ import "./OnboardingPage.css";
 
 const HIDDEN_ADVANCED_KEYS = new Set(["HF_TOKEN"]);
 
+const FREE_QUOTA_GUIDE_URL = "https://github.com/Ricori/nonoka-sub-x/blob/main/docs/api-free-quota-guide.md";
+
 const ENGINE_KEY_LINKS: Record<string, { label: string; href: string }> = {
-  "moss-pro": { label: "获取免费额度 ↗", href: "https://platform.moss.cn/app/api-keys" },
+  "gemini-transcribe": { label: "白嫖教程点此 ↗", href: FREE_QUOTA_GUIDE_URL },
+  "moss-pro": { label: "白嫖教程点此 ↗", href: FREE_QUOTA_GUIDE_URL },
+  mai2: { label: "白嫖教程点此 ↗", href: FREE_QUOTA_GUIDE_URL },
   scribe: { label: "获取 key ↗", href: "https://elevenlabs.io/app/settings/api-keys" },
 };
 
@@ -862,7 +866,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
 
                         {activeCloudApi.keys.length > 0 && (
                           <div className="onboarding-inline-form">
-                            {activeCloudApi.keys.map((keyName) => {
+                            {activeCloudApi.keys.map((keyName, idx) => {
                               const state = keyStateOf(settings, keyName);
                               const isUrl = keyName.endsWith("_ENDPOINT");
                               return (
@@ -870,7 +874,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                                   <div className="onboarding-api-key-label">
                                     <span>{state?.label ?? keyName}</span>
                                     {state?.configured && <Mark tone="ok">已配置</Mark>}
-                                    {ENGINE_KEY_LINKS[activeCloudApi.id] && (
+                                    {idx === 0 && ENGINE_KEY_LINKS[activeCloudApi.id] && (
                                       <a
                                         className="inline-link"
                                         href={ENGINE_KEY_LINKS[activeCloudApi.id].href}
