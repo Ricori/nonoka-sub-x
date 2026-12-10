@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import time
 
@@ -518,13 +519,13 @@ def test_an_install_waits_for_a_cleanup_in_progress(tmp_path, index):
 
 
 @WINDOWS
-def test_a_system_tokcount_serves_while_the_tool_layer_is_missing(tmp_path, index, monkeypatch):
-    monkeypatch.setattr(provision.shutil, "which", lambda name: r"C:\tools\tokcount.exe" if name == "tokcount" else None)
+def test_a_system_tokcount_does_not_count_as_installed(tmp_path, index, monkeypatch):
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: r"C:\tools\tokcount.exe" if name == "tokcount" else which(name, *a, **k))
     status = provisioner(tmp_path, index).status()
     tokcount = next(item for item in status["resources"] if item["id"] == "tokcount")
 
-    assert tokcount["state"] == "ready" and tokcount["source"] == "system"
-    assert next(item for item in status["resources"] if item["id"] == "ffmpeg")["state"] == "missing"
+    assert tokcount["state"] == "missing" and tokcount["source"] == "managed"
 
 
 def test_startup_has_no_separate_tool_fetch_any_more(tmp_path, index, monkeypatch):

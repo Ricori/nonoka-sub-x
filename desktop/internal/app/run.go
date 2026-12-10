@@ -58,9 +58,8 @@ func init() {
 // what is missing. The failure is retained in the manager's safe Snapshot.
 func Run(assets fs.FS) error {
 	// Before anything resolves an executable: a macOS app started from Finder
-	// inherits launchd's bare PATH, and every LookPath below -- the sidecar
-	// interpreter and ffmpeg -- would otherwise miss tools the user has
-	// installed.
+	// inherits launchd's bare PATH, so the user's own CLIs (local agents, a bare
+	// NONOKA_PYTHON name) would otherwise be missed. Nonoka X's tools never use it.
 	managedtools.EnsureSearchPath()
 	announceOfflinePack()
 	selfupdate.CleanupReplacedExecutables()

@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
 import threading
 from pathlib import Path
@@ -376,12 +375,7 @@ class RuntimeProvisioner:
                 continue
             if tool_id in lm.TOOLS_LEFT_OUT:
                 continue
-            item = {"id": tool_id, "version": resource.get("version"), "source": "managed", **tools_state}
-            if tool_id == "tokcount" and item["state"] != "ready":
-                system_tool = shutil.which(tool_id)
-                if system_tool:
-                    item.update(state="ready", source="system", detail=f"使用系统安装：{system_tool}")
-            items.append(item)
+            items.append({"id": tool_id, "version": resource.get("version"), "source": "managed", **tools_state})
         return items
 
     def _standalone_item(self, tool_id: str) -> dict[str, Any]:

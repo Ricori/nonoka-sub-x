@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -25,9 +24,10 @@ def bucket_peak(raw: bytes) -> float:
 
 
 def generate_peaks(source: str | Path, duration: float, *, executable: str | Path | None = None) -> dict[str, Any]:
-    executable = str(executable) if executable else shutil.which("ffmpeg")
+    # Only Nonoka X's own ffmpeg; never one found on PATH.
     if not executable:
         raise RuntimeError("ffmpeg is required to generate waveform peaks")
+    executable = str(executable)
     duration = max(0.0, float(duration or 0))
     bucket = SAMPLE_RATE // PEAKS_PER_SECOND
     if duration > 0:

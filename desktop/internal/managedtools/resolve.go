@@ -16,14 +16,11 @@ import (
 // PythonEnvironment overrides the interpreter Nonoka X runs Python code with.
 const PythonEnvironment = "NONOKA_PYTHON"
 
-// Find prefers an existing system tool and falls back to the copy in the tool
-// layer under the big-file root. The layer's version pointer is written
+// Find resolves the copy in the tool layer under the big-file root; a system
+// install on PATH is never used. The layer's version pointer is written
 // atomically by the Python layer manager once the layer is unpacked and checked
 // against its manifest (nonoka_x.runtime.layers).
 func Find(dataDirectory, name string) (string, error) {
-	if executable, err := exec.LookPath(name); err == nil {
-		return executable, nil
-	}
 	if executable := findManaged(dataDirectory, name); executable != "" {
 		return executable, nil
 	}
@@ -150,10 +147,10 @@ type YTDLP struct {
 // rather than a standalone binary, so Find alone cannot see it: the package is
 // imported through the managed interpreter with PYTHONPATH pointing at the
 // unpacked wheel, the same way nonoka_x.provision runs it for the FineSub
-// pipeline. A real binary still wins, so swapping the resource back to a
-// standalone build needs no change here.
+// pipeline. A binary in the tool layer still wins; a system yt-dlp on PATH is
+// never used, since its version and plugins are not the ones Nonoka X pins.
 func FindYTDLP(dataDirectory string) (YTDLP, error) {
-	if native, err := Find(dataDirectory, "yt-dlp"); err == nil {
+	if native := findManaged(dataDirectory, "yt-dlp"); native != "" {
 		return YTDLP{Executable: native}, nil
 	}
 	notInstalled := errors.New("Nonoka X yt-dlp is not installed; install it from 运行环境 first")
@@ -248,7 +245,8 @@ func pythonPath(packageRoot string) string {
 }
 
 func findPython(dataDirectory string) string {
-	candidates := []string{os.Getenv(PythonEnvironment), BootstrapPython(dataDirectory), "python3.12", "python3", "python"}
+	// No system Python: only the override and Nonoka X's own interpreter.
+	candidates := []string{os.Getenv(PythonEnvironment), BootstrapPython(dataDirectory)}
 	for _, candidate := range candidates {
 		if candidate == "" {
 			continue

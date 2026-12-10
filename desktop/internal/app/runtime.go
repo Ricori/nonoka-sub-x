@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -34,7 +33,7 @@ const interpreterProbeTimeout = 10 * time.Second
 // to the managed Python rather than running the sidecar untested.
 const interpreterProbeScript = "import sys; sys.version_info[:2] == (3, 12) or sys.exit(1); import httpx, pydantic"
 
-// External interpreters (bundled or on PATH) are never topped up by
+// Bundled interpreters are never topped up by
 // TopUpLauncher, so they must already carry the full launcher dependency set
 // (matching pyproject.toml and bootstrap-requirements.py312.txt), including
 // opencc, zstandard, and Windows tzdata (needed by ZoneInfo("America/Los_Angeles")
@@ -149,20 +148,12 @@ func usableFile(usable func(string) bool, candidate string) bool {
 // bootstrap dependencies, is worse than none: it starts a sidecar that answers
 // every request but fails to build its provisioner, and the runtime page then
 // shows permanently disabled buttons with the managed-Python offer hidden,
-// because that offer is gated on the sidecar being down.
+// because that offer is gated on the sidecar being down. A system Python on
+// PATH is never a candidate.
 func firstUsableExecutable(usable func(string) bool, candidates ...string) string {
 	for _, candidate := range candidates {
 		if usableFile(usable, candidate) {
 			return candidate
-		}
-	}
-	for _, name := range []string{"python3.12", "python3", "python"} {
-		executable, err := exec.LookPath(name)
-		if err != nil {
-			continue
-		}
-		if usable(executable) {
-			return executable
 		}
 	}
 	return ""

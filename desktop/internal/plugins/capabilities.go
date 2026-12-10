@@ -381,13 +381,11 @@ func youtubeClientArgs(cookies, potReady bool) []string {
 }
 
 // jsRuntimeArgs points yt-dlp at a JavaScript engine so the EJS solver can run.
-// yt-dlp enables only deno by default, so an installed node has to be named
-// explicitly; the path is passed too, since the engine need not be on PATH.
+// yt-dlp enables only deno by default, so Nonoka X's node has to be named
+// explicitly, with its path since it is not on PATH.
 func jsRuntimeArgs(dataDirectory string) []string {
-	for _, runtime := range []string{"deno", "node"} {
-		if executable, err := managedtools.Find(dataDirectory, runtime); err == nil {
-			return []string{"--js-runtimes", runtime + ":" + executable}
-		}
+	if executable, err := managedtools.Find(dataDirectory, "node"); err == nil {
+		return []string{"--js-runtimes", "node:" + executable}
 	}
 	return nil
 }

@@ -31,6 +31,34 @@ func TestFindManagedUsesActiveVerifiedResource(t *testing.T) {
 	}
 }
 
+// Every tool comes from the tool layer: a system copy on PATH is never used.
+func TestFindIgnoresSystemTools(t *testing.T) {
+	root := t.TempDir()
+	directory := t.TempDir()
+	filename := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		filename += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(directory, filename), []byte("fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory)
+
+	if got, err := Find(root, "ffmpeg"); err == nil {
+		t.Fatalf("Find resolved the system copy %q", got)
+	}
+	managed := filepath.Join(writeToolLayer(t, root, fixtureVersion), "ffmpeg", filename)
+	if err := os.MkdirAll(filepath.Dir(managed), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(managed, []byte("fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Find(root, "ffmpeg"); err != nil || got != managed {
+		t.Fatalf("Find = %q, %v; want the managed copy %q", got, err, managed)
+	}
+}
+
 func TestFindManagedRejectsUnsafeVersionPointer(t *testing.T) {
 	root := t.TempDir()
 	layer := filepath.Join(root, "runtime", "layers", "tools")
@@ -198,6 +226,52 @@ func TestFindYTDLPPrefersNativeExecutable(t *testing.T) {
 	}
 }
 
+// A system yt-dlp on PATH must not shadow the one Nonoka X installed.
+func TestFindYTDLPIgnoresSystemExecutable(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(PythonEnvironment, "")
+	t.Setenv("PYTHONPATH", "")
+	writeYTDLPWheel(t, root, fixtureVersion)
+	python := writeBootstrapPython(t, root)
+	directory := t.TempDir()
+	filename := "yt-dlp"
+	if runtime.GOOS == "windows" {
+		filename += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(directory, filename), []byte("fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory)
+
+	ytDLP, err := FindYTDLP(root)
+	if err != nil {
+		t.Fatalf("FindYTDLP returned %v", err)
+	}
+	if ytDLP.Executable != python {
+		t.Fatalf("executable = %q, want the managed interpreter %q", ytDLP.Executable, python)
+	}
+}
+
+// Without Nonoka X's own yt-dlp, a system copy is not a fallback either.
+func TestFindYTDLPNeedsManagedInstall(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(PythonEnvironment, "")
+	writeBootstrapPython(t, root)
+	directory := t.TempDir()
+	filename := "yt-dlp"
+	if runtime.GOOS == "windows" {
+		filename += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(directory, filename), []byte("fixture"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory)
+
+	if ytDLP, err := FindYTDLP(root); err == nil {
+		t.Fatalf("FindYTDLP resolved the system copy %q", ytDLP.Executable)
+	}
+}
+
 // An explicit NONOKA_PYTHON outranks the bundled interpreter, which is what
 // packaged builds and development checkouts rely on.
 func TestFindYTDLPHonoursPythonOverride(t *testing.T) {
@@ -253,10 +327,18 @@ func TestFindYTDLPResolvesPythonOverrideOnPath(t *testing.T) {
 // used to report both as "yt-dlp is not installed", sending users to install
 // something they already had.
 func TestFindYTDLPSeparatesMissingInterpreterFromMissingWheel(t *testing.T) {
-	// yt-dlp is present, the interpreter is not.
+	// yt-dlp is present, Nonoka X's interpreter is not; a system Python does not count.
 	t.Run("interpreter", func(t *testing.T) {
 		root := t.TempDir()
-		t.Setenv("PATH", "")
+		directory := t.TempDir()
+		python := "python3"
+		if runtime.GOOS == "windows" {
+			python = "python.exe"
+		}
+		if err := os.WriteFile(filepath.Join(directory, python), []byte("fixture"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", directory)
 		t.Setenv(PythonEnvironment, "")
 		writeYTDLPWheel(t, root, fixtureVersion)
 

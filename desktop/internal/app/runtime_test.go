@@ -106,6 +106,20 @@ func TestFirstUsableExecutableSkipsInterpretersMissingDependencies(t *testing.T)
 	}
 }
 
+// A usable system Python on PATH must not stand in for Nonoka X's own.
+func TestFirstUsableExecutableIgnoresSystemPython(t *testing.T) {
+	directory := t.TempDir()
+	for _, name := range []string{"python3.12", "python3", "python", "python.exe"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("fixture"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", directory)
+	if got := firstUsableExecutable(func(string) bool { return true }, filepath.Join(directory, "missing")); got != "" {
+		t.Fatalf("expected no interpreter, got %q", got)
+	}
+}
+
 func TestInterpreterProbeRejectsSomethingThatIsNotAnInterpreter(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "python")
 	if err := os.WriteFile(fake, []byte("not an interpreter"), 0o700); err != nil {
@@ -126,7 +140,7 @@ func TestInterpreterProbeScriptPinsTheExactVersion(t *testing.T) {
 	}
 }
 
-// External interpreters (PATH / bundled) are not topped up by TopUpLauncher, so
+// Bundled interpreters are not topped up by TopUpLauncher, so
 // they must carry opencc and (on Windows) tzdata as well; otherwise LLM test /
 // correction fails on ZoneInfo("America/Los_Angeles").
 func TestFullInterpreterProbeScriptRequiresHarnessPackages(t *testing.T) {
