@@ -63,7 +63,7 @@ function Get-LiveHot {
     try { Invoke-RestMethod $liveHot -Headers @{ "Cache-Control" = "no-cache" } } catch { $null }
 }
 
-# 热更新：只发前端和 Python，用户下次启动生效。不看 CHANGELOG
+# 热更新：只发前端和 Python，启动后下载、再下一次启动才生效（多数用户是下下次）。不看 CHANGELOG
 function Publish-Hotfix {
     param([string]$Base, [bool]$AllowSoft, [bool]$PythonChanged)
     Assert-CleanMain
@@ -125,7 +125,7 @@ function Publish-Hotfix {
     $live = Get-LiveHot
     $missing = @($platforms | Where-Object { @($live.artifacts.platform) -notcontains $_ })
     if (-not $live -or $live.base -ne $Base -or [int]$live.patch -ne $patch -or $missing) { throw "已上传，但线上清单还不是这次的内容：$liveHot" }
-    Write-Host "`n$Base 热修复 $patch 发布完成，用户下次启动生效" -ForegroundColor Green
+    Write-Host "`n$Base 热修复 $patch 发布完成，用户下下次启动生效" -ForegroundColor Green
 }
 
 Push-Location $desktop
