@@ -143,7 +143,8 @@ class ProjectorTests(unittest.TestCase):
             document = project_edit_document(stable, video_id="video-1", title="Sample")
         self.assertEqual(
             [(item["ja"], item["t0"], item["t1"], item.get("spk")) for item in document["subtitles"]],
-            [("A", 0.0, 1.0, "s0"), ("B", 1.0, 2.0, "s1"), ("C", 3.0, 4.0, "s0")],
+            # ends padded 0.3 s (A stops at B's start): the raw timeline pass
+            [("A", 0.0, 1.0, "s0"), ("B", 1.0, 2.3, "s1"), ("C", 3.0, 4.3, "s0")],
         )
 
     def test_annotated_ids_count_the_split_rows(self) -> None:
@@ -385,8 +386,8 @@ class ProjectorTests(unittest.TestCase):
 
         timings = [(cue["t0"], cue["t1"]) for cue in document["subtitles"]]
         # The second segment starts before the floor would put the first one's
-        # end, so the first stops there instead of swallowing it.
-        self.assertEqual(timings, [(1.0, 1.02), (1.02, 1.06), (4.0, 4.04)])
+        # end, so the first stops there instead of swallowing it; then the 0.3 s pad.
+        self.assertEqual(timings, [(1.0, 1.02), (1.02, 1.36), (4.0, 4.34)])
 
     def test_zero_duration_final_srt_cue_is_widened_instead_of_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -543,7 +544,7 @@ class NonokaFormatProjectionTests(unittest.TestCase):
         self.assertEqual(document["subtitles"], [
             {"t0": 1.0, "t1": 1.02, "ja": "はい", "zh": "",
              "words": [{"text": "はい", "start": 1.0, "end": 1.0}], "spk": "S1"},
-            {"t0": 1.02, "t1": 2.0, "ja": "うん", "zh": ""},
+            {"t0": 1.02, "t1": 2.3, "ja": "うん", "zh": ""},
         ])
         self.assertEqual(document["projection"], {"schema": 1, "mode": "stable"})
 
@@ -616,7 +617,7 @@ class DescribedAtProjectionTests(unittest.TestCase):
                 provider.shutdown()
         # Three lines: the stable's, not the transcript's one.
         self.assertEqual([(row["t0"], row["t1"], row["ja"]) for row in document["subtitles"]],
-                         [(1.0, 2.0, "おはよう"), (2.2, 3.0, "ございます"), (4.0, 5.0, "またね")])
+                         [(1.0, 2.2, "おはよう"), (2.2, 3.3, "ございます"), (4.0, 5.3, "またね")])
         self.assertTrue(document["subtitles"][2]["low_conf"])
         self.assertIn("correction_json", recorded["artifacts"])
         self.assertEqual(len(recorded["artifacts"]["correction_json"]["sha256"]), 64)

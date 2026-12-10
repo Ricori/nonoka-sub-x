@@ -4,8 +4,8 @@ Only for a task without a correction package installed: with one, the raw
 SRT is the correction engine's, whichever engine transcribed (WP-P1,
 question 10), so every result made with the packages in place stays as it
 is. Without one, a transcription engine still delivers subtitles: one cue per
-line of the transcript, in its order and with its times and text, nothing
-merged, split or corrected.
+line of the transcript, in its order and with its text, nothing merged, split
+or corrected; the ends get FineSub's timeline pass (`timeline.closed_ends`).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from pathlib import Path
 from nonoka_x.runtime.fsops import replace_path
 
 from .model import TranscriptDocument, read_transcript
+from .timeline import closed_ends
 
 #: The file the core writes in the task directory.
 RAW_SRT_FILENAME = "raw.srt"
@@ -33,12 +34,15 @@ def srt_timestamp(seconds: float) -> str:
 def render_srt(document: TranscriptDocument) -> str:
     """One cue per line that has text; numbered from 1, separated by a blank line."""
 
-    cues = []
+    shown = []
     for line in document.lines:
         text = "\n".join(part.strip() for part in line.text.strip().splitlines() if part.strip())
-        if not text:
-            continue
-        cues.append(f"{len(cues) + 1}\n{srt_timestamp(line.start)} --> {srt_timestamp(line.end)}\n{text}\n")
+        if text:
+            shown.append((line, text))
+    ends = closed_ends([(line.start, line.end, line.speaker) for line, _ in shown],
+                       audio_end=document.duration or None)
+    cues = [f"{k}\n{srt_timestamp(line.start)} --> {srt_timestamp(end)}\n{text}\n"
+            for k, ((line, text), end) in enumerate(zip(shown, ends), start=1)]
     return "\n".join(cues)
 
 

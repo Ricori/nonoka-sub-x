@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from .correction.document import CorrectionDocumentError, read_document
 from .transcription.model import TranscriptError, read_transcript
+from .transcription.timeline import closed_ends
 
 
 class ProjectionError(ValueError):
@@ -112,6 +113,20 @@ def _from_transcript(path: Path) -> list[dict[str, Any]]:
     return subtitles
 
 
+def _transcript_duration(path: Path | None) -> float | None:
+    try:
+        return read_transcript(path).duration if path is not None else None
+    except (OSError, TranscriptError):
+        return None
+
+
+def close_raw_gaps(subtitles: list[dict[str, Any]], *, duration: float | None) -> list[dict[str, Any]]:
+    """Untouched by a correction engine: FineSub's SRT timeline pass (0.3 s pad, gaps under 0.3 s closed)."""
+
+    ends = closed_ends([(s["t0"], s["t1"], s.get("spk")) for s in subtitles], audio_end=duration or None)
+    return [{**s, "t1": end} for s, end in zip(subtitles, ends)]
+
+
 def project_edit_document(
     *,
     transcript_json: str | Path | None = None,
@@ -134,6 +149,9 @@ def project_edit_document(
         subtitles, mode, correct_only = _from_transcript(Path(transcript_json)), "stable", False
     else:
         raise ProjectionError("the task has neither correction.json nor transcript.json")
+    if mode == "stable":
+        duration = _transcript_duration(Path(transcript_json) if transcript_json is not None else None)
+        subtitles = close_raw_gaps(subtitles, duration=duration)
     return {
         "schema": 1,
         "video_id": video_id,
