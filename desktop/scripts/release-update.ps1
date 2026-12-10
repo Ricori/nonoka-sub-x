@@ -136,15 +136,20 @@ try {
     $base = [regex]::Match([IO.File]::ReadAllText((Join-Path $desktop "internal/selfupdate/service.go")), '(?m)^const Version = "([^"]+)"').Groups[1].Value
     git fetch --quiet --tags origin
     if ($LASTEXITCODE -ne 0) { throw "git fetch 失败" }
-    if (-not (git tag -l "v$base")) { throw "找不到正式版本 v$base 的标签" }
     if (-not (Test-Path "scripts/node_modules")) {
         Invoke-Checked "安装发布脚本依赖" { npm.cmd --prefix scripts ci }
     }
-    $scopeJson = node scripts/release-scope.mjs --base "v$base"
-    if ($LASTEXITCODE -ne 0) { throw "判断改动范围失败" }
-    $scope = ($scopeJson -join "`n") | ConvertFrom-Json
     $mode = "full"
     $allowSoft = $false
+    # 没有标签说明版本号已提交、上次整包没发完（比如推送失败），直接接着整包发
+    $scope = [pscustomobject]@{ hard = @(); soft = @(); hot = @() }
+    if (git tag -l "v$base") {
+        $scopeJson = node scripts/release-scope.mjs --base "v$base"
+        if ($LASTEXITCODE -ne 0) { throw "判断改动范围失败" }
+        $scope = ($scopeJson -join "`n") | ConvertFrom-Json
+    } else {
+        Write-Host "`nv$base 的版本号已提交但还没发布，继续整包发布" -ForegroundColor Yellow
+    }
     if (Get-Count $scope.hard) {
         Write-Host "`n这些改动只能整包更新：" -ForegroundColor Yellow
         $scope.hard | ForEach-Object { Write-Host "  $_" }
