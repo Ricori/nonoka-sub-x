@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Events } from '@wailsio/runtime';
+import { Events, System } from '@wailsio/runtime';
 import { applyTheme, initialTheme } from '../app/theme.ts';
 import { mediaLibrary } from '../bridge/library.ts';
 import { screenTextBridge } from '../bridge/screenText.ts';
@@ -337,7 +337,7 @@ function ExportWindow() {
                 <div className="sd-control">
                   <button type="button" role="switch" aria-checked={gpu} aria-label="使用 GPU 编码"
                     className={'sd-switch' + (gpu ? ' on' : '')} disabled={busy} onClick={toggleGpu}><i /></button>
-                  <span className="sd-hint">NVIDIA / Intel / AMD，失败自动改用 CPU</span>
+                  <span className="sd-hint">{System.IsMac() ? '仅 Apple 芯片' : 'NVIDIA / Intel / AMD'}，失败自动改用 CPU</span>
                 </div>
               </div>
               {gpu && (

@@ -14,6 +14,9 @@ func encoderNames(encoders []exportEncoder) string {
 }
 
 func TestExportEncodersOrder(t *testing.T) {
+	native := hardwareExportEncoders
+	hardwareExportEncoders = platformExportEncoders("windows", "amd64")
+	defer func() { hardwareExportEncoders = native }()
 	service := &Service{}
 	if got := encoderNames(service.exportEncoders(false)); got != "software" {
 		t.Fatalf("cpu encoders = %s", got)
@@ -37,14 +40,42 @@ func TestExportEncodersOrder(t *testing.T) {
 	}
 }
 
+func TestPlatformExportEncoders(t *testing.T) {
+	for platform, want := range map[[2]string]string{
+		{"windows", "amd64"}: "nvidia,intel,amd",
+		{"linux", "amd64"}:   "nvidia,intel,amd",
+		{"darwin", "arm64"}:  "apple",
+		{"darwin", "amd64"}:  "",
+	} {
+		if got := encoderNames(platformExportEncoders(platform[0], platform[1])); got != want {
+			t.Fatalf("%v encoders = %q; want %q", platform, got, want)
+		}
+	}
+}
+
+func TestAppleExportEncoderArgs(t *testing.T) {
+	for preset, want := range map[string]string{
+		"slow":     "-c:v h264_videotoolbox -q:v 64 -profile:v high -g 250 -pix_fmt nv12",
+		"veryfast": "-c:v h264_videotoolbox -q:v 64 -prio_speed 1 -profile:v high -g 250 -pix_fmt nv12",
+	} {
+		if got := strings.Join(appleExportEncoder.args(18, preset), " "); got != want {
+			t.Fatalf("%s args = %s", preset, got)
+		}
+	}
+	if got := appleQuality(51); got != 1 {
+		t.Fatalf("quality at crf 51 = %d; want 1", got)
+	}
+}
+
 func TestBuildEditorExportArgsHardwareEncoders(t *testing.T) {
 	for name, want := range map[string]string{
 		"nvidia": "-sn -dn -c:v h264_nvenc -preset p6 -tune hq -rc vbr -cq 18 -b:v 0 -spatial-aq 1 -pix_fmt yuv420p -c:a aac",
 		"intel":  "-sn -dn -c:v h264_qsv -preset slow -global_quality 18 -pix_fmt nv12 -c:a aac",
 		"amd":    "-sn -dn -c:v h264_amf -quality quality -rc cqp -qp_i 18 -qp_p 20 -pix_fmt nv12 -c:a aac",
+		"apple":  "-sn -dn -c:v h264_videotoolbox -q:v 64 -profile:v high -g 250 -pix_fmt nv12 -c:a aac",
 	} {
 		var encoder exportEncoder
-		for _, candidate := range hardwareExportEncoders {
+		for _, candidate := range append([]exportEncoder{appleExportEncoder}, pcExportEncoders...) {
 			if candidate.name == name {
 				encoder = candidate
 			}
