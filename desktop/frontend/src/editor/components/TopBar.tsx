@@ -46,7 +46,7 @@ export function TopBar() {
           <button className="btn" id="themebtn" title="切换亮/暗主题" onClick={toggleTheme}>
             {theme === "light" ? "☀" : "☾"}
           </button>
-          <button className="btn" id="btn-export" title="导出字幕或内嵌字幕的视频" disabled={expBusy}
+          <button className="btn" id="btn-export" title="导出字幕或视频" disabled={expBusy}
             onClick={e => showCtx(e, [
               { label: "导出 ASS 字幕", onClick: () => void runExport(exportAss) },
               "-",
@@ -58,8 +58,8 @@ export function TopBar() {
                 label: (srtIncludeScreenText ? "☑ " : "☐ ") + "SRT 包含文字识别",
                 onClick: () => setSrtIncludeScreenText(v => !v),
               }] : []),
-              // 纯音频没有画面可以压字幕
-              ...(audioOnly ? [] : ["-" as const, { label: "导出视频（内嵌字幕）", onClick: () => void openExport() }]),
+              // 纯音频没有画面可导
+              ...(audioOnly ? [] : ["-" as const, { label: "导出视频", onClick: () => void openExport() }]),
             ], e.currentTarget)}>导出 ▾</button>
           <button className="btn primary" id="btn-save" title={withKey("保存", "save")}
             onClick={() => void manualSave()}>保存</button>

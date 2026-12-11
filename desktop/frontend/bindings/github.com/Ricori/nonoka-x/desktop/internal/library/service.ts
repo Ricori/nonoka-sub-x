@@ -102,7 +102,8 @@ export function ExportVideo(id: string, ass: string): $CancellablePromise<string
 }
 
 /**
- * ExportVideoPieces burns ass onto the given source pieces joined in order.
+ * ExportVideoPieces burns ass onto the given source pieces joined in order; an
+ * empty ass exports the picture without subtitles.
  * The ASS must already be in output time (see subtitles/build.ts piecesAss).
  * A single piece keeps the plain -ss/-t path; several go through trim+concat,
  * which always re-encodes the audio. container is "mp4" or "mkv". gpu tries

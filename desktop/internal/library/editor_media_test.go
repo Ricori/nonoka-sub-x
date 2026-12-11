@@ -92,6 +92,16 @@ func TestBuildEditorExportArgsSameSourceMP4(t *testing.T) {
 	}
 }
 
+func TestBuildEditorExportArgsWithoutFilter(t *testing.T) {
+	args := strings.Join(buildEditorExportArgs(editorExportJob{
+		video: "source.mp4", audio: "source.mp4", pieces: []Range{{T0: 0, T1: 5}},
+		crf: 21, preset: "medium", container: exportContainers["mp4"], output: "out.part.mp4",
+	}), " ")
+	if strings.Contains(args, "-vf") || !strings.Contains(args, "-map 0:V:0") {
+		t.Fatalf("args = %s", args)
+	}
+}
+
 func TestBuildEditorExportArgsJoinedPieces(t *testing.T) {
 	args := strings.Join(buildEditorExportArgs(editorExportJob{
 		video: "cache.mp4", audio: "source.mkv", pieces: []Range{{T0: 10, T1: 12}, {T0: 15, T1: 20}},

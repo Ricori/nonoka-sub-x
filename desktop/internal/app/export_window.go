@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -167,7 +168,8 @@ func (s *WindowService) VideoExportDraft(jobID string) (VideoExportDraft, error)
 // RunVideoExport owns the long-running call on behalf of the export window.
 // The source, subtitle text and output range come only from the stored draft;
 // the renderer can change encoding knobs but cannot silently swap the project.
-func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, scaleH int, abr, container string, gpu, erase bool) (VideoExportResult, error) {
+// burn false leaves the subtitles out of the picture.
+func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, scaleH int, abr, container string, gpu, erase, burn bool) (VideoExportResult, error) {
 	s.mu.Lock()
 	if s.export == nil || s.exportDraft.JobID != jobID {
 		s.mu.Unlock()
@@ -179,10 +181,15 @@ func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, sca
 	}
 	draft := s.exportDraft
 	ass := s.exportASS
+	name := draft.DefaultName
 	eraseOpts := library.EraseOptions{}
 	if erase && draft.HasCoverBoxes {
 		ass = s.exportASSNoPlates
 		eraseOpts = library.EraseOptions{Enabled: true, PlatesASS: s.exportPlatesASS}
+	}
+	if !burn {
+		ass = ""
+		name = cleanExportName(name)
 	}
 	s.exportRunning = true
 	s.mu.Unlock()
@@ -195,10 +202,17 @@ func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, sca
 		s.mu.Unlock()
 	}()
 	result, err := s.library.ExportVideoPiecesWithErase(
-		draft.MediaID, draft.DefaultName, ass, draft.Pieces,
+		draft.MediaID, name, ass, draft.Pieces,
 		crf, preset, scaleH, abr, container, gpu, eraseOpts,
 	)
 	return VideoExportResult{Path: result.Path, Size: result.Size, Encoder: result.Encoder}, err
+}
+
+// cleanExportName marks a subtitle-free export so it does not land on top of
+// the burned-in one.
+func cleanExportName(name string) string {
+	ext := filepath.Ext(name)
+	return strings.TrimSuffix(name, ext) + " - 无字幕" + ext
 }
 
 func (s *WindowService) CloseVideoExport() {

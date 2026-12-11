@@ -43,6 +43,12 @@ function flacKbps(source: ExportSource): number {
   return rate * channels * bits / 1000 * FLAC_RATIO;
 }
 
+/** CRF 输入框里的文字；空着或不合法按默认的 21（空串转数字是 0，不能当成无损） */
+export function parseCrf(text: string): number {
+  const value = Math.round(Number(text));
+  return text.trim() && value >= 0 && value <= 51 ? value : 21;
+}
+
 /** 估算导出文件的字节数；源分辨率未知或时长为零时返回 null */
 export function estimateExportBytes(input: EstimateInput): number | null {
   const { source } = input;
@@ -50,7 +56,7 @@ export function estimateExportBytes(input: EstimateInput): number | null {
   if (duration <= 0 || source.width <= 0 || source.height <= 0) return null;
 
   // 与 Go 端的参数兜底保持一致
-  const crf = Number.isFinite(input.crf) && input.crf >= 1 && input.crf <= 51 ? input.crf : 21;
+  const crf = Number.isFinite(input.crf) && input.crf >= 0 && input.crf <= 51 ? input.crf : 21;
   const presetFactor = PRESET_FACTOR[input.preset] ?? 1;
   const scaleH = input.scaleH >= 240 && input.scaleH <= 4320 ? input.scaleH : 0;
   const height = scaleH || source.height;

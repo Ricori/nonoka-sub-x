@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HARDWARE_FACTOR, estimateExportBytes } from "../src/export/estimate.ts";
+import { HARDWARE_FACTOR, estimateExportBytes, parseCrf } from "../src/export/estimate.ts";
 
 const source = {
   width: 1920, height: 1080, fps: 24, videoKbps: 8000, audioKbps: 2304, hasAudio: true,
@@ -38,4 +38,10 @@ test("GPU encoding scales only the video share", () => {
   const cpu = estimateExportBytes(silent);
   const gpu = estimateExportBytes({ ...silent, gpu: true });
   assert.equal(Math.round(gpu / cpu * 100), Math.round(HARDWARE_FACTOR * 100));
+});
+
+test("CRF 0 is lossless, an empty or invalid box is the default", () => {
+  assert.equal(parseCrf("0"), 0);
+  assert.equal(parseCrf("18.4"), 18);
+  for (const text of ["", " ", "-1", "52", "abc"]) assert.equal(parseCrf(text), 21);
 });

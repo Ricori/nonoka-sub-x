@@ -52,7 +52,8 @@ var appleExportEncoder = exportEncoder{
 }
 
 // pcExportEncoders map the x264 knobs onto each vendor's own: CRF onto
-// the constant-quality mode the encoder has, the x264 preset onto its
+// the constant-quality mode the encoder has (0 means "auto" to NVENC and QSV,
+// so theirs starts at 1), the x264 preset onto its
 // speed/quality ladder. The names match proxyPipelines so a vendor that already
 // built a proxy on this machine is tried first.
 var pcExportEncoders = []exportEncoder{
@@ -60,7 +61,7 @@ var pcExportEncoders = []exportEncoder{
 		name: "nvidia", label: "NVIDIA NVENC", hardware: true,
 		args: func(crf int, preset string) []string {
 			return []string{"-c:v", "h264_nvenc", "-preset", nvencPreset(preset), "-tune", "hq",
-				"-rc", "vbr", "-cq", strconv.Itoa(crf), "-b:v", "0", "-spatial-aq", "1",
+				"-rc", "vbr", "-cq", strconv.Itoa(max(1, crf)), "-b:v", "0", "-spatial-aq", "1",
 				"-pix_fmt", "yuv420p"}
 		},
 	},
@@ -68,7 +69,7 @@ var pcExportEncoders = []exportEncoder{
 		name: "intel", label: "Intel Quick Sync", hardware: true,
 		args: func(crf int, preset string) []string {
 			return []string{"-c:v", "h264_qsv", "-preset", qsvPreset(preset),
-				"-global_quality", strconv.Itoa(crf), "-pix_fmt", "nv12"}
+				"-global_quality", strconv.Itoa(max(1, crf)), "-pix_fmt", "nv12"}
 		},
 	},
 	{

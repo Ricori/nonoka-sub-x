@@ -11,7 +11,7 @@ import { clearVsel, setVideoActive, vselStore } from '../store/vselStore';
 import {
   applyInnerWidth, curPieces, ensureBlkWin, fitPps, isFocused, setDuration, syncZoomRange, tOf, viewStore,
 } from '../store/viewStore';
-import { fmt, fmtLen } from '../utils';
+import { fmtLen } from '../utils';
 import { splitAtPlayhead } from './edits';
 import { armPending, commitPending, disarmPending, pushHistory } from './history';
 import { followEdge, seek } from './playback';
@@ -30,13 +30,11 @@ export function exportPieces() {
 /** 剪过的成片导出时文件名带的后缀 */
 export const EDIT_SUFFIX = " - 剪辑";
 
-/** 给导出窗口和提示用的一句话：几段、多长、删掉了多少 */
+/** 导出窗口里的一句话：几段、多长 */
 export function editSummary(): string {
-  const { duration } = viewStore.get();
   const pieces = exportPieces();
-  if (!pieces) return `完整片　共 ${fmt(duration)}`;
-  const kept = piecesDuration(pieces);
-  return `剪辑成片　${pieces.length} 段　共 ${fmt(kept)}（删去 ${fmt(Math.max(0, duration - kept))}）`;
+  if (!pieces) return fmtLen(viewStore.get().duration);
+  return `${pieces.length} 段 · ${fmtLen(piecesDuration(pieces))}`;
 }
 
 /** 只剩一段且铺满整片，就等于没剪过（切分过但没删的仍算剪辑，切分点要留着） */

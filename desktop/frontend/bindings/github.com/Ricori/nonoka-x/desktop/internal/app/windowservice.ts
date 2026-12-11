@@ -106,9 +106,10 @@ export function RequestQuit(): $CancellablePromise<void> {
  * RunVideoExport owns the long-running call on behalf of the export window.
  * The source, subtitle text and output range come only from the stored draft;
  * the renderer can change encoding knobs but cannot silently swap the project.
+ * burn false leaves the subtitles out of the picture.
  */
-export function RunVideoExport(jobID: string, crf: number, preset: string, scaleH: number, abr: string, container: string, gpu: boolean, erase: boolean): $CancellablePromise<$models.VideoExportResult> {
-    return $Call.ByID(2182945304, jobID, crf, preset, scaleH, abr, container, gpu, erase);
+export function RunVideoExport(jobID: string, crf: number, preset: string, scaleH: number, abr: string, container: string, gpu: boolean, erase: boolean, burn: boolean): $CancellablePromise<$models.VideoExportResult> {
+    return $Call.ByID(2182945304, jobID, crf, preset, scaleH, abr, container, gpu, erase, burn);
 }
 
 /**

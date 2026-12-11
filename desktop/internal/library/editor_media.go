@@ -100,7 +100,8 @@ func (s *Service) ExportVideoRange(id, defaultName, ass string, t0, t1 float64, 
 	return s.ExportVideoPieces(id, defaultName, ass, []Range{{T0: t0, T1: t1}}, crf, preset, scaleH, abr, "mp4", false)
 }
 
-// ExportVideoPieces burns ass onto the given source pieces joined in order.
+// ExportVideoPieces burns ass onto the given source pieces joined in order; an
+// empty ass exports the picture without subtitles.
 // The ASS must already be in output time (see subtitles/build.ts piecesAss).
 // A single piece keeps the plain -ss/-t path; several go through trim+concat,
 // which always re-encodes the audio. container is "mp4" or "mkv". gpu tries
@@ -134,7 +135,7 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 	if len(pieces) == 0 {
 		return ExportResult{}, errors.New("video export range is empty")
 	}
-	if crf < 1 || crf > 51 {
+	if crf < 0 || crf > 51 {
 		crf = 21
 	}
 	if !editorExportPresets[preset] {
@@ -192,7 +193,7 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 
 	ffmpeg, err := managedtools.Find(s.root, "ffmpeg")
 	if err != nil {
-		return ExportResult{}, errors.New("ffmpeg is required to export embedded subtitles")
+		return ExportResult{}, errors.New("ffmpeg is required to export video")
 	}
 	work, err := os.MkdirTemp(filepath.Join(s.root, "temporary"), "editor-export-")
 	if err != nil {
@@ -205,20 +206,25 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 		return ExportResult{}, err
 	}
 	defer os.RemoveAll(work)
-	if err := os.WriteFile(filepath.Join(work, "subtitle.ass"), []byte(ass), 0o600); err != nil {
-		return ExportResult{}, err
-	}
-	fontsCopied, err := s.copyBundledFonts(filepath.Join(work, "fonts"))
-	if err != nil {
-		return ExportResult{}, err
-	}
-	filter := "subtitles=subtitle.ass"
-	if fontsCopied {
-		filter += ":fontsdir=fonts"
+	var filters []string
+	if strings.TrimSpace(ass) != "" {
+		if err := os.WriteFile(filepath.Join(work, "subtitle.ass"), []byte(ass), 0o600); err != nil {
+			return ExportResult{}, err
+		}
+		fontsCopied, err := s.copyBundledFonts(filepath.Join(work, "fonts"))
+		if err != nil {
+			return ExportResult{}, err
+		}
+		subtitles := "subtitles=subtitle.ass"
+		if fontsCopied {
+			subtitles += ":fontsdir=fonts"
+		}
+		filters = append(filters, subtitles)
 	}
 	if scaleH > 0 {
-		filter += fmt.Sprintf(",scale=-2:%d", scaleH)
+		filters = append(filters, fmt.Sprintf("scale=-2:%d", scaleH))
 	}
+	filter := strings.Join(filters, ",")
 	partial := output + ".part" + format.ext
 	jobID := "exp_" + id
 	videoInput := source
@@ -400,8 +406,11 @@ func buildEditorExportArgs(job editorExportJob) []string {
 		if job.container.allAudio {
 			audioMap = fmt.Sprintf("%d:a?", audio)
 		}
+		if job.filter != "" {
+			args = append(args, "-vf", job.filter)
+		}
 		// V, not v: a cover picture is a video stream too.
-		args = append(args, "-vf", job.filter, "-map", "0:V:0", "-map", audioMap)
+		args = append(args, "-map", "0:V:0", "-map", audioMap)
 	} else {
 		// "-/opt file" reads the option's value from a file (FFmpeg 7+); the old
 		// -filter_complex_script spelling was removed in FFmpeg 8.
