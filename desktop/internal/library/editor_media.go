@@ -252,7 +252,8 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 		if job.videoPreTrimmed {
 			videoOffset = math.Max(pieces[0].T0, job.videoSpanStart)
 		}
-		graph := piecesFilterGraph(pieces, videoOffset, pieces[0].T0, job.audioInput(), job.hasAudio, filter)
+		source, _, _ := s.probeExportSource(videoInput)
+		graph := piecesFilterGraph(pieces, videoOffset, pieces[0].T0, job.audioInput(), job.hasAudio, source.constantRate, filter)
 		if err := os.WriteFile(filepath.Join(work, "graph.txt"), []byte(graph), 0o600); err != nil {
 			return ExportResult{}, err
 		}

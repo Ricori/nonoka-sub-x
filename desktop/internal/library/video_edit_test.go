@@ -25,32 +25,48 @@ func TestNormalizePiecesMergesAndClamps(t *testing.T) {
 }
 
 func TestPiecesFilterGraph(t *testing.T) {
-	graph := piecesFilterGraph([]Range{{T0: 10, T1: 12}, {T0: 15, T1: 20}}, 10, 10, 0, true, "subtitles=subtitle.ass")
+	pieces := []Range{{T0: 10, T1: 12}, {T0: 15, T1: 20}}
+	graph := piecesFilterGraph(pieces, 10, 10, 0, true, "30000/1001", "subtitles=subtitle.ass")
 	for _, part := range []string{
-		"[0:v]trim=start=0.000:end=2.000,setpts=PTS-STARTPTS[v0];",
-		"[0:v]trim=start=5.000:end=10.000,setpts=PTS-STARTPTS[v1];",
-		"[0:a]atrim=start=5.000:end=10.000,asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=4.990:d=0.010[a1];",
-		"[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][ac];[vc]subtitles=subtitle.ass[vo]",
+		"[0:v]select='if(lt(t,2.000),gte(t,0.000)*lt(t,2.000),gte(t,5.000)*lt(t,10.000))',",
+		"setpts='(if(lt(T,2.000),T-0.000,T-3.000))/TB',fps=30000/1001,trim=end=7.000,subtitles=subtitle.ass[vo];",
+		"[0:a]atrim=start=5.000:end=10.000,asetpts=PTS-STARTPTS,apad=whole_dur=5.000,afade=t=in:d=0.010,afade=t=out:st=4.990:d=0.010[a1];",
+		"[a0][a1]concat=n=2:v=0:a=1[ac]",
 	} {
 		if !strings.Contains(graph, part) {
 			t.Fatalf("graph missing %q:\n%s", part, graph)
 		}
 	}
 	// Separate video and audio offsets (e.g. cleaned intermediate video starting at 10s, audio at 0s)
-	split := piecesFilterGraph([]Range{{T0: 10, T1: 12}, {T0: 15, T1: 20}}, 10, 0, 1, true, "subtitles=subtitle.ass")
+	split := piecesFilterGraph(pieces, 10, 0, 1, true, "", "subtitles=subtitle.ass")
 	for _, part := range []string{
-		"[0:v]trim=start=0.000:end=2.000,setpts=PTS-STARTPTS[v0];",
+		"gte(t,5.000)*lt(t,10.000)",
+		"/TB',subtitles=subtitle.ass[vo]",
 		"[1:a]atrim=start=10.000:end=12.000,asetpts=PTS-STARTPTS",
-		"[0:v]trim=start=5.000:end=10.000,setpts=PTS-STARTPTS[v1];",
 		"[1:a]atrim=start=15.000:end=20.000,asetpts=PTS-STARTPTS",
 	} {
 		if !strings.Contains(split, part) {
 			t.Fatalf("split offset graph missing %q:\n%s", part, split)
 		}
 	}
-	silent := piecesFilterGraph([]Range{{T0: 0, T1: 1}, {T0: 2, T1: 3}}, 0, 0, 0, false, "null")
-	if strings.Contains(silent, "atrim") || !strings.Contains(silent, "[v0][v1]concat=n=2:v=1:a=0[vc];[vc]null[vo]") {
+	// No subtitles, no scaling, no sound
+	silent := piecesFilterGraph([]Range{{T0: 0, T1: 1}, {T0: 2, T1: 3}}, 0, 0, 0, false, "", "")
+	if strings.Contains(silent, "atrim") || !strings.HasSuffix(silent, "/TB'[vo]") {
 		t.Fatalf("silent graph = %s", silent)
+	}
+}
+
+func TestConstantFrameRate(t *testing.T) {
+	for _, test := range []struct{ nominal, average, want string }{
+		{"30000/1001", "30000/1001", "30000/1001"},
+		{"60/1", "3598/60", "60/1"},
+		{"60/1", "41/1", ""},
+		{"90000/1", "0/0", ""},
+		{"0/0", "0/0", ""},
+	} {
+		if got := constantFrameRate(test.nominal, test.average); got != test.want {
+			t.Fatalf("constantFrameRate(%q, %q) = %q; want %q", test.nominal, test.average, got, test.want)
+		}
 	}
 }
 

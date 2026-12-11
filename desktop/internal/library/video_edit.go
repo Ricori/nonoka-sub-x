@@ -157,42 +157,65 @@ func piecesDuration(pieces []Range) float64 {
 	return total
 }
 
-// piecesFilterGraph trims every piece out of the video and audio inputs,
-// concatenates them, and burns the subtitles onto the joined stream. The
-// subtitle file is already in output time; subtitles is the whole post-concat
-// video chain (subtitles filter, fonts dir, scaling). videoOffset and
-// audioOffset are the source timestamps corresponding to t=0 of the video and
-// audio inputs respectively (they differ when video comes from a pre-trimmed
-// inpainted intermediate clip while audio comes from the original file).
-func piecesFilterGraph(pieces []Range, videoOffset, audioOffset float64, audioInput int, hasAudio bool, subtitles string) string {
+// piecesFilterGraph cuts every piece out of the inputs and joins them, then
+// runs filter (subtitles, scaling; may be empty) on the joined picture.
+// videoOffset and audioOffset are the source times at t=0 of each input.
+//
+// Frames go to their exact output time instead of through a video concat: that
+// rounds each piece up to whole frames, so the picture drifted away from the
+// subtitles with every cut. frameRate, when the source has a constant one,
+// evens out the frames on either side of a join.
+func piecesFilterGraph(pieces []Range, videoOffset, audioOffset float64, audioInput int, hasAudio bool, frameRate, filter string) string {
+	keep := make([]string, len(pieces))
+	shift := make([]string, len(pieces))
+	ends := make([]string, len(pieces))
+	total := 0.0
+	for index, piece := range pieces {
+		start, end := math.Max(0, piece.T0-videoOffset), math.Max(0, piece.T1-videoOffset)
+		keep[index] = fmt.Sprintf("gte(t,%s)*lt(t,%s)", formatFloat(start), formatFloat(end))
+		shift[index] = "T-" + formatFloat(start-total)
+		ends[index] = formatFloat(end)
+		total += piece.T1 - piece.T0
+	}
 	var graph strings.Builder
+	fmt.Fprintf(&graph, "[0:v]select='%s',setpts='(%s)/TB'", pieceExpr("t", ends, keep), pieceExpr("T", ends, shift))
+	if frameRate != "" {
+		// fps repeats the last frame up to the end of its input; trim bounds it.
+		fmt.Fprintf(&graph, ",fps=%s,trim=end=%s", frameRate, formatFloat(total))
+	}
+	if filter != "" {
+		graph.WriteString("," + filter)
+	}
+	graph.WriteString("[vo]")
+	if !hasAudio {
+		return graph.String()
+	}
 	inputs := strings.Builder{}
 	for index, piece := range pieces {
-		vStart := formatFloat(math.Max(0, piece.T0-videoOffset))
-		vEnd := formatFloat(math.Max(0, piece.T1-videoOffset))
-		fmt.Fprintf(&graph, "[0:v]trim=start=%s:end=%s,setpts=PTS-STARTPTS[v%d];", vStart, vEnd, index)
-		fmt.Fprintf(&inputs, "[v%d]", index)
-		if hasAudio {
-			aStart := formatFloat(math.Max(0, piece.T0-audioOffset))
-			aEnd := formatFloat(math.Max(0, piece.T1-audioOffset))
-			length := piece.T1 - piece.T0
-			fade := math.Min(joinFadeSeconds, length/4)
-			fmt.Fprintf(&graph,
-				"[%d:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS,afade=t=in:d=%s,afade=t=out:st=%s:d=%s[a%d];",
-				audioInput, aStart, aEnd, formatFloat(fade), formatFloat(length-fade), formatFloat(fade), index)
-			fmt.Fprintf(&inputs, "[a%d]", index)
-		}
+		aStart := formatFloat(math.Max(0, piece.T0-audioOffset))
+		aEnd := formatFloat(math.Max(0, piece.T1-audioOffset))
+		length := piece.T1 - piece.T0
+		fade := math.Min(joinFadeSeconds, length/4)
+		// apad: a hole in the source audio must not pull later pieces forward.
+		fmt.Fprintf(&graph,
+			";[%d:a]atrim=start=%s:end=%s,asetpts=PTS-STARTPTS,apad=whole_dur=%s,afade=t=in:d=%s,afade=t=out:st=%s:d=%s[a%d]",
+			audioInput, aStart, aEnd, formatFloat(length), formatFloat(fade), formatFloat(length-fade), formatFloat(fade), index)
+		fmt.Fprintf(&inputs, "[a%d]", index)
 	}
-	audio := 0
-	if hasAudio {
-		audio = 1
-	}
-	fmt.Fprintf(&graph, "%sconcat=n=%d:v=1:a=%d[vc]", inputs.String(), len(pieces), audio)
-	if hasAudio {
-		graph.WriteString("[ac]")
-	}
-	fmt.Fprintf(&graph, ";[vc]%s[vo]", subtitles)
+	fmt.Fprintf(&graph, ";%sconcat=n=%d:v=0:a=1[ac]", inputs.String(), len(pieces))
 	return graph.String()
+}
+
+// pieceExpr is an ffmpeg expression that picks the value of the piece the time
+// variable falls in, as a binary search: it runs per frame, and a flat chain
+// of thousands of pieces would nest too deep for ffmpeg to parse.
+func pieceExpr(variable string, ends, values []string) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	half := len(values) / 2
+	return fmt.Sprintf("if(lt(%s,%s),%s,%s)", variable, ends[half-1],
+		pieceExpr(variable, ends[:half], values[:half]), pieceExpr(variable, ends[half:], values[half:]))
 }
 
 // FilmstripTile renders frames evenly spread over [start, start+duration) as

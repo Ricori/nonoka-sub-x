@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ type ExportSource struct {
 	AudioSampleRate int `json:"audioSampleRate"`
 	AudioChannels   int `json:"audioChannels"`
 	AudioBits       int `json:"audioBits"`
+	// constantRate is the frame rate as ffprobe's rational, empty when it varies.
+	constantRate string
 }
 
 // assumedAudioKbps stands in for an audio stream whose bitrate the container
@@ -87,7 +90,7 @@ func (s *Service) probeExportSource(path string) (ExportSource, float64, bool) {
 	defer cancel()
 	command := exec.CommandContext(ctx, executable,
 		"-v", "error",
-		"-show_entries", "format=bit_rate:stream=codec_type,width,height,avg_frame_rate,bit_rate,sample_rate,channels,bits_per_sample,bits_per_raw_sample:stream_tags=BPS,BPS-eng:stream_disposition=attached_pic",
+		"-show_entries", "format=bit_rate:stream=codec_type,width,height,r_frame_rate,avg_frame_rate,bit_rate,sample_rate,channels,bits_per_sample,bits_per_raw_sample:stream_tags=BPS,BPS-eng:stream_disposition=attached_pic",
 		"-of", "json", path,
 	)
 	configureMediaCommand(command)
@@ -100,13 +103,14 @@ func (s *Service) probeExportSource(path string) (ExportSource, float64, bool) {
 			BitRate string `json:"bit_rate"`
 		} `json:"format"`
 		Streams []struct {
-			CodecType    string `json:"codec_type"`
-			Width        int    `json:"width"`
-			Height       int    `json:"height"`
-			AvgFrameRate string `json:"avg_frame_rate"`
-			BitRate      string `json:"bit_rate"`
-			SampleRate   string `json:"sample_rate"`
-			Channels     int    `json:"channels"`
+			CodecType     string `json:"codec_type"`
+			Width         int    `json:"width"`
+			Height        int    `json:"height"`
+			RealFrameRate string `json:"r_frame_rate"`
+			AvgFrameRate  string `json:"avg_frame_rate"`
+			BitRate       string `json:"bit_rate"`
+			SampleRate    string `json:"sample_rate"`
+			Channels      int    `json:"channels"`
 			// bits_per_sample is set for PCM; FLAC and others only have the raw one.
 			BitsPerSample    int               `json:"bits_per_sample"`
 			BitsPerRawSample string            `json:"bits_per_raw_sample"`
@@ -138,6 +142,7 @@ func (s *Service) probeExportSource(path string) (ExportSource, float64, bool) {
 			seenVideo = true
 			info.Width, info.Height = stream.Width, stream.Height
 			info.FPS = parseFrameRate(stream.AvgFrameRate)
+			info.constantRate = constantFrameRate(stream.RealFrameRate, stream.AvgFrameRate)
 			info.VideoKbps = kbps
 		case "audio":
 			if info.HasAudio {
@@ -162,6 +167,15 @@ func parseKbps(text string) float64 {
 		return 0
 	}
 	return bits / 1000
+}
+
+// constantFrameRate returns the nominal rate when the average agrees with it.
+func constantFrameRate(nominal, average string) string {
+	rate, mean := parseFrameRate(nominal), parseFrameRate(average)
+	if rate <= 0 || math.Abs(rate-mean) > rate*0.005 {
+		return ""
+	}
+	return strings.TrimSpace(nominal)
 }
 
 // parseFrameRate reads ffprobe's rational form, such as "24000/1001".
