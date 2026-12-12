@@ -42,10 +42,9 @@ const spaceMargin = 1.05
 const estimatedRuntimeBytes = 14 << 30
 
 // emptyInstallThreshold separates "nothing is installed yet" from "an install
-// exists". A fresh big-file root is not always literally empty -- the layer
-// manager leaves lock files and version pointers in it -- but it is orders of
-// magnitude below anything that has downloaded a layer.
-const emptyInstallThreshold = 64 << 20
+// exists". Shared with the storage package so location status and runtime
+// adoption agree on the same cutoff.
+const emptyInstallThreshold = storage.EmptyInstallThreshold
 
 // Location describes one relocatable directory for the settings page.
 type Location struct {
@@ -113,9 +112,14 @@ type Destination struct {
 	// Resumable marks a destination that already holds part of this directory
 	// from an interrupted attempt. ResumedBytes is how much of it is there, so
 	// the confirmation can promise a continuation rather than a fresh copy.
-	Resumable    bool   `json:"resumable"`
-	ResumedBytes int64  `json:"resumedBytes"`
-	Unavailable  string `json:"unavailable"`
+	Resumable    bool  `json:"resumable"`
+	ResumedBytes int64 `json:"resumedBytes"`
+	// Existing marks a destination that already holds a finished Nonoka X
+	// runtime and can be adopted in place because the current location has
+	// nothing installed.
+	Existing      bool   `json:"existing"`
+	ExistingBytes int64  `json:"existingBytes"`
+	Unavailable   string `json:"unavailable"`
 }
 
 type measurement struct {
@@ -213,7 +217,7 @@ func (s *StorageService) location(target string) Location {
 		return location
 	}
 	usage := s.measure(target, directory)
-	location.Empty = usage.Bytes < emptyInstallThreshold
+	location.Empty = usage.Bytes < emptyInstallThreshold && (target != storage.RuntimeTarget || !storage.HasExistingRuntime(directory))
 	location.Bytes = usage.Bytes
 	location.Files = usage.Files
 	return location
@@ -290,10 +294,16 @@ func (s *StorageService) describeDestination(target, picked string) (Destination
 		return result, nil
 	}
 	source := storage.Directory(s.dataDirectory, target)
-	usage := s.measure(target, source)
-	result.Bytes = usage.Bytes
 	result.FreeBytes = storage.FreeSpace(destination)
 	result.SameVolume = sameVolume(source, destination)
+	if target == storage.RuntimeTarget && storage.AdoptableRuntime(source, destination) {
+		result.Existing = true
+		result.ExistingBytes = storage.Measure(destination).Bytes
+		result.EnoughSpace = true
+		return result, nil
+	}
+	usage := s.measure(target, source)
+	result.Bytes = usage.Bytes
 	if carried, resumable := storage.ResumableCopy(source, destination); resumable {
 		result.Resumable = true
 		result.ResumedBytes = carried.Bytes
@@ -362,7 +372,13 @@ func (s *StorageService) start(target, destination string) (RelocationProgress, 
 		return s.Progress(), errors.New("已有一个目录迁移正在进行")
 	}
 	source := storage.Directory(s.dataDirectory, target)
-	usage := s.measure(target, source)
+	adopting := target == storage.RuntimeTarget && storage.AdoptableRuntime(source, destination)
+	total := int64(0)
+	message := "正在准备切换运行环境"
+	if !adopting {
+		total = s.measure(target, source).Bytes
+		message = "正在准备迁移"
+	}
 	jobContext, cancel := context.WithCancel(context.Background())
 	s.stateMu.Lock()
 	s.cancel = cancel
@@ -373,8 +389,8 @@ func (s *StorageService) start(target, destination string) (RelocationProgress, 
 		Source:      source,
 		Destination: destination,
 		Stage:       "preparing",
-		Message:     "正在准备迁移",
-		Total:       usage.Bytes,
+		Message:     message,
+		Total:       total,
 	}
 	started := s.progress
 	s.stateMu.Unlock()
@@ -382,12 +398,12 @@ func (s *StorageService) start(target, destination string) (RelocationProgress, 
 	go func() {
 		defer cancel()
 		defer s.running.Unlock()
-		s.run(jobContext, target, source, destination, usage.Bytes)
+		s.run(jobContext, target, source, destination, total, adopting)
 	}()
 	return started, nil
 }
 
-func (s *StorageService) run(ctx context.Context, target, source, destination string, total int64) {
+func (s *StorageService) run(ctx context.Context, target, source, destination string, total int64, adopting bool) {
 	// The install root holds the interpreter the sidecar is running from, so it
 	// cannot be moved underneath it. Video files are only ever opened for the
 	// duration of a read, so that half needs no shutdown.
@@ -406,46 +422,48 @@ func (s *StorageService) run(ctx context.Context, target, source, destination st
 		}
 		restart = true
 	}
-	carried, resuming := storage.ResumableCopy(source, destination)
-	s.publish(func(p *RelocationProgress) {
-		p.Stage = "moving"
-		p.Message = "正在移动文件"
-		if resuming {
-			// Starting the bar at zero for a copy that is already 80% done
-			// reads as "it lost everything", which is exactly what it did not.
-			p.Completed = carried.Bytes
-			p.Message = "正在继续上次未完成的迁移"
-		}
-	})
-	throttle := time.Now()
-	moveErr := storage.Move(ctx, source, destination, total, func(copied int64) {
-		// One event per file would flood the bridge on a tree with a hundred
-		// thousand of them, and the bar cannot show more than a few frames a
-		// second anyway.
-		if time.Since(throttle) < 200*time.Millisecond && copied < total {
+	leftovers := ""
+	if !adopting {
+		carried, resuming := storage.ResumableCopy(source, destination)
+		s.publish(func(p *RelocationProgress) {
+			p.Stage = "moving"
+			p.Message = "正在移动文件"
+			if resuming {
+				// Starting the bar at zero for a copy that is already 80% done
+				// reads as "it lost everything", which is exactly what it did not.
+				p.Completed = carried.Bytes
+				p.Message = "正在继续上次未完成的迁移"
+			}
+		})
+		throttle := time.Now()
+		moveErr := storage.Move(ctx, source, destination, total, func(copied int64) {
+			// One event per file would flood the bridge on a tree with a hundred
+			// thousand of them, and the bar cannot show more than a few frames a
+			// second anyway.
+			if time.Since(throttle) < 200*time.Millisecond && copied < total {
+				return
+			}
+			throttle = time.Now()
+			s.publish(func(p *RelocationProgress) { p.Completed = copied })
+		})
+		switch {
+		case errors.Is(moveErr, context.Canceled):
+			s.restoreSidecar(restart)
+			s.forget()
+			s.publish(func(p *RelocationProgress) {
+				p.Active = false
+				p.Stage = "cancelled"
+				p.Message = "迁移已取消，原目录未改动；已复制的部分保留，下次会继续"
+			})
+			return
+		case storage.SourceRemains(moveErr):
+			leftovers = moveErr.Error()
+		case moveErr != nil:
+			s.restoreSidecar(restart)
+			s.forget()
+			s.fail("迁移失败，原目录未改动；已复制的部分保留，重试会从中断处继续", moveErr)
 			return
 		}
-		throttle = time.Now()
-		s.publish(func(p *RelocationProgress) { p.Completed = copied })
-	})
-	leftovers := ""
-	switch {
-	case errors.Is(moveErr, context.Canceled):
-		s.restoreSidecar(restart)
-		s.forget()
-		s.publish(func(p *RelocationProgress) {
-			p.Active = false
-			p.Stage = "cancelled"
-			p.Message = "迁移已取消，原目录未改动；已复制的部分保留，下次会继续"
-		})
-		return
-	case storage.SourceRemains(moveErr):
-		leftovers = moveErr.Error()
-	case moveErr != nil:
-		s.restoreSidecar(restart)
-		s.forget()
-		s.fail("迁移失败，原目录未改动；已复制的部分保留，重试会从中断处继续", moveErr)
-		return
 	}
 	s.publish(func(p *RelocationProgress) {
 		p.Completed = total
@@ -464,6 +482,14 @@ func (s *StorageService) run(ctx context.Context, target, source, destination st
 	s.publish(func(p *RelocationProgress) {
 		p.Active = false
 		p.Stage = "completed"
+		if adopting {
+			p.Message = "已切换到已有运行环境"
+			if applyErr != nil {
+				p.Message = "已切换到已有运行环境，但需要重启 Nonoka X 才能生效"
+				p.Error = applyErr.Error()
+			}
+			return
+		}
 		p.Message = "迁移完成"
 		if leftovers != "" {
 			p.Message = "迁移完成，" + leftovers

@@ -59,6 +59,10 @@ export function RelocationConfirm({ pending, busy, empty = false, onConfirm, onD
         <code>{pending.directory}</code>
         {pending.unavailable ? (
           <p className="storage-warn">{pending.unavailable}</p>
+        ) : pending.existing ? (
+          <p>
+            该位置已有运行环境（{formatStorageBytes(pending.existingBytes)}），将直接使用其中的运行环境，无需重新下载。目标磁盘剩余 {formatStorageBytes(pending.freeBytes)}
+          </p>
         ) : empty ? (
           <p>目标磁盘剩余 {formatStorageBytes(pending.freeBytes)}</p>
         ) : (
@@ -75,7 +79,7 @@ export function RelocationConfirm({ pending, busy, empty = false, onConfirm, onD
       </div>
       <div className="storage-confirm-actions">
         <button className="primary" disabled={!!pending.unavailable || busy} onClick={onConfirm} type="button">
-          {empty ? "用这个位置" : "开始迁移"}
+          {pending.existing ? "使用已有环境" : empty ? "用这个位置" : "开始迁移"}
         </button>
         <button className="ghost" onClick={onDismiss} type="button">
           取消

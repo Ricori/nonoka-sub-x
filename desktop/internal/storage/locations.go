@@ -34,6 +34,12 @@ const (
 	// user picked. Picking a drive root is the common case, and scattering
 	// "runtime" and "videos" over E:\ is not what anyone means by it.
 	containerName = "Nonoka X"
+
+	// EmptyInstallThreshold separates "nothing is installed yet" from "an
+	// install exists". A fresh big-file root is not always literally empty —
+	// lock files and version pointers can sit in it — but it is orders of
+	// magnitude below anything that has downloaded a layer.
+	EmptyInstallThreshold = 64 << 20
 )
 
 // Locations is storage.json. An empty directory means "still the default",
@@ -207,6 +213,18 @@ func DestinationFor(picked, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Picking an already-nested target directory (...\Nonoka X\runtime or
+	// ...\Nonoka X\videos) — or a folder that already holds an installed
+	// Nonoka X runtime — should use it directly instead of nesting another
+	// "Nonoka X\<target>" inside it.
+	if filepath.Dir(parent) != parent {
+		if strings.EqualFold(filepath.Base(parent), name) && strings.EqualFold(filepath.Base(filepath.Dir(parent)), containerName) {
+			return parent, nil
+		}
+		if target == RuntimeTarget && HasExistingRuntime(parent) {
+			return parent, nil
+		}
+	}
 	// Picking the container a previous relocation made should not nest a second
 	// one inside it.
 	if !strings.EqualFold(filepath.Base(parent), containerName) {
@@ -258,13 +276,75 @@ func ValidateDestination(dataDirectory, target, destination string) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	// Nonoka X's own unfinished copy is the one non-empty directory worth
-	// accepting: refusing it would throw away everything a cancelled or
-	// interrupted relocation already carried across.
+	// Nonoka X's own unfinished copy is worth accepting: refusing it would
+	// throw away everything a cancelled or interrupted relocation already
+	// carried across.
 	if _, resumable := ResumableCopy(current, destination); resumable {
 		return nil
 	}
+	// Adopting an existing Nonoka X runtime in place when nothing is installed
+	// at the current location avoids forcing a multi-gigabyte reinstall after a
+	// manual move, OS reinstall, or fixing a broken path.
+	if target == RuntimeTarget && AdoptableRuntime(current, destination) {
+		return nil
+	}
 	return errors.New("目标目录已存在且不为空，请换一个位置")
+}
+
+// HasExistingRuntime reports whether directory contains at least one installed
+// Nonoka X runtime layer (layers/<layer>/current.json pointing at an existing
+// version directory).
+func HasExistingRuntime(directory string) bool {
+	if strings.TrimSpace(directory) == "" {
+		return false
+	}
+	layersDir := filepath.Join(directory, "layers")
+	entries, err := os.ReadDir(layersDir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		layerDir := filepath.Join(layersDir, entry.Name())
+		data, readErr := os.ReadFile(filepath.Join(layerDir, "current.json"))
+		if readErr != nil {
+			continue
+		}
+		var pointer struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(data, &pointer) != nil || pointer.Version == "" ||
+			pointer.Version == "." || pointer.Version == ".." ||
+			filepath.Base(pointer.Version) != pointer.Version ||
+			strings.ContainsAny(pointer.Version, `/\`) {
+			continue
+		}
+		if info, statErr := os.Stat(filepath.Join(layerDir, pointer.Version)); statErr == nil && info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+// AdoptableRuntime reports whether destination holds a finished Nonoka X
+// runtime that can be adopted in place because source has no installed runtime
+// data to relocate.
+func AdoptableRuntime(source, destination string) bool {
+	if _, partial := readPartial(destination); partial {
+		return false
+	}
+	if !HasExistingRuntime(destination) {
+		return false
+	}
+	if _, err := os.Stat(source); err != nil {
+		return os.IsNotExist(err)
+	}
+	if HasExistingRuntime(source) {
+		return false
+	}
+	return Measure(source).Bytes < EmptyInstallThreshold
 }
 
 // sameLocation compares two paths the way the filesystem would: Windows paths

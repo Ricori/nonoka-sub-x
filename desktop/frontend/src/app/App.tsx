@@ -873,9 +873,12 @@ export default function App() {
       if (!progress.active) {
         void loadStorageStatus(true);
         void loadCacheStatus();
+        if (progress.stage === "completed" && progress.target === "runtime") {
+          void refresh({ silent: true });
+        }
       }
     });
-  }, [loadCacheStatus, loadStorageStatus]);
+  }, [loadCacheStatus, loadStorageStatus, refresh]);
 
   useEffect(() => {
     const offChanged = Events.On("library:changed", (event) => {

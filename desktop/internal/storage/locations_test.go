@@ -153,3 +153,93 @@ func TestValidateDestinationAcceptsItsOwnPartialCopy(t *testing.T) {
 		t.Fatalf("own partial copy rejected: %v", err)
 	}
 }
+
+func makeInstalledRuntime(t *testing.T, root string) {
+	t.Helper()
+	layerDir := filepath.Join(root, "layers", "python")
+	versionDir := filepath.Join(layerDir, "8cc0ee612a5db785")
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatalf("create layer version dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(layerDir, "current.json"), []byte(`{"layer":"python","schema":1,"version":"8cc0ee612a5db785"}`), 0o600); err != nil {
+		t.Fatalf("write current.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, "python.exe"), []byte("python-binary"), 0o600); err != nil {
+		t.Fatalf("write layer file: %v", err)
+	}
+}
+
+func TestDestinationForDoesNotDoubleNestTargetDirectory(t *testing.T) {
+	root := t.TempDir()
+	existingRuntime := filepath.Join(root, "Nonoka X", "runtime")
+	got, err := DestinationFor(existingRuntime, RuntimeTarget)
+	if err != nil {
+		t.Fatalf("destination for nested runtime: %v", err)
+	}
+	if got != existingRuntime {
+		t.Fatalf("destination = %q, want %q without double nesting", got, existingRuntime)
+	}
+
+	existingVideos := filepath.Join(root, "Nonoka X", "videos")
+	gotVideos, err := DestinationFor(existingVideos, VideoTarget)
+	if err != nil {
+		t.Fatalf("destination for nested videos: %v", err)
+	}
+	if gotVideos != existingVideos {
+		t.Fatalf("destination = %q, want %q without double nesting", gotVideos, existingVideos)
+	}
+
+	// Picking a renamed folder that directly holds installed layers should use
+	// it directly instead of appending another Nonoka X\runtime beneath it.
+	renamedRuntime := filepath.Join(t.TempDir(), "custom-runtime")
+	makeInstalledRuntime(t, renamedRuntime)
+	gotRenamed, err := DestinationFor(renamedRuntime, RuntimeTarget)
+	if err != nil {
+		t.Fatalf("destination for renamed runtime: %v", err)
+	}
+	if gotRenamed != renamedRuntime {
+		t.Fatalf("destination = %q, want %q", gotRenamed, renamedRuntime)
+	}
+}
+
+func TestValidateDestinationAdoptsExistingRuntimeOnlyWhenCurrentIsEmpty(t *testing.T) {
+	data := t.TempDir()
+	existing := filepath.Join(t.TempDir(), "Nonoka X", "runtime")
+	makeInstalledRuntime(t, existing)
+
+	// Current runtime does not exist yet: adopting the existing runtime succeeds.
+	if err := ValidateDestination(data, RuntimeTarget, existing); err != nil {
+		t.Fatalf("existing runtime rejected when current is missing: %v", err)
+	}
+
+	// Current runtime exists with only tiny metadata: still adoptable.
+	current := Directory(data, RuntimeTarget)
+	if err := os.MkdirAll(current, 0o755); err != nil {
+		t.Fatalf("create current: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(current, ".finesub-store.json"), []byte(`{"schema":1}`), 0o600); err != nil {
+		t.Fatalf("write marker: %v", err)
+	}
+	if err := ValidateDestination(data, RuntimeTarget, existing); err != nil {
+		t.Fatalf("existing runtime rejected when current is empty: %v", err)
+	}
+
+	// A partial marker from another source must never be adopted as a finished runtime.
+	otherSource := filepath.Join(t.TempDir(), "elsewhere")
+	if err := writePartial(otherSource, existing); err != nil {
+		t.Fatalf("write foreign partial marker: %v", err)
+	}
+	if err := ValidateDestination(data, RuntimeTarget, existing); err == nil {
+		t.Fatal("partial copy from another source was adopted as an existing runtime")
+	}
+	if err := os.Remove(partialMarker(existing)); err != nil {
+		t.Fatalf("remove partial marker: %v", err)
+	}
+
+	// Once the current location has an installed runtime of its own, refusing a
+	// non-empty destination prevents clobbering or silently abandoning data.
+	makeInstalledRuntime(t, current)
+	if err := ValidateDestination(data, RuntimeTarget, existing); err == nil || !strings.Contains(err.Error(), "不为空") {
+		t.Fatalf("non-empty destination error when current is installed = %v, want not-empty refusal", err)
+	}
+}

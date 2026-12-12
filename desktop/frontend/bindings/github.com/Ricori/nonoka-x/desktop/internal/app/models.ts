@@ -25,6 +25,14 @@ export interface Destination {
      */
     "resumable": boolean;
     "resumedBytes": number;
+
+    /**
+     * Existing marks a destination that already holds a finished Nonoka X
+     * runtime and can be adopted in place because the current location has
+     * nothing installed.
+     */
+    "existing": boolean;
+    "existingBytes": number;
     "unavailable": string;
 }
 
