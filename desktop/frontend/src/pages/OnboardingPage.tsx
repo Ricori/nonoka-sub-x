@@ -18,6 +18,7 @@ import type {
   StorageTarget,
 } from "../bridge/storage.ts";
 import type { Theme } from "../app/types.ts";
+import { openQQGroup } from "../app/community.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
 import { OFFLINE_PACK_URL, openOfflinePackPage } from "../app/offlinePack.ts";
 import type { EngineChoice } from "../components/engineChoices.ts";
@@ -487,6 +488,15 @@ export function OnboardingPage(props: OnboardingPageProps) {
             <span>网络代理</span>
             <small>{proxySummary}</small>
           </button>
+          <button
+            type="button"
+            className="onboarding-help-trigger"
+            onClick={openQQGroup}
+            title="安装或配置遇到问题？加入 QQ 交流群获取帮助"
+          >
+            <span>遇到问题？加 QQ 群</span>
+            <small aria-hidden="true">↗</small>
+          </button>
         </div>
       </aside>
 
@@ -619,6 +629,13 @@ export function OnboardingPage(props: OnboardingPageProps) {
                       onClick={() => setProxyModalOpen(true)}
                     >
                       配置网络代理
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-button btn-sm"
+                      onClick={openQQGroup}
+                    >
+                      进群求助 ↗
                     </button>
                   </div>
                   {bootstrapError.detail && (
@@ -1028,6 +1045,9 @@ export function OnboardingPage(props: OnboardingPageProps) {
                               改用离线包…
                             </button>
                           )}
+                          <button type="button" className="quiet-button btn-sm" onClick={openQQGroup}>
+                            进群求助 ↗
+                          </button>
                         </div>
                       </div>
                     )}
@@ -1153,6 +1173,15 @@ export function OnboardingPage(props: OnboardingPageProps) {
                             onClick={() => setInstallSource("offline")}
                           >
                             改用离线包导入
+                          </button>
+                        )}
+                        {job.state === "failed" && (
+                          <button
+                            type="button"
+                            className="ghost-button btn-sm"
+                            onClick={openQQGroup}
+                          >
+                            进群求助 ↗
                           </button>
                         )}
                       </div>

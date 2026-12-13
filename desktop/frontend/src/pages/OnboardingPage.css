@@ -209,8 +209,10 @@ html.wails-mac .onboarding-rail {
   width: 124px;
 }
 
-/* 底部网络代理快捷入口 */
+/* 底部网络代理与求助入口 */
 .onboarding-rail-footer {
+  display: grid;
+  gap: 6px;
   padding-top: 10px;
   border-top: 1px solid var(--line-soft);
 }
@@ -252,6 +254,38 @@ html.wails-mac .onboarding-rail {
 .onboarding-proxy-dot.active {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+
+.onboarding-help-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mut);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--ease), background var(--ease), color var(--ease);
+}
+
+.onboarding-help-trigger:hover {
+  border-color: var(--line-soft);
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  color: var(--accent);
+}
+
+.onboarding-help-trigger small {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.onboarding-help-trigger:hover small {
+  color: var(--accent);
 }
 
 /* --------------------------------------------------------------------------
@@ -1131,6 +1165,7 @@ html:not(.wails-frameless) .onboarding-header {
 .onboarding-slow-banner-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 

@@ -185,7 +185,7 @@ export function TasksPage(props: TasksPageProps) {
           )}
         </div>
         {logsOpen && logSource !== undefined && (
-          <TaskLogPanel active={isActive} provider={item.provider} source={logSource} taskId={item.taskId} />
+          <TaskLogPanel active={isActive} failed={snapshot.state === "failed"} provider={item.provider} source={logSource} taskId={item.taskId} />
         )}
       </article>
     );

@@ -346,6 +346,17 @@
   font-size: 10px;
 }
 
+.runtime-help-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.runtime-help-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .required-dependency-action {
   display: grid;
   justify-items: end;

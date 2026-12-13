@@ -1,6 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
+import { QQ_GROUP_URL } from "../app/community.ts";
 import { desktopUpdate } from "../bridge/update.ts";
 import { stageLabels } from "../components/UpdateCenter.tsx";
 import type { SelfUpdate } from "../components/UpdateCenter.tsx";
@@ -104,6 +105,9 @@ export function AboutPage({ update }: { update?: SelfUpdate }) {
         </Row>
         <Row label="Github">
           <ExternalLink href={projectUrl}>github.com/Ricori/nonoka-sub-x</ExternalLink>
+        </Row>
+        <Row label="交流与反馈" note="使用中遇到问题、环境安装失败或功能建议，欢迎进群交流">
+          <ExternalLink href={QQ_GROUP_URL}>加入 QQ 交流群</ExternalLink>
         </Row>
         <Row label="鸣谢" >
           <ExternalLink href={acknowledgementUrl}>caca2331/finesub</ExternalLink>

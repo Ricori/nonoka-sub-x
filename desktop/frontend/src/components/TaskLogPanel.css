@@ -16,4 +16,7 @@
 .task-log-stage span { color: var(--text); }
 .task-log-empty { margin: 0; color: var(--faint); font-size: 11px; }
 .task-log-error { margin: 0; color: var(--warn); font-size: 11px; }
+.task-log-help { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; color: var(--mut); font-size: 11px; line-height: 1.5; }
+.task-log-help a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.task-log-help a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .task-log-follow { position: absolute; right: 18px; bottom: 18px; border: 1px solid var(--accent-line); border-radius: 999px; padding: 4px 10px; background: var(--accent-dim); color: var(--accent); font-size: 11px; cursor: pointer; }

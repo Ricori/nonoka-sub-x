@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { PythonBootstrapState, RuntimeCleanupItem, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeItem, RuntimeLayerId, RuntimeLayerOverview, RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { RelocationProgress, StorageDestination, StorageStatus, StorageTarget } from "../bridge/storage.ts";
 import type { RuntimeCacheState } from "./runtimeCache.ts";
+import { openQQGroup, QQ_GROUP_URL } from "../app/community.ts";
 import { OFFLINE_PACK_URL, openOfflinePackPage } from "../app/offlinePack.ts";
 import { cleanupView, layerLabel } from "./engineLayers.ts";
 import { InfoTip } from "./InfoTip.tsx";
@@ -482,6 +483,15 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                 >
                   {baseInterrupted ? "继续安装" : "安装基础环境"}
                 </button>
+                {job?.state === "failed" && (
+                  <button
+                    type="button"
+                    className="ghost-button runtime-compact-btn"
+                    onClick={openQQGroup}
+                  >
+                    进群求助 ↗
+                  </button>
+                )}
               </div>
             </div>
           )
@@ -502,6 +512,19 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                 {pythonBootstrap && !pythonBootstrap.supported && (
                   <p className="required-dependency-hint">手动方案：准备装有 httpx、pydantic 的 Python 3.12，通过环境变量 <code>NONOKA_PYTHON</code> 指向它后重启应用。</p>
                 )}
+                <p className="required-dependency-hint">
+                  多次修复失败？可{" "}
+                  <a
+                    className="runtime-help-link"
+                    href={QQ_GROUP_URL}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openQQGroup();
+                    }}
+                  >
+                    加入 QQ 交流群求助 ↗
+                  </a>
+                </p>
               </div>
               <div className="required-dependency-action">
                 <button className="primary-button" disabled={pythonBlocked !== ""} title={pythonBlocked || undefined} onClick={() => void onInstallPython()}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { openQQGroup, QQ_GROUP_URL } from "../app/community.ts";
 import type { ProviderID, TaskEvent, TaskEventPage } from "../providers/types.ts";
 import { visibleTaskEvents } from "./taskLog.ts";
 import "./TaskLogPanel.css";
@@ -64,7 +65,7 @@ function eventTime(value: string): string {
   return new Date(parsed).toLocaleTimeString("zh-CN", { hour12: false });
 }
 
-export function TaskLogPanel({ taskId, active, provider, source }: { taskId: string; active: boolean; provider: ProviderID; source: TaskLogSource }) {
+export function TaskLogPanel({ taskId, active, failed = false, provider, source }: { taskId: string; active: boolean; failed?: boolean; provider: ProviderID; source: TaskLogSource }) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -153,6 +154,20 @@ export function TaskLogPanel({ taskId, active, provider, source }: { taskId: str
           ))}
       </div>
       {error && visibleEvents.length > 0 && <p className="task-log-error">{error}</p>}
+      {failed && (
+        <p className="task-log-help">
+          <span>遇到解决不了的报错？可先点「复制全部」，再</span>
+          <a
+            href={QQ_GROUP_URL}
+            onClick={(event) => {
+              event.preventDefault();
+              openQQGroup();
+            }}
+          >
+            加入 QQ 交流群反馈 ↗
+          </a>
+        </p>
+      )}
       {!follow && active && (
         <button className="task-log-follow" onClick={() => setFollow(true)} type="button">回到最新 ↓</button>
       )}
