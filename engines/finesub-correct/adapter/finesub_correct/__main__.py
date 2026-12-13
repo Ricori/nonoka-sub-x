@@ -25,6 +25,8 @@ from .agy_hooks import install_agy_hook_policy
 from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_text
 from .failures import describe_failure
 from .llm import Session, failure
+from .net_diagnostics import format_exception_diagnostics, install_network_diagnostics, rewrite_desktop_hint
+from .token_counter import install_token_counter_policy
 from .wire import ForwardingReporter, Wire, serve
 
 
@@ -107,6 +109,8 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     bridge.install_proxy_policy(context.get("proxy"))
     bridge.install_region_policy()
     install_agy_hook_policy()
+    install_token_counter_policy()
+    install_network_diagnostics(wire=wire, proxy=context.get("proxy"))
 
 
 def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
@@ -216,6 +220,16 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
         if after_context is not None:
             after_context(context)
 
+    def describe_correction_failure(exc: BaseException) -> dict[str, Any]:
+        described = describe_failure(exc)
+        formatted = rewrite_desktop_hint(str(described.get("formatted") or ""))
+        diagnostics = format_exception_diagnostics(exc)
+        if diagnostics:
+            formatted = f"{formatted} [诊断: {diagnostics}]"
+        described["formatted"] = formatted
+        described["message"] = rewrite_desktop_hint(str(described.get("message") or ""))
+        return described
+
     try:
         return serve(
             {
@@ -230,7 +244,7 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
                 "describe": describe,
             },
             on_context=apply_context,
-            describe_error=describe_failure,
+            describe_error=describe_correction_failure,
             after_context=remember,
             wire=wire,
         )

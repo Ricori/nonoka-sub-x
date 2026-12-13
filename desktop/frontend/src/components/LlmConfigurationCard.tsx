@@ -252,13 +252,26 @@ export function LlmConfigurationCard({
   };
 
   const [testState, setTestState] = useState<{ status: "running" | "ok" | "failed"; text: string; route: string } | null>(null);
+  const [copiedTestError, setCopiedTestError] = useState(false);
   const savedProvider = modelRouting.providers.find((item) => item.id === modelRouting.defaultRoute.provider);
   const savedReady = Boolean(savedProvider && modelRouting.defaultRoute.model && isConfigured(savedProvider));
   const savedRouteKey = `${modelRouting.defaultRoute.provider}/${modelRouting.defaultRoute.model}`;
   const shownTest = testState && !globalDirty && testState.route === savedRouteKey ? testState : null;
 
+  const copyTestError = async () => {
+    if (!shownTest?.text) return;
+    try {
+      await navigator.clipboard.writeText(shownTest.text);
+      setCopiedTestError(true);
+      window.setTimeout(() => setCopiedTestError(false), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
   const runTest = async () => {
     onDismissMessage?.();
+    setCopiedTestError(false);
     const route = savedRouteKey;
     setTestState({ status: "running", text: "正在测试…", route });
     const started = performance.now();
@@ -392,6 +405,19 @@ export function LlmConfigurationCard({
           <div className="llm-footer-left">
             {!modalOpen && message && !shownTest ? (
               <Notice className="llm-footer-notice" message={message} tone={messageTone} onDismiss={onDismissMessage} />
+            ) : shownTest?.status === "failed" ? (
+              <div className="llm-test-failed-box">
+                <span className="llm-test-failed" title={shownTest.text}>
+                  {shownTest.text}
+                </span>
+                <button
+                  type="button"
+                  className="llm-test-copy-btn"
+                  onClick={() => void copyTestError()}
+                >
+                  {copiedTestError ? "已复制" : "复制报错"}
+                </button>
+              </div>
             ) : (
               <span className={shownTest ? `llm-test-${shownTest.status}` : undefined} title={shownTest?.text}>
                 {shownTest?.text || blocker || (globalDirty ? "有未保存的更改" : "已保存")}

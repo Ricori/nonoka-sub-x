@@ -10,7 +10,11 @@ every other call is about to reuse.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any, Mapping
+
+from .net_diagnostics import format_exception_diagnostics, rewrite_desktop_hint, trace_to_wire
+from .token_counter import heuristic_token_counting
 
 # The text-only roles plugins may ask for. `nonoka_x.local_provider.LLM_ROLES`
 # states the same list for callers that cannot import the engine.
@@ -49,7 +53,10 @@ class Session:
             from finesub.llm.client import RoleClient
             from finesub.llm.rate_limit import ModelRateLimiter
 
-            self._cooldown_free_client = RoleClient(rate_limiter=ModelRateLimiter(enabled=False))
+            self._cooldown_free_client = RoleClient(
+                rate_limiter=ModelRateLimiter(enabled=False),
+                max_retries=0,
+            )
         return self._cooldown_free_client
 
     def close(self) -> None:
@@ -72,14 +79,17 @@ class Session:
             {"role": str(item["role"]), "content": str(item["content"])}
             for item in request["messages"]
         ]
-        client = self.cooldown_free_client() if request.get("ignore_cooldown") else self.client()
+        is_probe = bool(request.get("ignore_cooldown"))
+        client = self.cooldown_free_client() if is_probe else self.client()
+        token_counting = heuristic_token_counting() if is_probe else nullcontext()
         try:
-            result = client.complete(
-                LLMRole(ENGINE_ROLES[role]),
-                messages,
-                max_tokens=int(request.get("max_tokens", 8192)),
-                temperature=float(request.get("temperature", 1.0)),
-            )
+            with trace_to_wire(), token_counting:
+                result = client.complete(
+                    LLMRole(ENGINE_ROLES[role]),
+                    messages,
+                    max_tokens=int(request.get("max_tokens", 8192)),
+                    temperature=float(request.get("temperature", 1.0)),
+                )
         except Exception as exc:
             # A client remembers that a CLI was unusable; the next call must look again.
             if refusal_details(exc):
@@ -114,10 +124,12 @@ def failure(exc: BaseException) -> dict[str, Any]:
     what the endpoint said, and the caller has no other way to learn it.
     """
 
-    message = str(exc).strip() or type(exc).__name__
+    message = rewrite_desktop_hint(str(exc).strip() or type(exc).__name__)
     # First, because the settings page shows one line of it.
     if details := refusal_details(exc):
         message = f"{details} ({message})"
+    if diagnostics := format_exception_diagnostics(exc):
+        message = f"{message} [诊断: {diagnostics}]"
     code = "llm_failed"
     try:
         from finesub.llm.client import is_quota_or_rate_limit_error

@@ -968,8 +968,9 @@ def _validate_llm_request(value: Mapping[str, Any]) -> dict[str, Any]:
     return request
 
 
-def _llm_timeout_error(timeout: float) -> ProviderError:
-    return ProviderError("llm_timeout", f"The LLM call did not answer within {timeout:g}s", http_status=504)
+def _llm_timeout_error(timeout: float, detail: str = "") -> ProviderError:
+    suffix = f" [最后状态: {detail}]" if detail else ""
+    return ProviderError("llm_timeout", f"The LLM call did not answer within {timeout:g}s{suffix}", http_status=504)
 
 
 def _read_line_with_timeout(process: subprocess.Popen[str], timeout: float) -> str | None:
@@ -1095,6 +1096,7 @@ class LocalProvider:
         # spawned, so the next call must start a fresh one -- otherwise a model
         # test right after saving a new key would still use the old one.
         self._llm_config_stale = False
+        self._llm_proxy: dict[str, Any] | None = None
         # Set once by `shutdown`. Without it, killing the worker out from under
         # an in-flight call reads as "the worker died" and the retry starts a
         # new one -- an orphan process, spawned while the app is closing.
@@ -2138,7 +2140,7 @@ class LocalProvider:
         deadline = time.monotonic() + timeout
         # Waiting behind a call already in flight spends the same limit.
         if not self._llm_lock.acquire(timeout=timeout):
-            raise _llm_timeout_error(timeout)
+            raise _llm_timeout_error(timeout, "等待上一条 LLM 调用释放锁超时")
         try:
             response = self._llm_exchange(request, deadline)
         finally:
@@ -2192,11 +2194,12 @@ class LocalProvider:
                 if attempt == 0:
                     continue
                 raise ProviderError("llm_unavailable", "The LLM worker could not be started", http_status=503)
+            last_trace = ""
             while True:
                 line = _read_line_with_timeout(process, max(0.0, deadline - time.monotonic()))
                 if line is None:
                     self._stop_llm_worker()
-                    raise _llm_timeout_error(timeout)
+                    raise _llm_timeout_error(timeout, last_trace or "尚未收到网络请求阶段事件（可能卡在子进程启动或导入）")
                 if not line.strip():
                     break
                 try:
@@ -2214,6 +2217,16 @@ class LocalProvider:
                     error = value.get("payload") or {}
                     message = str(error.get("formatted") or error.get("message") or "engine request failed")
                     raise ProviderError("engine_request_failed", message, http_status=502)
+                if kind == "event":
+                    event = value.get("event")
+                    if isinstance(event, dict) and event.get("type") == "llm_trace":
+                        text = str((event.get("payload") or {}).get("text") or "").strip()
+                        if text:
+                            last_trace = text
+                elif kind == "reporter" and value.get("method") == "warning":
+                    args = value.get("args")
+                    if isinstance(args, list) and len(args) >= 2:
+                        last_trace = f"warning:{args[0]} {args[1]}"
                 # A reporter call or a stray line: nothing the caller waits for.
             # EOF: the process is gone. Its stderr went to the sidecar's.
             self._stop_llm_worker()
@@ -2229,11 +2242,18 @@ class LocalProvider:
 
         if self._closed:
             raise ProviderError("llm_unavailable", "The application is shutting down", http_status=503)
+        current_proxy = engine_contexts.proxy_context()
         process = self._llm_process
-        if process is not None and process.poll() is None and not self._llm_config_stale:
+        if (
+            process is not None
+            and process.poll() is None
+            and not self._llm_config_stale
+            and self._llm_proxy == current_proxy
+        ):
             return process
         self._stop_llm_worker()
         self._llm_config_stale = False
+        self._llm_proxy = dict(current_proxy)
         package = engine_host.correction_package(self.packages())
         if package is None and self._llm_worker_command is None:
             raise ProviderError("missing_engine", "纠错翻译包未安装", http_status=503)
@@ -2241,7 +2261,7 @@ class LocalProvider:
             packages = {package.id: package} if package is not None else {}
             self._llm_run = engine_contexts.build(
                 packages, paths=self._paths(), settings=self._settings, provisioner=self._provisioner,
-                proxy=engine_contexts.proxy_context(),
+                proxy=current_proxy,
             )
             context = self._llm_run.contexts.get(package.id) if package is not None else {}
             environment = self._worker_environment()

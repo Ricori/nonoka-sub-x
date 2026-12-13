@@ -34,16 +34,21 @@ class FakeClient:
     calls: list[tuple] = []
     instances: list["FakeClient"] = []
 
-    def __init__(self, rate_limiter=None) -> None:
+    def __init__(self, rate_limiter=None, max_retries=None) -> None:
         type(self).built += 1
         type(self).instances.append(self)
         self.rate_limiter = rate_limiter
+        self.max_retries = max_retries
         self.closed = False
         self.answered = 0
+        self.heuristic_seen: list[bool] = []
 
     def complete(self, role, messages, **kwargs):
+        from finesub_correct import token_counter
+
         type(self).calls.append((role, messages, kwargs))
         self.answered += 1
+        self.heuristic_seen.append(getattr(token_counter._STATE, "heuristic_depth", 0) > 0)
         if messages[-1]["content"] == "boom":
             raise RuntimeError("the endpoint refused: daily quota spent")
         return types.SimpleNamespace(
@@ -172,9 +177,13 @@ class LLMWorkerTests(unittest.TestCase):
             normal, cooldown_free = FakeClient.instances
         self.assertTrue(all(reply["ok"] for reply in replies))
         self.assertIsNone(normal.rate_limiter)
+        self.assertIsNone(normal.max_retries)
         self.assertEqual(normal.answered, 2)
+        self.assertEqual(normal.heuristic_seen, [False, False])
         self.assertFalse(cooldown_free.rate_limiter.enabled)
+        self.assertEqual(cooldown_free.max_retries, 0)
         self.assertEqual(cooldown_free.answered, 1)
+        self.assertEqual(cooldown_free.heuristic_seen, [True])
         self.assertTrue(normal.closed and cooldown_free.closed)
 
     def test_an_unlisted_role_is_refused_without_reaching_the_engine(self) -> None:

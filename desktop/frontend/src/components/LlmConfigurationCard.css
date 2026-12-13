@@ -271,6 +271,40 @@
    color: var(--warn);
 }
 
+.llm-test-failed-box {
+   display: flex;
+   align-items: flex-start;
+   gap: 8px;
+   min-width: 0;
+   flex: 1 1 auto;
+}
+
+.llm-test-failed-box > .llm-test-failed {
+   min-width: 0;
+   color: var(--warn);
+   font-size: 12px;
+   line-height: 1.45;
+   white-space: normal;
+   word-break: break-word;
+   user-select: text;
+}
+
+.llm-test-copy-btn {
+   flex: 0 0 auto;
+   padding: 2px 8px;
+   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+   border-radius: 6px;
+   background: transparent;
+   color: var(--warn);
+   font-size: 11px;
+   line-height: 1.5;
+   cursor: pointer;
+}
+
+.llm-test-copy-btn:hover {
+   background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
 .llm-config-actions {
    display: flex;
    flex: 0 0 auto;

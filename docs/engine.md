@@ -65,6 +65,8 @@ engines/
 - **重命名会等一等**：上锁文件里直接调用 `os.replace`，Windows 上目标文件刚好被杀毒软件等打开时会报 WinError 5。`bridge.install_replace_policy` 让进程内的重命名最多重试约 2 秒（`tests/test_finesub_bridge.py`），上锁文件不动。
 - **老显卡不走 cuDNN 注意力**：上锁的 `separator/accel.py` 直接调用 cuDNN 注意力算子，绕过了 torch 的显卡检查，而它只支持 sm80（RTX 30 系）及以上。转写适配器的 `engine.install_separator_attention_policy` 让更老的卡（RTX 20、GTX 16 系）改用 efficient 算子，sm80 及以上不变（`tests/test_engine_finesub.py`），上锁文件不动。**何时去掉**：上游自己按显卡选算子时。
 - **agy 可以和用户自己的 hook 共存**：`agy /hooks` 把全局、插件、项目的 hook 一起列出，上锁文件却只接受恰好一条。纠错包的 `agy_hooks.install_agy_hook_policy` 仍按原样严格校验 FineSub 自己那条；别处来的 hook，停用的忽略，不介入工具调用的放行并警告，`PreToolUse` 和不认识的事件拒绝（它能改写工具参数，绕过读文件的限制）。注册后先存项目 id 再校验，失败重试不会再新建项目（`tests/test_agy_foreign_hooks.py`），上锁文件不动。**何时去掉**：同步到修复了 [caca2331/finesub#23](https://github.com/caca2331/finesub/issues/23) 的版本时删掉这个补丁，否则上游自己的 hook 规则不会生效；`llm.py` 的 `refusal_details` 也一并看看还要不要。
+- **token 计数不阻塞测试与正常调用**：设置页测试模型（`ignore_cooldown=True`）直接走本地启发式估算且不做重试，不启动 `tokcount` 也不请求远端 `countTokens`；正常调用中，纠错包的 `token_counter.install_token_counter_policy` 给 `GeminiCountTokensCounter` 加上整体墙钟超时（8 秒，超时主动拆 socket）并在连接/超时失败后按路由退避休眠，同时收紧本地 `tokcount` 的单次等待上限（`tests/test_token_counter_policy.py`），上锁文件不动。
+- **网络与 LLM 失败附带连接阶段诊断**：纠错包的 `net_diagnostics.install_network_diagnostics` 在 `api_http_client` 上挂轻量的 httpcore trace，记录最近一次出站请求的阶段（TCP / TLS / 代理 CONNECT / 响应头）、对端 IP、路由、桌面端代理策略、异常原因链与解释器路径，在任务失败和设置页测试失败（含 35 秒超时）里一起透出并脱敏，同时把上游的 `config.toml` 代理提示改写成桌面端「设置 → 网络代理」（`tests/test_net_diagnostics.py`），上锁文件不动。
 
 证明在 `tests/test_engine_hermetic.py`（覆盖扫描、投毒、读取审计）、`tests/test_engine_sandbox.py`（沙箱、锚点、残留、两进程并发、`-I -B`），以及 `scripts/quality_gate.py --real` 的 `sandbox` 一项（运行前后对沙箱外的受保护位置做快照比对）。
 
