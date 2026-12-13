@@ -9,6 +9,8 @@ import {
   templateLabel, templateNameError, templateNames, trackIndexOf, usedTemplateLabel,
 } from '../../lib/styleEdit';
 import { docStore, laneNames, segsOf, trackName } from '../../store/docStore';
+import { layoutStore } from '../../store/layoutStore';
+import { playStore } from '../../store/playStore';
 import { askModal, modalStore, showCtx, toast } from '../../store/uiStore';
 import { PropRow, Segmented, SideSection, Switch } from '../ui/fields';
 import { TemplateSelect } from '../ui/TemplateSelect';
@@ -26,7 +28,7 @@ import { resamplePlayRes } from '../../lib/playRes';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
 import type { Seg } from '../../types';
 import { selStore } from '../../store/selectionStore';
-import { stageStore } from '../../store/stageStore';
+import { leaveStyleScope, setStyleScope, stageStore } from '../../store/stageStore';
 import type { StyleScope } from '../../store/stageStore';
 
 /**
@@ -44,9 +46,25 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const { styles, version } = docStore.use(
     s => ({ styles: s.styles, version: s.version }), shallowEqual);
   const scope = stageStore.use(s => s.scope);
-  selStore.use(s => s.selSet.size);
-  // 画面拖动也认这个范围；离开样式页看不到它了，就回到整条轨道
-  useEffect(() => () => stageStore.set({ scope: "track" }), []);
+  selStore.use(s => s.selSet);
+  const ti = trackIndexOf(trackId);
+  // 切到别的句或进出空隙时重算当前句，播放中同一句内不重渲染
+  playStore.use(s => {
+    if (!trackId) return null;
+    if (lane.seg) return s.t >= lane.seg.t0 && s.t < lane.seg.t1 ? lane.seg : null;
+    const segs = segsOf(ti);
+    let fallback: Seg | null = null;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (s.t >= seg.t0 && s.t < seg.t1) {
+        if (!seg.pos) return seg;
+        fallback ??= seg;
+      }
+    }
+    return fallback;
+  });
+  // 「整条轨道 / 仅这句」离开样式页也保持记住；只有临时的「选中几句」收起
+  useEffect(() => () => leaveStyleScope(), []);
 
   const box = trackId ? boxForLane({ trackId, lang, seg: lane.seg }) : null;
   // "This line only": the panel shows the style with the line's own tags over it, and writes
@@ -54,7 +72,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const outLine = box ? outputLineOf(box.trackId, box.lang) : undefined;
   const lineOk = !!box?.seg && !!outLine;
   const selected = lineOk && box ? selectedOnTrack(box.trackId) : [];
-  const mode: StyleScope = !lineOk ? "track" : scope === "sel" && selected.length < 2 ? "line" : scope;
+  const mode: StyleScope = !lineOk ? "track" : scope === "sel" && selected.length < 2 ? layoutStore.get().styleScope : scope;
   const lineMode = mode !== "track";
   // 改整条轨道时看的是轨道的样式，哪怕画面上这句单独用了别的模板
   const name = !box ? "" : lineMode ? box.styleName : resolveStyle(box.boundStyle ?? "", box.lang);
@@ -90,7 +108,6 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
   const placeable = single && !single.pos ? single : null;
   const play = getPlayRes();
   const media = video();
-  const ti = trackIndexOf(box.trackId);
   const positioned = !!box.seg?.pos || isOcrTrack(docStore.get().tracks[ti]);
   // 底板：改整条轨道时管轨道上的字，仅这句 / 选中几句时只管它们
   const plateSegs = !positioned ? []
@@ -142,7 +159,7 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
                 ? [{ value: "sel" as StyleScope, label: `选中 ${selected.length} 句`, title: "只改选中的这几句" }]
                 : []),
             ]}
-            onPick={next => stageStore.set({ scope: next })} />
+            onPick={setStyleScope} />
         </PropRow>}
         {single && <LineStyleRow box={box} seg={single} />}
         {!lineMode && <PropRow label="样式模板">

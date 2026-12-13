@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { LAYOUT_KEY } from "../src/editor/constants.ts";
 import { getStyleSheet, setStyleSheet } from "../src/editor/ass.ts";
 import { buildAss } from "../src/editor/lib/assBuild.ts";
 import { docStore } from "../src/editor/store/docStore.ts";
+import { flushLayout, layoutStore } from "../src/editor/store/layoutStore.ts";
 import { playStore } from "../src/editor/store/playStore.ts";
-import { selectLane, stageStore } from "../src/editor/store/stageStore.ts";
+import {
+  leaveStyleScope, selectLane, setStyleScope, stageStore,
+} from "../src/editor/store/stageStore.ts";
+import { modalStore } from "../src/editor/store/uiStore.ts";
 import { boxForLane, hitTest, subtitleBoxesAt } from "../src/editor/lib/stageHit.ts";
-import { nudgeSelection, styleAngle } from "../src/editor/lib/stageDrag.ts";
+import { lineOnly, nudgeSelection, styleAngle } from "../src/editor/lib/stageDrag.ts";
 import { patchStyle } from "../src/editor/lib/styleEdit.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import { parseSheet } from "../src/subtitles/styles.ts";
@@ -41,6 +46,8 @@ function load(over = {}) {
     ...over,
   });
   playStore.set({ t: 2 });
+  modalStore.set({ sideTab: "subtitle" });
+  setStyleScope("track");
   selectLane(null);
 }
 
@@ -283,4 +290,40 @@ test("a visible lane bound to nothing falls back to origin/cn", () => {
   load({ trackMeta: { name: "默认轨", ja: { hidden: false, style: null }, zh: lane("cn") } });
   assert.deepEqual(subtitleBoxesAt(2).map(b => b.lang), ["zh", "ja"]);
   assert.equal(boxForLane({ trackId: "default", lang: "ja" }, 2).styleName, "origin");
+});
+
+test("styleScope remembers track/line choice in layoutStore and applies to stage edits", () => {
+  load();
+  const [zh] = subtitleBoxesAt(2);
+  assert.equal(layoutStore.get().styleScope, "track");
+  assert.equal(stageStore.get().scope, "track");
+  assert.equal(lineOnly(zh), false);
+
+  setStyleScope("line");
+  flushLayout();
+  assert.equal(layoutStore.get().styleScope, "line");
+  assert.equal(stageStore.get().scope, "line");
+  assert.equal(JSON.parse(localStorage.getItem(LAYOUT_KEY)).styleScope, "line");
+
+  // Leaving the style tab keeps "line" remembered and stage edits stay scoped to this line only
+  leaveStyleScope();
+  modalStore.set({ sideTab: "subtitle" });
+  assert.equal(stageStore.get().scope, "line");
+  assert.equal(lineOnly(zh), true);
+  selectLane({ trackId: "default", lang: "zh" });
+  const stylesBefore = docStore.get().styles;
+  nudgeSelection(10, -20);
+  assert.equal(docStore.get().styles, stylesBefore, "track style must stay untouched when scope is line");
+  assert.equal(docStore.get().segs[0].ass?.zh?.line?.position?.n, "pos");
+
+  // Multi-select "sel" is temporary and does not overwrite the remembered track/line choice
+  setStyleScope("sel");
+  assert.equal(stageStore.get().scope, "sel");
+  assert.equal(layoutStore.get().styleScope, "line");
+  leaveStyleScope();
+  assert.equal(stageStore.get().scope, "line");
+
+  // Clean up persisted scope for subsequent tests
+  setStyleScope("track");
+  flushLayout();
 });

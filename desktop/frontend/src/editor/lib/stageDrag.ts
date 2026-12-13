@@ -8,7 +8,6 @@ import { playStore } from '../store/playStore';
 import { locateSeg, segsOf } from '../store/docStore';
 import { select, setActiveTrack } from '../store/selectionStore';
 import { clearStageSelection, selectLane, stageStore } from '../store/stageStore';
-import { modalStore } from '../store/uiStore';
 import { videoStore } from '../store/videoStore';
 import type { Handle } from '../store/stageStore';
 import { pushHistory } from './history';
@@ -75,9 +74,9 @@ interface TagLine {
   base: Record<string, string>;
 }
 
-/** 拖这一句只动这一句：样式页选了「仅这句」，或者它没跟随轨道（改轨道它也不会动） */
+/** 拖这一句只动这一句：修改范围不是整条轨道，或者它没跟随轨道（改轨道它也不会动） */
 export const lineOnly = (box: SubtitleBox): boolean => !!box.seg && !box.seg.pos
-  && ((modalStore.get().sideTab === "style" && stageStore.get().scope !== "track")
+  && (stageStore.get().scope !== "track"
     || (!!box.ownStyle && box.ownStyle === box.styleName));
 
 function tagLineOf(box: SubtitleBox, block: BlockRect): TagLine | null {

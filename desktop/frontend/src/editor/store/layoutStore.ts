@@ -8,11 +8,14 @@ import { viewStore } from './viewStore';
 
 // 与视频无关的本机偏好，存 localStorage；轨道隐藏/自定义轨行高随字幕数据存服务端。
 
+export type SavedStyleScope = "track" | "line";
+
 interface RawLayout {
   sideW?: number; pps?: number; lblW?: number; tlH?: number;
   rowH?: { video?: number; wave?: number; ja?: number; zh?: number };
   waveGain?: number; spectrumGain?: number; audioView?: "wave" | "spectrum"; scrubAudio?: boolean;
   snapPlayhead?: boolean; trimFollow?: boolean; lineTools?: boolean;
+  styleScope?: SavedStyleScope;
 }
 
 export const LAYOUT: RawLayout = (() => {
@@ -39,6 +42,8 @@ interface LayoutState {
   trimFollow: boolean;
   /** 检查器里的行样式工具栏展开着，默认收起 */
   lineTools: boolean;
+  /** 样式页和画面拖动记住上次选的是整条轨道还是仅这句，默认整条轨道 */
+  styleScope: SavedStyleScope;
 }
 
 export const layoutStore = createStore<LayoutState>({
@@ -61,6 +66,7 @@ export const layoutStore = createStore<LayoutState>({
   snapPlayhead: LAYOUT.snapPlayhead !== false,
   trimFollow: LAYOUT.trimFollow === true,
   lineTools: LAYOUT.lineTools === true,
+  styleScope: LAYOUT.styleScope === "line" ? "line" : "track",
 });
 
 /** 缩放的初值也来自本机偏好（下限等视口/时长就绪后再钳） */
@@ -75,7 +81,7 @@ function persistLayout() {
       sideW: l.sideW, pps: viewStore.get().pps, rowH: l.rowH, tlH: l.tlViewH,
       lblW: l.lblW, waveGain: l.waveGain, spectrumGain: l.spectrumGain, audioView: l.audioView,
       scrubAudio: l.scrubAudio, snapPlayhead: l.snapPlayhead, trimFollow: l.trimFollow,
-      lineTools: l.lineTools,
+      lineTools: l.lineTools, styleScope: l.styleScope,
     }));
   } catch { /* 隐私模式下写不进去，忽略 */ }
 }
