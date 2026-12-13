@@ -341,6 +341,40 @@ func writeFileAtomically(path string, content []byte) error {
 	return nil
 }
 
+func (s *Service) activeSourceDirectory() string {
+	s.mu.RLock()
+	id := s.activeMedia
+	s.mu.RUnlock()
+	if id == "" {
+		return ""
+	}
+	return s.sourceDirectory(id)
+}
+
+// sourceDirectory returns the existing folder of id's original media file, or
+// "" when the entry has no local source or that folder is gone. When SourcePath
+// was swapped to a LaMa erased copy in the video cache, ErasedFrom still names
+// the user's original video and takes precedence.
+func (s *Service) sourceDirectory(id string) string {
+	entry, err := s.entryByID(id)
+	if err != nil {
+		return ""
+	}
+	source := strings.TrimSpace(entry.SourcePath)
+	if original := strings.TrimSpace(entry.ErasedFrom); original != "" {
+		source = original
+	}
+	if source == "" || !filepath.IsAbs(source) {
+		return ""
+	}
+	dir := filepath.Dir(source)
+	stat, err := os.Stat(dir)
+	if err != nil || !stat.IsDir() {
+		return ""
+	}
+	return dir
+}
+
 func (s *Service) saveSubtitleBytes(defaultName string, content []byte) (string, error) {
 	app, window := s.dialogWindow()
 	if app == nil || window == nil {
@@ -354,9 +388,13 @@ func (s *Service) saveSubtitleBytes(defaultName string, content []byte) (string,
 	if name == "" || name == "." {
 		name = "subtitle" + extension
 	}
-	path, err := app.Dialog.SaveFile().SetFilename(name).
+	dialog := app.Dialog.SaveFile().SetFilename(name).
 		AddFilter(strings.ToUpper(strings.TrimPrefix(extension, "."))+" 字幕", "*"+extension).
-		AttachToWindow(window).PromptForSingleSelection()
+		AttachToWindow(window)
+	if dir := s.activeSourceDirectory(); dir != "" {
+		dialog.SetDirectory(dir)
+	}
+	path, err := dialog.PromptForSingleSelection()
 	if dialogCancelled(err) {
 		err = nil
 	}
