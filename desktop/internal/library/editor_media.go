@@ -174,7 +174,11 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 		name = strings.TrimSuffix(entry.Title, filepath.Ext(entry.Title)) + " - 字幕"
 	}
 	name = exportFileName(name, format)
-	output, err := app.Dialog.SaveFile().SetFilename(name).AddFilter(format.label, "*"+format.ext).AttachToWindow(window).PromptForSingleSelection()
+	dialog := app.Dialog.SaveFile().SetFilename(name).AddFilter(format.label, "*"+format.ext).AttachToWindow(window)
+	if dir := sourceDirectoryOf(entry); dir != "" {
+		dialog.SetDirectory(dir)
+	}
+	output, err := dialog.PromptForSingleSelection()
 	if dialogCancelled(err) {
 		err = nil
 	}

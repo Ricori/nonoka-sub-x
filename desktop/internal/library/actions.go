@@ -360,6 +360,10 @@ func (s *Service) sourceDirectory(id string) string {
 	if err != nil {
 		return ""
 	}
+	return sourceDirectoryOf(entry)
+}
+
+func sourceDirectoryOf(entry Entry) string {
 	source := strings.TrimSpace(entry.SourcePath)
 	if original := strings.TrimSpace(entry.ErasedFrom); original != "" {
 		source = original
@@ -432,8 +436,12 @@ func (s *Service) ExportVideo(id, ass string) (string, error) {
 	if entry.AudioOnly {
 		return "", errAudioOnlyExport
 	}
-	name :=strings.TrimSuffix(entry.Title, filepath.Ext(entry.Title)) + " - 字幕.mp4"
-	output, err := app.Dialog.SaveFile().SetFilename(name).AddFilter("MP4 视频", "*.mp4").AttachToWindow(window).PromptForSingleSelection()
+	name := strings.TrimSuffix(entry.Title, filepath.Ext(entry.Title)) + " - 字幕.mp4"
+	dialog := app.Dialog.SaveFile().SetFilename(name).AddFilter("MP4 视频", "*.mp4").AttachToWindow(window)
+	if dir := sourceDirectoryOf(*entry); dir != "" {
+		dialog.SetDirectory(dir)
+	}
+	output, err := dialog.PromptForSingleSelection()
 	if dialogCancelled(err) {
 		err = nil
 	}
