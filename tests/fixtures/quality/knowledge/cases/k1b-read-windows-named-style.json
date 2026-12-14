@@ -2543,8 +2543,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 39321,
+        "thinking_level": "high"
       },
       "thread": "MainThread"
     },
@@ -2576,8 +2576,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2617,8 +2617,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2650,8 +2650,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2691,8 +2691,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2724,8 +2724,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2765,8 +2765,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -2798,8 +2798,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "llm-proofread_0"
     },
@@ -2831,8 +2831,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "llm-proofread_0"
     },
@@ -2864,8 +2864,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "llm-proofread_0"
     }
@@ -3041,7 +3041,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -3064,7 +3068,7 @@
             "model_group_id": "target:nonoka-openai-compat-4faf62c6d3f4",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "research"
           },
           "session": "prepare-t1-attempt0",
@@ -3248,7 +3252,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -3271,7 +3279,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0001-request-attempt0",
@@ -3526,7 +3534,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -3549,7 +3561,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0001-attempt0",
@@ -3712,7 +3724,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -3735,7 +3751,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0002-request-attempt0",
@@ -4125,7 +4141,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -4148,7 +4168,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0002-attempt0",
@@ -4348,7 +4368,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -4371,7 +4395,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0003-request-attempt0",
@@ -4752,7 +4776,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -4775,7 +4803,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "session": "correction-0003-attempt0",
@@ -4945,7 +4973,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -4968,7 +5000,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "usage": {
@@ -5044,7 +5076,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -5067,7 +5103,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "usage": {
@@ -5143,7 +5179,11 @@
                   "supports_audio": false,
                   "supports_native_search": false,
                   "supports_video": false,
-                  "thinking_levels": null,
+                  "thinking_levels": [
+                    "high",
+                    "medium",
+                    "low"
+                  ],
                   "token_scale": 1.0,
                   "tpd": -1,
                   "tpm": 4000000,
@@ -5166,7 +5206,7 @@
             "model_group_id": "target:nonoka-openai-compat-0d34b081ab77",
             "native_search": false,
             "policy_id": "agent-text-preferred",
-            "routing_identity_digest": "c93c32b5c4dd2eeb36300aa6c78f772a1a03fbc4e30f16bde1c4c70748352895",
+            "routing_identity_digest": "60dda92adcf60e35ec1fd2a051afc3c5868b14342d427e684153e68e2b561c80",
             "task_group_id": "correction-text"
           },
           "usage": {

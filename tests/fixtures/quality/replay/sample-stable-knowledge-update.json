@@ -28,8 +28,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "MainThread"
     },
@@ -61,8 +61,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 26214,
+        "thinking_level": "medium"
       },
       "thread": "llm-proofread_0"
     },
@@ -94,8 +94,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 39321,
+        "thinking_level": "high"
       },
       "thread": "MainThread"
     }

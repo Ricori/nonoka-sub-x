@@ -28,8 +28,8 @@
         "provider_tier": "NONOKA_OPENAI_COMPAT",
         "retries": 3,
         "temperature": 1.0,
-        "thinking_budget": 0,
-        "thinking_level": ""
+        "thinking_budget": 13107,
+        "thinking_level": "low"
       },
       "thread": "MainThread"
     }
