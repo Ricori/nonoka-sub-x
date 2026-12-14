@@ -231,7 +231,7 @@ class FineSubSettingsTests(unittest.TestCase):
             index = ids.index("anthropic") + 1
             self.assertEqual(ids[index:index + 3], ["deepseek", "kimi", "aliyun-bailian"])
             for provider in providers[index:index + 3]:
-                self.assertEqual(provider["mode"], "input")
+                self.assertEqual(provider["mode"], "select" if provider["id"] == "deepseek" else "input")
                 self.assertEqual(provider["baseUrlName"], "")
                 self.assertFalse(provider["customEndpoint"])
                 self.assertTrue(provider["requiresKey"])
@@ -242,6 +242,33 @@ class FineSubSettingsTests(unittest.TestCase):
             for name in ("DEEPSEEK_BASE_URL", "KIMI_BASE_URL", "DASHSCOPE_BASE_URL"):
                 with self.assertRaisesRegex(ValueError, "Unknown FineSub key"):
                     settings.update_keys({name: "https://override.example/v1"})
+
+    def test_deepseek_offers_only_the_official_models(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
+        ):
+            settings = FineSubSettings(temporary)
+            snapshot = settings.update_keys({"DEEPSEEK_API_KEY": "deepseek-secret"})
+            provider = next(item for item in snapshot["modelRouting"]["providers"] if item["id"] == "deepseek")
+            self.assertEqual(
+                [(model["id"], model["label"], model["supportsNativeSearch"]) for model in provider["models"]],
+                [("deepseek-flash", "DeepSeek-V4.1-Flash", True), ("deepseek-v4-pro", "DeepSeek-V4-Pro", True)],
+            )
+            self.assertEqual(provider["defaultModel"], "deepseek-flash")
+            with self.assertRaisesRegex(ValueError, "not available in deepseek"):
+                settings.update_keys({"LLM_DEFAULT_PROVIDER": "deepseek", "LLM_DEFAULT_MODEL": "deepseek-chat"})
+
+            # Typed by hand before the list existed: moved to the default, a listed one is kept.
+            settings._save_model_config({
+                "default_provider": "deepseek",
+                "default_model": "deepseek-chat",
+                "correction_provider": "deepseek",
+                "correction_model": "deepseek-v4-pro",
+            })
+            settings.refresh_model_routes()
+            config = settings.model_config()
+            self.assertEqual(config["default_model"], "deepseek-flash")
+            self.assertEqual(config["correction_model"], "deepseek-v4-pro")
 
     def test_named_providers_route_with_independent_keys_and_fixed_urls(self) -> None:
         import json
@@ -1142,14 +1169,14 @@ class FineSubSettingsTests(unittest.TestCase):
                     "OPENAI_COMPAT_API_KEY": "compat-secret",
                     "OPENAI_COMPAT_BASE_URL": "https://vendor.example/v1",
                     "LLM_DEFAULT_PROVIDER": "openai-compat",
-                    "LLM_DEFAULT_MODEL": "deepseek-v4-flash",
+                    "LLM_DEFAULT_MODEL": "deepseek-v4-pro",
                 }
             )
             catalog = _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8")
             self.assertEqual(
                 _spec_fields(_only_row(catalog)),
-                ("DeepSeek-V4-Flash", "deepseek-v4-flash", 1000000, 256000,
-                 False, False, False, ["high", "low", "low"], 1.15, 70),
+                ("DeepSeek-V4-Pro", "deepseek-v4-pro", 1000000, 256000,
+                 False, False, False, ["high", "low", "low"], 1.15, 85),
             )
 
             from finesub.config import clear_config_cache
@@ -1163,7 +1190,7 @@ class FineSubSettingsTests(unittest.TestCase):
             entry = next(
                 item
                 for item in default_model_catalog()
-                if item.api_model_id == "deepseek-v4-flash"
+                if item.api_model_id == "deepseek-v4-pro"
                 and item.provider_tier == "NONOKA_OPENAI_COMPAT"
             )
             self.assertEqual(entry.max_output_tokens, 256_000)
@@ -1353,7 +1380,7 @@ class FineSubSettingsTests(unittest.TestCase):
     def test_models_declared_without_an_effort_still_get_none(self) -> None:
         from nonoka_x.model_specs import spec_for
 
-        for model in ("gpt-4o", "deepseek-chat", "qwen3-max", "kimi-k2", "claude-3-5-sonnet"):
+        for model in ("gpt-4o", "qwen3-max", "kimi-k2", "claude-3-5-sonnet"):
             with self.subTest(model):
                 self.assertEqual(spec_for(model).thinking, "false")
 

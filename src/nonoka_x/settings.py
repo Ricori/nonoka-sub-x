@@ -255,6 +255,7 @@ LOCAL_AGENT_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, An
 # third-party endpoint can be routed to without overwriting the address of the
 # official service that speaks the same dialect. `fixedBaseUrl` is an internal
 # constant for named services; it has no editable setting or snapshot field.
+# `models` is a closed list of model ids, the default first (`mode: select`).
 #
 # `groupId` folds several rows into one line of the desktop's provider list.
 # The two Gemini pools are one service to the person configuring it -- same
@@ -269,7 +270,7 @@ API_PROVIDER_SPECS: tuple[dict[str, Any], ...] = (
     {"id": "gemini-paid", "label": "Gemini 付费池", "mode": "select", "keyName": "GEMINI_PAID", "baseUrlName": "GEMINI_BASE_URL", "customEndpoint": False, "groupId": "gemini", "groupLabel": "Gemini", "tierLabel": "付费池"},
     {"id": "openai", "label": "OpenAI", "mode": "input", "keyName": "OPENAI_API_KEY", "baseUrlName": "OPENAI_BASE_URL", "customEndpoint": False},
     {"id": "anthropic", "label": "Anthropic", "mode": "input", "keyName": "ANTHROPIC_API_KEY", "baseUrlName": "ANTHROPIC_BASE_URL", "customEndpoint": False},
-    {"id": "deepseek", "label": "DeepSeek", "mode": "input", "keyName": "DEEPSEEK_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.deepseek.com"},
+    {"id": "deepseek", "label": "DeepSeek", "mode": "select", "models": ("deepseek-flash", "deepseek-v4-pro"), "keyName": "DEEPSEEK_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.deepseek.com"},
     {"id": "kimi", "label": "Kimi", "mode": "input", "keyName": "KIMI_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.moonshot.cn/v1"},
     {"id": "aliyun-bailian", "label": "阿里云百炼", "mode": "input", "keyName": "DASHSCOPE_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
     {"id": "openai-compat", "label": "OpenAI 兼容提供商", "mode": "input", "keyName": "OPENAI_COMPAT_API_KEY", "baseUrlName": "OPENAI_COMPAT_BASE_URL", "customEndpoint": True},
@@ -718,6 +719,15 @@ def _local_agent_detected(provider: str) -> bool:
     return local_agent_executable(provider) is not None
 
 
+def _listed_models(provider: str) -> tuple[str, ...]:
+    """The model ids a provider is limited to by this module; empty when it has no such list."""
+
+    if provider == CLOUD_PROVIDER_ID:
+        return CLOUD_PROVIDER["models"]
+    spec = LOCAL_AGENT_PROVIDERS.get(provider) or API_PROVIDER_BY_ID.get(provider) or {}
+    return spec.get("models", ())
+
+
 def _builtin_model_options() -> dict[str, list[dict[str, Any]]]:
     tiers = {"GEMINI_FREE": "gemini-free", "GEMINI_PAID": "gemini-paid"}
     result: dict[str, list[dict[str, Any]]] = {provider: [] for provider in MODEL_PROVIDERS}
@@ -764,6 +774,18 @@ def _builtin_model_options() -> dict[str, list[dict[str, Any]]]:
         }
         for model in CLOUD_PROVIDER["models"]
     ]
+    for spec in API_PROVIDER_SPECS:
+        if "models" in spec:
+            result[spec["id"]] = [
+                {
+                    "id": model,
+                    "label": model_spec_for(model).display_name or model,
+                    "supportsAudio": False,
+                    "supportsVideo": False,
+                    "supportsNativeSearch": spec["id"] in _HTTP_NATIVE_SEARCH_PROVIDERS,
+                }
+                for model in spec["models"]
+            ]
     for provider in LOCAL_AGENT_PROVIDERS:
         result[provider] = [
             {
@@ -788,24 +810,25 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
     """The `[nonoka_models]` writes that bring a saved config up to date.
 
     Pure: the caller decides whether to persist them. Empty when nothing is
-    stale, so applying it again is a no-op. Two kinds of staleness:
+    stale, so applying it again is a no-op. Three kinds of staleness:
 
     * a local-agent model the engine stopped packaging -- moved to the
       provider's default, so a saved route never names a target the routing
       table cannot build;
     * a Nonoka Cloud model the backend no longer serves -- moved to the cloud
       default, which is the model that would answer anyway, so the windows
-      are planned against its limits and the next save is not refused.
+      are planned against its limits and the next save is not refused;
+    * a model outside an API provider's closed list (DeepSeek's was typed by
+      hand before) -- moved to that list's default.
     """
 
     current = {key: value for key, value in config.items() if value not in (None, "")}
     updates: dict[str, str | None] = {}
     for prefix in ("default", *(spec["id"] for spec in MODEL_ROUTE_SPECS)):
         route = _route_from_config(current, prefix)
-        provider = route["provider"]
-        spec = CLOUD_PROVIDER if provider == CLOUD_PROVIDER_ID else LOCAL_AGENT_PROVIDERS.get(provider)
-        if spec is not None and route["model"] and route["model"] not in spec["models"]:
-            updates[f"{prefix}_model"] = spec["models"][0]
+        models = _listed_models(route["provider"])
+        if models and route["model"] and route["model"] not in models:
+            updates[f"{prefix}_model"] = models[0]
     return updates
 
 
@@ -1156,7 +1179,7 @@ class FineSubSettings:
         allowed_models = {
             provider: {item["id"] for item in models}
             for provider, models in options.items()
-            if provider.startswith("gemini-") or provider in LOCAL_AGENT_PROVIDERS or provider == CLOUD_PROVIDER_ID
+            if provider.startswith("gemini-") or _listed_models(provider)
         }
         for prefix in ("default", *(spec["id"] for spec in MODEL_ROUTE_SPECS)):
             route = _route_from_config(candidate, prefix)

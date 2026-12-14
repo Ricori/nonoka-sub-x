@@ -233,7 +233,7 @@ test("native search checks task overrides and model support instead of spare Gem
 });
 
 test("native search supports input-mode API providers that declare provider-level search", () => {
-  for (const id of ["deepseek", "anthropic", "aliyun-bailian"]) {
+  for (const id of ["anthropic", "aliyun-bailian"]) {
     const provider = {
       ...compat,
       id,
@@ -241,7 +241,7 @@ test("native search supports input-mode API providers that declare provider-leve
       keyConfigured: true,
       supportsNativeSearch: true,
     };
-    const state = { ...routing({ provider: id, model: "deepseek-flash" }), providers: [provider] };
+    const state = { ...routing({ provider: id, model: "vendor/large" }), providers: [provider] };
     assert.equal(routeServesNativeSearch(state, "correction"), true);
     assert.equal(routeServesNativeSearch(state, "research"), true);
     state.providers[0] = { ...provider, keyConfigured: false };

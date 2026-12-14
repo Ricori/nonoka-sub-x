@@ -134,7 +134,7 @@ UNKNOWN_MODEL_SPEC = ModelSpec(
 
 # Prefix -> spec. Matching is longest-prefix-first over the normalized id, so a
 # dated or sized snapshot (``gpt-5.5-2026-04-23``, ``qwen3.8-max-0902``,
-# ``deepseek-v4-flash-vision-exp``) resolves to its family without an entry of
+# ``deepseek-v4-pro-0813``) resolves to its family without an entry of
 # its own, and a more specific family member wins over the generic rule.
 _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # -- OpenAI -----------------------------------------------------------
@@ -191,17 +191,9 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # "low", and "max" is never asked for.
     ("deepseek-v4-pro", ModelSpec("DeepSeek-V4-Pro", 1_000_000, 256_000, "high,low,low", 1.15, 85, 1_000_000)),
     # `deepseek-flash` is the official API's unversioned name for V4.1 Flash;
-    # it stopped accepting `deepseek-v4-flash` (FineSub 0.6.0, measured
-    # 2026-09-12). Gateways may still serve the versioned spellings below.
+    # Nonoka Cloud's relay serves the same model under the versioned one.
     ("deepseek-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
     ("deepseek-v4.1-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
-    ("deepseek-v4-flash", ModelSpec("DeepSeek-V4-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
-    ("deepseek-v4", ModelSpec("DeepSeek-V4", 1_000_000, 256_000, "high,low,low", 1.15, 75, 1_000_000)),
-    # Retired on the official API (2026-07-24) but still served under these
-    # names by many OpenAI-compatible gateways, where they keep their old, much
-    # smaller envelopes. ``deepseek-chat`` is the non-thinking mode.
-    ("deepseek-reasoner", ModelSpec("DeepSeek Reasoner", 128_000, 65_536, "max,high,low", 1.15, 75)),
-    ("deepseek-chat", ModelSpec("DeepSeek Chat", 128_000, 8_192, "false", 1.15, 65)),
     # -- Qwen -------------------------------------------------------------
     # Qwen4 (DashScope / Bailian): 1M context, 262,144 combined reasoning +
     # answer ceiling in thinking mode (131,072 non-thinking). Official
