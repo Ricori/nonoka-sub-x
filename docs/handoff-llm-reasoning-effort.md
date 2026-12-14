@@ -2,7 +2,7 @@
 
 2026-12-14。给在另一台电脑上接着做的人看，待办做完后可以删掉本文件。
 
-**现状**：代码已提交到 `fix/llm-reasoning-effort`（`8b58eca`），没有开 PR。时间轴放错行已修，质量闸门已在 Windows 上核对。剩两件事：重录质量闸门基线（等批准）、用真实 API 验证。
+**现状**：代码已提交到 `fix/llm-reasoning-effort`（`8b58eca`），没有开 PR。时间轴放错行已修，质量闸门基线已重录。只剩用真实 API 验证。
 
 ## 1. 起因
 
@@ -60,11 +60,9 @@ FineSub 对没写 `thinking` 的型号默认按“支持”处理。我们生成
 - **原因**：选行之前，`close_raw_gaps` 先把句尾拉长到了 2.0 秒。
 - **改法**：导入了 `empty` 或 `ja` 时间轴时，`_project_manifest` 传 `close_gaps=False`，按拉长前的时间选行。没有时间轴时照旧补齐短空隙。
 
-### 3.2 重录质量闸门基线（等批准）
+### 3.2 重录质量闸门基线（已完成）
 
-按 `docs/engine.md` 第 1 节，重录需要用户明确批准，并单独提交。**目前没有重录。**
-
-在 Windows 上跑过 `python scripts/quality_gate.py --full`：质量锁、运行时锁、28 个调用场景通过，下面三项与基线不同。逐行核对过，差异都来自推理强度的改动：
+2026-12-14 经批准在 Windows 上重录并单独提交，重录后闸门通过（没有跑 `--real` 和 `--cloud`）。与旧基线的差异逐行核对过，都来自推理强度的改动：
 
 | 基线 | 实际差异 |
 |---|---|
@@ -74,15 +72,7 @@ FineSub 对没写 `thinking` 的型号默认按“支持”处理。我们生成
 
 `thinking_budget` 是引擎按档位算出来的（65,536 的 20% / 40% / 60%），不是另外的改动。提示词、请求数量和输出文件都没有变。
 
-批准后重录：
-
-```bash
-python scripts/quality_gate.py --record environment
-python scripts/quality_gate.py --record replay
-python scripts/quality_gate.py --record knowledge
-```
-
-`replay` 里有 5 个真实样本的基线在 `test_data/`，不进仓库，只能在有这些文件的电脑上重录。
+`replay` 里有 5 个真实样本的基线在 `test_data/`，不进仓库，只在这台 Windows 上更新了。别的电脑如果也有这些文件，要自己重录：`python scripts/quality_gate.py --record replay`。
 
 ### 3.3 用真实 API 验证
 
