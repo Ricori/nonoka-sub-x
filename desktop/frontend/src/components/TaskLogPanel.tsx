@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openQQGroup, QQ_GROUP_URL } from "../app/community.ts";
 import type { ProviderID, TaskEvent, TaskEventPage } from "../providers/types.ts";
-import { visibleTaskEvents } from "./taskLog.ts";
+import { friendlyTaskLog, rawTaskLog } from "./taskLog.ts";
 import "./TaskLogPanel.css";
 
 /** Reading a task's events is a provider capability. The page passes in the
@@ -11,53 +11,6 @@ export type TaskLogSource = (taskId: string, afterCursor: number) => Promise<Tas
 const logPollIntervalMs = 6_000;
 const logLineLimit = 1000;
 const followThresholdPx = 24;
-
-const typeLabels: Record<string, string> = {
-  started: "启动",
-  stage: "阶段",
-  progress: "进度",
-  warning: "警告",
-  handoff: "交接",
-  log: "日志",
-  completed: "完成",
-  failed: "失败",
-  cancelled: "取消",
-};
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-// A structured field (the stabilizer's `tags`, for one) is worth reading as
-// JSON; `String()` renders every one of them as `[object Object]`.
-function fieldText(value: unknown): string {
-  if (value !== null && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
-  }
-  return String(value);
-}
-
-function eventText(event: TaskEvent): string {
-  const payload = event.payload ?? {};
-  const stage = text(payload.stage);
-  const message = text(payload.message) || text(payload.detail);
-  if (event.type === "progress") {
-    const completed = Number(payload.completed ?? 0);
-    const total = Number(payload.total ?? 0);
-    const unit = text(payload.unit);
-    const counter = total > 0 ? `${completed}/${total} ${unit}`.trim() : `${completed} ${unit}`.trim();
-    return [stage, counter, message].filter(Boolean).join(" · ");
-  }
-  const fields = payload.fields && typeof payload.fields === "object" && !Array.isArray(payload.fields)
-    ? Object.entries(payload.fields as Record<string, unknown>).map(([key, value]) => `${key}=${fieldText(value)}`).join(" ")
-    : "";
-  const detail = [message, text(payload.impact), text(payload.action), fields].filter(Boolean).join(" · ");
-  return [stage, text(payload.code), detail].filter(Boolean).join(" · ") || typeLabels[event.type] || event.type;
-}
 
 function eventTime(value: string): string {
   const parsed = Date.parse(value);
@@ -70,6 +23,7 @@ export function TaskLogPanel({ taskId, active, failed = false, provider, source 
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [follow, setFollow] = useState(true);
+  const [showRaw, setShowRaw] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef(0);
 
@@ -110,15 +64,19 @@ export function TaskLogPanel({ taskId, active, failed = false, provider, source 
     };
   }, [active, source, taskId]);
 
+  const entries = useMemo(
+    () => (showRaw ? rawTaskLog(events) : friendlyTaskLog(events, provider)),
+    [events, provider, showRaw],
+  );
+
   useEffect(() => {
     const body = bodyRef.current;
     if (body && follow) body.scrollTop = body.scrollHeight;
-  }, [events, follow]);
+  }, [entries, follow]);
 
-  const visibleEvents = useMemo(() => visibleTaskEvents(events, provider), [events, provider]);
   const lines = useMemo(
-    () => visibleEvents.map((event) => `${eventTime(event.timestamp)} [${typeLabels[event.type] ?? event.type}] ${eventText(event)}`),
-    [visibleEvents],
+    () => entries.map((entry) => `${eventTime(entry.timestamp)} [${entry.label}] ${entry.text}`),
+    [entries],
   );
 
   const copy = useCallback(() => {
@@ -128,35 +86,53 @@ export function TaskLogPanel({ taskId, active, failed = false, provider, source 
     }).catch(() => setCopied(false));
   }, [lines]);
 
+  const subtitle = active
+    ? showRaw
+      ? "引擎原始输出"
+      : provider === "cloud"
+        ? "云端处理进度"
+        : "任务处理进度"
+    : `共 ${entries.length} 条记录`;
+
   return (
     <section className="task-log-panel">
       <header className="task-log-heading">
-        <strong>{provider === "cloud" ? "关键日志" : "详细日志"}</strong>
-        <small>{active ? provider === "cloud" ? "云端任务关键事件" : "本机引擎实时输出" : `共 ${visibleEvents.length} 条记录`}</small>
+        <strong>{showRaw ? "原始日志" : "处理日志"}</strong>
+        <small>{subtitle}</small>
+        <button
+          aria-pressed={showRaw}
+          className={showRaw ? "active" : undefined}
+          disabled={events.length === 0}
+          onClick={() => setShowRaw((current) => !current)}
+          title={showRaw ? "切回简洁易读的处理日志" : "查看引擎原始输出，便于排查问题"}
+          type="button"
+        >
+          原始日志
+        </button>
         <button disabled={lines.length === 0} onClick={copy} type="button">{copied ? "已复制" : "复制全部"}</button>
       </header>
       <div
-        className="task-log-body"
+        className={showRaw ? "task-log-body is-raw" : "task-log-body"}
         onScroll={(event) => {
           const body = event.currentTarget;
           setFollow(body.scrollHeight - body.scrollTop - body.clientHeight <= followThresholdPx);
         }}
         ref={bodyRef}
       >
-        {visibleEvents.length === 0
-          ? <p className="task-log-empty">{error || (active ? "等待引擎输出…" : "该任务没有留下日志记录。")}</p>
-          : visibleEvents.map((event) => (
-            <p className={`task-log-line task-log-${event.type}`} key={event.cursor}>
-              <time>{eventTime(event.timestamp)}</time>
-              <b>{typeLabels[event.type] ?? event.type}</b>
-              <span>{eventText(event)}</span>
+        {entries.length === 0
+          ? <p className="task-log-empty">{error || (active ? "等待任务输出…" : "该任务没有留下日志记录。")}</p>
+          : entries.map((entry) => (
+            <p className={`task-log-line task-log-${entry.tone}`} key={entry.cursor}>
+              <time>{eventTime(entry.timestamp)}</time>
+              <b>{entry.label}</b>
+              <span>{entry.text}</span>
             </p>
           ))}
       </div>
-      {error && visibleEvents.length > 0 && <p className="task-log-error">{error}</p>}
+      {error && entries.length > 0 && <p className="task-log-error">{error}</p>}
       {failed && (
         <p className="task-log-help">
-          <span>遇到解决不了的报错？可先点「复制全部」，再</span>
+          <span>遇到解决不了的报错？可切换到「原始日志」后点「复制全部」，再</span>
           <a
             href={QQ_GROUP_URL}
             onClick={(event) => {
