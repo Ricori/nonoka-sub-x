@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
-import { assStyles } from "../bridge/assStyles.ts";
-import { mediaLibrary } from "../bridge/library.ts";
 import { desktopPlugins } from "../bridge/plugins.ts";
 import type { EngineTaskRequest, LLMRequest, MountedPluginTool } from "../bridge/plugins.ts";
-import { documentAss, documentSrt } from "../subtitles/document.ts";
+import { documentSrt } from "../subtitles/document.ts";
+import { renderDocumentAss } from "../home/exportSubtitles.ts";
 import { mergeAssBack } from "../subtitles/ass/mergeBack.ts";
-import { openedAss } from "../subtitles/ass/opened.ts";
-import { documents } from "../bridge/documents.ts";
 import type { SubtitleRange } from "../subtitles/document.ts";
 import type { SrtLang } from "../subtitles/build.ts";
 import "./plugins.css";
@@ -88,15 +85,8 @@ export function PluginPageHost({ mounted, theme, onOpenManager, onOpenLibrary, o
           stored ? mergeAssBack(stored, params.document) : params.document);
       },
       "subtitle.ass": async (params) => {
-        const [document, styles, media] = await Promise.all([
-          readDocument(params), storedStyles(), mediaLibrary.get(text(params.mediaId)).catch(() => null),
-        ]);
-        const assText = document.ass_import
-          ? await documents.assSource(text(params.mediaId)).then(res => res.text).catch(() => null)
-          : null;
-        const opened = document.ass_import && assText !== null ? openedAss(assText, document.ass_import) : null;
-        const frame = media?.width && media.height ? { x: media.width, y: media.height } : undefined;
-        return { text: documentAss(document, styles, range(params), {}, opened, frame), rev: document.rev };
+        const document = await readDocument(params);
+        return { text: await renderDocumentAss(text(params.mediaId), document, range(params)), rev: document.rev };
       },
       "subtitle.srt": async (params) => {
         const language = params.lang === "ja" || params.lang === "zh" ? params.lang : "both";
@@ -267,15 +257,6 @@ const integer = (value: unknown): number => (Number.isFinite(Number(value)) ? Ma
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? value as string[] : [];
-
-/** 本机默认模板：文档自带样式表时用不上，只给还没迁移过的老文档兜底，与编辑器同口径 */
-const storedStyles = async (): Promise<string> => {
-  try {
-    return (await assStyles.get()) || "";
-  } catch {
-    return "";
-  }
-};
 
 function post(frame: HTMLIFrameElement | null, message: { id?: unknown; method: string; result?: unknown; error?: unknown }) {
   frame?.contentWindow?.postMessage({ source: "nonoka-host", apiVersion: 1, ...message }, "*");

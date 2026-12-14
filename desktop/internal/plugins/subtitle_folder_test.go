@@ -75,22 +75,3 @@ func TestSaveSubtitleToFolderWritesNewFilesOnly(t *testing.T) {
 		t.Fatal("saving into a removed folder should fail")
 	}
 }
-
-func TestSafeSubtitleFileName(t *testing.T) {
-	cases := map[string]string{
-		`【歌枠】a/b:c?.srt`: "b_c_.srt",
-		`a<b>"c"|d*.SRT`: "a_b__c__d_.srt",
-		"trailing. .srt": "trailing.srt",
-		"CON.srt":        "_CON.srt",
-		"com3.srt":       "_com3.srt",
-		"console.srt":    "console.srt",
-		"":               "subtitle.ass",
-		"???.srt":        "___.srt",
-		"notes.txt":      "notes.txt.ass",
-	}
-	for input, want := range cases {
-		if got := safeSubtitleFileName(input); got != want {
-			t.Errorf("safeSubtitleFileName(%q) = %q, want %q", input, got, want)
-		}
-	}
-}

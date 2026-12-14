@@ -29,6 +29,9 @@ export const mediaLibrary = {
     const result = await LibraryService.SaveSubtitleAs(name, content, encoding, bom) as { path?: string; encoding?: string } | null;
     return result?.path ? { path: result.path, encoding: result.encoding ?? encoding } : null;
   },
+  /** 批量导出：选一次文件夹，逐个写进去；重名自动加序号，不覆盖 */
+  pickSubtitleFolder: LibraryService.PickSubtitleFolder,
+  saveSubtitleToFolder: LibraryService.SaveSubtitleToFolder,
   exportVideo: LibraryService.ExportVideo,
   exportVideoRange: LibraryService.ExportVideoRange,
   exportVideoPieces: LibraryService.ExportVideoPieces,

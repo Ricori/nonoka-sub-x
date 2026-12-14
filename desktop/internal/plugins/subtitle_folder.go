@@ -14,17 +14,14 @@ package plugins
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/library"
 )
 
 const subtitleFolderFile = "subtitle-folder.json"
-
-// Enough for "a (2).srt" through "a (999).srt"; a folder that already holds a
-// thousand copies of one name is a loop in the plugin, not a user's choice.
-const maxSubtitleNameAttempts = 1000
 
 type subtitleFolderRecord struct {
 	Path string `json:"path"`
@@ -98,7 +95,7 @@ func (s *Service) SaveSubtitleToFolder(pluginID, fileName, content string) (stri
 	if info, statErr := os.Stat(folder); statErr != nil || !info.IsDir() {
 		return "", errors.New("the output folder no longer exists; choose it again")
 	}
-	return writeNewFile(folder, safeSubtitleFileName(fileName), []byte(content))
+	return library.WriteNewSubtitle(folder, subtitleFileName(fileName), []byte(content))
 }
 
 func (s *Service) rememberSubtitleFolder(pluginID, picked string) (string, error) {
@@ -141,72 +138,4 @@ func (s *Service) subtitleFolder(pluginID string) (string, error) {
 		return "", nil
 	}
 	return filepath.Clean(record.Path), nil
-}
-
-// safeSubtitleFileName is subtitleFileName plus what a media title can carry
-// that Windows refuses in a file name. The save dialog used to be the one to
-// object; with no dialog in between, the host has to.
-func safeSubtitleFileName(name string) string {
-	name = subtitleFileName(name)
-	extension := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, extension)
-	stem = strings.Map(func(r rune) rune {
-		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
-			return '_'
-		}
-		return r
-	}, stem)
-	stem = strings.TrimRight(strings.TrimSpace(stem), ". ")
-	if stem == "" {
-		stem = "subtitle"
-	}
-	if reservedWindowsName(stem) {
-		stem = "_" + stem
-	}
-	return stem + strings.ToLower(extension)
-}
-
-func reservedWindowsName(stem string) bool {
-	base := strings.ToUpper(stem)
-	if index := strings.IndexByte(base, '.'); index >= 0 {
-		base = base[:index]
-	}
-	switch base {
-	case "CON", "PRN", "AUX", "NUL":
-		return true
-	}
-	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
-		return base[3] >= '1' && base[3] <= '9'
-	}
-	return false
-}
-
-// writeNewFile creates name in folder, or the first free "name (n)" beside it.
-// O_EXCL makes "is it free" and "take it" one step, so two saves of the same
-// title cannot both land on one name.
-func writeNewFile(folder, name string, content []byte) (string, error) {
-	extension := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, extension)
-	for attempt := 1; attempt <= maxSubtitleNameAttempts; attempt++ {
-		candidate := name
-		if attempt > 1 {
-			candidate = fmt.Sprintf("%s (%d)%s", stem, attempt, extension)
-		}
-		path := filepath.Join(folder, candidate)
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		_, writeErr := file.Write(content)
-		closeErr := file.Close()
-		if writeErr != nil || closeErr != nil {
-			_ = os.Remove(path)
-			return "", errors.Join(writeErr, closeErr)
-		}
-		return path, nil
-	}
-	return "", fmt.Errorf("too many files named %s in the output folder", name)
 }

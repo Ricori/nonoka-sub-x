@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
 import type { MediaEntry } from "../bridge/library.ts";
-import { defaultTaskRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
+import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
 import { cloudAcceptsDuration } from "../home/executionAvailability.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, GPU_TIERS } from "../providers/types.ts";
 import type { Capabilities, DiarizationLevel, GpuTier, KnowledgeSubject, TaskAxis, TaskRequest } from "../providers/types.ts";
@@ -37,6 +37,15 @@ interface TranscriptionDialogProps {
   /** Back to the import dialog; without it the left button cancels */
   onBack?: () => void;
   onStart: (engine: ExecutionMode, request: TaskRequest, axis: TaskAxis | null) => Promise<void>;
+  /** 批量处理：同一份设置画在页面里，开始时给每个视频各出一份请求。此时 `entry` 只用来占位。 */
+  batch?: BatchSettings;
+}
+
+export interface BatchSettings {
+  entries: MediaEntry[];
+  /** 页面正显示着；切回来时重读知识库，别处新建的主体才选得到。 */
+  visible: boolean;
+  onEnqueue: (items: Array<{ entry: MediaEntry; request: TaskRequest }>) => void;
 }
 
 const languageOptions = [
@@ -231,8 +240,9 @@ const SKIP_SEPARATION_HINT = "仅在输入本身就是纯人声（已分离的�
 export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const {
     entry, localReady, localCapabilities, cloudCapabilities, settings, localIssue, cloudAuthenticated,
-    cloudRemaining, transcriptionEngine, busy, error, onClose, onOpenSettings, onOpenAccount, axisSource, onBack, onStart,
+    cloudRemaining, transcriptionEngine, busy, error, onClose, onOpenSettings, onOpenAccount, axisSource, onBack, onStart, batch,
   } = props;
+  const inPage = batch !== undefined;
   const onOpenRuntime = () => onOpenSettings("runtime");
   const onOpenKeys = () => onOpenSettings("correction");
   const primaryAction = useRef<HTMLButtonElement>(null);
@@ -279,7 +289,8 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
         : !engineInfo ? `转写引擎「${engineLabel}」不可用，请到设置里重新选择`
           : !engineInfo.ready ? engineInfo.issues[0]?.message || `${engineLabel} 尚未就绪`
             : harnessIssue;
-  const cloudDurationExceeded = !cloudAcceptsDuration(entry.duration);
+  // 批量时超长的视频在选择列表里就不让勾，不在这里拦整批。
+  const cloudDurationExceeded = !inPage && !cloudAcceptsDuration(entry.duration);
   const cloudUnavailable = !cloudAuthenticated
     ? "需要先登录云端账户"
     : cloudDurationExceeded
@@ -332,9 +343,9 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       retrieval: !keys || keys.retrievalKeyConfigured,
       audio: serves("supportsAudio"),
       // 纯音频素材没有画面可看；引擎遇到也会自己降级成音频，这里提前拦住免得白选。
-      video: supportsVideo && serves("supportsVideo") && !entry.audioOnly,
+      video: supportsVideo && serves("supportsVideo") && (inPage || !entry.audioOnly),
     };
-  }, [entry.audioOnly, settings, supportsVideo]);
+  }, [entry.audioOnly, inPage, settings, supportsVideo]);
 
   // 第二个分区能不能打开：本地服务没起来时连设置都读不到，先说这个；再看模型配了没有，
   // 最后看本机的纠错档（含续跑依赖）是否就绪。
@@ -404,6 +415,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const back = onBack ?? onClose;
 
   useEffect(() => {
+    if (inPage) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (busy) return;
       if (event.key === "Escape") {
@@ -424,20 +436,28 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [back, busy]);
+  }, [back, busy, inPage]);
 
   // The start button takes focus: Enter starts, screen readers begin there
   useEffect(() => {
-    primaryAction.current?.focus({ preventScroll: true });
-  }, []);
+    if (!inPage) primaryAction.current?.focus({ preventScroll: true });
+  }, [inPage]);
 
+  // 批量页一直挂着：本地服务重启、改模型配置期间纠错会暂时不可用，恢复后要自动开回来。
+  const correctionDropped = useRef(false);
   useEffect(() => {
-    setRequest((current) => withinLimits(current, limits, correctionAvailable));
-  }, [correctionAvailable, limits]);
+    if (inPage && !correctionAvailable && finalOutput) correctionDropped.current = true;
+    const restore = correctionAvailable && correctionDropped.current;
+    if (restore) correctionDropped.current = false;
+    setRequest((current) => withinLimits(restore
+      ? { ...current, target: "final-srt", correction: { ...current.correction, enabled: true } }
+      : current, limits, correctionAvailable));
+  }, [correctionAvailable, finalOutput, inPage, limits]);
 
   // 读取与写回共用一份列表：在两者间切换不重新拉取，也就不会冲掉已选的主体和草稿。
+  const shown = batch?.visible ?? true;
   useEffect(() => {
-    if (!knowledgeActive) return;
+    if (!knowledgeActive || !shown) return;
     let cancelled = false;
     setKnowledgeLoading(true);
     setKnowledgeLoaded(false);
@@ -456,7 +476,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       setKnowledgeLoaded(true);
     }).finally(() => { if (!cancelled) setKnowledgeLoading(false); });
     return () => { cancelled = true; };
-  }, [knowledgeActive]);
+  }, [knowledgeActive, shown]);
 
   // 知识库还是空的、又要写回：没有可选的，直接给出第一条主体的草稿。
   useEffect(() => {
@@ -540,6 +560,15 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   }, entry, translateOnly);
   const uploadingCloudAudio = busy && runsOn === "cloud";
 
+  const enqueue = () => {
+    if (!batch) return;
+    batch.onEnqueue(batch.entries.map((item) => {
+      // 纯音频没有画面，「参考视频」退成参考音频，模型听不了就只看文本。
+      const media = item.audioOnly && startRequest.correction.media === "video" ? limits.audio ? "audio" : "text" : startRequest.correction.media;
+      return { entry: item, request: rebindRequest({ ...startRequest, correction: { ...startRequest.correction, media } }, item) };
+    }));
+  };
+
   const localBadge = localUnavailable ? "未就绪" : localGpuEngine && cpuOnly ? "可用 · CPU" : "可用";
   const cloudBadge = !cloudAuthenticated ? "未登录" : cloudDurationExceeded ? "时长超限" : harnessIssue ? "需本机环境"
     : cloudRemaining === undefined ? "已登录" : `剩余 ${cloudRemaining} 次`;
@@ -556,6 +585,168 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   ].filter(Boolean).join(" · ");
   const correctionTitle = chineseSource ? "纠错与润色" : "纠错与翻译";
 
+  const settingsBody = (
+    <div className="transcription-settings">
+      <section className="transcription-block" aria-labelledby="transcription-block-asr">
+        <header className="transcription-block-head">
+          <span className="transcription-block-index" aria-hidden="true">1</span>
+          <strong id="transcription-block-asr">转写</strong>
+        </header>
+        {translateOnly ? (
+          <p className="transcription-note">已导入原文，跳过转写。</p>
+        ) : <>
+          <div className={`current-engine ${chosenIssue ? "unavailable" : ""}`.trim()}>
+            <span className={`execution-icon ${remoteAudio ? "cloud" : "local"}`} aria-hidden="true">{remoteAudio ? "☁" : "⌁"}</span>
+            <span className="current-engine-copy">
+              <small>转写引擎</small>
+              <strong>{engineLabel}</strong>
+            </span>
+            <em>{engine === "cloud" ? cloudBadge : localBadge}</em>
+            <button type="button" className="quiet-button" onClick={() => onOpenSettings("engine")}>更换</button>
+          </div>
+          {chosenIssue && <p className="option-unavailable">{chosenIssue}{engine === "cloud" && !cloudAuthenticated
+            ? <button onClick={onOpenAccount}>前往登录</button>
+            : localGpuEngine || engine === "cloud"
+              ? <button onClick={onOpenRuntime}>检查运行环境</button>
+              : <button onClick={() => onOpenSettings("engine")}>前往设置</button>}</p>}
+
+          <ChoiceRow label="原始语言" value={request.language} options={languageOptions.map(([value, label]) => ({ value, label, disabled: !languageOffered(value), hint: languageOffered(value) ? undefined : `${engineLabel} 不支持这种语言` }))} onChange={(language) => setRequest((current) => ({ ...current, language }))} />
+
+          <div className="form-grid transcription-block-fields">
+            <label>说话人分离<CustomSelect value={diarization} disabled={!diarizationSelectable} options={[
+              { value: "off" as const, label: "关闭" },
+              { value: "acoustics" as const, label: localGpuEngine || engine === "cloud" ? "按声音区分说话人" : "按引擎标注区分说话人", disabled: !levelOffered("acoustics") },
+              { value: "judge-text" as const, label: "声音 + 文本复核（实验）", disabled: !judgeTextAllowed, hint: DIARIZATION_JUDGE_HINT },
+              { value: "judge-audio" as const, label: "声音 + 音频复核（实验）", disabled: !judgeAudioAllowed, hint: finalOutput && !limits.audio ? mediaHint("supportsAudio") : DIARIZATION_JUDGE_HINT },
+            ]} onChange={setDiarizationChoice} /></label>
+          </div>
+          {diarizationNote && <p className="transcription-note">{diarizationNote}{diarizationModelsMissing && <button type="button" className="inline-link" onClick={onOpenRuntime}>前往下载</button>}</p>}
+
+          {(localGpuEngine || separationOffered) && <Fold id="asr" summary={asrFoldSummary}>
+            <div className="form-grid">
+              {localGpuEngine && <label>计算设备<CustomSelect value={request.device} options={deviceOptions(devices)} onChange={(device) => setRequest((current) => ({ ...current, device, gpu_tier: device === "cpu" ? "cpu" : current.gpu_tier === "cpu" ? "auto" : current.gpu_tier }))} /></label>}
+              {localGpuEngine && <label>显卡档位<CustomSelect value={request.gpu_tier} options={GPU_TIER_OPTIONS} onChange={(gpu_tier) => setRequest((current) => ({ ...current, gpu_tier }))} /></label>}
+              {separationOffered && <label>人声分离<CustomSelect value={request.separate ? "on" : "off"} options={[{ value: "on", label: "开启" }, { value: "off", label: "关闭（输入已是纯人声）", hint: SKIP_SEPARATION_HINT }]} onChange={(value) => setRequest((current) => ({ ...current, separate: value === "on" }))} /></label>}
+            </div>
+          </Fold>}
+        </>}
+      </section>
+
+      <section className={`transcription-block ${finalOutput ? "" : "collapsed"}`.trim()} aria-labelledby="transcription-block-llm">
+        <header className="transcription-block-head">
+          <span className="transcription-block-index" aria-hidden="true">2</span>
+          <strong id="transcription-block-llm">{correctionTitle}</strong>
+          <label className="block-switch" title={correctionIssue || undefined}>
+            <input type="checkbox" role="switch" aria-label={correctionTitle} checked={finalOutput} disabled={translateOnly || !correctionAvailable} onChange={(event) => setCorrection(event.target.checked)} />
+            <i aria-hidden="true" />
+          </label>
+        </header>
+        {!correctionAvailable && <p className="option-unavailable">{correctionIssue}{correctionNeedsKeys
+          ? <button onClick={onOpenKeys}>前往配置</button>
+          : <button onClick={onOpenRuntime}>检查运行环境</button>}</p>}
+
+        {finalOutput && <>
+          {chineseSource && <p className="transcription-note">{CHINESE_SOURCE_NOTE}</p>}
+          {knowledgeActive && <section className="transcription-section knowledge-subject-section">
+            <div className="knowledge-subject-picker">
+              <label>知识主体<CustomSelect
+                value={ADD_KNOWLEDGE_SUBJECT}
+                disabled={knowledgeLoading || subjectsFull}
+                options={[
+                  { value: ADD_KNOWLEDGE_SUBJECT, label: knowledgeLoading ? "正在读取知识库…" : subjectsFull ? `最多选择 ${MAX_KNOWLEDGE_SUBJECTS} 个` : "添加知识主体…", disabled: true },
+                  ...subjectOptions.map((entry) => ({ value: entry.id, label: entryLabel(entry), hint: entry.intro || undefined })),
+                  ...(knowledgeWrites ? [{ value: NEW_KNOWLEDGE_SUBJECT, label: "＋ 新建知识主体" }] : []),
+                ]}
+                onChange={addKnowledgeSubject}
+              /></label>
+              <label className="cleanup-check knowledge-update-check" title="任务结束后把新发现的人名、术语写回所选主体">
+                <input type="checkbox" checked={knowledgeWrites} onChange={(event) => setKnowledge(event.target.checked ? "update" : "read")} />
+                <span><strong>更新知识库</strong></span>
+              </label>
+            </div>
+            {pickedExisting.length > 0 && <ul className="knowledge-subject-chips" aria-label="已选知识主体">
+              {pickedExisting.map((item) => (
+                <li key={item.key} title={item.subject.description || undefined}>
+                  <span>{entryLabel({ category: item.subject.kind === "streamer" ? "streamer" : "common", name: item.subject.subject })}</span>
+                  <button type="button" aria-label={`移除 ${item.subject.subject}`} onClick={() => removeKnowledgeSubject(item.key)}>×</button>
+                </li>
+              ))}
+            </ul>}
+            {knowledgeLoadError && <p className="knowledge-load-warning">{knowledgeWrites ? `知识库列表读取失败，仍可新建主体：${knowledgeLoadError}` : `知识库列表读取失败：${knowledgeLoadError}`}</p>}
+            {knowledgeWrites && knowledgeLoaded && knowledgeSubjects.length === 0 && <p className="knowledge-required-hint">请至少选择或新建一个知识主体，作为新知识的写回目标。</p>}
+          </section>}
+
+          {pickedDrafts.map((item) => {
+            const draft = item.subject;
+            return <section key={item.key} className="transcription-section knowledge-context-card">
+              <div className="knowledge-context-head">
+                <span className="knowledge-context-icon" aria-hidden="true">⌁</span>
+                <span>
+                  <strong>新建知识主体</strong>
+                  <small>任务开始前建好词条，引导模型把新发现归到正确主体</small>
+                </span>
+                <span className="knowledge-context-actions">
+                  <em>名称必填</em>
+                  <button type="button" className="knowledge-context-remove" aria-label="移除这个新建主体" onClick={() => removeKnowledgeSubject(item.key)}>×</button>
+                </span>
+              </div>
+              <div className="knowledge-context-grid">
+                <label>主体类型<CustomSelect value={draft.kind} options={knowledgeKindOptions} onChange={(kind) => updateDraftSubject(item.key, { kind })} /></label>
+                <label>知识主体名称<input required maxLength={120} aria-invalid={!draft.subject.trim() || undefined} placeholder={draft.kind === "streamer" ? "例如：主播或频道的官方名称" : draft.kind === "work" ? "例如：作品、系列或节目名" : "例如：组织、游戏或专题名称"} value={draft.subject} onChange={(event) => updateDraftSubject(item.key, { subject: event.target.value })} /></label>
+                <label>别名 / 常用译名<input maxLength={300} placeholder="多个名称可用顿号或逗号分隔（可选）" value={draft.aliases} onChange={(event) => updateDraftSubject(item.key, { aliases: event.target.value })} /></label>
+                <label className="knowledge-context-description">主体说明<textarea rows={2} maxLength={1200} placeholder="频道定位、所属团体、作品背景等（可选）" value={draft.description} onChange={(event) => updateDraftSubject(item.key, { description: event.target.value })} /></label>
+              </div>
+              {!draft.subject.trim() && <p className="knowledge-required-hint">填写知识主体名称后才能开始任务。</p>}
+            </section>;
+          })}
+
+          <div className="prompt-grid single-column transcription-block-fields">
+            <label>背景信息<textarea rows={2} maxLength={4000} placeholder="人物、节目、专有名词等，帮 AI 认对名字（可选）" value={request.correction.extra_info} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_info: event.target.value } }))} /></label>
+          </div>
+
+          <Fold id="llm" summary={llmFoldSummary}>
+            <div className="form-grid">
+              <label>纠错参考<CustomSelect value={request.correction.media} options={[{ value: "text", label: "仅识别文本" }, { value: "audio" as const, label: "音频", disabled: !limits.audio, hint: limits.audio ? undefined : mediaHint("supportsAudio") }, ...(supportsVideo ? [{ value: "video" as const, label: "视频多模态", disabled: !limits.video, hint: limits.video ? undefined : entry.audioOnly ? "纯音频素材没有画面" : mediaHint("supportsVideo") }] : [])]} onChange={(media) => setRequest((current) => ({ ...current, correction: { ...current.correction, media } }))} /></label>
+              <label>资料检索<CustomSelect value={request.correction.retrieval} options={RETRIEVAL_OPTIONS.map((option) => option.value === "local" ? { ...option, disabled: !limits.retrieval, hint: limits.retrieval ? undefined : RETRIEVAL_KEY_HINT } : option.value === "native" ? { ...option, disabled: !limits.nativeSearch, hint: limits.nativeSearch ? undefined : NATIVE_SEARCH_HINT } : option)} onChange={(retrieval) => setRequest((current) => ({ ...current, correction: { ...current.correction, retrieval } }))} /></label>
+            </div>
+            {!chineseSource && <div className="prompt-grid single-column transcription-block-fields">
+              <label>翻译风格<textarea rows={2} maxLength={4000} placeholder="例如：简洁自然，保留角色名英文（可选）" value={request.correction.extra_style} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_style: event.target.value } }))} /></label>
+            </div>}
+          </Fold>
+        </>}
+      </section>
+
+      {uploadingCloudAudio && <div className="cloud-submit-progress" role="status" aria-live="polite" aria-busy="true">
+        <div>
+          <span className="cloud-submit-icon" aria-hidden="true">☁</span>
+          <span>
+            <strong>正在准备并上传音轨…</strong>
+            <small>视频越长，上传所需时间越久；完成后会自动进入任务页面。</small>
+          </span>
+        </div>
+        <span className="cloud-submit-track" aria-hidden="true"><i /></span>
+      </div>}
+      {error && <p className="transcription-error" role="alert">{error}</p>}
+    </div>
+  );
+
+  if (batch) {
+    const count = batch.entries.length;
+    const replacing = batch.entries.filter((item) => item.documentAvailable).length;
+    const shortOfRuns = engine === "cloud" && cloudRemaining !== undefined && count > cloudRemaining;
+    return (
+      <div className="batch-settings">
+        {settingsBody}
+        {replacing > 0 && <p className="batch-warning">{`选中的视频里有 ${replacing} 个已有字幕，处理完会替换掉`}</p>}
+        {shortOfRuns && <p className="batch-warning">{`选了 ${count} 个，云端只剩 ${cloudRemaining} 次；次数用完后剩下的会失败`}</p>}
+        <footer className="transcription-actions">
+          <p className="task-plan" title={summary}><span>每个视频将会</span><em>{summary}</em></p>
+          <button className="primary-button" disabled={startBlocked || count === 0} onClick={enqueue}>{count === 0 ? "先选择视频" : `开始处理（${count} 个）`}</button>
+        </footer>
+      </div>
+    );
+  }
+
   return (
     <div className="modal-backdrop transcription-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <section className="transcription-dialog" role="dialog" aria-modal="true" aria-labelledby="transcription-title">
@@ -568,148 +759,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
           <button type="button" className="transcription-close" aria-label="关闭" disabled={busy} onClick={onClose}>×</button>
         </header>
 
-          <div className="transcription-settings">
-            <section className="transcription-block" aria-labelledby="transcription-block-asr">
-              <header className="transcription-block-head">
-                <span className="transcription-block-index" aria-hidden="true">1</span>
-                <strong id="transcription-block-asr">转写</strong>
-              </header>
-              {translateOnly ? (
-                <p className="transcription-note">已导入原文，跳过转写。</p>
-              ) : <>
-                <div className={`current-engine ${chosenIssue ? "unavailable" : ""}`.trim()}>
-                  <span className={`execution-icon ${remoteAudio ? "cloud" : "local"}`} aria-hidden="true">{remoteAudio ? "☁" : "⌁"}</span>
-                  <span className="current-engine-copy">
-                    <small>转写引擎</small>
-                    <strong>{engineLabel}</strong>
-                  </span>
-                  <em>{engine === "cloud" ? cloudBadge : localBadge}</em>
-                  <button type="button" className="quiet-button" onClick={() => onOpenSettings("engine")}>更换</button>
-                </div>
-                {chosenIssue && <p className="option-unavailable">{chosenIssue}{engine === "cloud" && !cloudAuthenticated
-                  ? <button onClick={onOpenAccount}>前往登录</button>
-                  : localGpuEngine || engine === "cloud"
-                    ? <button onClick={onOpenRuntime}>检查运行环境</button>
-                    : <button onClick={() => onOpenSettings("engine")}>前往设置</button>}</p>}
-
-                <ChoiceRow label="原始语言" value={request.language} options={languageOptions.map(([value, label]) => ({ value, label, disabled: !languageOffered(value), hint: languageOffered(value) ? undefined : `${engineLabel} 不支持这种语言` }))} onChange={(language) => setRequest((current) => ({ ...current, language }))} />
-
-                <div className="form-grid transcription-block-fields">
-                  <label>说话人分离<CustomSelect value={diarization} disabled={!diarizationSelectable} options={[
-                    { value: "off" as const, label: "关闭" },
-                    { value: "acoustics" as const, label: localGpuEngine || engine === "cloud" ? "按声音区分说话人" : "按引擎标注区分说话人", disabled: !levelOffered("acoustics") },
-                    { value: "judge-text" as const, label: "声音 + 文本复核（实验）", disabled: !judgeTextAllowed, hint: DIARIZATION_JUDGE_HINT },
-                    { value: "judge-audio" as const, label: "声音 + 音频复核（实验）", disabled: !judgeAudioAllowed, hint: finalOutput && !limits.audio ? mediaHint("supportsAudio") : DIARIZATION_JUDGE_HINT },
-                  ]} onChange={setDiarizationChoice} /></label>
-                </div>
-                {diarizationNote && <p className="transcription-note">{diarizationNote}{diarizationModelsMissing && <button type="button" className="inline-link" onClick={onOpenRuntime}>前往下载</button>}</p>}
-
-                {(localGpuEngine || separationOffered) && <Fold id="asr" summary={asrFoldSummary}>
-                  <div className="form-grid">
-                    {localGpuEngine && <label>计算设备<CustomSelect value={request.device} options={deviceOptions(devices)} onChange={(device) => setRequest((current) => ({ ...current, device, gpu_tier: device === "cpu" ? "cpu" : current.gpu_tier === "cpu" ? "auto" : current.gpu_tier }))} /></label>}
-                    {localGpuEngine && <label>显卡档位<CustomSelect value={request.gpu_tier} options={GPU_TIER_OPTIONS} onChange={(gpu_tier) => setRequest((current) => ({ ...current, gpu_tier }))} /></label>}
-                    {separationOffered && <label>人声分离<CustomSelect value={request.separate ? "on" : "off"} options={[{ value: "on", label: "开启" }, { value: "off", label: "关闭（输入已是纯人声）", hint: SKIP_SEPARATION_HINT }]} onChange={(value) => setRequest((current) => ({ ...current, separate: value === "on" }))} /></label>}
-                  </div>
-                </Fold>}
-              </>}
-            </section>
-
-            <section className={`transcription-block ${finalOutput ? "" : "collapsed"}`.trim()} aria-labelledby="transcription-block-llm">
-              <header className="transcription-block-head">
-                <span className="transcription-block-index" aria-hidden="true">2</span>
-                <strong id="transcription-block-llm">{correctionTitle}</strong>
-                <label className="block-switch" title={correctionIssue || undefined}>
-                  <input type="checkbox" role="switch" aria-label={correctionTitle} checked={finalOutput} disabled={translateOnly || !correctionAvailable} onChange={(event) => setCorrection(event.target.checked)} />
-                  <i aria-hidden="true" />
-                </label>
-              </header>
-              {!correctionAvailable && <p className="option-unavailable">{correctionIssue}{correctionNeedsKeys
-                ? <button onClick={onOpenKeys}>前往配置</button>
-                : <button onClick={onOpenRuntime}>检查运行环境</button>}</p>}
-
-              {finalOutput && <>
-                {chineseSource && <p className="transcription-note">{CHINESE_SOURCE_NOTE}</p>}
-                {knowledgeActive && <section className="transcription-section knowledge-subject-section">
-                  <div className="knowledge-subject-picker">
-                    <label>知识主体<CustomSelect
-                      value={ADD_KNOWLEDGE_SUBJECT}
-                      disabled={knowledgeLoading || subjectsFull}
-                      options={[
-                        { value: ADD_KNOWLEDGE_SUBJECT, label: knowledgeLoading ? "正在读取知识库…" : subjectsFull ? `最多选择 ${MAX_KNOWLEDGE_SUBJECTS} 个` : "添加知识主体…", disabled: true },
-                        ...subjectOptions.map((entry) => ({ value: entry.id, label: entryLabel(entry), hint: entry.intro || undefined })),
-                        ...(knowledgeWrites ? [{ value: NEW_KNOWLEDGE_SUBJECT, label: "＋ 新建知识主体" }] : []),
-                      ]}
-                      onChange={addKnowledgeSubject}
-                    /></label>
-                    <label className="cleanup-check knowledge-update-check" title="任务结束后把新发现的人名、术语写回所选主体">
-                      <input type="checkbox" checked={knowledgeWrites} onChange={(event) => setKnowledge(event.target.checked ? "update" : "read")} />
-                      <span><strong>更新知识库</strong></span>
-                    </label>
-                  </div>
-                  {pickedExisting.length > 0 && <ul className="knowledge-subject-chips" aria-label="已选知识主体">
-                    {pickedExisting.map((item) => (
-                      <li key={item.key} title={item.subject.description || undefined}>
-                        <span>{entryLabel({ category: item.subject.kind === "streamer" ? "streamer" : "common", name: item.subject.subject })}</span>
-                        <button type="button" aria-label={`移除 ${item.subject.subject}`} onClick={() => removeKnowledgeSubject(item.key)}>×</button>
-                      </li>
-                    ))}
-                  </ul>}
-                  {knowledgeLoadError && <p className="knowledge-load-warning">{knowledgeWrites ? `知识库列表读取失败，仍可新建主体：${knowledgeLoadError}` : `知识库列表读取失败：${knowledgeLoadError}`}</p>}
-                  {knowledgeWrites && knowledgeLoaded && knowledgeSubjects.length === 0 && <p className="knowledge-required-hint">请至少选择或新建一个知识主体，作为新知识的写回目标。</p>}
-                </section>}
-
-                {pickedDrafts.map((item) => {
-                  const draft = item.subject;
-                  return <section key={item.key} className="transcription-section knowledge-context-card">
-                    <div className="knowledge-context-head">
-                      <span className="knowledge-context-icon" aria-hidden="true">⌁</span>
-                      <span>
-                        <strong>新建知识主体</strong>
-                        <small>任务开始前建好词条，引导模型把新发现归到正确主体</small>
-                      </span>
-                      <span className="knowledge-context-actions">
-                        <em>名称必填</em>
-                        <button type="button" className="knowledge-context-remove" aria-label="移除这个新建主体" onClick={() => removeKnowledgeSubject(item.key)}>×</button>
-                      </span>
-                    </div>
-                    <div className="knowledge-context-grid">
-                      <label>主体类型<CustomSelect value={draft.kind} options={knowledgeKindOptions} onChange={(kind) => updateDraftSubject(item.key, { kind })} /></label>
-                      <label>知识主体名称<input required maxLength={120} aria-invalid={!draft.subject.trim() || undefined} placeholder={draft.kind === "streamer" ? "例如：主播或频道的官方名称" : draft.kind === "work" ? "例如：作品、系列或节目名" : "例如：组织、游戏或专题名称"} value={draft.subject} onChange={(event) => updateDraftSubject(item.key, { subject: event.target.value })} /></label>
-                      <label>别名 / 常用译名<input maxLength={300} placeholder="多个名称可用顿号或逗号分隔（可选）" value={draft.aliases} onChange={(event) => updateDraftSubject(item.key, { aliases: event.target.value })} /></label>
-                      <label className="knowledge-context-description">主体说明<textarea rows={2} maxLength={1200} placeholder="频道定位、所属团体、作品背景等（可选）" value={draft.description} onChange={(event) => updateDraftSubject(item.key, { description: event.target.value })} /></label>
-                    </div>
-                    {!draft.subject.trim() && <p className="knowledge-required-hint">填写知识主体名称后才能开始任务。</p>}
-                  </section>;
-                })}
-
-                <div className="prompt-grid single-column transcription-block-fields">
-                  <label>背景信息<textarea rows={2} maxLength={4000} placeholder="人物、节目、专有名词等，帮 AI 认对名字（可选）" value={request.correction.extra_info} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_info: event.target.value } }))} /></label>
-                </div>
-
-                <Fold id="llm" summary={llmFoldSummary}>
-                  <div className="form-grid">
-                    <label>纠错参考<CustomSelect value={request.correction.media} options={[{ value: "text", label: "仅识别文本" }, { value: "audio" as const, label: "音频", disabled: !limits.audio, hint: limits.audio ? undefined : mediaHint("supportsAudio") }, ...(supportsVideo ? [{ value: "video" as const, label: "视频多模态", disabled: !limits.video, hint: limits.video ? undefined : entry.audioOnly ? "纯音频素材没有画面" : mediaHint("supportsVideo") }] : [])]} onChange={(media) => setRequest((current) => ({ ...current, correction: { ...current.correction, media } }))} /></label>
-                    <label>资料检索<CustomSelect value={request.correction.retrieval} options={RETRIEVAL_OPTIONS.map((option) => option.value === "local" ? { ...option, disabled: !limits.retrieval, hint: limits.retrieval ? undefined : RETRIEVAL_KEY_HINT } : option.value === "native" ? { ...option, disabled: !limits.nativeSearch, hint: limits.nativeSearch ? undefined : NATIVE_SEARCH_HINT } : option)} onChange={(retrieval) => setRequest((current) => ({ ...current, correction: { ...current.correction, retrieval } }))} /></label>
-                  </div>
-                  {!chineseSource && <div className="prompt-grid single-column transcription-block-fields">
-                    <label>翻译风格<textarea rows={2} maxLength={4000} placeholder="例如：简洁自然，保留角色名英文（可选）" value={request.correction.extra_style} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_style: event.target.value } }))} /></label>
-                  </div>}
-                </Fold>
-              </>}
-            </section>
-
-            {uploadingCloudAudio && <div className="cloud-submit-progress" role="status" aria-live="polite" aria-busy="true">
-              <div>
-                <span className="cloud-submit-icon" aria-hidden="true">☁</span>
-                <span>
-                  <strong>正在准备并上传音轨…</strong>
-                  <small>视频越长，上传所需时间越久；完成后会自动进入任务页面。</small>
-                </span>
-              </div>
-              <span className="cloud-submit-track" aria-hidden="true"><i /></span>
-            </div>}
-            {error && <p className="transcription-error" role="alert">{error}</p>}
-          </div>
+          {settingsBody}
 
         <footer className="transcription-actions">
           <p className="task-plan" title={summary}><span>将会</span><em>{summary}</em></p>

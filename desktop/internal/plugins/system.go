@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // systemDigestName records which embedded bytes produced the installed copy.
@@ -26,14 +27,6 @@ var systemPackages embed.FS
 
 const systemPackageRoot = "system"
 
-// systemOffByDefault names the built-ins that ship installed but switched off:
-// tools only some users need, which they turn on in the plugin manager. Kept
-// here rather than in the manifest, for the same reason System is: whether a
-// built-in starts mounted is the host's decision, not the package's.
-var systemOffByDefault = map[string]bool{
-	"dev.nonoka.batch-transcribe": true,
-}
-
 // ensureSystemPlugins materialises the embedded packages under the system root
 // so every path-based reader (manifest parsing, page loading, validation) keeps
 // working unchanged. Publication is keyed by the content digest rather than the
@@ -48,6 +41,7 @@ func (s *Service) ensureSystemPlugins() error {
 		// built-in tools and the plugin list stays user-only.
 		return nil
 	}
+	s.removeRetiredSystemPlugins(entries)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -57,6 +51,21 @@ func (s *Service) ensureSystemPlugins() error {
 		}
 	}
 	return nil
+}
+
+// removeRetiredSystemPlugins drops the installed copies of built-ins this build
+// no longer ships; otherwise an upgrade would keep listing them.
+func (s *Service) removeRetiredSystemPlugins(shipped []fs.DirEntry) {
+	installed, err := os.ReadDir(s.systemRoot)
+	if err != nil {
+		return
+	}
+	for _, entry := range installed {
+		retired := !slices.ContainsFunc(shipped, func(item fs.DirEntry) bool { return item.Name() == entry.Name() })
+		if entry.IsDir() && retired {
+			_ = os.RemoveAll(filepath.Join(s.systemRoot, entry.Name()))
+		}
+	}
 }
 
 func (s *Service) publishSystemPackage(source string) error {

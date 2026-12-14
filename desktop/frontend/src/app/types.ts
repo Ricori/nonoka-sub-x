@@ -2,8 +2,8 @@ import type { CloudEntry } from "../bridge/cloud.ts";
 import type { MediaEntry } from "../bridge/library.ts";
 import type { TaskSnapshot } from "../providers/types.ts";
 
-export type Section = "knowledge" | "library" | "tasks" | "plugin" | "plugins" | "keys" | "adminKeys" | "account" | "about";
-export type NavigationSection = "knowledge" | "library" | "tasks" | "plugins" | "settings" | "adminKeys" | "about";
+export type Section = "knowledge" | "library" | "tasks" | "batch" | "plugin" | "plugins" | "keys" | "adminKeys" | "account" | "about";
+export type NavigationSection = "knowledge" | "library" | "tasks" | "batch" | "plugins" | "settings" | "adminKeys" | "about";
 export type ExecutionMode = "local" | "cloud";
 export type LoadState = "loading" | "ready" | "error";
 export type LibraryFilter = "all" | "ready" | "running" | "cloud" | "missing";

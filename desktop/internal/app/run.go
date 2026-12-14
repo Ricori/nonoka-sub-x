@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/assstyles"
+	"github.com/Ricori/nonoka-x/desktop/internal/batchqueue"
 	"github.com/Ricori/nonoka-x/desktop/internal/cloud"
 	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
@@ -106,6 +107,10 @@ func Run(assets fs.FS) error {
 	// Constructed after preferences so the first launch can lift any history
 	// still sitting in preferences.json before that file is rewritten.
 	taskHistoryService, err := taskhistory.New(dataDirectory)
+	if err != nil {
+		return err
+	}
+	batchQueueService, err := batchqueue.New(dataDirectory)
 	if err != nil {
 		return err
 	}
@@ -218,6 +223,7 @@ func Run(assets fs.FS) error {
 			application.NewService(assStyleService),
 			application.NewService(systemFontService),
 			application.NewService(taskHistoryService),
+			application.NewService(batchQueueService),
 			application.NewService(windowService),
 			application.NewService(storageService),
 			application.NewService(updateService),

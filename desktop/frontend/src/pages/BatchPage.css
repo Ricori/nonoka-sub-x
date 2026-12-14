@@ -1,0 +1,50 @@
+.batch-page { display: grid; gap: 16px; }
+.batch-page[hidden] { display: none; }
+.batch-panel { display: grid; gap: 12px; min-width: 0; padding: 18px 20px; }
+
+.batch-head { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.batch-head h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 auto 0 0; font-size: var(--fs-lg, 15px); }
+.batch-head h2 small { color: var(--mut); font-size: var(--fs-xs); font-weight: 400; }
+.batch-head input { width: 180px; height: 30px; border: 1px solid var(--line); border-radius: var(--r-md); padding: 0 10px; background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-sm); outline: none; }
+.batch-head input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }
+
+.batch-empty { margin: 0; padding: 26px 12px; color: var(--mut); font-size: var(--fs-sm); text-align: center; }
+.batch-warning { margin: 0; color: var(--warn); font-size: var(--fs-sm); line-height: 1.6; }
+
+.batch-media, .batch-queue { display: grid; margin: 0; border: 1px solid var(--line-soft); border-radius: 12px; padding: 0; list-style: none; overflow: hidden auto; }
+.batch-media { max-height: 300px; }
+.batch-queue { max-height: 420px; }
+.batch-media li + li, .batch-queue li + li { border-top: 1px solid var(--line-soft); }
+.batch-media label { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 9px 14px; cursor: pointer; font-size: var(--fs-sm); }
+.batch-media label:hover:not(.is-off) { background: var(--accent-dim); }
+.batch-media label.is-off { cursor: default; opacity: .55; }
+.batch-media input { flex: 0 0 auto; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.batch-media time { flex: 0 0 64px; color: var(--faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
+.batch-title { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.batch-has-subtitles { --badge-bg: var(--tone-ok-bg); --badge-fg: var(--tone-ok-fg); --badge-bd: var(--tone-ok-bd); }
+
+/* 设置区沿用任务设置窗口的样式，只去掉弹窗的内边距和滚动 */
+.batch-settings { display: grid; gap: 12px; min-width: 0; }
+.batch-settings .transcription-settings { padding: 0; overflow: visible; }
+.batch-settings .transcription-block:first-child { margin-top: 0; }
+.batch-settings .transcription-actions { padding: 14px 0 0; }
+
+.batch-queue-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 14px; }
+.batch-row-copy { display: grid; flex: 1 1 auto; gap: 4px; min-width: 0; }
+.batch-row-copy strong, .batch-row-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-row-copy strong { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.batch-row-copy small { color: var(--mut); font-size: var(--fs-xs); }
+.is-failed .batch-row-copy small { color: var(--danger); }
+.batch-progress { display: block; height: 4px; overflow: hidden; border-radius: 99px; background: var(--raised); }
+.batch-progress i { display: block; height: 100%; border-radius: inherit; background: var(--grad); transition: width .55s ease; }
+.is-running .batch-status { --badge-bg: var(--tone-accent-bg); --badge-fg: var(--tone-accent-fg); --badge-bd: var(--tone-accent-bd); }
+.is-done .batch-status { --badge-bg: var(--tone-ok-bg); --badge-fg: var(--tone-ok-fg); --badge-bd: var(--tone-ok-bd); }
+.is-failed .batch-status { --badge-bg: var(--tone-danger-bg); --badge-fg: var(--tone-danger-fg); --badge-bd: var(--tone-danger-bd); }
+.batch-remove { display: grid; flex: 0 0 24px; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 7px; padding: 0; background: transparent; color: var(--faint); cursor: pointer; font-size: 16px; }
+.batch-remove:hover { background: var(--raised); color: var(--text); }
+
+.batch-export { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.batch-export > :first-child { width: 230px; }
+.batch-export-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0; color: var(--mut); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.batch-export-note.warn { color: var(--warn); }
+.batch-export-note .inline-link { border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }

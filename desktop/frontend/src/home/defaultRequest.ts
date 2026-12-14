@@ -1,6 +1,6 @@
 import type { MediaEntry } from "../bridge/library.ts";
 import type { ExecutionMode } from "../app/types.ts";
-import type { TaskRequest, TranscriptionRequest } from "../providers/types.ts";
+import type { LocalSource, TaskRequest, TranscriptionRequest } from "../providers/types.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 
 /**
@@ -14,14 +14,7 @@ export function defaultTaskRequest(entry: MediaEntry): TaskRequest {
   return {
     schema: 1,
     provider: "local",
-    source: {
-      kind: "local_file",
-      path: entry.sourcePath,
-      title: entry.title,
-      fingerprint: entry.fingerprint,
-      video_id: entry.id,
-      duration: entry.duration,
-    },
+    source: localSource(entry),
     target: "final-srt",
     language: "ja",
     device: "cuda",
@@ -42,6 +35,22 @@ export function defaultTaskRequest(entry: MediaEntry): TaskRequest {
     cleanup_intermediate: false,
     transcription: localTranscription(),
   };
+}
+
+function localSource(entry: MediaEntry): LocalSource {
+  return {
+    kind: "local_file",
+    path: entry.sourcePath,
+    title: entry.title,
+    fingerprint: entry.fingerprint,
+    video_id: entry.id,
+    duration: entry.duration,
+  };
+}
+
+/** 同一份设置换一个视频跑：批量处理用，引擎和选项都不变。 */
+export function rebindRequest(request: TaskRequest, entry: MediaEntry): TaskRequest {
+  return requestForEngine(request.provider, { ...request, source: localSource(entry) }, entry);
 }
 
 /** 本机 FineSub。引擎配置做好之前（WP-UI），本机任务都跑它。 */

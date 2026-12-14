@@ -347,13 +347,12 @@ NonokaXData/
 - 安装新版本通过 `current.json` 切换活动版本。
 - 停用只隐藏菜单入口，代码和数据仍保留。
 - 卸载可以选择保留或删除 `plugin-data/<id>`；系统插件不能卸载。
-- `plugin-registry.json` 只记录用户显式改过的开关。系统插件没有记录时算启用（`system.go` 的 `systemOffByDefault` 点名的除外，它们装好了但默认停用），用户插件没有记录时算停用。
+- `plugin-registry.json` 只记录用户显式改过的开关。系统插件没有记录时算启用，用户插件没有记录时算停用。
 - 插件变化通过 `plugins:changed` 事件同步到所有前端状态。
 
 内置的系统插件：
 
 - `desktop/internal/plugins/system/dev.nonoka.youtube-downloader`：下载 YouTube、Twitch、X、Instagram 等网站的视频并自动导入媒体库，带进度条，可选画质到 2160p、并发分片到 16；装了可选工具 aria2c 时自动走多连接加速。
-- `desktop/internal/plugins/system/dev.nonoka.batch-transcribe`：从媒体库勾选多个视频，用 `engine.startTask` 逐个转录，把字幕用 `subtitle.saveToFolder` 存进选好的文件夹。可以只出原文（跑到 `raw-srt`），也可以出双语或只要中文（跑到 `final-srt`，双语从 `correction_json` 拼，读不进来时改存两个文件）。队列记在 `state.persist` 里，页面切走后停在当前那个视频，回来接着跑。默认停用，要在插件管理里手动启用。
 
 可运行示例：
 

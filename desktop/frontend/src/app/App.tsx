@@ -1,6 +1,6 @@
 import type { AssOpenPlan } from "../subtitles/ass/opened.ts";
 import { reportStartFailure } from "../bridge/wails.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Events } from "@wailsio/runtime";
 import type { Snapshot as SidecarSnapshot } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/sidecar/models.js";
 import { mediaLibrary } from "../bridge/library.ts";
@@ -19,6 +19,9 @@ import { desktopPlugins, mountedTools } from "../bridge/plugins.ts";
 import type { InstalledPlugin, MountedPluginTool } from "../bridge/plugins.ts";
 import { desktopWindows } from "../bridge/windows.ts";
 import { localProviderBridge, sidecarStatus } from "../bridge/wails.ts";
+import { desktopBatchQueue } from "../bridge/batchQueue.ts";
+import { BatchQueue, batchRemaining, type BatchHost } from "../home/batchQueue.ts";
+import { executionModeFor } from "../home/defaultRequest.ts";
 import { startProviderTask } from "../home/pipelineController.ts";
 import { CloudExecutionProvider, isRelayTaskId } from "../providers/cloudProvider.ts";
 import { LocalExecutionProvider } from "../providers/localProvider.ts";
@@ -41,6 +44,7 @@ import { DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { KnowledgePage } from "../pages/KnowledgePage.tsx";
 import { TasksPage } from "../pages/TasksPage.tsx";
 import { LibraryPage } from "../pages/LibraryPage.tsx";
+import { BatchPage } from "../pages/BatchPage.tsx";
 import { PluginManagerPage } from "../plugins/PluginManagerPage.tsx";
 import { PluginPageHost } from "../plugins/PluginPageHost.tsx";
 import { parseTaskHistory, taskStateLabel } from "./format.ts";
@@ -50,6 +54,9 @@ import type { CloudSyncState, DialogState, ExecutionMode, LibraryFilter, Library
 import { activeStates, recoverableStates, taskHistoryLimit } from "./types.ts";
 
 const taskPollIntervalMs = 10_000;
+const batchTickIntervalMs = 3_000;
+// The batch settings are laid out before any video is picked.
+const noMedia = { id: "", title: "", sourcePath: "", fingerprint: "", duration: 0 } as MediaEntry;
 // Reconnect attempts while the local sidecar is not answering.
 const sidecarRetryIntervalMs = 4_000;
 // Cloud library revalidation: a quiet background listing while the window is
@@ -102,6 +109,7 @@ function NavIcon({ kind }: { kind: NavigationSection }) {
     knowledge: "M12 5v15M3 4h5a4 4 0 0 1 4 2 4 4 0 0 1 4-2h5v15h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3Z",
     library: "M4 6.5h16M6 3h12a2 2 0 0 1 2 2v14H4V5a2 2 0 0 1 2-2Zm3 7h6m-6 4h4",
     tasks: "M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5",
+    batch: "M4 6h2m3 0h11M4 12h2m3 0h11M4 18h2m3 0h11",
     plugins: "M8 3v4m8-4v4M6 7h12v4a6 6 0 0 1-5 5.9V21h-2v-4.1A6 6 0 0 1 6 11V7Z",
     adminKeys: "M8.5 14.5 14 9m-1.5-2.5a3.5 3.5 0 1 1 5 5l-1 1-2-2-2 2-2-2-2 2-2.5-2.5 1-1Z",
     settings:
@@ -208,6 +216,15 @@ export default function App() {
   const [assImportBusy, setAssImportBusy] = useState(false);
   const [assImportError, setAssImportError] = useState("");
   const [transcriptionAxis, setTranscriptionAxis] = useState<AxisSource | null>(null);
+  const [batchSelected, setBatchSelected] = useState<ReadonlySet<string>>(() => new Set());
+  // Mounted on the first visit and kept, so the batch settings survive a trip to another page.
+  const [batchVisited, setBatchVisited] = useState(false);
+  // The settings take their defaults from these two, so they wait for the first answer.
+  const [batchSettingsReady, setBatchSettingsReady] = useState(false);
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
+  useEffect(() => { if (section === "batch") setBatchVisited(true); }, [section]);
+  useEffect(() => { if (capabilities && settings) setBatchSettingsReady(true); }, [capabilities, settings]);
   const selfUpdate = useSelfUpdate();
   const cloudCoverAttempts = useRef(new Map<string, number>());
   const cloudCoversInFlight = useRef(new Set<string>());
@@ -755,20 +772,23 @@ export default function App() {
     ?.find((stage) => stage.id === "media")
     ?.issues.some((issue) => issue.code === "missing_ffmpeg") === true;
 
-  const importMedia = useCallback(async (paths?: string[]) => {
+  /** Returns the ids the import added, so a page can pick them up. */
+  const importMedia = useCallback(async (paths?: string[]): Promise<string[]> => {
     if (mediaDependencyMissing) {
       openSettings("runtime");
       setMessage("导入视频需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」完成基础环境初始化。");
-      return;
+      return [];
     }
     setLibraryBusy(true);
     setLibraryMessage(noNotice);
     try {
       const result = paths ? await mediaLibrary.importPaths(paths) : await mediaLibrary.pickAndImport();
       await acceptImport(result);
+      return (result.added ?? []).map((entry) => entry.id);
     } catch (value) {
       const detail = value instanceof Error ? value.message : String(value ?? "");
       setLibraryMessage(warnNotice(detail || "媒体导入失败"));
+      return [];
     } finally {
       setLibraryBusy(false);
     }
@@ -925,17 +945,26 @@ export default function App() {
     lastScreenTextLayerState.current = screenTextLayerState;
   }, [screenTextLayerState]);
 
+  const addBatchFiles = useCallback(async (paths?: string[]) => {
+    const added = await importMedia(paths);
+    // A dropped file that was already in the library is not "added", but it was asked for.
+    const dropped = paths?.length ? (await mediaLibrary.list()).filter((entry) => paths.some((path) => samePath(path, entry.sourcePath))) : [];
+    // Media that already has subtitles is left for the user to tick.
+    setBatchSelected((current) => new Set([...current, ...added, ...dropped.filter((entry) => !entry.documentAvailable).map((entry) => entry.id)]));
+  }, [importMedia]);
+
   const handleDroppedFiles = useCallback((paths: string[], ignored: number) => {
-    setSection("library");
+    const onBatchPage = sectionRef.current === "batch";
+    if (!onBatchPage) setSection("library");
     const warning = ignored > 0 ? `已忽略 ${ignored} 个不支持的文件；支持视频 MP4 / M4V / MOV / MKV / WebM 与音频 MP3 / M4A / AAC / FLAC / WAV / OGG / Opus。` : "";
     if (paths.length > 0) {
-      void importMedia(paths).then(() => {
+      void (onBatchPage ? addBatchFiles(paths) : importMedia(paths)).then(() => {
         if (warning) setLibraryMessage((current) => warnNotice(current.text ? `${current.text}；${warning}` : warning));
       });
     } else if (warning) {
       setLibraryMessage(warnNotice(warning));
     }
-  }, [importMedia]);
+  }, [addBatchFiles, importMedia]);
 
   const rememberTask = useCallback((snapshot: TaskSnapshot, entry: MediaEntry) => {
     setTaskHistory((current) => [{
@@ -946,6 +975,49 @@ export default function App() {
       snapshot,
     }, ...current.filter((item) => item.taskId !== snapshot.task_id)].slice(0, taskHistoryLimit));
   }, []);
+
+  // The queue outlives renders, so it reads the app's current state through this ref.
+  const batchHost = useRef<BatchHost>(null!);
+  batchHost.current = {
+    provider: (id) => id === "local" ? localProvider : cloudProvider,
+    media: (id) => media.find((entry) => entry.id === id),
+    blocked: (item) => taskHistoryRef.current.some((task) =>
+      activeStates.has(task.snapshot.state) && task.taskId !== item.taskId
+      && (task.mediaId === item.mediaId || (item.request.provider === "local" && task.provider === "local"))),
+    start: async (request, entry) => {
+      if (request.provider === "cloud" && !cloudSession?.authenticated) throw new Error("请先使用 Key 登录云端账户");
+      // An axis left by an earlier import must not shape this run.
+      await documents.setAxis(entry.id, null).catch(() => undefined);
+      return startProviderTask(request.provider === "local" ? localProvider : cloudProvider, request, reportStartFailure);
+    },
+    started: (snapshot, entry) => {
+      rememberTask(snapshot, entry);
+      void mediaLibrary.cacheMedia(entry.id).then(() => Promise.all([loadLibrary(), loadCacheStatus()])).catch(() => undefined);
+    },
+    observed: (snapshot) => setTaskHistory((current) => applyActiveTaskSnapshots(current, new Map([[snapshot.task_id, snapshot]]))),
+    load: () => desktopBatchQueue.get(),
+    save: (state) => desktopBatchQueue.save({ ...state }),
+  };
+  const batchQueue = useMemo(() => new BatchQueue({
+    provider: (id) => batchHost.current.provider(id),
+    media: (id) => batchHost.current.media(id),
+    blocked: (item) => batchHost.current.blocked(item),
+    start: (request, entry) => batchHost.current.start(request, entry),
+    started: (snapshot, entry) => batchHost.current.started(snapshot, entry),
+    observed: (snapshot) => batchHost.current.observed(snapshot),
+    load: () => batchHost.current.load(),
+    save: (state) => batchHost.current.save(state),
+  }), []);
+  const batchState = useSyncExternalStore(batchQueue.subscribe, batchQueue.current);
+  const batchLeft = batchRemaining(batchState);
+  useEffect(() => { void batchQueue.load(); }, [batchQueue]);
+  const batchMoving = batchState.active || batchState.items.some((item) => item.status === "running");
+  useEffect(() => {
+    if (!batchMoving) return;
+    void batchQueue.tick();
+    const timer = window.setInterval(() => void batchQueue.tick(), batchTickIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [batchMoving, batchQueue]);
 
   const refreshTaskHistory = useCallback(async () => {
     setTaskHistoryMessage(noNotice);
@@ -1910,6 +1982,8 @@ export default function App() {
     ? "媒体库"
     : section === "tasks"
       ? "处理任务"
+      : section === "batch"
+        ? "批量处理"
       : section === "plugins"
           ? "插件管理"
           : section === "plugin"
@@ -1986,7 +2060,12 @@ export default function App() {
           </button>
         </nav>
         <span className="nav-label tools-label">工具</span>
-        <nav className="plugin-tools-nav" aria-label="插件工具">
+        <nav className="plugin-tools-nav" aria-label="工具">
+          <button className={section === "batch" ? "active" : ""} title="批量处理" onClick={() => setSection("batch")}>
+            <NavIcon kind="batch" />
+            <span className="nav-text">批量处理</span>
+            {batchLeft > 0 && <small className={`nav-count${batchState.active ? " active-count" : ""}`}>{batchLeft}</small>}
+          </button>
           {pluginTools.map((item) => (
             <button
               className={section === "plugin" && activePluginTool?.pluginId === item.pluginId && activePluginTool.toolId === item.tool.id ? "active" : ""}
@@ -2179,7 +2258,7 @@ export default function App() {
               setSort={setSortMode}
               setView={setViewMode}
               onClearQuery={() => setQuery("")}
-              onImport={importMedia}
+              onImport={async () => { await importMedia(); }}
               onOpen={(entry) => void openEditor(entry)}
               onStart={startMedia}
               onCancel={cancelMediaTask}
@@ -2210,6 +2289,50 @@ export default function App() {
               onClearTasks={clearTaskHistory}
               onTaskAction={actOnHistoryTask}
               onDismissMessage={() => setTaskHistoryMessage(noNotice)}
+            />
+          )}
+
+          {batchVisited && (
+            <BatchPage
+              active={section === "batch"}
+              media={media}
+              selected={batchSelected}
+              setSelected={setBatchSelected}
+              onCloud={executionModeFor(transcriptionEngine) === "cloud"}
+              runningTasks={activeTaskByMedia}
+              queue={batchState}
+              importing={libraryBusy}
+              message={libraryMessage.text}
+              messageTone={libraryMessage.tone}
+              onDismissMessage={() => setLibraryMessage(noNotice)}
+              onAddFiles={() => void addBatchFiles()}
+              onOpen={(entry) => void openEditor(entry)}
+              onEnqueue={(items) => batchQueue.enqueue(items)}
+              onStop={() => batchQueue.stop()}
+              onResume={() => batchQueue.resume()}
+              onRetryFailed={() => batchQueue.retryFailed()}
+              onRemove={(id) => batchQueue.remove(id)}
+              onClearFinished={() => batchQueue.clearFinished()}
+              renderSettings={(batch) => batchSettingsReady ? (
+                <TranscriptionDialog
+                  entry={noMedia}
+                  batch={batch}
+                  localReady={runtimeReady}
+                  localCapabilities={capabilities}
+                  cloudCapabilities={cloudCapabilities}
+                  settings={settings}
+                  localIssue={message || issues[0]?.message}
+                  cloudAuthenticated={cloudSession?.authenticated === true}
+                  cloudRemaining={cloudSession?.remaining ?? undefined}
+                  transcriptionEngine={transcriptionEngine}
+                  busy={false}
+                  error=""
+                  onClose={() => undefined}
+                  onOpenSettings={openSettings}
+                  onOpenAccount={() => setSection("account")}
+                  onStart={async () => undefined}
+                />
+              ) : <p className="batch-empty">{loadState === "error" ? message || "本地服务尚未启动" : "正在读取设置…"}</p>}
             />
           )}
 

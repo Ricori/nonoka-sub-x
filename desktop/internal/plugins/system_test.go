@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// systemPlugin returns one of the built-ins that ship switched on, failing the
-// test if the embedded tree stopped producing any.
+// systemPlugin returns one of the built-ins, failing the test if the embedded
+// tree stopped producing any.
 func systemPlugin(t *testing.T, service *Service) InstalledPlugin {
 	t.Helper()
 	for _, plugin := range service.List() {
-		if plugin.System && !systemOffByDefault[plugin.ID] {
+		if plugin.System {
 			return plugin
 		}
 	}
@@ -173,13 +173,8 @@ func TestEverySystemPluginServesItsPages(t *testing.T) {
 		if len(plugin.Contributes.Tools) == 0 {
 			t.Fatalf("system plugin %s contributes no tools: %#v", plugin.ID, plugin)
 		}
-		if plugin.Enabled == systemOffByDefault[plugin.ID] {
-			t.Fatalf("system plugin %s enabled=%v on first launch", plugin.ID, plugin.Enabled)
-		}
 		if !plugin.Enabled {
-			if _, err := service.SetEnabled(plugin.ID, true); err != nil {
-				t.Fatal(err)
-			}
+			t.Fatalf("system plugin %s is off on first launch", plugin.ID)
 		}
 		for _, tool := range plugin.Contributes.Tools {
 			page, err := service.PageHTML(plugin.ID, tool.ID)
@@ -191,60 +186,26 @@ func TestEverySystemPluginServesItsPages(t *testing.T) {
 			}
 		}
 	}
-	if count < 2 {
-		t.Fatalf("expected the downloader and batch transcription built-ins, found %d", count)
+	if count == 0 {
+		t.Fatal("expected the downloader built-in")
 	}
 }
 
-func TestBatchTranscribeShipsSwitchedOff(t *testing.T) {
+func TestRetiredSystemPluginIsRemovedOnLaunch(t *testing.T) {
 	root := t.TempDir()
+	retired := filepath.Join(root, "system-plugins", "dev.nonoka.batch-transcribe")
+	manifest := strings.Replace(testManifest, "dev.nonoka.hello", "dev.nonoka.batch-transcribe", 1)
+	mustWrite(t, filepath.Join(retired, "versions", "1.0.0", manifestName), manifest)
+	mustWrite(t, filepath.Join(retired, "versions", "1.0.0", "ui", "index.html"), `<p>old</p>`)
+	mustWrite(t, filepath.Join(retired, currentName), `{"current":"1.0.0"}`)
 	service, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const id = "dev.nonoka.batch-transcribe"
-	batch := builtinPlugin(t, service, id)
-	if batch.Enabled {
-		t.Fatal("batch transcription should wait for the user to turn it on")
+	if _, err := os.Stat(retired); !os.IsNotExist(err) {
+		t.Fatalf("a built-in this build does not ship is still installed: %v", err)
 	}
-	if _, err := service.PageHTML(id, batch.Contributes.Tools[0].ID); err == nil {
-		t.Fatal("a plugin that is off should not serve its page")
-	}
-	// Off by default is only a default: once the user turns it on, a relaunch
-	// keeps it on.
-	if _, err := service.SetEnabled(id, true); err != nil {
-		t.Fatal(err)
-	}
-	relaunched, err := New(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !builtinPlugin(t, relaunched, id).Enabled {
-		t.Fatal("a relaunch switched off a built-in the user turned on")
-	}
-}
-
-func TestSystemPluginsListInSideMenuOrder(t *testing.T) {
-	service, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var builtins []string
-	for _, plugin := range service.List() {
-		if plugin.System {
-			builtins = append(builtins, plugin.ID)
-		}
-	}
-	downloader, batch := -1, -1
-	for index, id := range builtins {
-		switch id {
-		case "dev.nonoka.youtube-downloader":
-			downloader = index
-		case "dev.nonoka.batch-transcribe":
-			batch = index
-		}
-	}
-	if downloader < 0 || batch < 0 || batch < downloader {
-		t.Fatalf("batch transcription should list after the downloader: %v", builtins)
+	if systemPlugin(t, service).ID == "dev.nonoka.batch-transcribe" {
+		t.Fatal("a retired built-in is still listed")
 	}
 }

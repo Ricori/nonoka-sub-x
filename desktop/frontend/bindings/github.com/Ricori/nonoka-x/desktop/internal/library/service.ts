@@ -168,6 +168,13 @@ export function PickRelink(id: string): $CancellablePromise<$models.Entry> {
 }
 
 /**
+ * PickSubtitleFolder asks for an output folder; a cancelled dialog returns "".
+ */
+export function PickSubtitleFolder(): $CancellablePromise<string> {
+    return $Call.ByID(511925827);
+}
+
+/**
  * PreviewURL is the address the editor's player loads: the proxy once it is
  * built, unless original asks for the source itself.
  */
@@ -215,6 +222,14 @@ export function SaveSubtitle(defaultName: string, content: string): $Cancellable
  */
 export function SaveSubtitleAs(defaultName: string, content: string, encoding: string, bom: boolean): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(3038930967, defaultName, content, encoding, bom);
+}
+
+/**
+ * SaveSubtitleToFolder writes one subtitle file into a picked folder and returns
+ * its path.
+ */
+export function SaveSubtitleToFolder(folder: string, name: string, content: string): $CancellablePromise<string> {
+    return $Call.ByID(1883029014, folder, name, content);
 }
 
 export function SetActiveMedia(id: string): $CancellablePromise<void> {
