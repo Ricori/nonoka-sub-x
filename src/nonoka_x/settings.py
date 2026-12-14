@@ -1249,9 +1249,10 @@ class FineSubSettings:
             # The model's own declared limits, not a placeholder: windows are
             # planned against `max_output_tokens`, and a row that understates it
             # turns every window into a split-and-retry ladder (see
-            # `nonoka_x.model_specs`). An id the table does not know still gets
-            # the conservative default it always had, minus the reasoning
-            # parameter no unknown endpoint is guaranteed to accept.
+            # `nonoka_x.model_specs`). An id the table does not know gets that
+            # module's default row, reasoning effort included; an endpoint that
+            # refuses the effort is asked again without it, in the correction
+            # package's process (`finesub_correct.reasoning_effort`).
             spec = model_spec_for(model)
             # Audio and video stay false for every row here: the packaged HTTP
             # transports are text-only, and the catalog parser rejects a
@@ -1273,6 +1274,8 @@ class FineSubSettings:
                 "token_scale": spec.token_scale,
                 "capability": spec.quality_score,
             }
+            if spec.context_window is not None:
+                row["context_window"] = spec.context_window
             if search_request is not None:
                 row["search_request"] = search_request
             endpoints.append({
