@@ -135,12 +135,15 @@ def project_edit_document(
     title: str,
     source: str = "",
     fingerprint: str | None = None,
+    close_gaps: bool = True,
 ) -> dict[str, Any]:
     """An editor-compatible document from a task's `correction.json`, else its `transcript.json`.
 
     A correct-only run (`correction.json` says so) fills the same two fields
     with other things: `ja` is the faithful transcript and `zh` its polish, and
     `projection.correct_only` tells the editor to name them so.
+
+    `close_gaps=False` keeps the recognized ends, for a caller seating the lines on an imported axis.
     """
 
     if correction_json is not None:
@@ -149,7 +152,7 @@ def project_edit_document(
         subtitles, mode, correct_only = _from_transcript(Path(transcript_json)), "stable", False
     else:
         raise ProjectionError("the task has neither correction.json nor transcript.json")
-    if mode == "stable":
+    if mode == "stable" and close_gaps:
         duration = _transcript_duration(Path(transcript_json) if transcript_json is not None else None)
         subtitles = close_raw_gaps(subtitles, duration=duration)
     return {

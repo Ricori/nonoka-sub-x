@@ -2,7 +2,7 @@
 
 2026-12-14。给在另一台电脑上接着做的人看，待办做完后可以删掉本文件。
 
-**现状**：代码已提交到 `fix/llm-reasoning-effort`（`8b58eca`），没有开 PR。剩三件事：修时间轴放错行、重录质量闸门基线、用真实 API 验证。
+**现状**：代码已提交到 `fix/llm-reasoning-effort`（`8b58eca`），没有开 PR。时间轴放错行已修，质量闸门已在 Windows 上核对。剩两件事：重录质量闸门基线（等批准）、用真实 API 验证。
 
 ## 1. 起因
 
@@ -54,37 +54,35 @@ FineSub 对没写 `thinking` 的型号默认按“支持”处理。我们生成
 
 ## 3. 待办
 
-### 3.1 修时间轴放错行
-
-与推理强度无关，是跑测试时发现的。**还没有改。**
+### 3.1 修时间轴放错行（已完成）
 
 - **现象**：导入时间轴后，一句 0.1–1.8 秒的话应放进第一行（0–1 秒），结果进了第二行（1–2 秒）。只影响没有逐词时间、且没有经过 LLM 纠错的结果。
-- **原因**：`projector.py` 的 `close_raw_gaps` 先把句尾从 1.8 秒拉长到 2.0 秒，`axis.py` 的 `conform_to_axis` 之后才按重叠时长选行。重叠从 0.9 : 0.8 变成 0.9 : 1.0，于是选错。拉长句尾是 `f85f088` 加的。
-- **改法建议**：有导入的时间轴时，用拉长前的时间选行。没有时间轴时，补齐短空隙的行为要保留。调用处在 `local_provider.py` 的 `_project_manifest`。
-- **验证**：
+- **原因**：选行之前，`close_raw_gaps` 先把句尾拉长到了 2.0 秒。
+- **改法**：导入了 `empty` 或 `ja` 时间轴时，`_project_manifest` 传 `close_gaps=False`，按拉长前的时间选行。没有时间轴时照旧补齐短空隙。
 
-```bash
-python -m pytest -q tests/test_axis.py tests/test_projector.py tests/test_transcription_timeline.py
-```
+### 3.2 重录质量闸门基线（等批准）
 
-### 3.2 重录质量闸门基线
+按 `docs/engine.md` 第 1 节，重录需要用户明确批准，并单独提交。**目前没有重录。**
 
-按 `docs/engine.md` 第 1 节，重录需要用户明确批准，并单独提交。**目前没有批准，也没有重录。**建议在 Windows 上做，先跑一遍看差异：
+在 Windows 上跑过 `python scripts/quality_gate.py --full`：质量锁、运行时锁、28 个调用场景通过，下面三项与基线不同。逐行核对过，差异都来自推理强度的改动：
 
-```bash
-python scripts/quality_gate.py --full
-```
-
-| 基线 | 预期差异 |
+| 基线 | 实际差异 |
 |---|---|
 | `environment` | 三个未知模型 `thinking` 由 `false` 变 `true`；GPT-6.1 Terra 变为 `["high", "high", "low"]`，并多出 `context_window = 1050000` |
-| `replay`、`knowledge` | 预计只有 `thinking_level` 从空变为有值。在 Mac 上没能验证，**有别的差异就先查原因，不要直接重录** |
+| `replay`（10 个全变） | 30 个请求的 `thinking_level` 从空变为有值，`thinking_budget` 从 0 变为 13107 / 26214 / 39321 |
+| `knowledge`（7 个变 3 个） | 18 个请求同上；另有 `thinking_levels` 从 `null` 变为三档，`routing_identity_digest` 随之改变 |
 
-确认并获批后，把 `PART` 换成对应名称逐个重录：
+`thinking_budget` 是引擎按档位算出来的（65,536 的 20% / 40% / 60%），不是另外的改动。提示词、请求数量和输出文件都没有变。
+
+批准后重录：
 
 ```bash
-python scripts/quality_gate.py --record PART
+python scripts/quality_gate.py --record environment
+python scripts/quality_gate.py --record replay
+python scripts/quality_gate.py --record knowledge
 ```
+
+`replay` 里有 5 个真实样本的基线在 `test_data/`，不进仓库，只能在有这些文件的电脑上重录。
 
 ### 3.3 用真实 API 验证
 
