@@ -144,6 +144,10 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # https://developers.openai.com/api/docs/models/gpt-6-sol
     # https://developers.openai.com/api/docs/models/gpt-6-astra
     # https://developers.openai.com/api/docs/models/gpt-6-luna
+    # GPT-6.3 is Astra only so far (2026-12-11); same envelope and effort words.
+    # https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    ("gpt-6.3-astra", ModelSpec("GPT-6.3 Astra", 1_050_000, 128_000, "true", 1.0, 90, 1_050_000)),
+    ("gpt-6.3", ModelSpec("GPT-6.3", 1_050_000, 128_000, context_window=1_050_000)),
     ("gpt-6.2-astra", ModelSpec("GPT-6.2 Astra", 1_050_000, 128_000)),
     ("gpt-6.2-sol", ModelSpec("GPT-6.2 Sol", 1_050_000, 128_000, "high,high,low", 1.0, 90, 1_050_000)),
     ("gpt-6.2", ModelSpec("GPT-6.2", 1_050_000, 128_000)),

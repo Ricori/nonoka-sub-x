@@ -607,7 +607,7 @@ class FineSubSettingsTests(unittest.TestCase):
             # GPT-6.2 leads, with the packaged GPT-6 Luna row kept behind it.
             self.assertEqual(
                 [model["id"] for model in codex["models"]],
-                ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"],
+                ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-luna"],
             )
             self.assertEqual(codex["defaultModel"], "gpt-6.2-sol")
             self.assertEqual(
@@ -644,6 +644,7 @@ class FineSubSettingsTests(unittest.TestCase):
 
         cases = (
             ("local-codex", "gpt-6.2-sol", "local-codex-gpt-6_2-sol", False),
+            ("local-codex", "gpt-6.3-astra", "local-codex-gpt-6_3-astra", False),
             ("local-codex", "gpt-6.2-astra", "local-codex-gpt-6_2-astra", False),
             ("local-codex", "gpt-6-luna", "local-codex-gpt-6-luna", False),
             ("local-agy", "gemini-4-hydrogen", "local-agy-gemini-4-hydrogen", True),
@@ -694,7 +695,7 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            for model in ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"):
+            for model in ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"):
                 settings.update_keys({"LLM_DEFAULT_PROVIDER": "local-codex", "LLM_DEFAULT_MODEL": model})
                 _derive(temporary)
                 _reset_engine_caches()
@@ -882,8 +883,9 @@ class FineSubSettingsTests(unittest.TestCase):
                 for item in settings.snapshot()["modelRouting"]["providers"]
             }
             self.assertIn("Hunyuan", providers["local-codebuddy"]["note"])
-            # Every provider carries the field; only this one has anything to
-            # say, so a frontend can render it unconditionally.
+            self.assertIn("0.177.0", providers["local-codex"]["note"])
+            # Every provider carries the field, most of them empty, so a
+            # frontend can render it unconditionally.
             self.assertEqual(providers["local-agy"]["note"], "")
             self.assertEqual(providers["openai"]["note"], "")
 
@@ -1066,6 +1068,7 @@ class FineSubSettingsTests(unittest.TestCase):
 
         identity = ("high", "medium", "low")
         for model, efforts in (
+            ("gpt-6.3-astra", identity), ("gpt-6.3-2026-12-11", identity),
             ("gpt-6.2-astra", identity), ("gpt-6.2-sol", ("high", "high", "low")), ("gpt-6.2-2026-11-17", identity),
             ("gpt-6.1-sol", identity), ("gpt-6.1-terra", ("high", "high", "low")), ("gpt-6-sol", identity),
             ("gpt-6-astra", identity), ("gpt-6-luna", ("xhigh", "high", "medium")),
