@@ -23,6 +23,7 @@
 
   <p>
     <a href="#download"><strong>⬇️ 下载安装</strong></a> ·
+    <a href="https://www.bilibili.com/video/BV1pSkmzYEoj">📺 教程视频</a> ·
     <a href="#features">核心特性</a> ·
     <a href="#showcase">界面预览</a> ·
     <a href="#modes">本地与云端</a> ·
@@ -65,6 +66,8 @@
 > **免折腾环境，装完就能开烤**
 > - **不用手动配 Python**：Windows 版首次启用本地转写时，会自动部署独立的 Python 3.12 运行环境，不改系统 `PATH`，也不怕和本机已有环境起冲突。
 > - **可以用自己的 AI 订阅**：纠错与翻译除了填入自己的 API Key，也能直接调用本机已登录的 **Codex CLI / Antigravity CLI / CodeBuddy CLI**，随时爽蹬。
+
+📺 **教程视频**：上手演示与使用教程请看 **[B 站教程视频（BV1pSkmzYEoj）](https://www.bilibili.com/video/BV1pSkmzYEoj)**。
 
 ---
 
@@ -114,7 +117,7 @@ flowchart LR
 ## 🎨 界面预览
 
 ### 媒体库 · 生肉、进度与小工具一处打理
-本地视频与云端同步工程同屏管理，转写到哪一步、当前用的什么引擎一目了然；左侧栏还集成了视频下载、批量处理等插件工具，顺手就能调出来用。
+本地视频与云端同步工程同屏管理，转写到哪一步、当前用的什么引擎一目了然；左侧栏还集成了批量处理、视频下载等工具，顺手就能调出来用。
 
 <div align="center">
   <img src="docs/assets/showcase-library.png" alt="Nonoka Sub X 媒体库与双模式工作区" width="920" />
@@ -302,6 +305,8 @@ nonoka-sub-x/
 <a href="https://github.com/Ricori/nonoka-sub-x/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=Ricori/nonoka-sub-x" alt="Contributors" />
 </a>
+
+特别感谢 B 站 UP 主 [因果交流電灯-](https://space.bilibili.com/389007) 对本项目的推广。
 
 ---
 
