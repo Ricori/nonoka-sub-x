@@ -607,7 +607,7 @@ class FineSubSettingsTests(unittest.TestCase):
             # GPT-6.2 leads, with the packaged GPT-6 Luna row kept behind it.
             self.assertEqual(
                 [model["id"] for model in codex["models"]],
-                ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"],
+                ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6-luna"],
             )
             self.assertEqual(codex["defaultModel"], "gpt-6.2-sol")
             self.assertEqual(
@@ -644,6 +644,7 @@ class FineSubSettingsTests(unittest.TestCase):
 
         cases = (
             ("local-codex", "gpt-6.2-sol", "local-codex-gpt-6_2-sol", False),
+            ("local-codex", "gpt-6.3-astra", "local-codex-gpt-6_3-astra", False),
             ("local-codex", "gpt-6.2-astra", "local-codex-gpt-6_2-astra", False),
             ("local-codex", "gpt-6-luna", "local-codex-gpt-6-luna", False),
             ("local-agy", "gemini-4-hydrogen", "local-agy-gemini-4-hydrogen", True),
@@ -694,7 +695,7 @@ class FineSubSettingsTests(unittest.TestCase):
             os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
         ):
             settings = FineSubSettings(temporary)
-            for model in ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"):
+            for model in ("gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"):
                 settings.update_keys({"LLM_DEFAULT_PROVIDER": "local-codex", "LLM_DEFAULT_MODEL": model})
                 _derive(temporary)
                 _reset_engine_caches()
@@ -882,8 +883,9 @@ class FineSubSettingsTests(unittest.TestCase):
                 for item in settings.snapshot()["modelRouting"]["providers"]
             }
             self.assertIn("Hunyuan", providers["local-codebuddy"]["note"])
-            # Every provider carries the field; only this one has anything to
-            # say, so a frontend can render it unconditionally.
+            self.assertIn("0.177.0", providers["local-codex"]["note"])
+            # Every provider carries the field, most of them empty, so a
+            # frontend can render it unconditionally.
             self.assertEqual(providers["local-agy"]["note"], "")
             self.assertEqual(providers["openai"]["note"], "")
 
@@ -1064,7 +1066,13 @@ class FineSubSettingsTests(unittest.TestCase):
     def test_gpt6_http_routes_carry_declared_limits_and_reasoning(self) -> None:
         from finesub.llm.routing.model_catalog import default_model_catalog
 
-        for model in ("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-2026-11-17", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra", "gpt-6-luna"):
+        identity = ("high", "medium", "low")
+        for model, efforts in (
+            ("gpt-6.3-astra", identity), ("gpt-6.3-2026-12-11", identity),
+            ("gpt-6.2-astra", identity), ("gpt-6.2-sol", ("high", "high", "low")), ("gpt-6.2-2026-11-17", identity),
+            ("gpt-6.1-sol", identity), ("gpt-6.1-terra", ("high", "high", "low")), ("gpt-6-sol", identity),
+            ("gpt-6-astra", identity), ("gpt-6-luna", ("xhigh", "high", "medium")),
+        ):
             with self.subTest(model=model), tempfile.TemporaryDirectory() as temporary, patch.dict(
                 os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
             ):
@@ -1080,7 +1088,7 @@ class FineSubSettingsTests(unittest.TestCase):
                              if item.api_model_id == model and item.provider_tier == "NONOKA_OPENAI")
                 self.assertEqual(entry.max_input_tokens, 1_050_000)
                 self.assertEqual(entry.max_output_tokens, 128_000)
-                self.assertEqual(entry.thinking_levels, ("high", "medium", "low"))
+                self.assertEqual(entry.thinking_levels, efforts)
 
     def test_qwen4_bailian_routes_carry_declared_limits_and_reasoning(self) -> None:
         from finesub.llm.routing.model_catalog import default_model_catalog
@@ -1122,7 +1130,7 @@ class FineSubSettingsTests(unittest.TestCase):
         that DeepSeek can only answer 16k tokens is what turns every window
         into a split-and-retry ladder. The thinking column matters for the same
         reason: DeepSeek bills its chain of thought inside `completion_tokens`,
-        and identity would send it an effort word it does not know.
+        and identity would send it "medium", which it takes as "high".
         """
 
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
@@ -1140,8 +1148,8 @@ class FineSubSettingsTests(unittest.TestCase):
             catalog = _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8")
             self.assertEqual(
                 _spec_fields(_only_row(catalog)),
-                ("DeepSeek-V4-Flash", "deepseek-v4-flash", 1000000, 384000,
-                 False, False, False, ["max", "high", "low"], 1.15, 70),
+                ("DeepSeek-V4-Flash", "deepseek-v4-flash", 1000000, 256000,
+                 False, False, False, ["high", "low", "low"], 1.15, 70),
             )
 
             from finesub.config import clear_config_cache
@@ -1158,9 +1166,10 @@ class FineSubSettingsTests(unittest.TestCase):
                 if item.api_model_id == "deepseek-v4-flash"
                 and item.provider_tier == "NONOKA_OPENAI_COMPAT"
             )
-            self.assertEqual(entry.max_output_tokens, 384_000)
+            self.assertEqual(entry.max_output_tokens, 256_000)
+            self.assertEqual(entry.context_window, 1_000_000)
             self.assertEqual(entry.max_input_tokens, 1_000_000)
-            self.assertEqual(entry.thinking_levels, ("max", "high", "low"))
+            self.assertEqual(entry.thinking_levels, ("high", "low", "low"))
             self.assertAlmostEqual(entry.token_scale, 1.15)
             # Media stays off whatever the model can do: the compat transport
             # is text-only, and the catalog rejects a row that claims otherwise.
@@ -1192,7 +1201,7 @@ class FineSubSettingsTests(unittest.TestCase):
             self.assertEqual((row["provider_kind"], row["base_url"]), ("anthropic", "https://relay.example"))
             self.assertEqual(
                 _spec_fields(row),
-                ("Claude Sonnet 5", "claude-sonnet-5", 1000000, 65536, False, False, False, True, 1, 77),
+                ("Claude Sonnet 5", "claude-sonnet-5", 1000000, 128000, False, False, False, True, 1, 90),
             )
 
             from finesub.config import clear_config_cache
@@ -1206,7 +1215,7 @@ class FineSubSettingsTests(unittest.TestCase):
                 if item.api_model_id == "claude-sonnet-5" and item.base_url
             )
             self.assertEqual(entry.provider_kind, "anthropic")
-            self.assertEqual(entry.max_output_tokens, 65_536)
+            self.assertEqual(entry.max_output_tokens, 128_000)
             self.assertEqual(entry.thinking_levels, ("high", "medium", "low"))
 
     def test_every_launch_derives_the_catalog_afresh(self) -> None:
@@ -1226,13 +1235,13 @@ class FineSubSettingsTests(unittest.TestCase):
             )
             catalog = _derived(temporary, "model_catalog.toml")
             catalog.write_text(
-                catalog.read_text(encoding="utf-8").replace("max_output_tokens = 384000", "max_output_tokens = 16384"),
+                catalog.read_text(encoding="utf-8").replace("max_output_tokens = 256000", "max_output_tokens = 16384"),
                 encoding="utf-8",
             )
 
             restarted = FineSubSettings(temporary)
             restarted.refresh_model_routes()
-            self.assertIn("max_output_tokens = 384000", _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8"))
+            self.assertIn("max_output_tokens = 256000", _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8"))
 
     def test_a_correction_on_nonoka_cloud_is_not_proofread(self) -> None:
         from finesub.llm.routing.model_routes import install_runtime_preferred
@@ -1265,8 +1274,10 @@ class FineSubSettingsTests(unittest.TestCase):
                 }
             )
             catalog = _derived(temporary, "model_catalog.toml").read_text(encoding="utf-8")
-            # No display name to borrow, and no reasoning parameter: an endpoint
-            # nobody has declared may 400 on a field it does not know. The two
+            # No display name to borrow. The effort word is sent: a model that
+            # always thinks would otherwise run at its own default, and an
+            # endpoint that refuses the field is asked again without it
+            # (`tests/test_reasoning_effort_policy.py`). The two
             # window figures sit at FineSub 0.5.0's warning line rather than
             # under it: the engine refuses to start a run whose bound model
             # declares `max_output < 32,000`, and the old 16,384 placeholder
@@ -1274,7 +1285,7 @@ class FineSubSettingsTests(unittest.TestCase):
             # does not recognise.
             self.assertEqual(
                 _spec_fields(_only_row(catalog)),
-                ("vendor-large", "vendor-large", 194000, 64000, False, False, False, False, 1, 70),
+                ("vendor-large", "vendor-large", 194000, 64000, False, False, False, True, 1, 70),
             )
             from finesub.llm.routing.capabilities import (
                 WINDOW_REFUSE_INPUT,
@@ -1286,6 +1297,65 @@ class FineSubSettingsTests(unittest.TestCase):
             self.assertGreater(
                 UNKNOWN_MODEL_SPEC.max_output_tokens, WINDOW_REFUSE_OUTPUT
             )
+
+    def test_muse_ember_is_sent_an_effort_under_every_spelling(self) -> None:
+        from nonoka_x.model_specs import is_known_model, spec_for
+
+        for model in ("muse-ember-1.1", "meta/muse-ember-1.1", "muse-ember-1-1"):
+            with self.subTest(model):
+                self.assertTrue(is_known_model(model))
+                self.assertEqual(spec_for(model).thinking, "true")
+                self.assertEqual(spec_for(model).max_output_tokens, 131_072)
+
+    def test_models_finesub_also_packages_follow_its_rows(self) -> None:
+        """A FineSub update that changes one of these rows is to be followed here, or the difference explained."""
+
+        from finesub.llm.routing.model_catalog import default_model_catalog, parse_capability, parse_thinking
+
+        from nonoka_x.model_specs import spec_for
+        from nonoka_x.settings import _catalog_thinking
+
+        _reset_engine_caches()
+        packaged = {entry.fact_id: entry for entry in default_model_catalog()}
+        for model, fact_id, checked in (
+            # Codex's own window is smaller than the API's: effort and tier only.
+            ("gpt-6-luna", "local-codex-gpt-6-luna", ()),
+            ("gpt-6.1-terra", "local-codex-gpt-6_1-terra", ()),
+            ("gpt-6.2-sol", "local-codex-gpt-6_2-sol", ()),
+            ("claude-opus-5-5", "local-claude-opus", ("max_input_tokens", "max_output_tokens", "context_window")),
+            ("claude-sonnet-5", "local-claude-sonnet", ("max_input_tokens", "max_output_tokens", "context_window")),
+            ("claude-haiku-5-5", "local-claude-haiku", ("max_input_tokens", "max_output_tokens", "context_window")),
+            ("deepseek-flash", "local-dsh-deepseek-v4_1-flash", ("max_input_tokens", "max_output_tokens", "context_window")),
+            ("deepseek-v4-pro", "local-dsh-deepseek-v4-pro", ("max_input_tokens", "max_output_tokens", "context_window")),
+        ):
+            with self.subTest(model):
+                spec, entry = spec_for(model), packaged[fact_id]
+                self.assertEqual(parse_thinking(_catalog_thinking(spec.thinking), owner=model), entry.thinking_levels)
+                self.assertEqual(parse_capability(spec.quality_score, owner=model), entry.capability)
+                for field in checked:
+                    self.assertEqual(getattr(spec, field), getattr(entry, field), field)
+
+    def test_claude_5_models_are_not_taken_for_the_old_family(self) -> None:
+        from nonoka_x.model_specs import spec_for
+
+        for model, name, thinking in (
+            # FineSub's advice for Sonnet 5.5 on the direct API (`docs/llm_harness_routing.md`), not its CLI row.
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5", "high,high,medium"),
+            ("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", "high,high,medium"),
+            ("claude-haiku-5-5", "Claude Haiku 5.5", "xhigh,high,medium"),
+            ("claude-fable-5-2", "Claude Fable 5", "true"),
+        ):
+            with self.subTest(model):
+                spec = spec_for(model)
+                self.assertEqual((spec.display_name, spec.thinking), (name, thinking))
+                self.assertEqual((spec.max_input_tokens, spec.max_output_tokens), (1_000_000, 128_000))
+
+    def test_models_declared_without_an_effort_still_get_none(self) -> None:
+        from nonoka_x.model_specs import spec_for
+
+        for model in ("gpt-4o", "deepseek-chat", "qwen3-max", "kimi-k2", "claude-3-5-sonnet"):
+            with self.subTest(model):
+                self.assertEqual(spec_for(model).thinking, "false")
 
     def test_a_pinned_provider_is_the_whole_chain(self) -> None:
         """Upstream 0.5.0: a pin replaces the chain, it does not lead it.

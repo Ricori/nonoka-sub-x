@@ -2534,6 +2534,11 @@ class LocalProvider:
                 raise ProjectionError(f"{name} has an invalid artifact path")
             return path
 
+        # An imported axis outranks the engine's own segmentation: every line
+        # the user timed comes back with its exact timing, whether the run was
+        # local or a cloud task whose artifacts are being projected here.
+        axis = self._read_axis(video_id)
+        seated = axis is not None and axis["kind"] in {"empty", "ja"}
         projection = project_edit_document(
             transcript_json=artifact_path("transcript_json"),
             correction_json=artifact_path("correction_json"),
@@ -2541,12 +2546,10 @@ class LocalProvider:
             title=str(metadata.get("title") or video_id),
             source=str(metadata.get("path") or metadata.get("source_path") or ""),
             fingerprint=str(metadata.get("fingerprint") or "") or None,
+            # Rows are picked by overlap: a stretched end can tip a line into the next one.
+            close_gaps=not seated,
         )
-        # An imported axis outranks the engine's own segmentation: every line
-        # the user timed comes back with its exact timing, whether the run was
-        # local or a cloud task whose artifacts are being projected here.
-        axis = self._read_axis(video_id)
-        if axis is not None and axis["kind"] in {"empty", "ja"}:
+        if seated:
             try:
                 projection = conform_to_axis(projection, axis["rows"])
             except AxisError as exc:

@@ -23,15 +23,25 @@ Sources (retrieved 2026-09-04), one per family:
 * OpenAI    https://developers.openai.com/api/docs/models/gpt-5.6
             1,050,000 context / 128,000 output; effort
             none|low|medium|high|xhigh|max.
+* Anthropic Claude 5 and later (retrieved 2026-12-14): 1M context / 128K output,
+            effort low|medium|high|xhigh|max.
 * DeepSeek  https://api-docs.deepseek.com/guides/thinking_mode/
-            v4 family 1M context / 384,000 output; reasoning_effort high|max
-            with low/medium accepted and raised to high server-side;
+            v4 family 1M context; reasoning_effort low|high|max, medium taken
+            as high;
             reasoning_tokens are a breakdown *inside* completion_tokens.
 * Qwen      https://www.qwencloud.com/models/qwen3.8-max
             1M context / 131,072 output; reasoning_effort low|medium|xhigh.
 * Kimi      https://platform.kimi.ai/docs/guide/use-reasoning-effort
             kimi-k3 1M context, 131,072 default completion cap;
             reasoning_effort low|high|max.
+* Meta      https://research.meta.ai/blog/muse-ember-1.1 (retrieved 2026-12-14)
+            1M context / 512K output. Effort words, the "max" default and
+            "cannot be disabled" are from a gateway's page, not Meta's own:
+            https://docs.empiriolabs.ai/models/muse-ember-1-1
+
+Where FineSub's packaged catalog has the same model (0.7.3, as a local CLI's
+row), the effort mapping, output cap, shared context and capability tier here
+follow it; a FineSub update is the time to compare them again.
 
 The table is keyed by *model id*, not by provider, so it serves all four HTTP
 providers the desktop offers -- ``openai``, ``anthropic``, ``openai-compat`` and
@@ -65,9 +75,10 @@ class ModelSpec:
     # The ``thinking`` column: "true" (identity -- the harness's abstract
     # high/medium/low go out verbatim), "false" (send no reasoning parameter at
     # all), or three provider values mapping high, medium, low in that order.
-    # "false" is not a preference, it is a fact about the endpoint: a provider
-    # that does not take the parameter may 400 on it, and one whose thinking is
-    # a model-level mode ignores it.
+    # "false" is not a preference, it is a fact about the model: one that does
+    # not take the parameter may 400 on it, and one whose thinking is a
+    # model-level mode ignores it. It does not turn thinking off either: a model
+    # that always thinks is left at its own default, which may be its highest.
     thinking: str = "true"
     # Local-estimate correction (the engine's counter speaks Gemini's
     # vocabulary). >1 makes planning more conservative for a model whose
@@ -81,12 +92,19 @@ class ModelSpec:
     # default stays a number because the table's rows *are* judged -- the
     # blank is for a row nobody measured, which is not what these are.
     quality_score: int = 70
+    # The one budget input and output share. None leaves the catalog's default,
+    # which treats the two limits as separate allowances.
+    context_window: int | None = None
 
 
-# What an endpoint the table does not recognize is assumed to be. Thinking is
-# off rather than on because sending an unknown field is the failure that
-# cannot be recovered from -- a self-hosted vLLM/Ollama endpoint rejects the
-# request outright -- while not sending it only forgoes a knob.
+# What an endpoint the table does not recognize is assumed to be. The effort
+# word is sent, as FineSub does for a row that does not say. Until 2026-12-14
+# it was not, because a self-hosted vLLM/Ollama endpoint may reject a field it
+# does not know; but leaving it out is not harmless: Muse Ember, unlisted then,
+# fell back to its own default of "max", spent the whole output budget on
+# reasoning and answered nothing. A refusal is recoverable instead: the
+# correction package sends the request again without the word
+# (`finesub_correct.reasoning_effort`).
 #
 # The two numbers sit at or above FineSub's own warning line, not below it, and
 # that is deliberate as of engine 0.5.0. (They were exactly on it when written;
@@ -109,7 +127,7 @@ UNKNOWN_MODEL_SPEC = ModelSpec(
     display_name="",
     max_input_tokens=194_000,
     max_output_tokens=64_000,
-    thinking="false",
+    thinking="true",
     token_scale=1.0,
     quality_score=70,
 )
@@ -126,16 +144,21 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # https://developers.openai.com/api/docs/models/gpt-6-sol
     # https://developers.openai.com/api/docs/models/gpt-6-astra
     # https://developers.openai.com/api/docs/models/gpt-6-luna
+    # GPT-6.3 is Astra only so far (2026-12-11); same envelope and effort words.
+    # https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    ("gpt-6.3-astra", ModelSpec("GPT-6.3 Astra", 1_050_000, 128_000, "true", 1.0, 90, 1_050_000)),
+    ("gpt-6.3", ModelSpec("GPT-6.3", 1_050_000, 128_000, context_window=1_050_000)),
     ("gpt-6.2-astra", ModelSpec("GPT-6.2 Astra", 1_050_000, 128_000)),
-    ("gpt-6.2-sol", ModelSpec("GPT-6.2 Sol", 1_050_000, 128_000)),
+    ("gpt-6.2-sol", ModelSpec("GPT-6.2 Sol", 1_050_000, 128_000, "high,high,low", 1.0, 90, 1_050_000)),
     ("gpt-6.2", ModelSpec("GPT-6.2", 1_050_000, 128_000)),
     ("gpt-6.1-sol", ModelSpec("GPT-6.1 Sol", 1_050_000, 128_000)),
     # Not on the 2026-09-30 check: Terra is the Nonoka Cloud relay's default
     # since 2026-11-07 and is given its Sol sibling's envelope.
-    ("gpt-6.1-terra", ModelSpec("GPT-6.1 Terra", 1_050_000, 128_000)),
+    ("gpt-6.1-terra", ModelSpec("GPT-6.1 Terra", 1_050_000, 128_000, "high,high,low", 1.0, 70, 1_050_000)),
     ("gpt-6-sol", ModelSpec("GPT-6 Sol", 1_050_000, 128_000)),
     ("gpt-6-astra", ModelSpec("GPT-6 Astra", 1_050_000, 128_000)),
-    ("gpt-6-luna", ModelSpec("GPT-6 Luna", 1_050_000, 128_000)),
+    # Raised one step throughout: a weaker model makes up for it by thinking more.
+    ("gpt-6-luna", ModelSpec("GPT-6 Luna", 1_050_000, 128_000, "xhigh,high,medium", 1.0, 70, 1_050_000)),
     # The 5.6 trio shares one envelope and differs only in price/quality.
     ("gpt-5.6-sol", ModelSpec("GPT-5.6 Sol", 1_050_000, 128_000, "true", 1.0, 90)),
     ("gpt-5.6-terra", ModelSpec("GPT-5.6 Terra", 1_050_000, 128_000, "true", 1.0, 80)),
@@ -146,8 +169,16 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     ("gpt-4.1", ModelSpec("GPT-4.1", 1_047_576, 32_768, "false", 1.0, 60)),
     ("gpt-4o", ModelSpec("GPT-4o", 128_000, 16_384, "false", 1.0, 55)),
     # -- Anthropic (also reached through anthropic-compat) ----------------
-    ("claude-opus-5", ModelSpec("Claude Opus 5", 1_000_000, 65_536, "true", 1.0, 88)),
-    ("claude-sonnet-5", ModelSpec("Claude Sonnet 5", 1_000_000, 65_536, "true", 1.0, 77)),
+    # Fable has no FineSub row to follow: its own limits, effort as asked.
+    ("claude-fable-5", ModelSpec("Claude Fable 5", 1_000_000, 128_000, "true", 1.0, 90, 1_000_000)),
+    ("claude-opus-5", ModelSpec("Claude Opus 5", 1_000_000, 128_000, "xhigh,high,low", 1.0, 90, 1_000_000)),
+    # Sonnet 5.5 at "medium" answers without thinking at all on the direct API
+    # (FineSub measured it 2026-11: zero thinking tokens, and speaker accuracy
+    # on merged windows around 60%, against 95% at "high").
+    ("claude-sonnet-5-5", ModelSpec("Claude Sonnet 5.5", 1_000_000, 128_000, "high,high,medium", 1.0, 90, 1_000_000)),
+    ("claude-sonnet-5.5", ModelSpec("Claude Sonnet 5.5", 1_000_000, 128_000, "high,high,medium", 1.0, 90, 1_000_000)),
+    ("claude-sonnet-5", ModelSpec("Claude Sonnet 5", 1_000_000, 128_000, "true", 1.0, 90, 1_000_000)),
+    ("claude-haiku-5", ModelSpec("Claude Haiku 5.5", 1_000_000, 128_000, "xhigh,high,medium", 1.0, 70, 1_000_000)),
     ("claude-haiku-4-5", ModelSpec("Claude Haiku 4.5", 194_000, 65_536, "true", 1.0, 70)),
     ("claude-opus-4", ModelSpec("Claude Opus 4", 200_000, 32_000, "true", 1.0, 80)),
     ("claude-sonnet-4", ModelSpec("Claude Sonnet 4", 200_000, 64_000, "true", 1.0, 72)),
@@ -155,20 +186,17 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # because extended thinking only exists from Claude 4 on.
     ("claude-", ModelSpec("Claude", 200_000, 32_000, "false", 1.0, 70)),
     # -- DeepSeek ---------------------------------------------------------
-    # V4 thinks by default and cannot be talked out of it through
-    # reasoning_effort: low/medium are accepted but raised to high server-side,
-    # so the mapping spends the harness's "low" request honestly instead of
-    # pretending a cheap tier exists. The real 384k output cap is what keeps the
-    # chain of thought from eating the answer; the engine clamps it to its own
-    # 65,536 ceiling anyway.
-    ("deepseek-v4-pro", ModelSpec("DeepSeek-V4-Pro", 1_000_000, 384_000, "max,high,low", 1.15, 85)),
+    # V4 thinks by default, at "high" when nothing is sent. "medium" is not a
+    # level of its own (it is taken as "high"), so the middle step asks for
+    # "low", and "max" is never asked for.
+    ("deepseek-v4-pro", ModelSpec("DeepSeek-V4-Pro", 1_000_000, 256_000, "high,low,low", 1.15, 85, 1_000_000)),
     # `deepseek-flash` is the official API's unversioned name for V4.1 Flash;
     # it stopped accepting `deepseek-v4-flash` (FineSub 0.6.0, measured
     # 2026-09-12). Gateways may still serve the versioned spellings below.
-    ("deepseek-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 384_000, "max,high,low", 1.15, 70)),
-    ("deepseek-v4.1-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 384_000, "max,high,low", 1.15, 70)),
-    ("deepseek-v4-flash", ModelSpec("DeepSeek-V4-Flash", 1_000_000, 384_000, "max,high,low", 1.15, 70)),
-    ("deepseek-v4", ModelSpec("DeepSeek-V4", 1_000_000, 384_000, "max,high,low", 1.15, 75)),
+    ("deepseek-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
+    ("deepseek-v4.1-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
+    ("deepseek-v4-flash", ModelSpec("DeepSeek-V4-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
+    ("deepseek-v4", ModelSpec("DeepSeek-V4", 1_000_000, 256_000, "high,low,low", 1.15, 75, 1_000_000)),
     # Retired on the official API (2026-07-24) but still served under these
     # names by many OpenAI-compatible gateways, where they keep their old, much
     # smaller envelopes. ``deepseek-chat`` is the non-thinking mode.
@@ -202,6 +230,12 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     ("kimi-k2", ModelSpec("Kimi K2", 256_000, 32_768, "false", 1.15, 68)),
     ("kimi-latest", ModelSpec("Kimi", 256_000, 32_768, "false", 1.15, 68)),
     ("moonshot-v1", ModelSpec("Moonshot v1", 128_000, 16_384, "false", 1.15, 55)),
+    # -- Meta -------------------------------------------------------------
+    # Always thinks, and without an effort word at "max", inside max_tokens.
+    # The real output cap is 524,288. The row claims less because the engine
+    # sizes a call's hard timeout from this number (180 s + cap / 25 tok/s):
+    # the full cap would let one stuck call hold its window for almost 6 hours.
+    ("muse-ember", ModelSpec("Muse Ember", 1_048_576, 131_072, context_window=1_048_576)),
     # -- Gemini through an OpenAI-compatible gateway ----------------------
     # The packaged Gemini providers have their own catalog rows; this only
     # covers a Gemini model reached through a third-party compat endpoint,

@@ -70,8 +70,8 @@ SETTING_NAMES = KEY_NAMES | BASE_URL_NAMES
 # are offered as a desktop route.
 #
 # `note` is prose the settings page shows under the detection line, for a
-# provider whose behaviour a person has to know *before* selecting it. Only
-# CodeBuddy carries one today, and what it says costs money.
+# provider whose behaviour a person has to know *before* selecting it: what
+# CodeBuddy bills, and the CLI version Codex needs for its newest model.
 LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
     "local-codex": {
         "tier": "LOCAL_CODEX",
@@ -79,13 +79,16 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         "command": "codex",
         # Which models the desktop offers on Codex, in display order -- the
         # first is what selecting the provider fills in. FineSub 0.7.1 packages
-        # GPT-6.2 Sol in place of 6.1 Sol (Codex CLI 0.169.1 or newer); Astra
-        # is declared in `LOCAL_AGENT_OVERLAY_MODELS` until FineSub packages it.
+        # GPT-6.2 Sol in place of 6.1 Sol (Codex CLI 0.169.1 or newer); the Astras
+        # are declared in `LOCAL_AGENT_OVERLAY_MODELS` until FineSub packages them.
         "models": (
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6-luna",
         ),
+        # The engine only checks for 0.169.1, the version its own models need.
+        "note": "GPT-6.3 Astra 需要 Codex CLI 0.177.0 或更新版本。",
         # The Codex app keeps its CLI in a content-hashed directory under
         # %LOCALAPPDATA% and never puts it on PATH, so `codex` is a name
         # nothing can resolve on a machine that has it installed. Windows only
@@ -161,6 +164,18 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
 #: locked engine file.
 LOCAL_AGENT_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]] = {
     "local-codex": {
+        "gpt-6.3-astra": (
+            "local-codex-gpt-6_3-astra",
+            {
+                "provider_tier": "LOCAL_CODEX",
+                "display_name": "GPT-6.3 Astra via Codex",
+                "api_model_id": "gpt-6.3-astra",
+                "max_input_tokens": 272_000,
+                "context_window": 272_000,
+                "thinking": ["high", "high", "low"],
+                "capability": "high",
+            },
+        ),
         "gpt-6.2-astra": (
             "local-codex-gpt-6_2-astra",
             {
@@ -1249,9 +1264,10 @@ class FineSubSettings:
             # The model's own declared limits, not a placeholder: windows are
             # planned against `max_output_tokens`, and a row that understates it
             # turns every window into a split-and-retry ladder (see
-            # `nonoka_x.model_specs`). An id the table does not know still gets
-            # the conservative default it always had, minus the reasoning
-            # parameter no unknown endpoint is guaranteed to accept.
+            # `nonoka_x.model_specs`). An id the table does not know gets that
+            # module's default row, reasoning effort included; an endpoint that
+            # refuses the effort is asked again without it, in the correction
+            # package's process (`finesub_correct.reasoning_effort`).
             spec = model_spec_for(model)
             # Audio and video stay false for every row here: the packaged HTTP
             # transports are text-only, and the catalog parser rejects a
@@ -1273,6 +1289,8 @@ class FineSubSettings:
                 "token_scale": spec.token_scale,
                 "capability": spec.quality_score,
             }
+            if spec.context_window is not None:
+                row["context_window"] = spec.context_window
             if search_request is not None:
                 row["search_request"] = search_request
             endpoints.append({

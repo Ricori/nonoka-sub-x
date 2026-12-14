@@ -26,6 +26,7 @@ from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_t
 from .failures import describe_failure
 from .llm import Session, failure
 from .net_diagnostics import format_exception_diagnostics, install_network_diagnostics, rewrite_desktop_hint
+from .reasoning_effort import install_reasoning_effort_policy
 from .token_counter import install_token_counter_policy
 from .wire import ForwardingReporter, Wire, serve
 
@@ -110,6 +111,7 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     bridge.install_region_policy()
     install_agy_hook_policy()
     install_token_counter_policy()
+    install_reasoning_effort_policy()
     install_network_diagnostics(wire=wire, proxy=context.get("proxy"))
 
 
