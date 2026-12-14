@@ -47,8 +47,8 @@ import { LibraryPage } from "../pages/LibraryPage.tsx";
 import { BatchPage } from "../pages/BatchPage.tsx";
 import { PluginManagerPage } from "../plugins/PluginManagerPage.tsx";
 import { PluginPageHost } from "../plugins/PluginPageHost.tsx";
-import { parseTaskHistory, taskStateLabel } from "./format.ts";
-import { activeTasksByMedia, applyActiveTaskSnapshots, countActiveTasks, reconcileTaskHistory } from "./taskHistory.ts";
+import { formatSize, parseTaskHistory, taskStateLabel } from "./format.ts";
+import { activeTasksByMedia, applyActiveTaskSnapshots, countActiveTasks, reconcileTaskHistory, tasksToKeep } from "./taskHistory.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 import type { CloudSyncState, DialogState, ExecutionMode, LibraryFilter, LibraryItem, LoadState, NavigationSection, Section, SortMode, TaskHistoryEntry, Theme, ViewMode } from "./types.ts";
 import { activeStates, recoverableStates, taskHistoryLimit } from "./types.ts";
@@ -1262,13 +1262,21 @@ export default function App() {
     setTaskHistory(active);
     try {
       await desktopTaskHistory.save(active.slice(0, taskHistoryLimit));
-      setTaskHistoryMessage(okNotice(active.length > 0
-        ? `已清除 ${clearedCount} 条本地历史记录，进行中的任务已保留。`
-        : "本地任务列表已清空。"));
     } catch (value) {
       setTaskHistoryMessage(warnNotice(`清空本地任务历史失败：${value instanceof Error ? value.message : String(value)}`));
+      return;
     }
-  }, []);
+    const cleared = active.length > 0 ? `已清除 ${clearedCount} 条历史记录，进行中的任务已保留` : "任务历史已清空";
+    try {
+      const { freed, failed } = await desktopTaskHistory.clearFiles(tasksToKeep(active, batchQueue.current().items));
+      const size = freed >= 100 * 1024 ? `${cleared}，释放 ${formatSize(freed)}` : cleared;
+      setTaskHistoryMessage(failed > 0
+        ? warnNotice(`${size}。有 ${failed} 个任务的文件正被占用，下次清空时会再清理。`)
+        : okNotice(`${size}。`));
+    } catch (value) {
+      setTaskHistoryMessage(warnNotice(`${cleared}，但任务文件没有清理：${value instanceof Error ? value.message : String(value)}`));
+    }
+  }, [batchQueue]);
 
   const navigateLibrary = useCallback(() => {
     setSection("library");

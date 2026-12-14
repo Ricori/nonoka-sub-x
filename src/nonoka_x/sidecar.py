@@ -129,6 +129,8 @@ class SidecarHandler(BaseHTTPRequestHandler):
             self._json(200, provider.list_tasks(limit=limit))
         elif self.command == "POST" and parts == ["v1", "tasks"]:
             self._json(202, provider.start(self._body()))
+        elif self.command == "POST" and parts == ["v1", "tasks", "cleanup"]:
+            self._json(200, provider.clear_task_files(self._body().get("keep", [])))
         elif self.command == "GET" and parts == ["v1", "screen-text", "check"]:
             device = parse_qs(parsed.query).get("device", ["auto"])[0]
             self._json(200, provider.screen_text_check(device))

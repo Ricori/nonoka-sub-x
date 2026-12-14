@@ -186,6 +186,7 @@ type relayLocal struct {
 	refusal    error
 	state      string
 	actions    []string
+	kept       []string
 	syncRead   bool
 	attempts   int
 }
@@ -242,6 +243,9 @@ func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any
 	case method == http.MethodGet && endpoint == "/v1/tasks/"+relayLocalTask+"/artifacts":
 		p.syncRead = true
 		return respond(map[string]any{"schema": 1, "task_id": relayLocalTask, "engine_commit": "local", "artifacts": map[string]any{}})
+	case method == http.MethodPost && endpoint == "/v1/tasks/cleanup":
+		p.kept = body.(map[string]any)["keep"].([]string)
+		return respond(map[string]any{"removed": 1, "freed": 2048, "failed": 0})
 	case method == http.MethodPost && strings.HasPrefix(endpoint, "/v1/tasks/"+relayLocalTask+"/"):
 		p.actions = append(p.actions, strings.TrimPrefix(endpoint, "/v1/tasks/"+relayLocalTask+"/"))
 		return respond(map[string]any{"state": "queued"})
@@ -766,5 +770,42 @@ func TestRelayRefusesABackendWithAnotherResultFormat(t *testing.T) {
 	}
 	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 0 || extracted {
 		t.Fatalf("submitted %v, extracted %v", submitted, extracted)
+	}
+}
+
+func TestClearTaskFilesDropsEndedRelaysAndKeepsTheRest(t *testing.T) {
+	provider := &relayLocal{}
+	service, _, root := newRelayService(t, provider)
+	ids := map[string]string{"ended": "", "kept": "", "running": ""}
+	for name, digit := range map[string]string{"ended": "1", "kept": "2", "running": "3"} {
+		id := "rly_" + strings.Repeat(digit, 24)
+		ids[name] = id
+		record := &relayRecord{Schema: 1, ID: id, State: "failed", Phase: relayPhaseLocal, LocalTaskID: strings.Repeat(digit, 32)}
+		if name == "running" {
+			record.State = "running"
+		}
+		service.relayMu.Lock()
+		err := service.saveRelayLocked(record)
+		service.relays[id] = record
+		service.relayMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := service.ClearTaskFiles([]string{ids["kept"]})
+	if err != nil || result["freed"] != float64(2048) {
+		t.Fatalf("unexpected result: %#v, %v", result, err)
+	}
+	for name, want := range map[string]bool{"ended": false, "kept": true, "running": true} {
+		_, statErr := os.Stat(filepath.Join(root, "cloud-relays", ids[name]))
+		_, taskErr := service.TaskStatus(ids[name])
+		if (statErr == nil) != want || (taskErr == nil) != want {
+			t.Errorf("%s relay: directory %v, record %v", name, statErr, taskErr)
+		}
+	}
+	// A relay that stays needs its local task's files too.
+	kept := strings.Join(provider.kept, ",")
+	if strings.Contains(kept, strings.Repeat("1", 32)) || !strings.Contains(kept, strings.Repeat("2", 32)) || !strings.Contains(kept, strings.Repeat("3", 32)) {
+		t.Fatalf("wrong local tasks kept: %s", kept)
 	}
 }

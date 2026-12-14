@@ -1872,6 +1872,59 @@ class LocalProvider:
         records.sort(key=lambda item: str(item["snapshot"].get("updated_at") or ""), reverse=True)
         return {"schema": 1, "tasks": records[:limit]}
 
+    def clear_task_files(self, keep: Any) -> dict[str, Any]:
+        """Free what ended tasks left on disk, except the tasks in `keep`.
+
+        A task a document came from keeps the files the cloud sync reads; the others go whole.
+        """
+
+        from . import task_cleanup
+
+        if not isinstance(keep, list) or not all(isinstance(task_id, str) for task_id in keep):
+            raise ProviderError("invalid_request", "keep must be a list of task ids")
+        kept = set(keep)
+
+        def ended(directory: Path) -> bool:
+            if directory.name in kept or directory.name in self._threads:
+                return False
+            try:
+                return _read_json_when_free(directory / "snapshot.json").get("state") in {*TERMINAL, "interrupted"}
+            except (OSError, ValueError):
+                return False
+
+        with self._lock:
+            # Listed before the documents are read: a task ending later is not in the list.
+            tasks = [path.parent for path in self.root.glob("*/snapshot.json") if ended(path.parent)]
+        try:
+            held = task_cleanup.document_files(self.root, self.documents.root, ARTIFACT_NAMES)
+        except OSError as exc:
+            raise ProviderError("task_cleanup_failed", f"读取字幕信息失败：{exc}", http_status=409) from exc
+        result = {"removed": 0, "freed": 0, "failed": 0}
+        for directory in tasks:
+            with self._lock:
+                if not ended(directory):
+                    continue
+                try:
+                    if directory in held:
+                        result["freed"] += task_cleanup.slim(directory, held[directory])
+                        continue
+                    if task_cleanup.outside_history(directory) and task_cleanup.recently_changed(directory / "snapshot.json"):
+                        continue
+                    result["freed"] += task_cleanup.discard(self.root, directory)
+                    result["removed"] += 1
+                except OSError:
+                    result["failed"] += 1
+        for directory in (self.root / task_cleanup.CLOUD_DIRECTORY).glob("*"):
+            # A recent one may be subtitles being fetched, not in a document yet.
+            if directory in held or not directory.is_dir() or task_cleanup.recently_changed(directory):
+                continue
+            try:
+                result["freed"] += task_cleanup.discard(self.root, directory)
+            except OSError:
+                result["failed"] += 1
+        task_cleanup.empty_trash(self.root)
+        return result
+
     def events(self, task_id: str, after_cursor: int = 0, *, limit: int = 500) -> dict[str, Any]:
         snapshot = self.status(task_id)
         path = self._task_dir(task_id) / "events.jsonl"

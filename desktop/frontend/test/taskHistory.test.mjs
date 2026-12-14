@@ -7,6 +7,7 @@ import {
   canStartMediaTask,
   countActiveTasks,
   reconcileTaskHistory,
+  tasksToKeep,
 } from "../src/app/taskHistory.ts";
 
 function entry(taskId, state, updatedAt = "2026-08-31T00:00:00Z", { provider = "local", mediaId = `media-${taskId}`, startedAt } = {}) {
@@ -87,4 +88,15 @@ test("applyActiveTaskSnapshots updates multiple running tasks and never revives 
   assert.equal(next[1].snapshot.state, "cancelled");
   assert.equal(next[2].snapshot.state, "running");
   assert.equal(next[2].snapshot.stage, "vocal");
+});
+
+test("clearing keeps running tasks and batch items that can still continue", () => {
+  const tasks = [entry("running", "running"), entry("failed", "failed"), entry("done", "completed")];
+  const batch = [
+    { taskId: "failed", status: "failed" },
+    { taskId: "done", status: "done" },
+    { taskId: "", status: "waiting" },
+    { taskId: "running", status: "running" },
+  ];
+  assert.deepEqual(tasksToKeep(tasks, batch), ["running", "failed"]);
 });

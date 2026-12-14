@@ -73,6 +73,9 @@ const (
 	// service on launch -- before failing the relay instead of waiting forever.
 	relayLocalWaits = 60
 	relayEventPage  = 500
+
+	// A long history of large tasks takes longer to delete than an ordinary call.
+	taskCleanupTimeout = 10 * time.Minute
 )
 
 // The stages a continuation reports for work it skipped: the cloud already ran
@@ -1080,6 +1083,58 @@ func (s *Service) relayLocalTask(id string) (string, error) {
 		return "", errors.New("cloud task has not finished")
 	}
 	return record.LocalTaskID, nil
+}
+
+// ClearTaskFiles frees what ended tasks left on disk, relays and local tasks
+// alike, except those in keep. It lives here because only the relay records
+// say which local task belongs to a relay that is kept.
+func (s *Service) ClearTaskFiles(keep []string) (map[string]any, error) {
+	s.relayActionMu.Lock()
+	defer s.relayActionMu.Unlock()
+	kept := make(map[string]bool, len(keep))
+	for _, id := range keep {
+		kept[id] = true
+	}
+	local := append([]string{}, keep...)
+	var ended []string
+	s.relayMu.RLock()
+	for id, record := range s.relays {
+		if record.terminal() && !kept[id] {
+			ended = append(ended, id)
+		} else if record.LocalTaskID != "" {
+			local = append(local, record.LocalTaskID)
+		}
+	}
+	s.relayMu.RUnlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), taskCleanupTimeout)
+	defer cancel()
+	var result map[string]any
+	if err := s.provider.DoJSON(ctx, http.MethodPost, "/v1/tasks/cleanup", map[string]any{"keep": local}, &result); err != nil {
+		return nil, err
+	}
+	for _, id := range ended {
+		if s.telemetry != nil {
+			s.telemetry.CollectCloud(id)
+		}
+		s.stopRelayDriver(id)
+		if err := s.removeRelay(id); err != nil {
+			log.Printf("cloud: cannot remove relay %s: %v", id, err)
+		}
+	}
+	return result, nil
+}
+
+// removeRelay forgets an ended relay. Its record goes first: what a failure
+// leaves behind is then no longer loaded as a task.
+func (s *Service) removeRelay(id string) error {
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	if err := os.Remove(filepath.Join(s.relayDirectory(id), "relay.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	delete(s.relays, id)
+	return os.RemoveAll(s.relayDirectory(id))
 }
 
 // Close stops every relay driver. Their state is on disk; the next launch

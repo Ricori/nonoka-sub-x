@@ -227,7 +227,7 @@ export function TasksPage(props: TasksPageProps) {
                 </h2>
                 <button
                   className="ghost-button btn-sm task-clear-button"
-                  title={`清除 ${historyTasks.length} 条已结束任务记录`}
+                  title={`清除 ${historyTasks.length} 条已结束的任务，并删除任务文件；字幕不受影响`}
                   onClick={() => void onClearTasks()}
                 >
                   清空历史

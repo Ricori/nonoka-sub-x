@@ -52,6 +52,15 @@ export function Capabilities(): $CancellablePromise<{ [_ in string]?: any } | nu
 }
 
 /**
+ * ClearTaskFiles frees what ended tasks left on disk, relays and local tasks
+ * alike, except those in keep. It lives here because only the relay records
+ * say which local task belongs to a relay that is kept.
+ */
+export function ClearTaskFiles(keep: string[] | null): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2565960755, keep);
+}
+
+/**
  * Close stops every relay driver. Their state is on disk; the next launch
  * resumes each from the leg it was in.
  */

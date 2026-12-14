@@ -1,5 +1,6 @@
 import type { MediaEntry } from "../bridge/library.ts";
 import type { TaskSnapshot } from "../providers/types.ts";
+import type { BatchItem } from "../home/batchQueue.ts";
 import type { TaskHistoryEntry } from "./types.ts";
 import { activeStates, taskHistoryLimit } from "./types.ts";
 
@@ -73,6 +74,17 @@ export function applyActiveTaskSnapshots(
       },
     };
   });
+}
+
+/** Tasks whose files must survive a clear: running rows, and batch items that can still be continued. */
+export function tasksToKeep(
+  tasks: readonly TaskHistoryEntry[],
+  batch: readonly Pick<BatchItem, "taskId" | "status">[],
+): string[] {
+  return [...new Set([
+    ...tasks.filter((item) => activeStates.has(item.snapshot.state)).map((item) => item.taskId),
+    ...batch.filter((item) => item.taskId && item.status !== "done").map((item) => item.taskId),
+  ])];
 }
 
 /**

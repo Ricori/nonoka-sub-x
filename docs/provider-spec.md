@@ -643,6 +643,7 @@ interface UploadedAudioSource {
 | `POST` | `/v1/runtime/provision/cancel` | 取消安装 |
 | `GET` / `DELETE` | `/v1/runtime/provision/unused?engine=<id>[&layers=python,models]` | 「清理未使用的」：查询 / 执行。`engine` 是宿主当前的转写引擎。列出两种：没人用的层版本（既不是当前的、也不是这个版本要的，`reason: "old-version"`），执行时默认就删；当前引擎、纠错包与媒体探测（工具层）都用不到的层（整层，`reason: "unneeded"`），只有在 `layers` 里点名（用户勾选）时才删，点名了不在列的层回 409。查询回报 `{engine, engine_available, needed, busy, items: [{layer, name, path, bytes, reason, blocked}], bytes, layer_bytes, blocked_bytes}`（`bytes` 是默认清理腾出的空间，`layer_bytes` 是可整层删的层合计）；未结束的任务可能用到的层不删（`blocked` 写明原因，旧版本在有任何未结束任务时都不删）。执行时按当时的状态重新算，回报 `{removed, kept, freed}` 及同样的头部；安装在跑时拒绝。不带 `engine` 或引擎不在本 Provider 上时只列旧版本 |
 | `GET` / `DELETE` | `/v1/runtime/cache` | 统计 / 清空缓存：未装完的层压缩包与转写引擎的编译缓存 |
+| `POST` | `/v1/tasks/cleanup` | 清理已结束任务的文件。请求体 `{"keep": [<task_id>]}` 列出要保留的任务；未结束的任务不动，字幕文档引用的任务只删中间文件，保留云同步要用的产物。回报 `{removed, freed, failed}`（`freed` 为字节数） |
 | `GET` | `/v1/settings` | 读取配置快照（**不得**回传密钥明文）；`engineKeys` 另列转写引擎自己的 Key（与 `keys` 同形，只有掩码），不交给 FineSub |
 | `PUT` | `/v1/settings/keys` | 写入用户自持 API Key |
 
