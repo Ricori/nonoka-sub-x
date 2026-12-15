@@ -78,13 +78,20 @@ test("honours --url and --repo overrides", () => {
   }
 });
 
-test("rejects malformed versions and dates", () => {
-  const badVersion = runGenerator(["--version", "0.9", "--date", "2026-12-14"]);
-  const badDate = runGenerator(["--version", "0.9.5", "--date", "2026/12/14"]);
-  for (const result of [badVersion, badDate]) {
+test("rejects malformed versions, dates, URLs, and repositories", () => {
+  const cases = [
+    [["--version", "0.9", "--date", "2026-12-14"], /Usage:/],
+    [["--version", "0.9.5", "--date", "2026/12/14"], /Invalid --date/],
+    [["--version", "0.9.5", "--url", "--date", "2026-12-14"], /argument is ambiguous/],
+    [["--version", "0.9.5", "--url", "ftp://example.com/app.exe"], /Invalid --url/],
+    [["--version", "0.9.5", "--repo", "invalid"], /Invalid --repo/],
+    [["--version", "0.9.5", "--unknown", "value"], /Unknown option/],
+  ];
+  for (const [args, expectedError] of cases) {
+    const result = runGenerator(args);
     try {
       assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /Invalid --date|Usage:/);
+      assert.match(result.stderr, expectedError);
     } finally {
       rmSync(result.directory, { recursive: true, force: true });
     }

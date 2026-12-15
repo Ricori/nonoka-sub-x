@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -177,12 +178,14 @@ jobs:
             --title "Nonoka Sub X $VERSION" \
             --notes-file notes.md $generate
 
-  winget:
-    name: Publish to WinGet
-    needs: [check, release]
-    if: needs.check.outputs.release == 'true'
-    uses: ./.github/workflows/winget.yml
-    with:
-      version: ${{ needs.check.outputs.version }}
-      release-tag: v${{ needs.check.outputs.version }}
-    secrets: inherit
+      - name: Trigger WinGet publish
+        continue-on-error: true
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::跳过预发布版本 $VERSION 的 WinGet 发布"
+            exit 0
+          fi
+          gh workflow run winget.yml \
+            --ref "$GITHUB_REF_NAME" \
+            -f "version=$VERSION" \
+            -f "release-tag=v$VERSION"

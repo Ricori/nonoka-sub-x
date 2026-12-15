@@ -24,8 +24,8 @@ node desktop/scripts/winget-manifest.mjs `
 
 ## 自动发布
 
-- `.github/workflows/release.yml` 在正式 Release 创建后调用 `.github/workflows/winget.yml`。
-- `winget.yml` 下载对应 Release 的 `Nonoka-Sub-X-<版本>-windows-amd64.exe`，计算 SHA256 并生成清单，再通过 `wingetcreate` 向 `microsoft/winget-pkgs` 提交 PR。
+- `.github/workflows/release.yml` 在正式 Release 创建后异步触发 `.github/workflows/winget.yml`（预发布版本会自动跳过，WinGet 发布失败也不会阻断主发版链路）。
+- `winget.yml` 下载对应 Release 的 `Nonoka-Sub-X-<版本>-windows-amd64.exe`，读取对应 Release 的发布日期并计算 SHA256 生成清单，再通过 `wingetcreate` 向 `microsoft/winget-pkgs` 提交 PR。
 - 若 `microsoft/winget-pkgs` 已存在该版本，会自动跳过提交，因此重跑工作流是安全的。
 - 生成的清单也会作为 `winget-manifests` artifact 上传，方便手动检查。
 

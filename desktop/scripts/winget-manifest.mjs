@@ -3,28 +3,43 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseArgs } from "node:util";
 
 const PACKAGE_IDENTIFIER = "Ricori.NonokaSubX";
 const MANIFEST_VERSION = "1.12.0";
 const DEFAULT_LOCALE = "zh-CN";
 const DEFAULT_REPOSITORY = "Ricori/nonoka-sub-x";
 const COMMAND_ALIAS = "nonoka-sub-x";
+const USAGE = "Usage: node scripts/winget-manifest.mjs --version <x.y.z> --installer <exe> --output <dir> [--url <url>] [--date YYYY-MM-DD] [--repo owner/name]";
 
-function readArgument(name) {
-  const index = process.argv.indexOf(name);
-  return index === -1 ? undefined : process.argv[index + 1];
-}
+const { values } = parseArgs({
+  strict: true,
+  options: {
+    version: { type: "string" },
+    installer: { type: "string" },
+    output: { type: "string" },
+    url: { type: "string" },
+    date: { type: "string" },
+    repo: { type: "string" },
+  },
+});
 
-const version = readArgument("--version");
-const installer = readArgument("--installer");
-const output = readArgument("--output");
+const version = values.version;
+const installer = values.installer;
+const output = values.output;
 if (!version || !/^\d+\.\d+\.\d+$/.test(version) || !installer || !output) {
-  throw new Error("Usage: node scripts/winget-manifest.mjs --version <x.y.z> --installer <exe> --output <dir> [--url <url>] [--date YYYY-MM-DD] [--repo owner/name]");
+  throw new Error(USAGE);
 }
-const repository = readArgument("--repo") || DEFAULT_REPOSITORY;
+const repository = values.repo ?? DEFAULT_REPOSITORY;
+if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) {
+  throw new Error(`Invalid --repo (expected owner/name): ${repository}`);
+}
 const installerName = `Nonoka-Sub-X-${version}-windows-amd64.exe`;
-const installerUrl = readArgument("--url") || `https://github.com/${repository}/releases/download/v${version}/${installerName}`;
-const releaseDate = readArgument("--date") || new Date().toISOString().slice(0, 10);
+const installerUrl = values.url ?? `https://github.com/${repository}/releases/download/v${version}/${installerName}`;
+if (!/^https?:\/\/\S+$/.test(installerUrl)) {
+  throw new Error(`Invalid --url (expected http/https URL): ${installerUrl}`);
+}
+const releaseDate = values.date ?? new Date().toISOString().slice(0, 10);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
   throw new Error(`Invalid --date (expected YYYY-MM-DD): ${releaseDate}`);
 }

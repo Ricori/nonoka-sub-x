@@ -1,21 +1,6 @@
 name: Publish to WinGet
 
 on:
-  workflow_call:
-    inputs:
-      version:
-        description: "版本号（x.y.z，不带 v）"
-        required: true
-        type: string
-      release-tag:
-        description: "包含 Windows 安装包的 GitHub Release 标签"
-        required: true
-        type: string
-      submit:
-        description: "是否向 microsoft/winget-pkgs 提交 PR"
-        required: false
-        type: boolean
-        default: true
   workflow_dispatch:
     inputs:
       version:
@@ -57,14 +42,21 @@ jobs:
         run: |
           $version = ("$env:INPUT_VERSION".Trim()) -replace '^v', ''
           $tag = "$env:INPUT_TAG".Trim()
-          if (-not $version) {
+          if (-not $tag -and -not $version) {
             $tag = gh release view --json tagName -q .tagName
+            if ($LASTEXITCODE -ne 0 -or -not $tag) { throw "未能获取最新 GitHub Release 标签" }
+          }
+          if (-not $version -and $tag) {
             $version = $tag -replace '^v', ''
           }
           if (-not $tag) { $tag = "v$version" }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号格式不对：$version" }
+          $publishedAt = gh release view $tag --json publishedAt -q .publishedAt
+          if ($LASTEXITCODE -ne 0 -or -not $publishedAt) { throw "未能读取 Release $tag 的发布时间" }
+          $releaseDate = ([DateTimeOffset]::Parse($publishedAt)).UtcDateTime.ToString("yyyy-MM-dd")
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "release_date=$releaseDate" >> $env:GITHUB_OUTPUT
 
       - name: Download Windows installer
         shell: pwsh
@@ -80,9 +72,11 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_DATE: ${{ steps.version.outputs.release_date }}
         run: |
           node desktop/scripts/winget-manifest.mjs `
             --version $env:VERSION `
+            --date $env:RELEASE_DATE `
             --installer "dist/winget/Nonoka-Sub-X-$env:VERSION-windows-amd64.exe" `
             --output dist/winget
 
@@ -93,11 +87,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          function Test-RepoPath {
+            param([string]$Endpoint)
+            $output = gh api $Endpoint 2>&1
+            if ($LASTEXITCODE -eq 0) { return $true }
+            if ($output -match 'HTTP 404|404 Not Found') { return $false }
+            throw "检查 winget-pkgs 失败（$Endpoint）：$output"
+          }
           $root = "repos/microsoft/winget-pkgs/contents/manifests/r/Ricori/NonokaSubX"
-          gh api $root 2>$null | Out-Null
-          $packageExists = $LASTEXITCODE -eq 0
-          gh api "$root/$env:VERSION" 2>$null | Out-Null
-          $versionExists = $LASTEXITCODE -eq 0
+          $packageExists = Test-RepoPath $root
+          $versionExists = Test-RepoPath "$root/$env:VERSION"
           "package_exists=$($packageExists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           "version_exists=$($versionExists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           if ($versionExists) { Write-Host "winget-pkgs 已有 $env:VERSION，跳过提交" }
@@ -122,10 +121,11 @@ jobs:
             Write-Host "::warning::未配置仓库密钥 WINGET_TOKEN，已生成清单但跳过向 microsoft/winget-pkgs 提交 PR"
             exit 0
           }
-          curl.exe -sSLo wingetcreate.exe https://aka.ms/wingetcreate/latest
+          curl.exe -fsSLo wingetcreate.exe https://aka.ms/wingetcreate/latest
+          if ($LASTEXITCODE -ne 0) { throw "下载 wingetcreate.exe 失败" }
           $title = if ($env:PACKAGE_EXISTS -eq "true") {
             "New version: Ricori.NonokaSubX version $env:VERSION"
           } else {
             "New package: Ricori.NonokaSubX version $env:VERSION"
           }
-          .\wingetcreate.exe submit --no-open --prtitle $title --token $env:WINGET_CREATE_GITHUB_TOKEN "dist/winget/manifests/r/Ricori/NonokaSubX/$env:VERSION"
+          .\wingetcreate.exe submit --no-open --prtitle $title "dist/winget/manifests/r/Ricori/NonokaSubX/$env:VERSION"
