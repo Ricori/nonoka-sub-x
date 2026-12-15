@@ -45,11 +45,29 @@ func HandleInstaller() {
 	os.Exit(runInstaller(os.Getenv(installerTargetEnvironment), os.Getenv(installerSourceEnvironment), pid, waitForExit))
 }
 
+// ExecutablePath returns the running executable with symlinks resolved so
+// in-place updates and sibling resource lookups act on the underlying binary
+// rather than a WinGet link shim.
+func ExecutablePath() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return resolveSymlinkPath(executable), nil
+}
+
+func resolveSymlinkPath(executable string) string {
+	if resolved, err := filepath.EvalSymlinks(executable); err == nil && resolved != "" {
+		return resolved
+	}
+	return executable
+}
+
 // spawnInstaller hands the staged build to a detached copy of ourselves. The
 // helper blocks until this process is gone, so the caller only has to start it
 // and carry on shutting down.
 func spawnInstaller(staged string) error {
-	executable, err := os.Executable()
+	executable, err := ExecutablePath()
 	if err != nil {
 		return err
 	}

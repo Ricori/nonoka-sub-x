@@ -46,6 +46,35 @@ func TestManifestURLPrefersExplicitOverride(t *testing.T) {
 	}
 }
 
+func TestResolveSymlinkPathReturnsUnderlyingTarget(t *testing.T) {
+	directory := t.TempDir()
+	realDir := filepath.Join(directory, "packages")
+	linkDir := filepath.Join(directory, "links")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(linkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(realDir, "Nonoka-Sub-X.exe")
+	if err := os.WriteFile(target, []byte("exe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(linkDir, "nonoka-sub-x.exe")
+	if err := os.Symlink(target, shim); err != nil {
+		t.Skipf("symlink creation unavailable on this host: %v", err)
+	}
+
+	resolved := resolveSymlinkPath(shim)
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved != want {
+		t.Fatalf("resolveSymlinkPath(%q) = %q, want %q", shim, resolved, want)
+	}
+}
+
 func TestRemoveReplacedExecutables(t *testing.T) {
 	directory := t.TempDir()
 	executable := filepath.Join(directory, "Nonoka X.exe")
