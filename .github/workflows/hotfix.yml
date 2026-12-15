@@ -45,18 +45,11 @@ jobs:
           if [ "$ALLOW_SOFT" = "true" ]; then flag="--allow-soft"; fi
           node desktop/scripts/release-scope.mjs --base "v$BASE" --head HEAD --check $flag
 
+  # 补丁里没有平台相关的文件，只在 Windows 上打一次，两个平台共用，不用排 macOS 的机器
   build:
-    name: Build ${{ matrix.target }}
+    name: Build
     needs: scope
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: windows
-            os: windows-latest
-          - target: darwin
-            os: macos-latest
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -93,14 +86,22 @@ jobs:
         working-directory: desktop
         shell: bash
         env:
-          NAME: nonoka-hot-${{ inputs.base }}-${{ inputs.patch }}-${{ matrix.target }}.zip
+          STEM: nonoka-hot-${{ inputs.base }}-${{ inputs.patch }}
         run: |
           mkdir -p ../dist
-          go run ./build/tools/hotpatch -output "../dist/$NAME"
+          go run ./build/tools/hotpatch -output "../dist/$STEM-windows.zip"
+          cp "../dist/$STEM-windows.zip" "../dist/$STEM-darwin.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: hotfix-${{ matrix.target }}
-          path: dist/*
+          name: hotfix-windows
+          path: dist/*-windows.zip
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotfix-darwin
+          path: dist/*-darwin.zip
           if-no-files-found: error
           retention-days: 7

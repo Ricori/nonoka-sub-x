@@ -42,6 +42,7 @@
 - 不用写 CHANGELOG，也不改版本号。补丁号自动递增，关于页显示为 `0.9.2 热修复 1`。
 - 脚本流程：测试 → 在 HEAD 上打 `hotfix/<版本>-<补丁号>` 标签并推送 → GitHub Actions（`hotfix.yml`）打包 → 上传到 R2 → 检查线上的 [hot.json](https://cloudfile.nonoka.online/desktop-updates/hot.json)。
 - 补丁是完整快照：每次都带最新的全部前端和 Python，不是增量。
+- 补丁里没有平台相关的文件，所以只在 Windows 上打包一次，Windows 和 macOS 用同一份内容。
 - 补丁只给同一个正式版用。发了新的整包后，旧补丁自动作废。
 - 中途失败，修好后重新运行即可，会沿用同一个补丁号。
 

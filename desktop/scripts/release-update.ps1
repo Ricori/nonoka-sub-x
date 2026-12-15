@@ -99,7 +99,7 @@ function Publish-Hotfix {
     }
     Invoke-Checked "推送 main 和标签" { git push origin main "refs/tags/$tag" }
 
-    Write-Host "`n==> 等待 GitHub Actions 打包补丁（约 5 分钟）" -ForegroundColor Cyan
+    Write-Host "`n==> 等待 GitHub Actions 打包补丁（约 3 分钟）" -ForegroundColor Cyan
     $commit = git rev-parse HEAD
     $allow = if ($AllowSoft) { "true" } else { "false" }
     Invoke-Checked "启动打包" { gh workflow run hotfix.yml --ref $tag -f "base=$Base" -f "patch=$patch" -f "allow_soft=$allow" }
