@@ -333,6 +333,11 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual([t["id"] for t in preview["tracks"]], ["ocr", "ocr2"])
         self.assertIn(f"Style: {screen_text.STYLE_NAME},", preview["styles"])
 
+    def test_a_video_without_a_document_can_start(self) -> None:
+        task = self.provider.start(self.request())
+        done = wait(self.provider, task["task_id"], {"completed", "failed"})
+        self.assertEqual(done["state"], "completed", done.get("error"))
+
     def test_a_trial_appends_nothing(self) -> None:
         self.provider.documents.create("vid", {"schema": 1, "subtitles": [], "tracks": []})
         task = self.provider.start(self.request(trial=True))

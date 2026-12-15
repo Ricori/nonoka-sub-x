@@ -27,6 +27,7 @@ from .axis import (
     split_diarized_tracks,
 )
 from .document_store import (
+    DocumentError,
     DocumentNotFound,
     DocumentStore,
     RevisionConflict,
