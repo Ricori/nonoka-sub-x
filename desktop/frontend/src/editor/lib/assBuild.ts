@@ -64,9 +64,6 @@ export const unerasedCount = (): number => maskedSegs().filter(seg => seg.cover?
 export const buildPiecesAss = (pieces: readonly Piece[], options: BuildAssOptions = {}): string =>
   (getOpenedAss() ? retimeAssFile : piecesAss)(buildAss(options), pieces);
 
-/** buildPlates mapped to the edited cut's timeline */
-export const buildPiecesPlates = (pieces: readonly Piece[]): string => piecesAss(buildPlates(), pieces);
-
 /**
  * 会真的出现在画面上的字体：样式（轨道的 + 句子单独绑的）引用的，句子里行内标签
  * 要的（\fn、\r样式名），以及打开的 ASS 文件里只存不编辑的那些行用到的。

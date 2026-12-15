@@ -7,11 +7,9 @@ import os
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 from pathlib import Path
-from types import SimpleNamespace
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 

@@ -183,7 +183,6 @@ def engine_constants() -> dict[str, Any]:
     """The JSON-able upper-case constants of `CONSTANT_MODULES`, by module."""
 
     import importlib
-    import sys
 
     from . import union
 

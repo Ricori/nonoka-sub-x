@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-import shutil
 import stat
 import tarfile
 from typing import Any
@@ -423,24 +422,7 @@ class ManifestToolsManager(LayerManager):
             return state
 
 
-def open_tools_manager(
-    paths: NonokaPaths,
-    platform_id: str | None = None,
-    **options: Any,
-) -> ManifestToolsManager | None:
-    """Open a `ManifestToolsManager` for `platform_id` (default: host) if a tool manifest exists."""
-
-    from nonoka_x.runtime import manifests
-
-    resolved = platform_id or lm.current_platform()
-    data = manifests.tool_manifest_for(resolved)
-    if data is None:
-        return None
-    return ManifestToolsManager(paths, data, **options)
-
-
 __all__ = [
     "ManifestToolsManager",
     "manifest_tools_version",
-    "open_tools_manager",
 ]

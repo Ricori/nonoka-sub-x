@@ -227,12 +227,6 @@ export function setLineFields(lane: LaneAss | undefined, patch: FieldPatch, base
   return cleanLane(next) ?? {};
 }
 
-/** Whether the line sets any of these fields for itself */
-export const overridesAny = (lane: LaneAss | undefined, base: FieldValues, keys: readonly string[]): boolean => {
-  const own = lineOverrides(lane, base);
-  return keys.some(key => key in own);
-};
-
 const round = (value: number) => Math.round(value);
 
 /**

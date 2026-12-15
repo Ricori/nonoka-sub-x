@@ -16,12 +16,6 @@ export function formatStorageBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
-/** 迁移是否已经结束到「不该再显示进度条」的状态。 */
-export function relocationSettled(progress: RelocationProgress | null): boolean {
-  if (!progress) return true;
-  return !progress.active;
-}
-
 /** 记住「已经选好、等用户确认」的目标目录。两个入口的选择流程完全一样。 */
 export function useDestinationChoice(onChoose: (target: StorageTarget) => Promise<StorageDestination | null>) {
   const [pending, setPending] = useState<StorageDestination | null>(null);

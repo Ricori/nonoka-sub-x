@@ -27,7 +27,7 @@ function setup() {
   setDuration(60);
   selStore.set({ curTrack: -1, sel: -1, selSet: new Set(), preview: null });
   findStore.set({ open: false });
-  modalStore.set({ closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false, shortcutsOpen: false });
+  modalStore.set({ closeOpen: false, stylesOpen: false, applyFrom: null, karaokeOpen: false, shortcutsOpen: false });
   loadShortcuts({});
   askStore.set({ dialog: null });
   document.activeElement = null;

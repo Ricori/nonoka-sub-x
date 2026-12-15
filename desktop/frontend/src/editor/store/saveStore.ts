@@ -109,10 +109,6 @@ export function setSaveBaseline(doc: EditDocument | null) {
   saveBaseline = doc ? { rev: Number(doc.rev) || 0, nonOcrHash: nonOcrHash(doc) } : null;
 }
 
-export function getSaveBaseline(): SaveBaseline | null {
-  return saveBaseline;
-}
-
 /** 正在保存时收到后台事件（如 document:changed）先排队，等本次保存收尾后再执行 */
 export function runAfterSave(fn: () => void) {
   if (!saveStore.get().saving) {

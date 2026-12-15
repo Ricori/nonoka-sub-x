@@ -200,17 +200,10 @@ def("kt", "inline", "karaokeStart", a => parseNum(a), v => formatNum(v as number
 
 export const TAGS: ReadonlyMap<string, TagDef> = new Map(defs.map(d => [d.name, d]));
 
-export const tagDef = (name: string): TagDef | undefined => TAGS.get(name);
-
 /** `\a` (SSA numbering) → `\an` (numpad) */
 export const LEGACY_ALIGN: Readonly<Record<number, number>> = {
   1: 1, 2: 2, 3: 3, 5: 7, 6: 8, 7: 9, 9: 4, 10: 5, 11: 6,
 };
-
-export function legacyAlignOf(an: number): number | undefined {
-  for (const [a, value] of Object.entries(LEGACY_ALIGN)) if (value === an) return Number(a);
-  return undefined;
-}
 
 // ── composite arguments ─────────────────────────────────────────
 

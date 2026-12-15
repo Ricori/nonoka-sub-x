@@ -31,7 +31,6 @@ const PROBE_SIZE = 400;
 
 const ratios = new Map<string, number>();
 const measured = new Set<string>();
-const listeners = new Set<() => void>();
 /** Bumped whenever measurements change: layouts cached before then are stale */
 let generation = 0;
 export const metricsGeneration = (): number => generation;
@@ -86,14 +85,6 @@ export function weightOf(bold: number): number {
   return bold >= 100 && bold <= 900 ? bold : 400;
 }
 
-/** 已经确认可用、正在按实测度量排版的字体族 */
-export const fontMetricsReady = (font: string): boolean => measured.has(familyKey(font));
-
-export function onFontMetricsChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
 /**
  * 确认这些字体可以拿来量：随包字体先注册成 FontFace（只喂给了 libass，
  * 文档里并没有 @font-face，不注册的话 canvas 量到的是系统回退字体），
@@ -122,10 +113,7 @@ export async function loadFontMetrics(fonts: Iterable<string>,
     measured.add(familyKey(name));
     changed = true;
   }
-  if (changed) {
-    generation++;
-    for (const listener of listeners) listener();
-  }
+  if (changed) generation++;
   return changed;
 }
 
@@ -172,12 +160,4 @@ function measureInk(font: string): InkMetrics | null {
   const ink = ascent + descent;
   if (!(line > 0) || !(ink > 0) || ink > line * 1.2) return null;
   return { ink: ink / line, top: (lineAscent - ascent) / line, bottom: (lineDescent - descent) / line };
-}
-
-/** 测试用：清空实测缓存，回到兜底比例 */
-export function resetFontMetrics() {
-  generation++;
-  ratios.clear();
-  inks.clear();
-  measured.clear();
 }

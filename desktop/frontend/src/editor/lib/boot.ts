@@ -40,7 +40,7 @@ function resetTransientState() {
     sel: null, scope: layoutStore.get().styleScope, drag: null, guides: { x: [], y: [] }, hint: null, nudgeAt: 0, edit: null,
   });
   modalStore.set({
-    bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
+    bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, karaokeOpen: false,
     shortcutsOpen: false, sideTab: "subtitle",
   });
   ctxStore.set({ menu: null });

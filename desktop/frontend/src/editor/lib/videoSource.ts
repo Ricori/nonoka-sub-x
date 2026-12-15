@@ -24,10 +24,6 @@ export function releaseVideo() {
 export const mountVideo = (url: string) =>
   videoStore.set({ src: url, fallbackOpen: false, badge: null, playError: false });
 
-export function showRetrieving(pctText = "") {
-  videoStore.set({ retrieving: true, retrievePct: pctText, collapsed: false, fallbackOpen: true });
-}
-
 export function showVideoFallback(collapsed: boolean, msgText?: string) {
   videoStore.set({
     retrieving: false,

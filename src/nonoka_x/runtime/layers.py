@@ -1363,10 +1363,6 @@ class LayerManager:
         return 0 if state.path is None else self._size_of(state.path)
 
 
-def open_manager(paths: NonokaPaths, index_path: Path | None = None, **options: Any) -> LayerManager:
-    return LayerManager(paths, load_index(index_path), **options)
-
-
 __all__ = [
     "INDEX_FILE",
     "MAX_PATH_CHARS",
@@ -1388,7 +1384,6 @@ __all__ = [
     "load_index",
     "longest_path",
     "offline_pack",
-    "open_manager",
     "parse_index",
     "read_embedded_manifest",
     "unpack",

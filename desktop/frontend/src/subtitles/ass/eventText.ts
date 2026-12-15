@@ -137,6 +137,3 @@ export function serializeEventText(event: EventText): string {
   flush();
   return out + escapeText(plain.slice(cursor));
 }
-
-/** The words of an event, tags and drawings dropped */
-export const plainOf = (raw: string): string => parseEventText(raw).plain;

@@ -11,12 +11,6 @@ export const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 export const p2 = (n: number) => String(n).padStart(2, "0");
 
-/** 切片详情里用时分秒：切片动辄几分钟，厘秒没意义 */
-export const fmtHMS = (sec: number) => {
-  const v = Math.max(0, Math.round(sec));
-  return `${p2(Math.floor(v / 3600))}:${p2(Math.floor(v % 3600 / 60))}:${p2(v % 60)}`;
-};
-
 export const fmtDur = (sec: number) => {
   const v = Math.max(0, Math.round(sec));
   const h = Math.floor(v / 3600), m = Math.floor(v % 3600 / 60), s = v % 60;
@@ -25,9 +19,6 @@ export const fmtDur = (sec: number) => {
 
 /** 片段长度：一分钟以内带一位小数（剪掉的停顿常常不到一秒），更长的走 fmtDur */
 export const fmtLen = (sec: number) => sec < 60 ? Math.max(0, sec).toFixed(1) + "秒" : fmtDur(sec);
-
-export const fmtMB = (n: number) => !n ? "—" : n >= 1024 ** 3
-  ? (n / 1024 ** 3).toFixed(2) + " GB" : (n / 1024 ** 2).toFixed(0) + " MB";
 
 export function clampN(v: unknown, lo: number, hi: number, d: number): number {
   return (typeof v === "number" && isFinite(v)) ? Math.min(Math.max(v, lo), hi) : d;

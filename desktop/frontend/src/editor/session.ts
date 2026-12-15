@@ -39,7 +39,6 @@ export function configureEditorSession(options: {
 }
 
 export const getVid = () => editorSession.get().media?.id ?? "";
-export const getMedia = () => editorSession.get().media;
 export const getLoadedDocument = () => editorSession.get().document;
 export const setLoadedDocument = (document: EditDocument) => editorSession.set({ document });
 export const notifySaved = () => editorSession.get().onSaved();

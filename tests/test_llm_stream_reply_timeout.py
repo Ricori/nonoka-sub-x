@@ -10,7 +10,6 @@ A call that keeps replying is never cut for its total length.
 from __future__ import annotations
 
 import json
-import sys
 import threading
 import time
 import unittest

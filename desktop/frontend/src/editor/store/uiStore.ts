@@ -98,7 +98,6 @@ interface ModalState {
   stylesOpen: boolean;     // 样式管理器
   /** 「应用到其他轨道」：拿哪条轨的哪一行去套，null = 关 */
   applyFrom: { trackId: string; lang: Lang } | null;
-  effectsOpen: boolean;    // 特效字幕管理
   karaokeOpen: boolean;    // K 轴（逐字时间）面板
   shortcutsOpen: boolean;  // 快捷键
   bootDone: boolean;       // 加载遮罩是否撤掉
@@ -107,14 +106,14 @@ interface ModalState {
 }
 
 export const modalStore = createStore<ModalState>({
-  closeOpen: false, stylesOpen: false, applyFrom: null, effectsOpen: false, karaokeOpen: false,
+  closeOpen: false, stylesOpen: false, applyFrom: null, karaokeOpen: false,
   shortcutsOpen: false, bootDone: false, sideTab: "subtitle",
 });
 
 /** 有弹窗盖着编辑器：后面的快捷键要停用 */
 export function modalOpen(): boolean {
   const m = modalStore.get();
-  return !!askStore.get().dialog || m.closeOpen || m.stylesOpen || !!m.applyFrom || m.effectsOpen || m.karaokeOpen
+  return !!askStore.get().dialog || m.closeOpen || m.stylesOpen || !!m.applyFrom || m.karaokeOpen
     || m.shortcutsOpen;
 }
 

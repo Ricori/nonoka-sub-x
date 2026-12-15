@@ -32,7 +32,6 @@ from pathlib import Path
 from typing import Any
 
 TARGET = "screen-text"
-INPAINT_TARGET = "screen-text-inpaint"
 #: Every track a screen-text run makes has an id starting with this; a re-run replaces them.
 TRACK_PREFIX = "ocr"
 #: The style the tracks' lanes name; the editor adds it to the document's sheet when missing.
@@ -693,7 +692,7 @@ def edited(track: Mapping[str, Any]) -> bool:
 
 
 __all__ = [
-    "ASS_STYLE_FORMAT", "CLEANED_VIDEO_FILENAME", "INPAINT_PRESETS", "INPAINT_TARGET", "ON_EDITED", "SOURCE_KIND",
+    "ASS_STYLE_FORMAT", "CLEANED_VIDEO_FILENAME", "INPAINT_PRESETS", "ON_EDITED", "SOURCE_KIND",
     "STYLE_NAME", "TARGET", "TRACK_PREFIX", "ScreenTextError", "batch_messages", "edited", "merge_missing_styles",
     "parse_answer", "run", "run_inpaint", "segment_of", "segments_hash", "speech_lines", "styles_from",
     "track_style_name", "tracks_from", "translate", "validate_inpaint_options", "validate_options",

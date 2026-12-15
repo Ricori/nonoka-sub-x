@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from nonoka_x import config  # noqa: E402
-from nonoka_x.runtime import RuntimeManager, UnknownComponent, manifests  # noqa: E402
+from nonoka_x.runtime import RuntimeManager, UnknownComponent  # noqa: E402
 from nonoka_x.transcription import audio, cache, enhance, http, keys, reporting, stitch  # noqa: E402
 from nonoka_x.transcription.engines import JointAsrError, gemini, mai2  # noqa: E402
 

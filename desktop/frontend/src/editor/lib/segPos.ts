@@ -72,10 +72,6 @@ export const plateOn = (seg: Seg) => typeof seg.cover?.fill === "string";
 const plateColourOf = (seg: Seg) =>
   seg.cover?.bg ?? (typeof seg.cover?.fill === "string" ? seg.cover.fill : DEFAULT_PLATE_FILL);
 
-export function togglePlate(seg: Seg, on: boolean) {
-  setSegFill(seg, on ? plateColourOf(seg) : null);
-}
-
 /** What the 底板 switch acts on: the lane's segments with a cover box, minus those on a style of their own */
 export function plateSegsOfLane(trackId: string, lang: Lang): Seg[] {
   if (!laneMetaOf(trackId, lang)) return [];

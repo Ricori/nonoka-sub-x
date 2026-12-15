@@ -213,10 +213,3 @@ export function resolveLaneEffects(bindings: SubtitleEffectBinding[] | undefined
   if (generator) out.push(generator.binding);
   return out;
 }
-
-export function targetLabel(target: SubtitleEffectTarget): string {
-  if (target.scope === "all") return "全部字幕轴";
-  if (target.scope === "track") return target.trackId === DEFAULT_EFFECT_TRACK_ID ? "默认轨（双语）" : "整条轨道";
-  const lane = target.lang === "ja" ? "日语" : "中文";
-  return target.trackId === DEFAULT_EFFECT_TRACK_ID ? `默认轨 · ${lane}` : lane;
-}

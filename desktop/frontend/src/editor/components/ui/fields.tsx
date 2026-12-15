@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { splitHandler } from '../../lib/split';
 
 /**
- * 样式属性条用的小控件。视觉底子沿用特效面板的 .fx-param 那套，
- * 行为上多两样：标签可以左右拖着调值，以及失焦时钳进范围。
+ * 样式属性条用的小控件。比普通输入框多两样：标签可以左右拖着调值，以及失焦时钳进范围。
  */
 
 /** 失焦/回车时钳进范围的数字框；外部改了值（拖动画面、撤销）时跟着回显 */
@@ -162,29 +161,5 @@ export function ToggleChip({ label, on, title, onToggle }: {
   return (
     <button type="button" title={title} className={"sp-chip" + (on ? " on" : "")}
       aria-pressed={on} onClick={() => onToggle(!on)}>{label}</button>
-  );
-}
-
-/** ASS 的 Alignment 就是小键盘的方位：7 8 9 在上，1 2 3 在下 */
-const ALIGN_ROWS = [[7, 8, 9], [4, 5, 6], [1, 2, 3]];
-const ALIGN_TITLE: Record<number, string> = {
-  7: "左上", 8: "中上", 9: "右上",
-  4: "左中", 5: "正中", 6: "右中",
-  1: "左下", 2: "中下", 3: "右下",
-};
-
-export function AlignGrid({ value, onPick }: { value: number; onPick(value: number): void }) {
-  return (
-    <span className="sp-align" title="对齐方式（小键盘方位）">
-      {ALIGN_ROWS.map((row, index) => (
-        <span key={index}>
-          {row.map(align => (
-            <button key={align} type="button" title={ALIGN_TITLE[align]}
-              className={align === value ? "on" : ""}
-              onClick={() => onPick(align)} />
-          ))}
-        </span>
-      ))}
-    </span>
   );
 }

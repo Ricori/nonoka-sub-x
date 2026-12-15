@@ -64,11 +64,6 @@ def current_platform(platform_name: str | None = None, machine: str | None = Non
     return target
 
 
-def platform_supported(platform_name: str | None = None, machine: str | None = None) -> bool:
-    """Whether prebuilt environment layers (`PLATFORM`) are built for this host."""
-
-    return current_platform(platform_name, machine) == PLATFORM
-
 #: Every file and directory of a built layer carries this modification time: 2026-01-01T00:00:00Z.
 FIXED_MTIME = 1767225600
 
@@ -383,7 +378,6 @@ __all__ = [
     "layer_model_spec",
     "manifest_in",
     "parse",
-    "platform_supported",
     "read",
     "relative",
     "render",
