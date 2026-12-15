@@ -1,122 +1,104 @@
-"""Say when a local agent CLI is set aside, and let a model test look past it, without modifying locked FineSub files.
+"""Never set a local agent CLI aside, and say when its allowance is spent, without modifying locked FineSub files.
 
 FineSub sets a subscription aside for two hours once its CLI keeps failing
-(`agent_quota`), on disk and across tasks. Routing then skips its models with
-only the reason `provider_disabled`: no warning, no detail.
+(`agent_quota`), on disk and across tasks, so routing moves on to the next
+model. The desktop pins one model with none behind it: a freeze only fails
+tasks, also after the user switched account or the allowance came back.
 """
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from datetime import datetime
-import functools
-import threading
-from typing import Any, Callable, Iterator
+from datetime import datetime, timedelta
+import json
+import re
+from typing import Any, Mapping
 
+from .failures import extract_execution_failure_detail
 from .net_diagnostics import _redact
 
 _INSTALLED_ATTRIBUTE = "_nonoka_agent_freeze_policy"
-_NOTES_ATTRIBUTE = "_nonoka_agent_freezes"
-_STATE = threading.local()
+_POOL_NAMES = {
+    "AGY_GEMINI": "Antigravity 的 Gemini",
+    "AGY_ANTHROPIC": "Antigravity 的 Claude",
+    "LOCAL_CODEX": "Codex",
+}
+_SPENT = re.compile(r"quota|resource_exhausted|resource has been exhausted|usage limit", re.IGNORECASE)
+_RESETS_IN = re.compile(r"resets in ((?:\d+[dhms]\s*)+)", re.IGNORECASE)
+_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
 
 
-@contextmanager
-def ignoring_freezes() -> Iterator[None]:
-    """On this thread, call a CLI that is set aside, and set none aside when it fails.
+def _stderr_error(attempt: Mapping[str, Any]) -> str:
+    """The error agy prints on stderr (`AGY_ERROR: {...}`), for a run whose event stream carries none."""
 
-    A call that succeeds lifts the freeze: FineSub does that itself.
-    """
+    from finesub.llm.agent.agent_paths import resolve_evidence_locator
 
-    previous = getattr(_STATE, "ignoring", False)
-    _STATE.ignoring = True
     try:
-        yield
-    finally:
-        _STATE.ignoring = previous
-
-
-def freeze_notes(exc: BaseException) -> tuple[str, ...]:
-    """The models skipped because their CLI was set aside, when that left `exc` with no model to call."""
-
-    return tuple(getattr(exc, _NOTES_ATTRIBUTE, ()))
-
-
-def _note(candidate: Any) -> str:
-    from finesub import key_freeze
-    from finesub.llm.agent import agent_quota
-    from finesub.llm.routing import model_router
-
-    held = [
-        freeze
-        for pool, _model in model_router.candidate_quota_sources(candidate)
-        if (freeze := key_freeze.frozen(agent_quota.freeze_row(pool))) is not None
-    ]
-    if not held:
+        path = resolve_evidence_locator(attempt["evidence_locator"]) / "events" / "stderr.log"
+        lines = path.read_bytes()[-65_536:].decode("utf-8", errors="replace").splitlines()
+    except (KeyError, TypeError, OSError, ValueError, RuntimeError):
         return ""
-    # One allowance back is enough for the model to be usable again.
-    first = min(held, key=lambda freeze: freeze.until)
-    until = first.until.astimezone()
-    when = until.strftime("%H:%M" if until.date() == datetime.now().date() else "%m-%d %H:%M")
-    name = getattr(candidate.fact, "display_name", "") or candidate.endpoint.api_model_id
-    reason = _redact(first.reason)[:120]
-    return (
-        f"{name} 额度用完或连续调用失败，已暂停到 {when}"
-        + (f"（上次错误：{reason}）" if reason else "")
-        + "。可换一个模型，或把它设为全局模型后点「测试」，成功即恢复"
+    for line in reversed(lines):
+        if line.startswith("AGY_ERROR:"):
+            try:
+                return _redact(json.loads(line.removeprefix("AGY_ERROR:"))["short_error"])[:300]
+            except (ValueError, KeyError, TypeError):
+                return ""
+    return ""
+
+
+def _resets_at(said: str) -> str:
+    match = _RESETS_IN.search(said)
+    if match is None:
+        return ""
+    parts = {_UNITS[unit.lower()]: int(count) for count, unit in re.findall(r"(\d+)([dhms])", match[1], re.IGNORECASE)}
+    try:
+        moment = datetime.now() + timedelta(**parts)
+    except OverflowError:
+        return ""
+    return moment.strftime("%H:%M" if moment.date() == datetime.now().date() else "%m-%d %H:%M")
+
+
+def _evaluate_agent_failure(*, pool: str, exc: BaseException, **_: Any) -> BaseException:
+    """`exc`, or a quota error when the CLI said so: stages stop on one instead of trying again."""
+
+    from finesub.llm.agent.local_agent import LocalAgentQuotaError, LocalAgentTransientError
+
+    if not isinstance(exc, LocalAgentTransientError):
+        return exc
+    if not extract_execution_failure_detail(exc):
+        for attempt in getattr(exc, "_harness_execution_attempts", None) or ():
+            if isinstance(attempt, dict) and (said := _stderr_error(attempt)):
+                attempt["vendor_error"] = said
+    said = extract_execution_failure_detail(exc)
+    if not _SPENT.search(said):
+        return exc
+    name = _POOL_NAMES.get(pool, "本地模型 CLI")
+    resets_at = _resets_at(said)
+    error = LocalAgentQuotaError(
+        f"{name} 额度已用完，约 {resets_at} 重置" if resets_at else f"{name} 额度已用完或请求太频繁"
     )
-
-
-def _noting(method: Callable[..., Any], refusal: type[BaseException]) -> Callable[..., Any]:
-    """`method`, whose `refusal` carries the notes of the candidates skipped on the way to it."""
-
-    @functools.wraps(method)
-    def wrapped(*args: Any, **kwargs: Any) -> Any:
-        previous = getattr(_STATE, "notes", None)
-        _STATE.notes = notes = []
-        try:
-            return method(*args, **kwargs)
-        except refusal as exc:
-            setattr(exc, _NOTES_ATTRIBUTE, tuple(dict.fromkeys(notes)))
-            raise
-        finally:
-            _STATE.notes = previous
-
-    return wrapped
+    error.__cause__ = exc
+    setattr(error, "_harness_execution_attempts", getattr(exc, "_harness_execution_attempts", None) or [])
+    return error
 
 
 def install_agent_freeze_policy() -> None:
-    """Wrap the freeze check, the failure bookkeeping, and the two client calls that can run out of models."""
+    """Make every allowance read as usable, and replace the bookkeeping that would freeze one."""
 
     try:
-        from finesub.llm import client
         from finesub.llm.agent import agent_quota
-        from finesub.llm.routing import model_router
     except ImportError:
         return
-    out_of_quota = model_router.candidate_out_of_quota
-    evaluate_failure = agent_quota.evaluate_agent_failure
-    if getattr(out_of_quota, _INSTALLED_ATTRIBUTE, False):
+    ledger = agent_quota.AgentQuotaLedger
+    if getattr(ledger.frozen_until, _INSTALLED_ATTRIBUTE, False):
         return
 
-    @functools.wraps(out_of_quota)
-    def candidate_out_of_quota(candidate: Any, ledger: Any | None = None) -> bool:
-        if getattr(_STATE, "ignoring", False):
-            return False
-        refused = out_of_quota(candidate, ledger)
-        notes = getattr(_STATE, "notes", None)
-        if refused and notes is not None and (note := _note(candidate)):
-            notes.append(note)
-        return refused
+    def frozen_until(self: Any, pool: str, *, now: datetime | None = None) -> None:
+        # Freezes an older version left on disk are ignored too.
+        return None
 
-    @functools.wraps(evaluate_failure)
-    def evaluate_agent_failure(*, exc: BaseException, **kwargs: Any) -> BaseException:
-        if getattr(_STATE, "ignoring", False):
-            return exc
-        return evaluate_failure(exc=exc, **kwargs)
-
-    setattr(candidate_out_of_quota, _INSTALLED_ATTRIBUTE, True)
-    model_router.candidate_out_of_quota = candidate_out_of_quota
-    agent_quota.evaluate_agent_failure = evaluate_agent_failure
-    role_client = client.RoleClient
-    role_client.complete = _noting(role_client.complete, client.NoEligibleTargetError)
-    role_client.ensure_eligible_target = _noting(role_client.ensure_eligible_target, RuntimeError)
+    setattr(frozen_until, _INSTALLED_ATTRIBUTE, True)
+    ledger.frozen_until = frozen_until
+    agent_quota.evaluate_agent_failure = _evaluate_agent_failure
+    # It would probe the free line after every answer from its paid twin; the CLI already warns of the switch.
+    agent_quota.evaluate_fallback_switch = lambda **_: None

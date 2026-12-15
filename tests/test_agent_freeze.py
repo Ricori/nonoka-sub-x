@@ -1,8 +1,10 @@
-"""A local CLI FineSub has set aside (`finesub_correct.agent_freeze`), through the real client and router."""
+"""A local CLI is never set aside (`finesub_correct.agent_freeze`), through the real client and router."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import importlib.util
+import json
 import os
 import sys
 from types import SimpleNamespace
@@ -11,12 +13,13 @@ import pytest
 
 from finesub import reporting
 from finesub.llm import client as client_module
-from finesub.llm.agent import agent_quota
+from finesub.llm.agent import agent_paths, agent_quota
 from finesub.llm.agent.local_agent import LocalAgentQuotaError, LocalAgentTransientError
 from finesub.llm.routing import model_router
 from finesub.llm.routing.config import LLMRole
-from finesub_correct import __main__ as process, bridge, llm as llm_worker
+from finesub_correct import bridge, llm as llm_worker
 from finesub_correct.agent_freeze import install_agent_freeze_policy
+from finesub_correct.failures import describe_failure
 from finesub_correct.net_diagnostics import format_exception_diagnostics, install_tqdm_policy
 
 POOL = "LOCAL_CODEX"
@@ -71,84 +74,90 @@ def cli(monkeypatch, tmp_path):
     monkeypatch.setattr(role_client, "_run_local_agent", run)
     monkeypatch.setattr(role_client, "_local_driver_for_model", lambda self, model, tier="": Driver())
     # Put back what the policy replaces.
-    monkeypatch.setattr(role_client, "complete", role_client.complete)
-    monkeypatch.setattr(role_client, "ensure_eligible_target", role_client.ensure_eligible_target)
-    monkeypatch.setattr(model_router, "candidate_out_of_quota", model_router.candidate_out_of_quota)
+    ledger = agent_quota.AgentQuotaLedger
+    monkeypatch.setattr(ledger, "frozen_until", ledger.frozen_until)
     monkeypatch.setattr(agent_quota, "evaluate_agent_failure", agent_quota.evaluate_agent_failure)
+    monkeypatch.setattr(agent_quota, "evaluate_fallback_switch", agent_quota.evaluate_fallback_switch)
     install_agent_freeze_policy()
     yield state
     bridge.forget_read_configuration()
 
 
-def freeze() -> None:
-    agent_quota.default_ledger().freeze(POOL, seconds=7200, reason="usage limit, token sk-topsecret1234567890")
-
-
-def frozen() -> bool:
-    return agent_quota.default_ledger().is_frozen(POOL)
+SPENT = "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade. Resets in 164h45m24s."
 
 
 def request(**changes) -> dict:
     return {"role": "general_capable", "messages": MESSAGES, "max_tokens": 16, **changes}
 
 
-def test_a_set_aside_cli_is_named_with_when_it_returns_and_why(cli):
-    freeze()
-    with pytest.raises(client_module.NoEligibleTargetError) as caught:
-        client_module.RoleClient().complete(LLMRole.GENERAL_CAPABLE, MESSAGES)
-    details = llm_worker.refusal_details(caught.value)
-    assert "Codex" in details and "已暂停到" in details and "usage limit" in details
-    assert "sk-topsecret" not in details
-    assert cli.calls == 0
+def exited(**attempt) -> LocalAgentTransientError:
+    error = LocalAgentTransientError("Codex CLI exited with status 3 (capsule c; inspect events/stderr.log)")
+    error._harness_execution_attempts = [attempt]
+    return error
 
 
-def test_a_failed_task_leads_with_the_reason(cli, monkeypatch):
-    served = {}
-    monkeypatch.setattr(process, "serve", lambda handlers, **kwargs: served.update(kwargs) or 0)
-    process.main([])
-    freeze()
-    with pytest.raises(client_module.NoEligibleTargetError) as caught:
-        client_module.RoleClient().complete(LLMRole.GENERAL_CAPABLE, MESSAGES)
-    message = served["describe_error"](caught.value)["formatted"]
-    assert message.startswith("本地模型不可用：") and "已暂停到" in message
-    assert "NoEligibleTargetError" in message
-
-
-def test_the_check_before_auxiliary_work_says_it_too(cli):
-    freeze()
-    with pytest.raises(RuntimeError) as caught:
-        client_module.RoleClient().ensure_eligible_target(LLMRole.GENERAL_CAPABLE)
-    assert "已暂停到" in llm_worker.refusal_details(caught.value)
-
-
-def test_a_model_test_calls_a_set_aside_cli_and_success_lifts_the_freeze(cli):
-    freeze()
+def test_a_freeze_left_on_disk_is_ignored(cli):
+    agent_quota.default_ledger().freeze(POOL, seconds=7200, reason="usage limit")
     session = llm_worker.Session()
-    with pytest.raises(client_module.NoEligibleTargetError):
-        session.complete(request())
-    assert session.complete(request(ignore_cooldown=True))["content"] == "OK"
-    assert not frozen()
+    assert session.complete(request())["content"] == "OK"
+    session.close()
+    assert cli.calls == 1
+
+
+@pytest.mark.parametrize("probe", [False, True])
+@pytest.mark.parametrize("error", [LocalAgentQuotaError("spent"), LocalAgentTransientError("no answer")])
+def test_failures_never_set_a_cli_aside(cli, error, probe):
+    session = llm_worker.Session()
+    cli.answer = error
+    for _ in range(3):
+        with pytest.raises(type(error)):
+            session.complete(request(ignore_cooldown=probe))
+    # One call each: no quota probe either.
+    assert cli.calls == 3
+    cli.answer = None
     assert session.complete(request())["content"] == "OK"
     session.close()
 
 
-@pytest.mark.parametrize("error", [LocalAgentQuotaError("spent"), LocalAgentTransientError("no answer")])
-def test_failed_model_tests_set_no_cli_aside(cli, error):
-    cli.answer = error
-    session = llm_worker.Session()
-    for _ in range(3):
-        with pytest.raises(type(error)):
-            session.complete(request(ignore_cooldown=True))
-    session.close()
-    assert not frozen()
-    assert cli.calls == 3
-
-
-def test_a_failed_task_still_sets_the_cli_aside(cli):
-    cli.answer = LocalAgentQuotaError("spent")
-    with pytest.raises(LocalAgentQuotaError):
+def test_a_spent_allowance_is_a_quota_error_with_its_reset_time(cli):
+    cli.answer = exited(vendor_error=SPENT)
+    with pytest.raises(LocalAgentQuotaError) as caught:
         client_module.RoleClient().complete(LLMRole.GENERAL_CAPABLE, MESSAGES)
-    assert frozen()
+    resets = (datetime.now() + timedelta(hours=164, minutes=45, seconds=24)).strftime("%m-%d")
+    assert str(caught.value).startswith(f"Codex 额度已用完，约 {resets} ")
+    assert model_router.classify_failure(caught.value) is model_router.FailureKind.QUOTA
+
+    reply = llm_worker.failure(caught.value)["error"]
+    assert reply["code"] == "quota_exceeded"
+    assert reply["message"].startswith("Codex 额度已用完") and "Individual quota reached" in reply["message"]
+    task = describe_failure(caught.value)["formatted"]
+    assert "额度已用完" in task and "Individual quota reached" in task
+
+
+def test_agys_error_is_read_from_stderr_when_the_events_have_none(cli, monkeypatch, tmp_path):
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "stderr.log").write_text(
+        "error: Individual quota reached.\nAGY_ERROR: " + json.dumps({"short_error": SPENT, "status": "X"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(agent_paths, "resolve_evidence_locator", lambda locator: tmp_path)
+    cli.answer = exited(evidence_locator={"episode_id": "c"})
+    with pytest.raises(LocalAgentQuotaError) as caught:
+        client_module.RoleClient().complete(LLMRole.GENERAL_CAPABLE, MESSAGES)
+    assert "Individual quota reached" in llm_worker.failure(caught.value)["error"]["message"]
+
+
+def test_another_cli_error_is_quoted_and_stays_transient(cli):
+    cli.answer = exited(vendor_error="Eligibility check failed: EOF")
+    with pytest.raises(LocalAgentTransientError) as caught:
+        client_module.RoleClient().complete(LLMRole.GENERAL_CAPABLE, MESSAGES)
+    reply = llm_worker.failure(caught.value)["error"]
+    assert reply["code"] == "llm_failed"
+    assert reply["message"].startswith("Eligibility check failed: EOF (Codex CLI exited")
+
+
+def test_a_paid_twin_that_answered_costs_no_probe(cli):
+    assert agent_quota.evaluate_fallback_switch(pool=POOL, ping=lambda: pytest.fail("probed")) is None
 
 
 def test_a_missing_tqdm_is_not_the_cause_of_a_failure(monkeypatch):
