@@ -13,6 +13,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from typing import Any, Mapping
 
+from .agent_freeze import freeze_notes, ignoring_freezes
 from .net_diagnostics import format_exception_diagnostics, rewrite_desktop_hint, trace_to_wire
 from .token_counter import heuristic_token_counting
 
@@ -82,8 +83,9 @@ class Session:
         is_probe = bool(request.get("ignore_cooldown"))
         client = self.cooldown_free_client() if is_probe else self.client()
         token_counting = heuristic_token_counting() if is_probe else nullcontext()
+        freezes = ignoring_freezes() if is_probe else nullcontext()
         try:
-            with trace_to_wire(), token_counting:
+            with trace_to_wire(), token_counting, freezes:
                 result = client.complete(
                     LLMRole(ENGINE_ROLES[role]),
                     messages,
@@ -92,7 +94,7 @@ class Session:
                 )
         except Exception as exc:
             # A client remembers that a CLI was unusable; the next call must look again.
-            if refusal_details(exc):
+            if _readiness_details(exc):
                 self.close()
             raise
         return {
@@ -104,16 +106,21 @@ class Session:
         }
 
 
+def _readiness_details(exc: BaseException) -> list[str]:
+    """What is wrong with each local CLI that was skipped as unusable."""
+
+    if type(exc).__name__ != "NoEligibleTargetError":
+        return []
+    decision = getattr(exc, "_harness_route_decision", None)
+    candidates = decision.get("candidates") if isinstance(decision, Mapping) else None
+    return [str(item["detail"]) for item in candidates or ()
+            if isinstance(item, Mapping) and item.get("reason") == "provider_disabled" and item.get("detail")]
+
+
 def refusal_details(exc: BaseException) -> str:
     """Why local CLIs were skipped, when that left no model to call: "No eligible target" only counts them."""
 
-    if type(exc).__name__ != "NoEligibleTargetError":
-        return ""
-    decision = getattr(exc, "_harness_route_decision", None)
-    candidates = decision.get("candidates") if isinstance(decision, Mapping) else None
-    details = [str(item["detail"]) for item in candidates or ()
-               if isinstance(item, Mapping) and item.get("reason") == "provider_disabled" and item.get("detail")]
-    return "; ".join(dict.fromkeys(details))
+    return "; ".join(dict.fromkeys((*freeze_notes(exc), *_readiness_details(exc))))
 
 
 def failure(exc: BaseException) -> dict[str, Any]:

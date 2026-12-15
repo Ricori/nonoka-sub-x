@@ -9,8 +9,9 @@ diagnostic suffix for both task failures and settings-page model tests.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
 import re
 import sys
@@ -317,6 +318,18 @@ def format_exception_diagnostics(exc: BaseException) -> str:
     if parts:
         parts.append(f"py={_short_python()}")
     return "; ".join(parts)
+
+
+def install_tqdm_policy() -> None:
+    """Without tqdm, FineSub's guard yields inside its `except`, so Python blames tqdm for every later failure."""
+
+    if importlib.util.find_spec("tqdm") is not None:
+        return
+    try:
+        from finesub import reporting
+    except ImportError:
+        return
+    reporting._disabled_tqdm = nullcontext
 
 
 def install_network_diagnostics(wire: Any = None, proxy: Mapping[str, Any] | None = None) -> None:

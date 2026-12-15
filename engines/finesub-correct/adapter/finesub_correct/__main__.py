@@ -21,11 +21,17 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import bridge
+from .agent_freeze import install_agent_freeze_policy
 from .agy_hooks import install_agy_hook_policy
 from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_text
 from .failures import describe_failure
-from .llm import Session, failure
-from .net_diagnostics import format_exception_diagnostics, install_network_diagnostics, rewrite_desktop_hint
+from .llm import Session, failure, refusal_details
+from .net_diagnostics import (
+    format_exception_diagnostics,
+    install_network_diagnostics,
+    install_tqdm_policy,
+    rewrite_desktop_hint,
+)
 from .reasoning_effort import install_reasoning_effort_policy
 from .token_counter import install_token_counter_policy
 from .wire import ForwardingReporter, Wire, serve
@@ -112,7 +118,9 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     install_agy_hook_policy()
     install_token_counter_policy()
     install_reasoning_effort_policy()
+    install_tqdm_policy()
     install_network_diagnostics(wire=wire, proxy=context.get("proxy"))
+    install_agent_freeze_policy()
 
 
 def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
@@ -225,6 +233,8 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
     def describe_correction_failure(exc: BaseException) -> dict[str, Any]:
         described = describe_failure(exc)
         formatted = rewrite_desktop_hint(str(described.get("formatted") or ""))
+        if details := refusal_details(exc):
+            formatted = f"本地模型不可用：{details}（{formatted}）"
         diagnostics = format_exception_diagnostics(exc)
         if diagnostics:
             formatted = f"{formatted} [诊断: {diagnostics}]"
