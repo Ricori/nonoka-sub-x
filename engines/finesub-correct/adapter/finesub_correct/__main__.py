@@ -22,6 +22,7 @@ from typing import Any, Mapping
 
 from . import bridge
 from .agent_freeze import install_agent_freeze_policy
+from .agy_checks import install_agy_check_policy
 from .agy_hooks import install_agy_hook_policy
 from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_text
 from .failures import describe_failure
@@ -116,6 +117,7 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     bridge.install_proxy_policy(context.get("proxy"))
     bridge.install_region_policy()
     install_agy_hook_policy()
+    install_agy_check_policy()
     install_token_counter_policy()
     install_reasoning_effort_policy()
     install_tqdm_policy()
