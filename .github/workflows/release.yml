@@ -176,3 +176,13 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Nonoka Sub X $VERSION" \
             --notes-file notes.md $generate
+
+  winget:
+    name: Publish to WinGet
+    needs: [check, release]
+    if: needs.check.outputs.release == 'true'
+    uses: ./.github/workflows/winget.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      release-tag: v${{ needs.check.outputs.version }}
+    secrets: inherit
