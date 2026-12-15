@@ -58,6 +58,7 @@ TaskRequest
 | `finesub-cloud` | 云端 FineSub | `cloud-service` | Nonoka Cloud（任务交给 Cloud Provider） | 已登录且有额度；桌面端列出，sidecar 不注册 |
 
 - 三个云 API 引擎由 Nonoka 维护，共用 `engines/cloud.py`：ffprobe 取时长 → 调提供方（每次调用的原始回答缓存在任务的缓存目录，重跑不花额度）→ `lines.py` 断行 → 写 `transcript.json`。它们只在启动器环境里跑，不 import FineSub、torch、numpy。首次上传前会在任务日志里说明音频将离开本机。
+- 本地 MOSS 的进度都在 `asr` 阶段：准备步骤（读音频、加载模型、检测人声、准备显卡加速）发 `stage`，识别按已完成的分钟数发 `progress`。加载模型前把 `nvidia-smi` 报的空闲显存记进日志，不到约 5 GB 时在任务卡片上提醒关闭其他程序；Triton 缓存目录在 Python 里设置（它读不了含中文的 `TRITON_CACHE_DIR`）。
 - 可选增强模块（`transcription/enhance/`：Silero 空档重问、声纹重连、断句、强制对齐等）暂不启用；本地 MOSS（`engines/moss_local/`）暂不注册。
 - 用户在设置页全局选定一个已就绪的转写引擎（未配置或未就绪的引擎在配置完凭据/环境前不可选中），新建任务时从全局设置填入请求；重试与续跑沿用请求里记的引擎（换引擎等于新任务）。
 

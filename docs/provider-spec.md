@@ -328,9 +328,13 @@ interface UploadedAudioSource {
   "error": null,                   // 或 { "code": "...", "message": "..." }
   "last_cursor": 128,              // 当前已产生的最大事件 cursor
   "created_at": "2026-08-28T00:00:00Z",  // RFC 3339 UTC，以 Z 结尾
+  "stage_started_at": "2026-08-28T00:00:30Z",  // 可选，进入当前阶段的时间；重试 / 续跑时清除
+  "notice": "显存不足：…",          // 可选，需要用户处理的提示，宿主显示在任务卡片上；重试 / 续跑时清除
   "updated_at": "2026-08-28T00:01:00Z"
 }
 ```
+
+`stage_started_at` 供宿主按时间估算阶段内进度；没有此字段时宿主从首次看到该阶段起算。
 
 `transcription_engine` 供宿主在任务列表里显示所用引擎。没有此字段的快照（旧任务、尚未接入引擎选择的 Provider）按 Provider 推断：本地视为 `finesub`，云端视为 `finesub-cloud`。
 

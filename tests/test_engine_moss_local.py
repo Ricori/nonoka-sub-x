@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import sys
+import time
+import types
 from pathlib import Path
 from typing import Any
 
@@ -357,3 +359,164 @@ def test_japanese_commas_are_grafted_from_a_re_decode() -> None:
     text, added, _ = R.graft("そうですねまあそれはいいとして次に行きましょう", "そうですね、まあそれはいいとして、次に行きましょう。")
     assert (text, added) == ("そうですね、まあそれはいいとして、次に行きましょう", 2)
     assert R.unmarked("あ" * 40) and not R.unmarked("あ" * 10 + "、" + "あ" * 10)
+
+
+# --- running in the Python layer's process -----------------------------------------------------------------------
+
+
+class Steps(Recorder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.steps: list[tuple] = []
+
+    def stage(self, stage, message=""):
+        self.steps.append((stage, message))
+
+    def progress(self, stage, *, completed, total=None, unit="", message=""):
+        self.steps.append((stage, completed, total, unit, message))
+
+
+def _run_child(monkeypatch, tmp_path: Path, code: str, report) -> Any:
+    real = moss_local.subprocess.Popen
+    monkeypatch.setattr(moss_local.subprocess, "Popen",
+                        lambda command, **kwargs: real([sys.executable, "-c", code], **kwargs))
+    job = TranscriptionJob(source=tmp_path / "a.wav", target="raw-srt", task_dir=tmp_path,
+                           cache_dir=tmp_path / "cache", language="ja", options={})
+    engine = moss_local.MossLocalEngine(runtime=MossRuntime())
+    return engine._transcribe_in_subprocess(Path(sys.executable), job, report, language="ja",
+                                            params=seg.DEFAULT_SPLIT_PARAMS)
+
+
+class Deadline(Steps):
+    """Cancels after a while, so a child that blocks fails the test instead of hanging it."""
+
+    def __init__(self, seconds: float = 20.0) -> None:
+        super().__init__()
+        self.until = time.monotonic() + seconds
+
+    def cancelled(self):
+        return time.monotonic() > self.until
+
+
+def test_a_child_that_writes_much_to_stderr_does_not_block(monkeypatch, tmp_path: Path) -> None:
+    code = (
+        "import json, sys\n"
+        "sys.stdin.readline()\n"
+        "sys.stderr.write('warning line\\n' * 20000); sys.stderr.flush()\n"
+        "print(json.dumps({'type': 'reporter', 'method': 'progress', 'args': ['asr'],"
+        " 'kwargs': {'completed': 3, 'total': 9, 'unit': 'm', 'message': 'x'}}))\n"
+        "print(json.dumps({'type': 'result', 'payload': {'transcript_json': 'transcript.json'}}))\n"
+    )
+    report = Deadline()
+    result = _run_child(monkeypatch, tmp_path, code, report)
+    assert result.transcript_json == Path("transcript.json")
+    assert report.steps == [("asr", 3, 9, "m", "x")]
+
+
+def test_a_crashed_child_is_reported_with_its_last_stderr_line(monkeypatch, tmp_path: Path) -> None:
+    code = "import sys; sys.stdin.readline(); sys.stderr.write('first\\nCUDA broke\\n'); sys.exit(3)"
+    with pytest.raises(moss_local.JointAsrError, match="CUDA broke"):
+        _run_child(monkeypatch, tmp_path, code, Deadline())
+
+
+@pytest.mark.parametrize("preset", [True, False])
+def test_triton_gets_its_cache_directory_in_python(monkeypatch, tmp_path: Path, preset: bool) -> None:
+    """Triton's own `getenv` cannot read a non-ASCII TRITON_CACHE_DIR."""
+    cache = types.SimpleNamespace()
+    fake = types.ModuleType("triton")
+    fake.knobs = types.SimpleNamespace(cache=cache)
+    monkeypatch.setitem(sys.modules, "triton", fake)
+    wanted = tmp_path / "影音"
+    if preset:
+        monkeypatch.setenv("TRITON_CACHE_DIR", str(wanted))
+    else:
+        monkeypatch.delenv("TRITON_CACHE_DIR", raising=False)
+        paths = types.SimpleNamespace(cache=wanted)
+        runtime = types.SimpleNamespace(layers=types.SimpleNamespace(paths=paths))
+        monkeypatch.setattr(audio, "current_runtime", lambda: runtime)
+        wanted = wanted / "moss-local" / "triton"
+    with moss_local._triton_cache_in_checkout():
+        assert cache.dir == str(wanted)
+    assert not hasattr(cache, "dir")
+    assert ("TRITON_CACHE_DIR" in moss_local.os.environ) is preset
+
+
+def test_recognition_progress_counts_minutes_and_never_goes_back() -> None:
+    pytest.importorskip("torch")
+    from nonoka_x.transcription.engines.moss_local import rescue
+
+    report = Steps()
+    with reporting_to(report):
+        progress = rescue._Progress(150.0)
+        progress.start_part()
+        for at in (30.0, 61.0, 65.0, 20.0):
+            progress.reach(at)
+        progress.start_part()
+        progress.reach(150.0)
+        progress.finish("正在核对说话人")
+    assert [(step[1], step[2], step[4]) for step in report.steps] == [
+        (0, 3, "正在识别第 1 段"), (1, 3, "正在识别第 1 段"), (1, 3, "正在识别第 2 段"),
+        (3, 3, "正在识别第 2 段"), (3, 3, "正在核对说话人"),
+    ]
+
+
+def test_a_long_source_reports_each_step_and_part(monkeypatch) -> None:
+    pytest.importorskip("torch")
+    from nonoka_x.transcription.engines.moss_local import rescue
+
+    class FakePass:
+        """Writes a 5 s line every 5 s of its audio, telling `heard` as the real pass does."""
+
+        def __init__(self, model, processor, audio, spans, prompt, language, budget_gib, window=False, hole=None,
+                     heard=None):
+            self.dur, self.heard, self.acoustic, self.capped = len(audio) / 16000, heard, [], False
+            self.events = [{"kind": "kv", "format": "bf16", "positions": 2048}]
+
+        def run(self):
+            out = []
+            for k in range(int(self.dur // 5)):
+                out.append({"start": k * 5.0, "end": k * 5.0 + 5.0, "speaker": "S01", "text": f"line {k}"})
+                if self.heard is not None:
+                    self.heard(out[-1]["end"])
+            return out
+
+        def voiced(self, a, b):
+            return 0.0
+
+    minutes = 25
+    samples = np.zeros(16000 * 60 * minutes, dtype=np.float32)
+    speech = types.SimpleNamespace(pcm=lambda: samples.astype(np.int16),
+                                   spans=lambda: [(k * 5.0, k * 5.0 + 4.0) for k in range(minutes * 12)])
+    monkeypatch.setattr(rescue, "Pass", FakePass)
+    monkeypatch.setattr(rescue.D, "longest_pass", lambda *a, **k: 600.0)
+    monkeypatch.setattr(rescue.RL, "linked", lambda parts, **k: ([s for _, _, segs in parts for s in segs], [], []))
+    report = Steps()
+    with reporting_to(report):
+        result = rescue.transcribe(None, None, samples, "en", 6.0, speech)
+
+    assert report.steps[:2] == [("asr", "正在检测人声"), ("asr", "正在准备显卡加速")]
+    counted = [step for step in report.steps if len(step) == 5]
+    done = [step[1] for step in counted]
+    assert done == sorted(done) and done[0] == 0 and done[-1] == minutes
+    assert {step[2] for step in counted} == {minutes}
+    assert len({step[4] for step in counted if "段" in step[4]}) == len(result.passes) >= 3
+    assert counted[-1][4] == "正在核对说话人"
+
+
+def test_short_vram_is_warned_about_and_an_unreadable_card_is_not(monkeypatch) -> None:
+    report = Recorder()
+    with reporting_to(report):
+        monkeypatch.setattr(moss_local, "_card_vram_gib", lambda: (6.0, 8.0))
+        moss_local._report_free_vram()
+        assert report.warnings == [] and report.logs[0][1]["free_gib"] == 6.0
+        monkeypatch.setattr(moss_local, "_card_vram_gib", lambda: (4.0, 8.0))
+        moss_local._report_free_vram()
+        assert report.warnings == [
+            ("moss-local-vram", "显存不足：只剩 4.0 GB，需要约 5 GB，识别会非常慢。请关闭浏览器、游戏等其他程序")]
+
+        def broken():
+            raise OSError("no nvidia-smi")
+
+        monkeypatch.setattr(moss_local, "_card_vram_gib", broken)
+        moss_local._report_free_vram()
+    assert len(report.warnings) == 1 and len(report.logs) == 2

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { MediaEntry } from "../bridge/library.ts";
 import { mediaLibrary } from "../bridge/library.ts";
-import { formatDuration, taskProgress, taskStageLabel } from "../app/format.ts";
+import { formatDuration, stageElapsedMs, taskProgress, taskStageLabel } from "../app/format.ts";
 import type { TaskHistoryEntry } from "../app/types.ts";
 import { CustomSelect } from "../components/CustomSelect.tsx";
 import { Notice } from "../components/Notice.tsx";
@@ -135,7 +135,7 @@ export function BatchPage(props: BatchPageProps) {
   const queueRow = (item: BatchItem) => {
     const entry = mediaById.get(item.mediaId);
     const snapshot = item.status === "running" ? runningTasks.get(item.mediaId)?.snapshot : undefined;
-    const progress = snapshot ? Math.round(taskProgress(snapshot)) : 0;
+    const progress = snapshot ? Math.round(taskProgress(snapshot, stageElapsedMs(snapshot))) : 0;
     const detail = item.status === "failed" ? item.error
       : item.status !== "running" ? ""
         : snapshot ? `${taskStageLabel(snapshot.stage, snapshot.state)} · ${progress}%`

@@ -143,7 +143,11 @@ export function taskActivityText(snapshot: TaskSnapshot, nowMs = Date.now()): st
       ? formatDuration(Math.max(0, (nowMs - started) / 1000))
       : "0:00";
     const detail = String(snapshot.progress?.message ?? "").trim();
-    const usefulDetail = detail && !INTERNAL_BLOCK_TIMECODE.test(detail) ? detail : "";
+    let usefulDetail = detail && !INTERNAL_BLOCK_TIMECODE.test(detail) ? detail : "";
+    const total = Number(snapshot.progress?.total ?? 0);
+    if (usefulDetail && snapshot.progress?.unit === "分钟" && total > 0) {
+      usefulDetail += `（${Number(snapshot.progress.completed ?? 0)}/${total} 分钟）`;
+    }
     return usefulDetail ? `已用时 ${elapsed} · ${usefulDetail}` : `已用时 ${elapsed}`;
   }
   if (snapshot.state === "completed") {
@@ -160,6 +164,8 @@ interface ProgressBand {
   start: number;
   end: number;
   timeConstantSeconds: number;
+  /** Share of the band for the work before the first counter; after it only the counter moves the bar. */
+  preparing?: number;
 }
 
 const FINAL_STAGE_PROGRESS: Record<string, ProgressBand> = {
@@ -168,6 +174,7 @@ const FINAL_STAGE_PROGRESS: Record<string, ProgressBand> = {
   "gpu-queued": { start: 6, end: 8, timeConstantSeconds: 20 },
   pipeline: { start: 7, end: 9, timeConstantSeconds: 8 },
   vocal: { start: 9, end: 36, timeConstantSeconds: 75 },
+  asr: { start: 9, end: 69, timeConstantSeconds: 90, preparing: 0.1 },
   aligned: { start: 36, end: 64, timeConstantSeconds: 120 },
   "postprocess-queued": { start: 64, end: 66, timeConstantSeconds: 15 },
   stable: { start: 66, end: 69, timeConstantSeconds: 15 },
@@ -185,6 +192,7 @@ const RAW_STAGE_PROGRESS: Record<string, ProgressBand> = {
   "gpu-queued": { start: 6, end: 8, timeConstantSeconds: 20 },
   pipeline: { start: 7, end: 9, timeConstantSeconds: 8 },
   vocal: { start: 9, end: 48, timeConstantSeconds: 75 },
+  asr: { start: 9, end: 93, timeConstantSeconds: 90, preparing: 0.1 },
   aligned: { start: 48, end: 88, timeConstantSeconds: 120 },
   "postprocess-queued": { start: 88, end: 90, timeConstantSeconds: 15 },
   stable: { start: 90, end: 93, timeConstantSeconds: 15 },
@@ -197,6 +205,20 @@ function progressBand(snapshot: TaskSnapshot): ProgressBand | undefined {
   const target = snapshot.requested_capabilities?.target;
   const stages = target === "raw-srt" ? RAW_STAGE_PROGRESS : FINAL_STAGE_PROGRESS;
   return stages[snapshot.stage] ?? stages.starting;
+}
+
+// When each task's stage was first seen, for snapshots without `stage_started_at` (cloud, older tasks).
+const stageSeenAt = new Map<string, { stage: string; at: number }>();
+
+/** Time in the current stage. Kept outside the pages, so leaving one and coming back does not restart it. */
+export function stageElapsedMs(snapshot: TaskSnapshot, nowMs = Date.now()): number {
+  const started = Date.parse(snapshot.stage_started_at ?? "");
+  if (Number.isFinite(started)) return Math.max(0, nowMs - started);
+  const stage = `${snapshot.started_at ?? ""}|${snapshot.state}|${snapshot.stage}`;
+  const seen = stageSeenAt.get(snapshot.task_id);
+  if (seen?.stage === stage) return Math.max(0, nowMs - seen.at);
+  stageSeenAt.set(snapshot.task_id, { stage, at: nowMs });
+  return 0;
 }
 
 /**
@@ -215,6 +237,10 @@ export function taskProgress(snapshot: TaskSnapshot, stageElapsedMs = 0): number
     0.92,
     1 - Math.exp(-elapsedSeconds / band.timeConstantSeconds),
   );
-  const fraction = Math.max(realFraction, estimatedFraction);
+  const fraction = band.preparing === undefined
+    ? Math.max(realFraction, estimatedFraction)
+    : total > 0
+      ? band.preparing + (1 - band.preparing) * realFraction
+      : band.preparing * estimatedFraction;
   return Math.min(99, Math.max(0, band.start + (band.end - band.start) * fraction));
 }

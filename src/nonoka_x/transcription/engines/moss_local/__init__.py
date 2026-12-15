@@ -23,13 +23,14 @@ from __future__ import annotations
 import contextlib
 import gc
 import json
+import math
 import os
 import subprocess
 import sys
 import threading
 import time
 import traceback
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Mapping
 
@@ -51,7 +52,7 @@ from ... import (
     write_transcript,
 )
 from ...enhance import GPU_LOCK, missing_modules, unavailable
-from ...reporting import reporting_to
+from ...reporting import current_reporter, reporting_to
 from ...segmentation import dp as seg
 from ...units import Transcript, Unit, segment_turns
 from .. import MOSS_LOCAL, JointAsrError
@@ -64,6 +65,8 @@ if TYPE_CHECKING:
 MODEL_NAME = "moss-transcribe-diarize"
 ENGINE_ID = MOSS_LOCAL
 LABEL = "MOSS 0.9B"
+#: Free VRAM a run wants: it took about 4.6 GiB on an RTX 3070; with 2.4 free it ran 4-5 times slower.
+WANTED_FREE_GIB = 5.0
 
 SPEC = EngineSpec(
     id=ENGINE_ID,
@@ -110,6 +113,8 @@ def transcribe(source: Path, *, language: str | None, duration: float, gpu_tier:
     directory = model_dir(D.MANIFEST_ID)
     if directory is None:
         raise JointAsrError(f"local MOSS needs the {D.MANIFEST_ID} model, which is not installed")
+    report = current_reporter()
+    report.stage("asr", "正在读取音频")
     audio = _decode(source)
     # the source's samples and Silero's spans, shared by the parts' cuts, the rescues and the voiceprints
     import numpy as np
@@ -133,6 +138,8 @@ def _decode_with_model(directory, audio: np.ndarray, language: str | None, budge
 
     loaded = None
     try:
+        _report_free_vram()
+        current_reporter().stage("asr", f"正在加载 {LABEL} 模型")
         loaded = D.load(directory)
         return rescue.transcribe(*loaded, audio, language, budget_gib, speech)
     except BaseException as e:
@@ -146,6 +153,36 @@ def _decode_with_model(directory, audio: np.ndarray, language: str | None, budge
         VOICEPRINTS_CUDA.release()  # its GPU copy goes before the GPU lock does
         gc.collect()
         torch.cuda.empty_cache()
+
+
+def _card_vram_gib() -> tuple[float, float]:
+    """(free, total) GiB of the current card over every process. Not `mem_get_info`: under WDDM it answers what this
+    process may still take (6.9 GiB on an 8 GiB card with 3 free)."""
+    import torch
+
+    from ....runtime.fsops import no_window
+
+    uuid = torch.cuda.get_device_properties(torch.cuda.current_device()).uuid
+    out = subprocess.run(
+        ["nvidia-smi", f"--id=GPU-{uuid}", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+        capture_output=True, text=True, errors="replace", timeout=10, check=True, creationflags=no_window(),
+    ).stdout
+    free, total = (float(n) / 1024 for n in out.strip().split(","))
+    return free, total
+
+
+def _report_free_vram() -> None:
+    """Log the card's free VRAM, and warn when it is too little: Windows then pages to RAM instead of failing."""
+    try:
+        free, total = _card_vram_gib()
+    except Exception:  # noqa: BLE001 -- a diagnostic only
+        return
+    report = current_reporter()
+    report.debug("moss-local vram", {"free_gib": round(free, 1), "total_gib": round(total, 1),
+                                     "wanted_gib": WANTED_FREE_GIB})
+    if free < WANTED_FREE_GIB:
+        report.warning("moss-local-vram", f"显存不足：只剩 {free:.1f} GB，需要约 {WANTED_FREE_GIB:.0f} GB，"
+                       "识别会非常慢。请关闭浏览器、游戏等其他程序")
 
 
 def _clear_chain(error: BaseException) -> None:
@@ -232,8 +269,10 @@ def _triton_cache_in_checkout() -> Iterator[None]:
     TRITON_CACHE_DIR; Triton keys the files by source, version and card itself. Only while this step runs:
     Inductor reads the same variable, and the separator's and the referee's kernels belong in their own keyed
     directories. Every Triton compile of local MOSS (the probes, each bucket's graph capture) is inside it."""
-    if os.environ.get("TRITON_CACHE_DIR"):
-        yield
+    configured = os.environ.get("TRITON_CACHE_DIR")
+    if configured:
+        with _triton_cache_knob(configured):
+            yield
         return
     import tempfile
 
@@ -247,9 +286,26 @@ def _triton_cache_in_checkout() -> Iterator[None]:
     path.mkdir(parents=True, exist_ok=True)
     os.environ["TRITON_CACHE_DIR"] = str(path)
     try:
-        yield
+        with _triton_cache_knob(str(path)):
+            yield
     finally:
         os.environ.pop("TRITON_CACHE_DIR", None)
+
+
+@contextlib.contextmanager
+def _triton_cache_knob(path: str) -> Iterator[None]:
+    """Triton's cache directory set in Python: its own `getenv` reads the variable as UTF-8 and fails on the ANSI
+    bytes of a non-ASCII path, which switched the fused kernels off."""
+    try:
+        from triton import knobs
+    except ImportError:  # no Triton: the plain step
+        yield
+        return
+    knobs.cache.dir = path
+    try:
+        yield
+    finally:
+        del knobs.cache.dir
 
 
 def build_lines(
@@ -277,8 +333,6 @@ def build_lines(
                                           clauses=L.clause_bonus(language))
             return segments, {"timing": "silero-s5b", **counts}
         except Exception as exc:  # noqa: BLE001 - fall back to interpolation rather than failing the finished decode
-            from ...reporting import current_reporter
-
             current_reporter().warning(
                 "moss-local-timing",
                 f"Silero 段内计时不可用（{type(exc).__name__}: {exc}），回退为按字数插值",
@@ -377,6 +431,8 @@ class MossLocalEngine:
                 gpu_tier=str(gpu_tier) if gpu_tier is not None else None,
                 device=str(device) if device is not None else None,
             )
+            minutes = max(1, math.ceil(duration / 60))
+            report.progress("asr", completed=minutes, total=minutes, unit="分钟", message="正在整理字幕时间")
             lines, timing_meta = build_lines(
                 job.source, transcript, duration=duration, params=params, language=language,
             )
@@ -413,7 +469,7 @@ class MossLocalEngine:
     ) -> TranscriptionResult:
         from ....runtime.fsops import no_window
 
-        src_root = Path(__file__).resolve().parents[3]
+        src_root = Path(__file__).resolve().parents[4]
         env = self._runtime.worker_environment() if self._runtime is not None else os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(
             part for part in (str(src_root), env.get("PYTHONPATH", "")) if part
@@ -491,8 +547,18 @@ class MossLocalEngine:
                 elif kind == "error":
                     error_message = str(message.get("message") or "MOSS 0.9B 转写进程失败")
 
+        # Drained while it runs: a full stderr pipe blocks the child for good. Only the end is kept, for the error.
+        stderr_lines: deque[str] = deque(maxlen=50)
+
+        def read_stderr() -> None:
+            for line in process.stderr:
+                if line.strip():
+                    stderr_lines.append(line.strip())
+
         reader = threading.Thread(target=read_stdout, name="nonoka-moss-local-stdout", daemon=True)
+        stderr_reader = threading.Thread(target=read_stderr, name="nonoka-moss-local-stderr", daemon=True)
         reader.start()
+        stderr_reader.start()
         try:
             while process.poll() is None:
                 if report.cancelled():
@@ -505,11 +571,11 @@ class MossLocalEngine:
                 process.kill()
                 process.wait()
             reader.join(timeout=5)
-        stderr_tail = process.stderr.read().strip()
+            stderr_reader.join(timeout=5)
         if error_message:
             raise JointAsrError(error_message)
         if process.returncode != 0 or result_payload is None:
-            detail = stderr_tail.splitlines()[-1] if stderr_tail else f"exit code {process.returncode}"
+            detail = stderr_lines[-1] if stderr_lines else f"exit code {process.returncode}"
             raise JointAsrError(f"{self.label} 子进程异常退出：{detail}")
         return TranscriptionResult.from_dict(result_payload)
 

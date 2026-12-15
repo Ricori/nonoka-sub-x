@@ -22,7 +22,7 @@ export interface TaskLogEntry {
 }
 
 const OPERATOR_ONLY_WARNINGS = ["routing-", "srt-line-budget", "unverified-accelerator", "resource-budget"];
-const LOCAL_HIDDEN_WARNINGS = ["routing-", "srt-line-budget", "moss-local-kernels", "moss-local-fp8"];
+const LOCAL_HIDDEN_WARNINGS = ["routing-", "srt-line-budget", "moss-local-fp8"];
 
 const RAW_TYPE_LABELS: Record<string, string> = {
   started: "启动",
@@ -98,6 +98,7 @@ const HIDDEN_LOG_MESSAGES = new Set([
   "no asr context",
   "diarization backend differs",
   "moss-local rescue",
+  "moss-local vram",
   "agent-session-keep",
   "correction window held for one retry",
 ]);
@@ -126,7 +127,19 @@ function sameProgress(left: TaskEvent, right: TaskEvent): boolean {
     && value(left.payload, "stage") === value(right.payload, "stage")
     && value(left.payload, "completed") === value(right.payload, "completed")
     && value(left.payload, "total") === value(right.payload, "total")
-    && value(left.payload, "unit") === value(right.payload, "unit");
+    && value(left.payload, "unit") === value(right.payload, "unit")
+    // A minute counter's message names its part: the next part starts a line of its own.
+    && (value(left.payload, "unit") !== "分钟" || value(left.payload, "message") === value(right.payload, "message"));
+}
+
+/** Minute counters of one part: the friendly log keeps one line and moves it on. */
+function sameMinuteCounter(left: TaskEvent, right: TaskEvent): boolean {
+  return left.type === "progress"
+    && right.type === "progress"
+    && value(left.payload, "unit") === "分钟"
+    && value(right.payload, "unit") === "分钟"
+    && value(left.payload, "stage") === value(right.payload, "stage")
+    && value(left.payload, "message") === value(right.payload, "message");
 }
 
 function isSyntheticCompletionProgress(event: TaskEvent): boolean {
@@ -179,6 +192,7 @@ function formatWarningText(code: string, payload: Record<string, unknown>): stri
 
   if (code === "app_shutdown") return "应用关闭导致任务中断";
   if (code === "process_recovered") return "重启后检测到上次任务意外中断";
+  if (code === "moss-local-kernels") return "MOSS 显卡加速未启用，识别会慢约一倍；原因见「原始日志」";
 
   const parts = [
     message,
@@ -523,9 +537,16 @@ export function friendlyTaskLog(events: TaskEvent[], provider: ProviderID): Task
   }
 
   const entries: TaskLogEntry[] = [];
+  let shown: TaskEvent | undefined;
   for (const event of collapsed) {
     const entry = formatFriendlyEvent(event, provider, completionMessage);
     if (!entry) continue;
+    if (shown && sameMinuteCounter(shown, event)) {
+      entries[entries.length - 1] = entry;
+      shown = event;
+      continue;
+    }
+    shown = event;
     const previous = entries.at(-1);
     if (previous && previous.tone === entry.tone && previous.label === entry.label && previous.text === entry.text) {
       continue;

@@ -28,9 +28,10 @@ WP1; only the imports differ. The forced decode (`moss-diarization-aligner`) is 
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 import torch
@@ -122,6 +123,7 @@ class Pass:
     window: bool = False
     hole: tuple[float, float] | None = None
     events: list[dict] = field(default_factory=list)
+    heard: Callable[[float], None] | None = None  # told each segment's end as it is decoded
 
     def note(self, event: dict) -> None:
         self.events.append(event)
@@ -413,6 +415,8 @@ class Pass:
         for t in (o.start, end):
             self.int_streak = self.int_streak + 1 if abs(t - round(t)) < 1e-6 else 0
         self.segs.append(o)
+        if self.heard is not None and end - o.start <= R.GAP:  # longer is a made-up end, as in `_started`
+            self.heard(end)
         self.open = None
         self.boundary = o.end_token
         if self.mode and self.mode[1] == o.boundary:
@@ -550,6 +554,32 @@ class Result:
     passes: list[dict]
 
 
+class _Progress:
+    """Minutes of the source recognised so far, reported when the whole minute moves; never backwards."""
+
+    def __init__(self, seconds: float):
+        self.seconds, self.total = seconds, max(1, math.ceil(seconds / 60))
+        self.done, self.part = 0, 0
+
+    def start_part(self) -> None:
+        self.part += 1
+        self._emit()
+
+    def reach(self, at: float) -> None:
+        done = self.total if at >= self.seconds else min(self.total, int(at // 60))
+        if done > self.done:
+            self.done = done
+            self._emit()
+
+    def finish(self, message: str) -> None:
+        self.done = self.total
+        self._emit(message)
+
+    def _emit(self, message: str = "") -> None:
+        current_reporter().progress("asr", completed=self.done, total=self.total, unit="分钟",
+                                    message=message or f"正在识别第 {self.part} 段")
+
+
 def transcribe(model, processor, audio: np.ndarray, language: str | None, budget_gib: float,
                speech: SpeechSpans) -> Result:
     """Segments (seconds into `audio`), the rescue events and the passes' execution shape. `language` picks the
@@ -559,10 +589,13 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
     pauses (`cuts.window`; a part's start where the previous part's segments break too, so each part is planned once
     the one before is decoded) and stitched as production stitches MOSS Pro's (hand-over in a gap near the overlap's
     middle, each part's speakers kept apart)."""
+    report = current_reporter()
+    report.stage("asr", "正在检测人声")
     pcm = speech.pcm()
     spans = speech.spans()
     dur = len(audio) / D.SR
     prompt = D.prompt_for(language)
+    report.stage("asr", "正在准备显卡加速")
     size = min(PART_SECONDS, D.longest_pass(model, TOKENS_PER_SECOND, budget_gib))
     if size <= cuts.OVERLAP[1] and dur > size:
         raise RuntimeError(f"the VRAM budget holds {size:.0f} s a pass, no more than the parts' {cuts.OVERLAP[1]:.0f} s "
@@ -571,12 +604,16 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
     # a small budget looks less far back for a pause, so each part still gets on
     reach = min(cuts.REACH, (size - cuts.OVERLAP[1]) / 2)
     pauses, after, breaks = cuts.pauses_of(spans), None, []
+    progress = _Progress(dur)
     while True:
         (lo, hi), last = cuts.window(0.0, dur, size, pauses, after, breaks=breaks, reach=reach)
         a, b = int(lo * D.SR), int(hi * D.SR)
+        progress.start_part()
         segs, ev = _part(model, processor, audio[a:b], pcm[a:b],
                          [(s - lo, e - lo) for s, e in spans if e > lo and s < hi], language, prompt, budget_gib,
-                         D.prompt_for(language, later=bool(parts)))
+                         D.prompt_for(language, later=bool(parts)),
+                         heard=lambda at, lo=lo, hi=hi: progress.reach(min(lo + at, hi - 1.0)))
+        progress.reach(hi)
         parts.append((lo, hi, [{**s, "start": s["start"] + lo, "end": s["end"] + lo} for s in segs]))
         kv = next(e for e in ev if e["kind"] == "kv")
         passes.append({"start": round(lo, 1), "kv": kv["format"], "positions": kv["positions"]})
@@ -584,6 +621,7 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
         if last:
             break
         after, breaks = hi, cuts.segment_breaks(parts[-1][2])
+    progress.finish("正在核对说话人")
     segs, merges, unknown = RL.linked(parts, segments=True, audio=lambda: pcm, backend="本地 MOSS",
                                       unmerged=RL.REUSE_UNMERGED)
     if unknown:
@@ -597,11 +635,12 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
 
 
 def _part(model, processor, audio: np.ndarray, pcm: np.ndarray, spans: list[tuple[float, float]],
-          language: str | None, prompt: str, budget_gib: float, main_prompt: str) -> tuple[list[dict], list[dict]]:
+          language: str | None, prompt: str, budget_gib: float, main_prompt: str,
+          heard: Callable[[float], None] | None = None) -> tuple[list[dict], list[dict]]:
     """One pass and its gap fills over `audio` (times relative to it): `main_prompt` for the pass, `prompt` for the
     windows; the comma re-decodes get the later-part prompt, whatever part this is (its example lends them more
     commas)."""
-    p = Pass(model, processor, audio, spans, main_prompt, language, budget_gib)
+    p = Pass(model, processor, audio, spans, main_prompt, language, budget_gib, heard=heard)
     segs = p.run()
     events = p.events
     if p.acoustic:

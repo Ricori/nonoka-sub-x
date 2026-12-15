@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MediaEntry } from "../bridge/library.ts";
-import { formatTaskDate, taskActivityText, taskProgress, taskStageLabel, taskStateLabel, taskTranscriptionEngine, transcriptionEngineLabel } from "../app/format.ts";
+import { formatTaskDate, stageElapsedMs, taskActivityText, taskProgress, taskStageLabel, taskStateLabel, taskTranscriptionEngine, transcriptionEngineLabel } from "../app/format.ts";
 import type { TaskHistoryEntry } from "../app/types.ts";
 import { activeStates, recoverableStates } from "../app/types.ts";
 import { Mascot } from "../components/Mascot.tsx";
@@ -27,19 +27,11 @@ interface TasksPageProps {
 }
 
 function AnimatedTaskProgress({ snapshot }: { snapshot: TaskHistoryEntry["snapshot"] }) {
-  const stageStartedAt = useRef(Date.now());
-  const [display, setDisplay] = useState(() => taskProgress(snapshot));
+  const [display, setDisplay] = useState(() => taskProgress(snapshot, stageElapsedMs(snapshot)));
   const active = activeStates.has(snapshot.state);
 
   useEffect(() => {
-    stageStartedAt.current = Date.now();
-    setDisplay((current) => snapshot.state === "completed"
-      ? 100
-      : Math.max(current, taskProgress(snapshot)));
-  }, [snapshot.stage, snapshot.state]);
-
-  useEffect(() => {
-    const next = taskProgress(snapshot, Date.now() - stageStartedAt.current);
+    const next = taskProgress(snapshot, stageElapsedMs(snapshot));
     setDisplay((current) => snapshot.state === "completed"
       ? 100
       : active ? Math.max(current, next) : next);
@@ -48,7 +40,7 @@ function AnimatedTaskProgress({ snapshot }: { snapshot: TaskHistoryEntry["snapsh
   useEffect(() => {
     if (!active) return;
     const timer = window.setInterval(() => {
-      const next = taskProgress(snapshot, Date.now() - stageStartedAt.current);
+      const next = taskProgress(snapshot, stageElapsedMs(snapshot));
       setDisplay((current) => Math.max(current, next));
     }, 750);
     return () => window.clearInterval(timer);
@@ -130,8 +122,9 @@ export function TasksPage(props: TasksPageProps) {
                 <code>{item.taskId.slice(0, 12)}</code>
                 <time dateTime={snapshot.updated_at}>{formatTaskDate(snapshot.updated_at)}</time>
               </div>
-              <AnimatedTaskProgress snapshot={snapshot} />
+              <AnimatedTaskProgress key={snapshot.started_at} snapshot={snapshot} />
               <TaskActivityText snapshot={snapshot} />
+              {snapshot.notice && <p className="task-notice" role="status">{snapshot.notice}</p>}
             </>
           ) : (
             <div className="task-row-meta">

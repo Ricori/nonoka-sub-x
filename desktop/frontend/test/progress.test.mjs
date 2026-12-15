@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   formatTaskDate,
+  stageElapsedMs,
   taskActivityText,
   taskProgress,
   taskStageLabel,
@@ -49,6 +50,35 @@ test("real stage counters take precedence over the time estimate", () => {
     progress: { completed: 3, total: 4, unit: "intervals", message: "" },
   });
   assert.equal(taskProgress(task, 0), 57);
+});
+
+test("local MOSS moves on its minute counter, not on elapsed time", () => {
+  const at = (completed, target) => snapshot("asr", {
+    target,
+    progress: { completed, total: 120, unit: "分钟", message: "正在识别第 3 段" },
+  });
+  const hour = 60 * 60_000;
+  assert.ok(taskProgress(snapshot("asr"), hour) <= 15); // preparing: an estimate, capped low
+  assert.equal(taskProgress(at(0), hour), 15);
+  assert.equal(taskProgress(at(60), 0), 42);
+  assert.equal(taskProgress(at(60), hour), 42);
+  assert.equal(taskProgress(at(120), 0), 69);
+  assert.equal(taskProgress(at(120, "raw-srt"), 0), 93);
+  const task = { ...at(20), started_at: "2026-08-24T00:00:00Z" };
+  assert.equal(
+    taskActivityText(task, Date.parse(task.started_at) + 351_000),
+    "已用时 5:51 · 正在识别第 3 段（20/120 分钟）",
+  );
+});
+
+test("time in a stage survives leaving the page", () => {
+  const stamped = { ...snapshot("vocal"), stage_started_at: "2026-08-24T00:00:00Z" };
+  assert.equal(stageElapsedMs(stamped, Date.parse("2026-08-24T00:01:00Z")), 60_000);
+
+  const cloud = { ...snapshot("vocal"), task_id: "no-stamp" };
+  assert.equal(stageElapsedMs(cloud, 1_000), 0);
+  assert.equal(stageElapsedMs(cloud, 31_000), 30_000);
+  assert.equal(stageElapsedMs({ ...cloud, stage: "aligned" }, 40_000), 0);
 });
 
 test("raw tasks use the shorter stage map and active tasks never reach 100", () => {

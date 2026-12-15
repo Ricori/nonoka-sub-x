@@ -236,6 +236,10 @@ export interface TaskSnapshot {
   last_cursor: number;
   created_at: string;
   started_at?: string;
+  /** 当前阶段的开始时间。旧任务和云端任务没有。 */
+  stage_started_at?: string;
+  /** 运行中需要用户处理的提示，直接显示在任务卡片上。 */
+  notice?: string;
   updated_at: string;
 }
 

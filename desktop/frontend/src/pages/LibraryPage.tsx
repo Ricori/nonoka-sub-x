@@ -5,7 +5,7 @@ import type { MediaEntry } from "../bridge/library.ts";
 import { CloudMediaCard, LocalMediaCard } from "../components/MediaCard.tsx";
 import { CustomSelect } from "../components/CustomSelect.tsx";
 import { Mascot } from "../components/Mascot.tsx";
-import { taskProgress } from "../app/format.ts";
+import { stageElapsedMs, taskProgress } from "../app/format.ts";
 import { canStartMediaTask } from "../app/taskHistory.ts";
 import type { CloudSyncState, LibraryFilter, LibraryItem, SortMode, TaskHistoryEntry, ViewMode } from "../app/types.ts";
 import "./LibraryPage.css";
@@ -192,7 +192,7 @@ export function LibraryPage(props: LibraryPageProps) {
             }
             const activeTask = runningTasks.get(item.entry.id);
             const running = activeTask !== undefined;
-            const runningProgress = activeTask ? taskProgress(activeTask.snapshot) : 0;
+            const runningProgress = activeTask ? taskProgress(activeTask.snapshot, stageElapsedMs(activeTask.snapshot)) : 0;
             return (
               <LocalMediaCard
                 key={`local:${item.entry.id}`}

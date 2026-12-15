@@ -137,6 +137,8 @@ def _issue(code: str, message: str) -> dict[str, str]:
     return {"code": code, "message": message}
 
 
+#: Warnings the task's card shows itself (`notice`): the user can act on them while it runs.
+_NOTICE_CODES = {"moss-local-vram"}
 _IGNORED_WORKER_LOG_SUBSTRINGS = (
     "CUDAExecutionProvider not available in ONNXruntime",
 )
@@ -2438,6 +2440,11 @@ class LocalProvider:
             if snapshot["state"] not in allowed:
                 raise ProviderError("invalid_state", f"Cannot restart task in state {snapshot['state']}", http_status=409)
             now = utc_now()
+            # The run starts over, so the last one's stage and progress do not show on it.
+            snapshot.update(stage="", progress=None)
+            snapshot.pop("stage_started_at", None)
+            snapshot.pop("notice", None)
+            _atomic_json(self._task_dir(task_id) / "snapshot.json", snapshot)
             self._set_state(task_id, "queued", error=None, started_at=now)
             self._spawn(task_id)
         return self.status(task_id)
@@ -2526,6 +2533,9 @@ class LocalProvider:
                         completed = True
                     elif event_type == "failed":
                         failure_message = str(payload.get("message") or "FineSub worker failed")
+                    elif payload.get("code") in _NOTICE_CODES:
+                        _atomic_json(self._task_dir(task_id) / "snapshot.json",
+                                     {**self.status(task_id), "notice": str(payload.get("message") or "")})
                     self._append_event(task_id, event_type if event_type in {"started", "stage", "progress", "warning", "log", "completed", "failed", "cancelled"} else "log", payload)
             return_code = process.wait()
             with self._lock:
@@ -2730,15 +2740,17 @@ class LocalProvider:
 
     def _update_progress(self, task_id: str, event_type: str, payload: Mapping[str, Any]) -> None:
         snapshot = self.status(task_id)
-        if payload.get("stage"):
+        now = utc_now()
+        if payload.get("stage") and payload["stage"] != snapshot.get("stage"):
             snapshot["stage"] = payload["stage"]
+            snapshot["stage_started_at"] = now
         snapshot["progress"] = {
             "completed": payload.get("completed", 0),
             "total": payload.get("total"),
             "unit": payload.get("unit", ""),
             "message": payload.get("message") or payload.get("detail", ""),
         }
-        snapshot["updated_at"] = utc_now()
+        snapshot["updated_at"] = now
         _atomic_json(self._task_dir(task_id) / "snapshot.json", snapshot)
 
     def _append_event(self, task_id: str, event_type: str, payload: Mapping[str, Any]) -> None:

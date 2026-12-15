@@ -141,6 +141,26 @@ test("local friendly log surfaces slow/failed LLM calls and real failures", () =
   );
 });
 
+test("local MOSS keeps one progress line per part and says when acceleration is off", () => {
+  const minutes = (cursor, completed, part) => event(cursor, "progress", {
+    stage: "asr", completed, total: 20, unit: "分钟", message: `正在识别第 ${part} 段`,
+  });
+  const input = [
+    event(1, "log", { message: "moss-local vram", fields: { free_gib: 7.1 } }),
+    event(2, "log", { level: "warning", code: "moss-local-kernels", message: "MOSS fused kernels unavailable" }),
+    minutes(3, 0, 1),
+    minutes(4, 4, 1),
+    event(5, "log", { message: "moss-local rescue", fields: { kind: "kv" } }),
+    minutes(6, 9, 1),
+    minutes(7, 9, 2),
+  ];
+  assert.deepEqual(friendlyTaskLog(input, "local").map(({ text }) => text), [
+    "MOSS 显卡加速未启用，识别会慢约一倍；原因见「原始日志」",
+    "语音识别 · 已完成 9/20 分钟 · 正在识别第 1 段",
+    "语音识别 · 已完成 9/20 分钟 · 正在识别第 2 段",
+  ]);
+});
+
 test("local task logs remain complete in visibleTaskEvents", () => {
   const input = [event(1, "log"), event(2, "warning", { code: "routing-profile" })];
   assert.equal(visibleTaskEvents(input, "local"), input);

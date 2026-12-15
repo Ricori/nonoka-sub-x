@@ -39,6 +39,9 @@ def main() -> int:
     if mode == "onnx-cuda-warning":
         print("2026-09-04 20:43:44,121 - WARNING - separator - CUDAExecutionProvider not available in ONNXruntime, so acceleration will NOT be enabled", flush=True)
         print("2026-09-04 20:43:45,000 - INFO - separator - Useful information", flush=True)
+    if mode == "low-vram":
+        emit("log", {"level": "warning", "code": "moss-local-vram", "message": "close other programs"})
+        emit("progress", {"stage": "stable", "completed": 2, "total": 2, "unit": "segments"})
     if mode == "encoding-environment":
         emit(
             "log",

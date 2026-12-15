@@ -126,6 +126,31 @@ class LocalProviderTests(ProviderFixture):
         self.assertEqual(provider.status(task_id)["progress"]["message"], "字幕已完成")
         provider.shutdown()
 
+    def test_a_low_vram_warning_stays_on_the_snapshot_until_a_restart(self) -> None:
+        provider = self.provider()
+        task_id = provider.start(self.request("low-vram"))["task_id"]
+        done = wait_state(provider, task_id, {"completed"})
+        self.assertEqual(done["notice"], "close other programs")  # the progress after it keeps it
+        self.assertIn("moss-local-vram", [event["payload"].get("code") for event in provider.events(task_id)["events"]])
+        provider._set_state(task_id, "cancelled")
+        with patch.object(provider, "_spawn"):
+            self.assertNotIn("notice", provider.retry(task_id))
+        provider.shutdown()
+
+    def test_a_stage_keeps_its_start_and_a_restart_clears_it(self) -> None:
+        provider = self.provider()
+        task_id = provider.start(self.request("fail"))["task_id"]
+        wait_state(provider, task_id, {"failed"})
+        provider._update_progress(task_id, "stage", {"stage": "asr", "message": "a"})
+        started = provider.status(task_id)["stage_started_at"]
+        provider._update_progress(task_id, "progress", {"stage": "asr", "completed": 3, "total": 9})
+        self.assertEqual(provider.status(task_id)["stage_started_at"], started)
+        with patch.object(provider, "_spawn"):
+            restarted = provider.retry(task_id)
+        self.assertEqual((restarted["state"], restarted["stage"], restarted["progress"]), ("queued", "", None))
+        self.assertNotIn("stage_started_at", restarted)
+        provider.shutdown()
+
     def test_local_provider_rejects_cloud_vocal_profile(self) -> None:
         provider = self.provider()
         request = self.request()

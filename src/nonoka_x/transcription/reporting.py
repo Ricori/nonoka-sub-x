@@ -3,8 +3,8 @@
 The code moved out of FineSub's `speech/joint/` (WP1) reports through `current_reporter()`, as it did through
 `finesub.reporting`: `warning(code, message, impact=..., action=...)` and `debug(message, fields)`. Here those
 calls reach the WP0 `Reporter` the engine was handed (`transcription.Reporter`): a warning becomes its
-`warning(code, message)` with the impact and action appended, a debug line its `log(message, fields)`. Nothing
-bound means nothing reported.
+`warning(code, message)` with the impact and action appended, a debug line its `log(message, fields)`; `stage` and
+`progress` pass through. Nothing bound means nothing reported.
 
 `bind_reporter` binds for the rest of the thread (a pool's `initializer`), `reporting_to` for a block.
 """
@@ -30,6 +30,15 @@ class Channel:
     def debug(self, message: str, fields: Mapping[str, Any] | None = None) -> None:
         if self.reporter is not None:
             self.reporter.log(message, dict(fields) if fields else None)
+
+    def stage(self, stage: str, message: str = "") -> None:
+        if self.reporter is not None:
+            self.reporter.stage(stage, message)
+
+    def progress(self, stage: str, *, completed: int, total: int | None = None, unit: str = "",
+                 message: str = "") -> None:
+        if self.reporter is not None:
+            self.reporter.progress(stage, completed=completed, total=total, unit=unit, message=message)
 
 
 def compose(message: str, *, impact: str = "", action: str = "") -> str:
