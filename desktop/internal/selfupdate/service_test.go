@@ -273,3 +273,49 @@ func TestStartSkipsDevelopmentBuildsWithoutManifest(t *testing.T) {
 		t.Fatalf("development build started an update check: stage = %q", stage)
 	}
 }
+
+func TestIsWinGetExecutablePath(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{`C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\Ricori.NonokaSubX_Microsoft.Winget.Source_8wekyb3d8bbwe\Nonoka-Sub-X-0.9.5-windows-amd64.exe`, true},
+		{`C:\Program Files\WinGet\Packages\Ricori.NonokaSubX_Microsoft.Winget.Source_8wekyb3d8bbwe\Nonoka-Sub-X-0.9.5-windows-amd64.exe`, true},
+		{`C:\Users\me\AppData\Local\Microsoft\WinGet\Links\nonoka-sub-x.exe`, true},
+		{`C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\Other.Package_Microsoft.Winget.Source_8wekyb3d8bbwe\app.exe`, false},
+		{`D:\Downloads\Nonoka-Sub-X-0.9.5-windows-amd64.exe`, false},
+		{"", false},
+	} {
+		if got := isWinGetExecutablePath(tc.path); got != tc.want {
+			t.Fatalf("isWinGetExecutablePath(%q) = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestWinGetManagedDisablesFullUpdateButAllowsHotPatch(t *testing.T) {
+	previous := isWinGetManaged
+	isWinGetManaged = func() bool { return true }
+	t.Cleanup(func() { isWinGetManaged = previous })
+
+	t.Setenv(manifestEnvironment, "https://example.test/latest.json")
+	t.Setenv(hotEnvironment, "https://example.test/hot.json")
+	if FullUpdateAllowed() {
+		t.Fatal("FullUpdateAllowed() = true for WinGet-managed install")
+	}
+	if !HotPatchAllowed() {
+		t.Fatal("HotPatchAllowed() = false for WinGet-managed install")
+	}
+
+	service, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	Start(service, nil)
+	service.check(t.Context())
+	if stage := service.GetStatus().Stage; stage != "idle" {
+		t.Fatalf("WinGet-managed build started full update check: stage = %q", stage)
+	}
+	if service.InstallUpdate() {
+		t.Fatal("InstallUpdate() = true for WinGet-managed install")
+	}
+}
