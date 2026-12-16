@@ -91,7 +91,10 @@ jobs:
             param([string]$Endpoint)
             $output = gh api $Endpoint 2>&1
             if ($LASTEXITCODE -eq 0) { return $true }
-            if ($output -match 'HTTP 404|404 Not Found') { return $false }
+            if ($output -match 'HTTP 404|404 Not Found') {
+              $global:LASTEXITCODE = 0
+              return $false
+            }
             throw "检查 winget-pkgs 失败（$Endpoint）：$output"
           }
           $root = "repos/microsoft/winget-pkgs/contents/manifests/r/Ricori/NonokaSubX"

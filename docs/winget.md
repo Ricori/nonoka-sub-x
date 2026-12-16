@@ -28,6 +28,7 @@ node desktop/scripts/winget-manifest.mjs `
 - `winget.yml` 下载对应 Release 的 `Nonoka-Sub-X-<版本>-windows-amd64.exe`，读取对应 Release 的发布日期并计算 SHA256 生成清单，再通过 `wingetcreate` 向 `microsoft/winget-pkgs` 提交 PR。
 - 若 `microsoft/winget-pkgs` 已存在该版本，会自动跳过提交，因此重跑工作流是安全的。
 - 生成的清单也会作为 `winget-manifests` artifact 上传，方便手动检查。
+- 通过 WinGet 安装的版本会自动跳过应用内整包自更新（仍保留热更新），整包升级统一由 `winget upgrade` 完成，避免改写本地可执行文件导致 WinGet 哈希校验失败。
 
 ### 仓库密钥
 
