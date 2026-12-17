@@ -32,11 +32,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from . import GEMINI_35T, MAI2, MOSS_DIAR_ALIGNER, MOSS_LOCAL, MOSS_PRO, SCRIBE
 from .model import UNKNOWN_SPEAKER
-
-#: `relink`'s weights and gates, copied (FineSub 0.7.2 `speech/joint/relink.py`)
-WEIGHT_CAP = 10.0
-MIN_LABEL = 3.0
-MERGE_OVERLAP = 0.1
+from .relink import MERGE_OVERLAP, MIN_LABEL, WEIGHT_CAP
 
 VOICES_SUFFIX = "-joint-voices.json"
 VERSION = 3

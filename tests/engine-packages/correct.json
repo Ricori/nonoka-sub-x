@@ -252,8 +252,8 @@
   }
  ],
  "counts": {
-  "files": 533,
-  "py": 198,
+  "files": 534,
+  "py": 199,
   "data": 335,
   "locked": 529
  },
@@ -6918,12 +6918,21 @@
    "locked": false
   },
   {
+   "path": "finesub/speech/joint/relink.py",
+   "module": "finesub.speech.joint.relink",
+   "why": [
+    "static"
+   ],
+   "sha256": "64eecbeb69b95122caa42d7e782feea5f31a0387dbc5117de49243aadb43123d",
+   "locked": false
+  },
+  {
    "path": "finesub/speech/joint/voices.py",
    "module": "finesub.speech.joint.voices",
    "why": [
     "static"
    ],
-   "sha256": "1092378e652cd7ca9fca0b1b13f8ad3841f63438dcafea27052d30cdc192a421",
+   "sha256": "f8f09bf454b183c8fb731a4695ac5801af891bb553bca2e8323c4bdaf4fa925e",
    "locked": false
   },
   {

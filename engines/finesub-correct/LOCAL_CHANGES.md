@@ -265,7 +265,7 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 同步 0.7.2（2026-12-06）；不是原补丁栈里的补丁
 
-**改了什么、为什么**：0.7.2 的说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关，还从 `speech/joint/model.py` 取 `UNKNOWN_SPEAKER`。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹，读不到已有的比较时写一份不带余弦的（`unavailable`，不打告警：Nonoka 的任务都这样）；向量运算改成纯 Python；`relink` 的三个常量照抄。于是裁判不给声音相近的提示，合并只凭台词、不经声纹把关；两条轨同时说话的比例照算，仍能挡掉同时说话的两条轨，这正是上游「声纹不可用」时的行为。整个目录与 `stages.py` 一样不上锁（`tests/test_finesub_quality_lock.py`、`tests/quality_harness/lock.py`）
+**改了什么、为什么**：0.7.2 的说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关，还从 `speech/joint/model.py` 取 `UNKNOWN_SPEAKER`。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹，读不到已有的比较时写一份不带余弦的（`unavailable`，不打告警：Nonoka 的任务都这样）；向量运算改成纯 Python；`relink` 的三个常量照抄进 `relink.py`（上锁的 `judgments.py` 的合并把关从这里取 `MERGE_OVERLAP`，`voices.py` 也从这里取）。于是裁判不给声音相近的提示，合并只凭台词、不经声纹把关；两条轨同时说话的比例照算，仍能挡掉同时说话的两条轨，这正是上游「声纹不可用」时的行为。整个目录与 `stages.py` 一样不上锁（`tests/test_finesub_quality_lock.py`、`tests/quality_harness/lock.py`）
 
 **何时可以去掉**：Nonoka 的转写引擎自己写出 `-joint-voices.json`（那时 `ensure` 只读），或上游把声纹比较移出 `speech/joint/`
 
@@ -273,6 +273,7 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 - `src/finesub/speech/joint/__init__.py`（新增，纠错包）
 - `src/finesub/speech/joint/model.py`（新增，纠错包）
 - `src/finesub/speech/joint/voices.py`（新增，纠错包）
+- `src/finesub/speech/joint/relink.py`（新增，纠错包）
 
 ## 0015 请求轮回填时补上 `$unchecked_search_clause`
 
