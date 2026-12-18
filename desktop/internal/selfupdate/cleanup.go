@@ -19,7 +19,7 @@ func CleanupReplacedExecutables() {
 	if runtime.GOOS != "windows" {
 		return
 	}
-	executable, err := os.Executable()
+	executable, err := ExecutablePath()
 	if err != nil {
 		return
 	}
