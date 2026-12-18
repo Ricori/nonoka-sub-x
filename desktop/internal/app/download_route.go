@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,12 +19,17 @@ import (
 // follows the same rule as the sidecar's `nonoka_x.download_route`:
 //
 //  1. the offline package, when it has the file (offline_pack.go);
-//  2. through the proxy in effect (`netproxy`), if any, from the official source;
-//  3. directly from the official source;
-//  4. an error telling the user to turn a proxy on.
+//  2. in mainland China only (region.go), directly from the mainland mirrors:
+//     the TUNA PyPI mirror for uv and the launcher's wheels, npmmirror for the
+//     interpreter. Both keep every release, unlike the GitHub release mirrors,
+//     which only keep the latest and so never have the pinned uv;
+//  3. through the proxy in effect (`netproxy`), if any, from the official source;
+//  4. directly from the official source;
+//  5. an error telling the user to turn a proxy on.
 //
-// There are no mirrors: where the official sources are slow, downloads go
-// through the user's own local proxy (plan 4.2 item 18).
+// The mirrors change only where a file comes from, never what it is: uv is
+// pinned by size and digest, uv checks the interpreter against its own digests,
+// and the wheels are installed with --require-hashes.
 //
 // A rung that works but crawls under bootstrapMinBytesPerSecond is abandoned
 // too. The last rung has nowhere to move to, so it is left to finish, and one
@@ -30,11 +37,22 @@ import (
 type bootstrapAttempt struct {
 	// Proxy is the proxy URL this attempt goes through, or "" for direct.
 	Proxy string
+	// Mirror fetches directly from the mainland mirrors instead of the
+	// official sources.
+	Mirror bool
 	// Local reads from the offline package, ahead of every network rung.
 	Local bool
 }
 
 const (
+	// bootstrapPyPIMirror serves PyPI's simple index under /simple and its
+	// files under /packages, at the same paths as files.pythonhosted.org.
+	bootstrapPyPIMirror = "https://pypi.tuna.tsinghua.edu.cn"
+	// bootstrapPythonMirror stands in for bootstrapPythonRelease, release
+	// directories and file names alike.
+	bootstrapPythonMirror = "https://registry.npmmirror.com/-/binary/python-build-standalone"
+	bootstrapMirrorLabel  = "国内镜像"
+
 	bootstrapUnreachableMessage = "连不上下载源，请开启代理后重试"
 	bootstrapMinBytesPerSecond  = 512 * 1024
 )
@@ -50,12 +68,21 @@ var (
 
 var errBootstrapTooSlow = errors.New("下载速度过慢")
 
+// resolveBootstrapAttempts is the ladder for the launcher's first install,
+// the one step that uses the mainland mirrors: it runs before there is a
+// sidecar to import an offline package with. Everything after it, the layers
+// included, stays on the proxy and the official sources.
 func resolveBootstrapAttempts() []bootstrapAttempt {
-	return bootstrapAttempts(netproxy.Resolve())
+	return bootstrapAttempts(netproxy.Resolve(), inMainlandChina())
 }
 
-func bootstrapAttempts(proxy string) []bootstrapAttempt {
+// bootstrapAttempts puts the mirror first in the mainland, ahead of a proxy
+// too: a mirror there is reached directly and is faster than any route abroad.
+func bootstrapAttempts(proxy string, mainland bool) []bootstrapAttempt {
 	var attempts []bootstrapAttempt
+	if mainland {
+		attempts = append(attempts, bootstrapAttempt{Mirror: true})
+	}
 	if proxy != "" {
 		attempts = append(attempts, bootstrapAttempt{Proxy: proxy})
 	}
@@ -153,10 +180,40 @@ func (a bootstrapAttempt) label() string {
 	switch {
 	case a.Local:
 		return "本地资源包"
+	case a.Mirror:
+		return bootstrapMirrorLabel
 	case a.Proxy != "":
 		return proxyLabel(a.Proxy)
 	}
 	return "直连官方源"
+}
+
+// route names the way this rung goes out, for the runtime page's "通过 …":
+// the mirror or the proxy, and "" for a direct or local one.
+func (a bootstrapAttempt) route() string {
+	if a.Mirror {
+		return bootstrapMirrorLabel
+	}
+	return proxyLabel(a.Proxy)
+}
+
+// withoutMirror is the ladder for a step whose source the user already chose
+// through uv's own variables, which the mirror rung would override.
+func withoutMirror(attempts []bootstrapAttempt, variables ...string) []bootstrapAttempt {
+	for _, name := range variables {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			return slices.DeleteFunc(slices.Clone(attempts), func(attempt bootstrapAttempt) bool { return attempt.Mirror })
+		}
+	}
+	return attempts
+}
+
+// pythonSpeedSample is bootstrapSpeedSample where this rung fetches it.
+func (a bootstrapAttempt) pythonSpeedSample() string {
+	if a.Mirror {
+		return bootstrapPythonMirror + strings.TrimPrefix(bootstrapSpeedSample, bootstrapPythonRelease)
+	}
+	return bootstrapSpeedSample
 }
 
 func directTransport() *http.Transport {
@@ -180,8 +237,17 @@ func (a bootstrapAttempt) transport() *http.Transport {
 
 // environment hands the same route to uv, which reads only the environment.
 // Direct is spelled out too, so uv cannot pick up a proxy the attempt skipped.
+// The mirror rung is direct, and points uv's index and interpreter downloads
+// at the mirrors.
 func (a bootstrapAttempt) environment() []string {
-	return netproxy.ChildEnvironment(a.Proxy)
+	environment := netproxy.ChildEnvironment(a.Proxy)
+	if a.Mirror {
+		environment = append(environment,
+			"UV_DEFAULT_INDEX="+bootstrapPyPIMirror+"/simple",
+			"UV_PYTHON_INSTALL_MIRROR="+bootstrapPythonMirror,
+		)
+	}
+	return environment
 }
 
 // Windows words these in the system's language, so the OS error numbers carry

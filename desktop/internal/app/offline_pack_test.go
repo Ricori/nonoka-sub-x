@@ -35,7 +35,7 @@ func TestOfflinePackNeedsItsManifest(t *testing.T) {
 
 func TestOfflineRungComesFirstOnlyWhenThePackageHasTheDirectory(t *testing.T) {
 	makeOfflinePack(t, "python")
-	attempts := bootstrapAttempts("")
+	attempts := bootstrapAttempts("", false)
 	if got := offlineRung(attempts, offlineSubdirectory("python")); !got[0].Local || len(got) != len(attempts)+1 {
 		t.Fatalf("local rung missing: %#v", got)
 	}

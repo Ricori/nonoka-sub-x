@@ -3,6 +3,7 @@ package app
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
+	"github.com/Ricori/nonoka-x/desktop/internal/netproxy"
 	"github.com/Ricori/nonoka-x/desktop/internal/sidecar"
 )
 
@@ -48,9 +50,54 @@ type bootstrapUVAsset struct {
 	// archive formats are the only thing that differs between platforms; the
 	// installation steps below are identical.
 	Tar bool
+	// Wheel is the same uv build as published on PyPI, which is where the
+	// mirror rung gets it: every PyPI mirror keeps every release.
+	Wheel bootstrapUVWheel
+}
+
+// bootstrapUVWheel pins uv's wheel for one platform. A wheel is a zip with the
+// binary at uv-<version>.data/scripts/uv, so it unpacks like the Windows zip.
+type bootstrapUVWheel struct {
+	// Path is what follows /packages/ on files.pythonhosted.org, and on a
+	// PyPI mirror.
+	Path   string
+	Size   int64
+	SHA256 string
 }
 
 func (a bootstrapUVAsset) URL() string { return bootstrapUVRelease + a.Name }
+
+// archive is the official build, saved where the offline package seeds it.
+func (a bootstrapUVAsset) archive(downloads string) bootstrapSource {
+	return bootstrapSource{
+		URL: a.URL(), Size: a.Size, SHA256: a.SHA256, Tar: a.Tar,
+		Path: filepath.Join(downloads, bootstrapUVVersion+"-"+a.Name),
+	}
+}
+
+// sources lays uv out along the ladder: the wheel from the PyPI mirror on the
+// mirror rung, the official build through its route on every other.
+func (a bootstrapUVAsset) sources(attempts []bootstrapAttempt, downloads string) []bootstrapSource {
+	sources := make([]bootstrapSource, 0, len(attempts))
+	for _, attempt := range attempts {
+		if !attempt.Mirror {
+			source := a.archive(downloads)
+			source.bootstrapAttempt = attempt
+			sources = append(sources, source)
+			continue
+		}
+		if a.Wheel.Path == "" {
+			continue
+		}
+		sources = append(sources, bootstrapSource{
+			bootstrapAttempt: attempt,
+			URL:              bootstrapPyPIMirror + "/packages/" + a.Wheel.Path,
+			Size:             a.Wheel.Size, SHA256: a.Wheel.SHA256,
+			Path: filepath.Join(downloads, path.Base(a.Wheel.Path)),
+		})
+	}
+	return sources
+}
 
 // bootstrapUVAssets is also the list of platforms the managed launcher supports:
 // a GOOS/GOARCH pair with no uv build here has no way to install one, which is
@@ -62,18 +109,33 @@ var bootstrapUVAssets = map[string]bootstrapUVAsset{
 		Name:   "uv-x86_64-pc-windows-msvc.zip",
 		Size:   25726255,
 		SHA256: "acfde570451cfdb8689fa159a138ee805ba4e241c466432750302c86254b0984",
+		Wheel: bootstrapUVWheel{
+			Path:   "57/60/a645cca710448004268b7731c4dc6fc7d084a7c620fc73ecc2127cb61661/uv-0.11.32-py3-none-win_amd64.whl",
+			Size:   27780686,
+			SHA256: "855632ee1d2a8491986efa54c562b806cd32477761889a1e13624b519d98a45e",
+		},
 	},
 	"darwin/arm64": {
 		Name:   "uv-aarch64-apple-darwin.tar.gz",
 		Size:   22510462,
 		SHA256: "ed336d0ba49db8ef89b2b41fffa372ce63bd032f22a56f001c265891aec32829",
 		Tar:    true,
+		Wheel: bootstrapUVWheel{
+			Path:   "60/43/ec2de11ef008e76a8d01c34d573c939c565694f72c0d008d200aa3a5eac3/uv-0.11.32-py3-none-macosx_11_0_arm64.whl",
+			Size:   23519325,
+			SHA256: "2a56d1abf16337350e878b2c869b256b8448ecc4a722b98f8d41e1b3680a587b",
+		},
 	},
 	"darwin/amd64": {
 		Name:   "uv-x86_64-apple-darwin.tar.gz",
 		Size:   24228395,
 		SHA256: "77f5ca26c0de20e992a3677a174fe1121ee25c36f9b1434a863f75bf077a05eb",
 		Tar:    true,
+		Wheel: bootstrapUVWheel{
+			Path:   "12/85/ef4d0f02f469cfad1d73c11bf31ac0a8f24da3c62d7f3305c50a5e51e814/uv-0.11.32-py3-none-macosx_10_12_x86_64.whl",
+			Size:   24918625,
+			SHA256: "c82954b1bd507e767b1d996c2865ea3eb7d464a479ec0e4d60f0b8e2e07dee45",
+		},
 	},
 }
 
@@ -82,20 +144,28 @@ func bootstrapUVAssetForHost() (bootstrapUVAsset, bool) {
 	return asset, ok
 }
 
-// bootstrapSource is one place to fetch a file from and the route to take there.
+// bootstrapSource is one place to fetch a file from, the route to take there,
+// and the file it must turn out to be: sources on different rungs can be
+// different files holding the same uv.
 type bootstrapSource struct {
 	bootstrapAttempt
-	URL string
+	URL    string
+	Size   int64
+	SHA256 string
+	// Path is where the file lands; Tar says how uv is packed in it.
+	Path string
+	Tar  bool
 }
 
-// downloadSources lays a file out along the ladder: the same official URL on
-// every rung, each through its own route.
-func downloadSources(rawURL string, attempts []bootstrapAttempt) []bootstrapSource {
-	sources := make([]bootstrapSource, 0, len(attempts))
-	for _, attempt := range attempts {
-		sources = append(sources, bootstrapSource{bootstrapAttempt: attempt, URL: rawURL})
+// downloadedAlready finds a source whose file an earlier run, or the offline
+// package, already left in place.
+func downloadedAlready(sources []bootstrapSource) (bootstrapSource, bool) {
+	for _, source := range sources {
+		if fileMatches(source.Path, source.Size, source.SHA256) {
+			return source, true
+		}
 	}
-	return sources
+	return bootstrapSource{}, false
 }
 
 type bootstrapProgress struct {
@@ -114,7 +184,8 @@ type pythonBootstrapState struct {
 	Message   string             `json:"message"`
 	Progress  *bootstrapProgress `json:"progress"`
 	Python    string             `json:"python,omitempty"`
-	// Proxy names the local proxy this install downloads through, or "".
+	// Proxy names the route this install downloads through: a proxy, the
+	// mainland mirror, or "" for direct.
 	Proxy string `json:"proxy"`
 }
 
@@ -317,14 +388,19 @@ func (b *PythonBootstrap) installPython() error {
 	}
 	b.update("preparing", "正在选择下载线路", nil)
 	attempts := resolveBootstrapAttempts()
-	uvArchive := filepath.Join(downloads, bootstrapUVVersion+"-"+b.uv.Name)
-	if seedFromOfflinePack(b.uv.SHA256, uvArchive); !fileMatches(uvArchive, b.uv.Size, b.uv.SHA256) {
-		sources := downloadSources(b.uv.URL(), attempts)
-		if err := b.downloadWithFallback(sources, uvArchive, b.uv.Size, b.uv.SHA256); err != nil {
+	seedFromOfflinePack(b.uv.SHA256, b.uv.archive(downloads).Path)
+	sources := b.uv.sources(attempts, downloads)
+	uvArchive, found := downloadedAlready(sources)
+	if !found {
+		var err error
+		if uvArchive, err = b.downloadWithFallback(sources); err != nil {
 			return err
 		}
 	}
 	b.update("extracting", "正在解压 Python 安装器", nil)
+	// An app from before bootstrapJob could leave a uv running from here,
+	// which would lock both directories on Windows.
+	stopStaleBootstrapProcesses(tools, staging)
 	if err := removeAllWithRetry(tools); err != nil {
 		return err
 	}
@@ -333,7 +409,7 @@ func (b *PythonBootstrap) installPython() error {
 		uvName = "uv.exe"
 	}
 	uv := filepath.Join(tools, uvName)
-	if err := extractNamedArchiveFile(uvArchive, b.uv.Tar, uvName, uv); err != nil {
+	if err := extractNamedArchiveFile(uvArchive.Path, uvArchive.Tar, uvName, uv); err != nil {
 		return fmt.Errorf("解压 Python 安装器失败：%w", err)
 	}
 	if err := removeAllWithRetry(staging); err != nil {
@@ -346,9 +422,9 @@ func (b *PythonBootstrap) installPython() error {
 	)
 
 	offlinePython := offlineSubdirectory("python")
-	pythonAttempts := offlineRung(attempts, offlinePython)
+	pythonAttempts := offlineRung(withoutMirror(attempts, "UV_PYTHON_INSTALL_MIRROR"), offlinePython)
 	installed := climbBootstrap(pythonAttempts, "安装 Python 失败", b.announcer("installing_python", "正在下载并安装 Python "+bootstrapPythonVersion), func(attempt bootstrapAttempt, watched bool) ([]byte, error) {
-		if watched && !attempt.Local && bootstrapRouteTooSlow(bootstrapSpeedSample, attempt) {
+		if watched && !attempt.Local && bootstrapRouteTooSlow(attempt.pythonSpeedSample(), attempt) {
 			return nil, errBootstrapTooSlow
 		}
 		_ = removeAllWithRetry(staging)
@@ -381,7 +457,7 @@ func (b *PythonBootstrap) installPython() error {
 // into python, one rung of the ladder at a time.
 func installLauncherRequirements(uv string, environment []string, attempts []bootstrapAttempt, announce func(bootstrapAttempt, bool), python, requirements string) error {
 	offlineWheels := offlineSubdirectory("launcher")
-	attempts = offlineRung(attempts, offlineWheels)
+	attempts = offlineRung(withoutMirror(attempts, "UV_DEFAULT_INDEX", "UV_INDEX_URL", "PIP_INDEX_URL"), offlineWheels)
 	return climbBootstrap(attempts, "安装 Python 基础依赖失败", announce, func(attempt bootstrapAttempt, _ bool) ([]byte, error) {
 		step := slices.Concat(environment, attempt.environment())
 		arguments := []string{"pip", "install", "--python", python, "--require-hashes", "-r", requirements}
@@ -396,7 +472,7 @@ func installLauncherRequirements(uv string, environment []string, attempts []boo
 func (b *PythonBootstrap) announcer(stage, message string) func(bootstrapAttempt, bool) {
 	return func(attempt bootstrapAttempt, retrying bool) {
 		b.mu.Lock()
-		b.state.Proxy = proxyLabel(attempt.Proxy)
+		b.state.Proxy = attempt.route()
 		b.mu.Unlock()
 		text := message
 		if retrying {
@@ -437,7 +513,9 @@ func (b *PythonBootstrap) TopUpLauncher() {
 		return
 	}
 	environment := append(os.Environ(), "UV_CACHE_DIR="+filepath.Join(root, "cache"), "UV_NO_PROGRESS=1")
-	if err := installLauncherRequirements(uv, environment, resolveBootstrapAttempts(), nil, python, b.requirements); err != nil {
+	// Not the first-run install, so no mirror: the mirrors serve only the
+	// launcher's first install, before an offline package can be imported.
+	if err := installLauncherRequirements(uv, environment, bootstrapAttempts(netproxy.Resolve(), false), nil, python, b.requirements); err != nil {
 		log.Printf("python bootstrap: top-up failed: %v", err)
 	}
 }
@@ -450,16 +528,29 @@ func runBootstrapProbe(python, script string) error {
 	return command.Run()
 }
 
-func (b *PythonBootstrap) downloadWithFallback(sources []bootstrapSource, destination string, size int64, digest string) error {
+// downloadWithFallback fetches uv from the first source that works, and says
+// which one it was: the sources need not all be the same file.
+func (b *PythonBootstrap) downloadWithFallback(sources []bootstrapSource) (bootstrapSource, error) {
 	var failures []string
 
-	official := b.uv.URL()
+	// The manual fallback names the official build, as the offline package
+	// would hold it.
+	official, destination := b.uv.URL(), ""
+	for _, source := range sources {
+		if !source.Mirror {
+			destination = source.Path
+			break
+		}
+	}
 	rungs := bootstrapRungs(sources)
 	setback := ""
 	for index := 0; index < len(rungs); index++ {
 		source := rungs[index].item
 		sourceLabel := "官方源"
-		if source.Proxy != "" {
+		switch {
+		case source.Mirror:
+			sourceLabel = bootstrapMirrorLabel
+		case source.Proxy != "":
 			sourceLabel += "（通过" + proxyLabel(source.Proxy) + "）"
 		}
 
@@ -468,13 +559,13 @@ func (b *PythonBootstrap) downloadWithFallback(sources []bootstrapSource, destin
 			progressMsg = fmt.Sprintf("上一来源%s，正在改从%s下载 Python 安装器", setback, sourceLabel)
 		}
 		b.mu.Lock()
-		b.state.Proxy = proxyLabel(source.Proxy)
+		b.state.Proxy = source.route()
 		b.mu.Unlock()
-		b.update("downloading", progressMsg, &bootstrapProgress{Total: size, Unit: "bytes"})
+		b.update("downloading", progressMsg, &bootstrapProgress{Total: source.Size, Unit: "bytes"})
 
-		err := b.downloadSingle(source, destination, size, digest, progressMsg, rungs[index].watched)
+		err := b.downloadSingle(source, progressMsg, rungs[index].watched)
 		if err == nil {
-			return nil
+			return source, nil
 		}
 
 		if errors.Is(err, errBootstrapTooSlow) {
@@ -487,7 +578,7 @@ func (b *PythonBootstrap) downloadWithFallback(sources []bootstrapSource, destin
 		time.Sleep(500 * time.Millisecond)
 	}
 
-	return fmt.Errorf("%s。\n"+
+	return bootstrapSource{}, fmt.Errorf("%s。\n"+
 		"也可以手动下载该文件并放入指定目录后重试：\n"+
 		"• 官方下载链接：%s\n"+
 		"• 目标放置路径：%s\n"+
@@ -495,7 +586,8 @@ func (b *PythonBootstrap) downloadWithFallback(sources []bootstrapSource, destin
 		bootstrapUnreachableMessage, official, destination, strings.Join(failures, "；"))
 }
 
-func (b *PythonBootstrap) downloadSingle(source bootstrapSource, destination string, size int64, digest, message string, watched bool) error {
+func (b *PythonBootstrap) downloadSingle(source bootstrapSource, message string, watched bool) error {
+	destination, size, digest := source.Path, source.Size, source.SHA256
 	partial := destination + ".part"
 	_ = os.Remove(partial)
 
@@ -697,7 +789,16 @@ func runBootstrapCommand(executable string, environment []string, arguments ...s
 	command := exec.Command(executable, arguments...)
 	command.Env = environment
 	configureBootstrapProcess(command)
-	return command.CombinedOutput()
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &output
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	// So the app ending, however it ends, takes uv with it (Windows only).
+	attachBootstrapProcess(command.Process)
+	err := command.Wait()
+	return output.Bytes(), err
 }
 
 func commandDetail(output []byte) string {

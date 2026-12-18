@@ -2,6 +2,7 @@ package app
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -207,17 +208,89 @@ func TestExtractNamedTarGzFileReportsAMissingMember(t *testing.T) {
 	}
 }
 
-func TestDownloadSourcesKeepTheOfficialURLOnEveryRung(t *testing.T) {
-	raw := "https://github.com/example/repo/releases/download/v1.0/file.zip"
+func TestUVSourcesKeepTheOfficialBuildOnEveryRungButTheMirror(t *testing.T) {
+	asset := bootstrapUVAssets["windows/amd64"]
+	downloads := t.TempDir()
 	proxy := "http://127.0.0.1:7890"
 
-	sources := downloadSources(raw, []bootstrapAttempt{{Proxy: proxy}, {}})
-	want := []bootstrapSource{
-		{bootstrapAttempt: bootstrapAttempt{Proxy: proxy}, URL: raw},
-		{URL: raw},
+	sources := asset.sources([]bootstrapAttempt{{Mirror: true}, {Proxy: proxy}, {}}, downloads)
+	official := asset.archive(downloads)
+	viaProxy := official
+	viaProxy.Proxy = proxy
+	wheel := bootstrapSource{
+		bootstrapAttempt: bootstrapAttempt{Mirror: true},
+		URL:              bootstrapPyPIMirror + "/packages/" + asset.Wheel.Path,
+		Size:             asset.Wheel.Size, SHA256: asset.Wheel.SHA256,
+		Path: filepath.Join(downloads, "uv-"+bootstrapUVVersion+"-py3-none-win_amd64.whl"),
 	}
-	if !slices.Equal(sources, want) {
+	if want := []bootstrapSource{wheel, viaProxy, official}; !slices.Equal(sources, want) {
 		t.Fatalf("sources = %#v", sources)
+	}
+	if official.URL != asset.URL() || official.Path != filepath.Join(downloads, bootstrapUVVersion+"-"+asset.Name) {
+		t.Fatalf("official = %#v", official)
+	}
+}
+
+// Every platform's wheel must be this uv version, or the mirror rung would
+// install a different uv from the official one.
+func TestUVWheelsArePinnedToTheSameVersion(t *testing.T) {
+	for platform, asset := range bootstrapUVAssets {
+		name := filepath.Base(asset.Wheel.Path)
+		if !strings.HasPrefix(name, "uv-"+bootstrapUVVersion+"-py3-none-") || !strings.HasSuffix(name, ".whl") {
+			t.Errorf("%s: wheel %q is not uv %s", platform, name, bootstrapUVVersion)
+		}
+		if asset.Wheel.Size <= 0 || len(asset.Wheel.SHA256) != 64 {
+			t.Errorf("%s: wheel is not pinned: %#v", platform, asset.Wheel)
+		}
+	}
+}
+
+func TestUVUnpacksFromAWheel(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "uv.whl")
+	buffer := &bytes.Buffer{}
+	writer := zip.NewWriter(buffer)
+	for name, body := range map[string]string{
+		"uv-" + bootstrapUVVersion + ".data/scripts/uvx": "uvx",
+		"uv-" + bootstrapUVVersion + ".data/scripts/uv":  "uv binary",
+		"uv/__init__.py": "",
+	} {
+		entry, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, buffer.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(t.TempDir(), "uv")
+	if err := extractNamedArchiveFile(archive, false, "uv", destination); err != nil {
+		t.Fatal(err)
+	}
+	if written, err := os.ReadFile(destination); err != nil || string(written) != "uv binary" {
+		t.Fatalf("written=%q err=%v", written, err)
+	}
+}
+
+func TestDownloadedAlreadyFindsAnyRungsFile(t *testing.T) {
+	downloads := t.TempDir()
+	payload := []byte("wheel")
+	digest := sha256.Sum256(payload)
+	wheel := bootstrapSource{bootstrapAttempt: bootstrapAttempt{Mirror: true}, Size: int64(len(payload)), SHA256: hex.EncodeToString(digest[:]), Path: filepath.Join(downloads, "uv.whl")}
+	official := bootstrapSource{Size: 3, SHA256: "missing", Path: filepath.Join(downloads, "uv.zip")}
+	if _, found := downloadedAlready([]bootstrapSource{official, wheel}); found {
+		t.Fatal("nothing has been downloaded yet")
+	}
+	if err := os.WriteFile(wheel.Path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, found := downloadedAlready([]bootstrapSource{official, wheel}); !found || got != wheel {
+		t.Fatalf("got %#v found=%v", got, found)
 	}
 }
 
@@ -233,10 +306,12 @@ func TestDownloadAbandonsACrawlingSourceForTheNext(t *testing.T) {
 	data := t.TempDir()
 	bootstrap := NewPythonBootstrap(data, sidecar.New(sidecar.Config{}))
 	destination := filepath.Join(data, "uv.zip")
-	sources := []bootstrapSource{{URL: dripServer(t).URL}, {URL: fast.URL}}
+	file := bootstrapSource{Size: int64(len(payload)), SHA256: hex.EncodeToString(digest[:]), Path: destination}
+	slow, quick := file, file
+	slow.URL, quick.URL = dripServer(t).URL, fast.URL
 
-	if err := bootstrap.downloadWithFallback(sources, destination, int64(len(payload)), hex.EncodeToString(digest[:])); err != nil {
-		t.Fatalf("the second source should have been used: %v", err)
+	if used, err := bootstrap.downloadWithFallback([]bootstrapSource{slow, quick}); err != nil || used != quick {
+		t.Fatalf("the second source should have been used: %#v %v", used, err)
 	}
 	written, err := os.ReadFile(destination)
 	if err != nil || !bytes.Equal(written, payload) {
@@ -255,7 +330,7 @@ func TestDownloadAbandonsASourceThatStopsSending(t *testing.T) {
 
 	data := t.TempDir()
 	bootstrap := NewPythonBootstrap(data, sidecar.New(sidecar.Config{}))
-	err := bootstrap.downloadSingle(bootstrapSource{URL: silent.URL}, filepath.Join(data, "uv.zip"), 100, "digest", "message", true)
+	err := bootstrap.downloadSingle(bootstrapSource{URL: silent.URL, Size: 100, SHA256: "digest", Path: filepath.Join(data, "uv.zip")}, "message", true)
 	if !errors.Is(err, errBootstrapTooSlow) {
 		t.Fatalf("a stalled body should be too slow, got %v", err)
 	}
@@ -268,11 +343,12 @@ func TestDownloadWithFallbackFailsWithManualInstructions(t *testing.T) {
 
 	// Invalid candidate URLs that cannot be connected to
 	sources := []bootstrapSource{
-		{URL: "http://127.0.0.1:54321/nonexistent1.zip"},
-		{URL: "http://127.0.0.1:54321/nonexistent2.zip"},
+		{bootstrapAttempt: bootstrapAttempt{Mirror: true}, URL: "http://127.0.0.1:54321/nonexistent.whl", Size: 100, SHA256: "dummy-digest", Path: filepath.Join(data, "uv.whl")},
+		{URL: "http://127.0.0.1:54321/nonexistent1.zip", Size: 100, SHA256: "dummy-digest", Path: destination},
+		{URL: "http://127.0.0.1:54321/nonexistent2.zip", Size: 100, SHA256: "dummy-digest", Path: destination},
 	}
 
-	err := bootstrap.downloadWithFallback(sources, destination, 100, "dummy-digest")
+	_, err := bootstrap.downloadWithFallback(sources)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -289,5 +365,21 @@ func TestDownloadWithFallbackFailsWithManualInstructions(t *testing.T) {
 	}
 	if !strings.Contains(errMsg, bootstrap.uv.URL()) {
 		t.Errorf("expected official download link in error message, got: %s", errMsg)
+	}
+}
+
+func TestBootstrapCommandKeepsOutputAndExitStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses /bin/sh")
+	}
+	output, err := runBootstrapCommand("/bin/sh", os.Environ(), "-c", "echo out; echo err >&2; exit 3")
+	if err == nil {
+		t.Fatal("a failing command reported success")
+	}
+	if text := string(output); !strings.Contains(text, "out") || !strings.Contains(text, "err") {
+		t.Fatalf("output = %q", text)
+	}
+	if _, err := runBootstrapCommand(filepath.Join(t.TempDir(), "missing"), nil); err == nil {
+		t.Fatal("a missing executable reported success")
 	}
 }

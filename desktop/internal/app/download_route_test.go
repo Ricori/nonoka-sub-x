@@ -14,22 +14,107 @@ const testProxy = "http://127.0.0.1:7890"
 
 func TestLadderClimbsProxyThenDirect(t *testing.T) {
 	want := []bootstrapAttempt{{Proxy: testProxy}, {}}
-	if got := bootstrapAttempts(testProxy); !slices.Equal(got, want) {
+	if got := bootstrapAttempts(testProxy, false); !slices.Equal(got, want) {
 		t.Fatalf("with a proxy: %#v", got)
 	}
 	want = []bootstrapAttempt{{}}
-	if got := bootstrapAttempts(""); !slices.Equal(got, want) {
+	if got := bootstrapAttempts("", false); !slices.Equal(got, want) {
 		t.Fatalf("without a proxy: %#v", got)
 	}
 }
 
-func TestLadderHasNoMirrorWhateverTheRegion(t *testing.T) {
-	t.Setenv("FINESUB_DOWNLOAD_REGION", "cn")
-	t.Setenv("NONOKA_GITHUB_PROXY", "https://custom-proxy.example.com")
-	t.Setenv("FINESUB_GITHUB_FILE_PROXY", "https://custom-proxy.example.com")
-	want := []bootstrapAttempt{{}}
-	if got := bootstrapAttempts(""); !slices.Equal(got, want) {
-		t.Fatalf("the ladder should be direct only: %#v", got)
+func TestLadderPutsTheMirrorFirstOnlyInTheMainland(t *testing.T) {
+	want := []bootstrapAttempt{{Mirror: true}, {Proxy: testProxy}, {}}
+	if got := bootstrapAttempts(testProxy, true); !slices.Equal(got, want) {
+		t.Fatalf("mainland with a proxy: %#v", got)
+	}
+	want = []bootstrapAttempt{{Mirror: true}, {}}
+	if got := bootstrapAttempts("", true); !slices.Equal(got, want) {
+		t.Fatalf("mainland without a proxy: %#v", got)
+	}
+}
+
+func TestMainlandIsReadFromTheClock(t *testing.T) {
+	cases := []struct {
+		override, zone string
+		want           bool
+	}{
+		{"", "China Standard Time", true},
+		{"", "Asia/Shanghai", true},
+		{"", "asia/urumqi", true},
+		{"", "PRC", true},
+		{"", "Tokyo Standard Time", false},
+		{"", "Asia/Taipei", false},
+		{"", "Asia/Hong_Kong", false},
+		{"", "", false},
+		{"0", "Asia/Shanghai", false},
+		{"off", "China Standard Time", false},
+		{"1", "America/New_York", true},
+		{"on", "", true},
+		{"maybe", "Asia/Shanghai", true},
+	}
+	for _, item := range cases {
+		if got := mainlandByClock(item.override, item.zone); got != item.want {
+			t.Errorf("mainlandByClock(%q, %q) = %v, want %v", item.override, item.zone, got, item.want)
+		}
+	}
+}
+
+func TestMirrorRungIsDirectAndPointsUVAtTheMirrors(t *testing.T) {
+	environment := bootstrapAttempt{Mirror: true}.environment()
+	for _, want := range []string{
+		"NO_PROXY=*", "HTTPS_PROXY=",
+		"UV_DEFAULT_INDEX=" + bootstrapPyPIMirror + "/simple",
+		"UV_PYTHON_INSTALL_MIRROR=" + bootstrapPythonMirror,
+	} {
+		if !contains(environment, want) {
+			t.Fatalf("mirror environment lacks %q: %#v", want, environment)
+		}
+	}
+	for _, attempt := range []bootstrapAttempt{{}, {Proxy: testProxy}, {Local: true}} {
+		for _, value := range attempt.environment() {
+			if strings.HasPrefix(value, "UV_DEFAULT_INDEX=") || strings.HasPrefix(value, "UV_PYTHON_INSTALL_MIRROR=") {
+				t.Fatalf("%#v should keep the official sources: %q", attempt, value)
+			}
+		}
+	}
+}
+
+func TestMirrorRungGivesWayToTheUsersOwnSource(t *testing.T) {
+	attempts := bootstrapAttempts(testProxy, true)
+	t.Setenv("UV_DEFAULT_INDEX", "")
+	if got := withoutMirror(attempts, "UV_DEFAULT_INDEX"); !slices.Equal(got, attempts) {
+		t.Fatalf("nothing set should keep the mirror: %#v", got)
+	}
+	t.Setenv("UV_DEFAULT_INDEX", "https://index.example.com/simple")
+	want := []bootstrapAttempt{{Proxy: testProxy}, {}}
+	if got := withoutMirror(attempts, "UV_INDEX_URL", "UV_DEFAULT_INDEX"); !slices.Equal(got, want) {
+		t.Fatalf("the user's index should drop the mirror: %#v", got)
+	}
+	if attempts[0] != (bootstrapAttempt{Mirror: true}) {
+		t.Fatalf("withoutMirror changed its input: %#v", attempts)
+	}
+}
+
+func TestMirrorRungSamplesTheMirror(t *testing.T) {
+	sample := bootstrapAttempt{Mirror: true}.pythonSpeedSample()
+	if !strings.HasPrefix(sample, bootstrapPythonMirror+"/20250317/") || !strings.HasSuffix(sample, "install_only_stripped.tar.gz") {
+		t.Fatalf("mirror sample = %q", sample)
+	}
+	if got := (bootstrapAttempt{Proxy: testProxy}).pythonSpeedSample(); got != bootstrapSpeedSample {
+		t.Fatalf("a proxy rung should sample GitHub, got %q", got)
+	}
+}
+
+func TestMirrorRungIsNamedForTheRuntimePage(t *testing.T) {
+	if got := (bootstrapAttempt{Mirror: true}).route(); got != bootstrapMirrorLabel {
+		t.Fatalf("mirror route = %q", got)
+	}
+	if got := (bootstrapAttempt{Proxy: testProxy}).route(); got != proxyLabel(testProxy) {
+		t.Fatalf("proxy route = %q", got)
+	}
+	if got := (bootstrapAttempt{}).route(); got != "" {
+		t.Fatalf("direct route = %q", got)
 	}
 }
 
