@@ -283,11 +283,25 @@ func validateSegments(raw any, carried int) ([]any, int, error) {
 	return items, carried + len(items), nil
 }
 
+// bareFileName keeps the last part of a name a plugin suggests, whichever
+// separator it uses: filepath.Base splits on "\" only on Windows, so elsewhere
+// "..\..\x" would come through whole. "" means the plugin named nothing.
+func bareFileName(name string) string {
+	name = strings.TrimSpace(name)
+	if index := strings.LastIndexAny(name, `/\`); index >= 0 {
+		name = strings.TrimSpace(name[index+1:])
+	}
+	if name == "." || name == ".." {
+		return ""
+	}
+	return name
+}
+
 // subtitleFileName keeps the plugin's suggestion but strips it back to a bare
 // file name: the save dialog decides the directory, never the plugin.
 func subtitleFileName(name string) string {
-	name = strings.TrimSpace(filepath.Base(strings.TrimSpace(name)))
-	if name == "" || name == "." || name == string(filepath.Separator) {
+	name = bareFileName(name)
+	if name == "" {
 		return "subtitle.ass"
 	}
 	if len([]rune(name)) > maxTitleRunes {
@@ -301,8 +315,8 @@ func subtitleFileName(name string) string {
 }
 
 func videoFileName(name, title string) string {
-	name = strings.TrimSpace(filepath.Base(strings.TrimSpace(name)))
-	if name == "" || name == "." || name == string(filepath.Separator) {
+	name = bareFileName(name)
+	if name == "" {
 		return strings.TrimSuffix(title, filepath.Ext(title)) + " - 字幕.mp4"
 	}
 	if len([]rune(name)) > maxTitleRunes {

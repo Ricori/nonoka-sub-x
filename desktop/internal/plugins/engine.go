@@ -695,8 +695,8 @@ func readableArtifact(path string) bool {
 // artifactFileName keeps the plugin's suggestion as a bare file name with the
 // artifact's own extension; the directory is the dialog's, never the plugin's.
 func artifactFileName(suggested, name, extension string) string {
-	suggested = strings.TrimSpace(filepath.Base(strings.TrimSpace(suggested)))
-	if suggested == "" || suggested == "." || suggested == string(filepath.Separator) {
+	suggested = bareFileName(suggested)
+	if suggested == "" {
 		suggested = name
 	}
 	if len([]rune(suggested)) > maxTitleRunes {

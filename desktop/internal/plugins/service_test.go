@@ -739,3 +739,32 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestPluginFileNamesDropEitherSeparatorOnEveryPlatform(t *testing.T) {
+	cases := map[string]string{
+		`..\..\escape.mkv`:     "escape.mkv",
+		"../../escape.mkv":     "escape.mkv",
+		`C:\Users\me\clip.mp4`: "clip.mp4",
+		`dir/sub\mixed.ass `:   "mixed.ass",
+		"  plain.srt  ":        "plain.srt",
+		`folder\`:              "",
+		"..":                   "",
+		`..\..`:                "",
+		".":                    "",
+		"":                     "",
+	}
+	for input, want := range cases {
+		if got := bareFileName(input); got != want {
+			t.Errorf("bareFileName(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if got := subtitleFileName(`..\..`); got != "subtitle.ass" {
+		t.Errorf("subtitleFileName fell back to %q", got)
+	}
+	if got := videoFileName(`a\b\`, "Example.mp4"); got != "Example - 字幕.mp4" {
+		t.Errorf("videoFileName fell back to %q", got)
+	}
+	if got := artifactFileName(`x\..`, "result", ".srt"); got != "result.srt" {
+		t.Errorf("artifactFileName fell back to %q", got)
+	}
+}
