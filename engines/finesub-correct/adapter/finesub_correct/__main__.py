@@ -35,6 +35,7 @@ from .net_diagnostics import (
 )
 from .reasoning_effort import install_reasoning_effort_policy
 from .token_counter import install_token_counter_policy
+from .user_agent import install_user_agent_policy
 from .wire import ForwardingReporter, Wire, serve
 
 
@@ -121,6 +122,7 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     install_token_counter_policy()
     install_reasoning_effort_policy()
     install_tqdm_policy()
+    install_user_agent_policy()
     install_network_diagnostics(wire=wire, proxy=context.get("proxy"))
     install_agent_freeze_policy()
 
