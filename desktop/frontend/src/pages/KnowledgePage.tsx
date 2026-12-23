@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
+import { KnowledgeGlossaries, KnowledgeReport, StyleMigration } from "../components/KnowledgeTools.tsx";
 import { Notice } from "../components/Notice.tsx";
 import "./KnowledgePage.css";
 
-interface Entry { id: string; name: string; category: string; intro?: string }
+interface Entry {
+  id: string; name: string; category: string; intro?: string;
+  /** 风格条目还没做的一次性迁移（`knowledge migrate-style`），各自的名字 */
+  migrations?: string[];
+}
 interface Detail extends Entry { content: string; version: string; rev: number; warnings?: string[] }
 const labels: Record<string, string> = { streamer: "主播", common: "通用", style: "翻译风格" };
 const call = <T,>(request: Record<string, unknown>) => Service.Knowledge(request) as unknown as Promise<T>;
@@ -23,6 +28,7 @@ export function KnowledgePage({ active, onNavigateLibrary }: { active: boolean; 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pendingID, setPendingID] = useState<string | null>(null);
+  const [tool, setTool] = useState<"report" | "glossaries" | "migration" | null>(null);
   const loading = useRef(false);
   const detailRef = useRef<Detail | null>(null);
   detailRef.current = detail;
@@ -77,6 +83,7 @@ export function KnowledgePage({ active, onNavigateLibrary }: { active: boolean; 
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
+  const migrations = entries.find(e => e.id === detail?.id)?.migrations ?? [];
   const visible = entries.filter(e => (!category || e.category === category) && `${e.name} ${e.intro ?? ""}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="knowledge-page" hidden={!active} aria-label="知识库">
     {error && <p className="knowledge-error" role="alert">{error}</p>}
@@ -96,6 +103,10 @@ export function KnowledgePage({ active, onNavigateLibrary }: { active: boolean; 
         </div>
         <div className="knowledge-list-footer">
           <span>转写时开启自动更新，新条目会沉淀到这里</span>
+          <span className="knowledge-tools">
+            <button type="button" className="inline-link" onClick={() => setTool("glossaries")}>游戏专名列表</button>
+            <button type="button" className="inline-link" onClick={() => setTool("report")}>使用统计</button>
+          </span>
         </div>
       </aside>
       <div className="knowledge-editor">
@@ -103,6 +114,7 @@ export function KnowledgePage({ active, onNavigateLibrary }: { active: boolean; 
           <div className="knowledge-editor-heading"><div><span className={`knowledge-category category-${detail.category}`}>{labels[detail.category]}</span><h2>{detail.name}</h2></div>
             <div className="knowledge-actions"><button className="quiet-button" disabled={busy} onClick={() => void select(detail.id)}>重新加载</button><button className="primary-button" disabled={busy || !dirty} onClick={() => void save()}>保存修改</button></div>
           </div>
+          {migrations.length > 0 && <div className="knowledge-migration"><span>{`这套风格里有旧写法：${migrations.join("、")}`}</span><button type="button" className="quiet-button btn-sm" disabled={busy || dirty} title={dirty ? "先保存或放弃当前的修改" : undefined} onClick={() => setTool("migration")}>让 AI 改</button></div>}
           <div className="knowledge-document-bar"><span>条目正文 <small>MARKDOWN</small></span><span className={`knowledge-save-state${dirty ? " dirty" : ""}`}><i />{dirty ? "有未保存的修改" : "已保存"}</span></div>
           <textarea aria-label="知识库条目内容" spellCheck={false} disabled={busy} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); void save(); } }} />
           <div className="knowledge-editor-footer"><span>{draft.length.toLocaleString()} 字符 · {draft.split("\n").length} 行</span><span><kbd>Ctrl / ⌘</kbd> + <kbd>S</kbd> 保存</span></div>
@@ -123,5 +135,9 @@ export function KnowledgePage({ active, onNavigateLibrary }: { active: boolean; 
         </div>}
       </div>
     </div>
+    {tool === "report" && <KnowledgeReport onClose={() => setTool(null)} />}
+    {tool === "glossaries" && <KnowledgeGlossaries onClose={() => setTool(null)} />}
+    {tool === "migration" && detail && migrations.length > 0 && <StyleMigration key={`${detail.id}:${migrations[0]}`} id={detail.id} name={detail.name} title={migrations[0]} onClose={() => setTool(null)}
+      onApplied={() => { setTool(null); void refresh().then(() => select(detail.id, true)); }} />}
   </section>;
 }

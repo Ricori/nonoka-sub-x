@@ -1060,3 +1060,24 @@
   color: var(--accent);
   font-size: 11px;
 }
+
+/* 背景字幕 / 弹幕：标题与两个添加按钮一行，每条一张卡片（沿用知识主体的卡片） */
+.side-tracks {
+  display: grid;
+  gap: 10px;
+}
+
+.side-tracks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.side-tracks-head > span {
+  display: inline-flex;
+  color: var(--mut);
+  font-size: 11px;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+}

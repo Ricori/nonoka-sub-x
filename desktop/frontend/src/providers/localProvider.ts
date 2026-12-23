@@ -18,6 +18,7 @@ export interface LocalProviderBridge {
   TaskEvents(taskId: string, afterCursor: number): Promise<unknown>;
   CancelTask(taskId: string): Promise<unknown>;
   RetryTask(taskId: string): Promise<unknown>;
+  RetryTaskAsIs(taskId: string): Promise<unknown>;
   ResumeTask(taskId: string): Promise<unknown>;
   TaskArtifacts(taskId: string): Promise<unknown>;
 }
@@ -88,8 +89,8 @@ export class LocalExecutionProvider implements ExecutionProvider {
     return snapshot(await this.bridge.CancelTask(taskId));
   }
 
-  async retry(taskId: string): Promise<TaskSnapshot> {
-    return snapshot(await this.bridge.RetryTask(taskId));
+  async retry(taskId: string, options: { acceptFlawed?: boolean } = {}): Promise<TaskSnapshot> {
+    return snapshot(await (options.acceptFlawed ? this.bridge.RetryTaskAsIs(taskId) : this.bridge.RetryTask(taskId)));
   }
 
   async resume(taskId: string): Promise<TaskSnapshot> {

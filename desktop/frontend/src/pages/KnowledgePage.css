@@ -60,7 +60,7 @@
 .knowledge-editor textarea { display: block; flex: 1; width: 100%; min-height: 240px; box-sizing: border-box; padding: 20px 26px; border: 0; outline: none; resize: none; background: color-mix(in srgb, var(--bg) 28%, var(--panel)); color: var(--text); font: 13px/2 Consolas, "Microsoft YaHei UI", monospace; tab-size: 2; }
 .knowledge-editor textarea:focus { box-shadow: inset 3px 0 var(--accent); }
 .knowledge-editor-footer { display: flex; justify-content: space-between; gap: 8px; padding: 12px 26px; border-top: 1px solid var(--line-soft); color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums; }
-.knowledge-editor-footer kbd { font: inherit; border: 1px solid var(--line); background: var(--raised); border-radius: 4px; padding: 2px 4px; }
+.knowledge-editor-footer kbd { font: inherit; border: 1px solid var(--line-soft); background: var(--raised); border-radius: 4px; padding: 2px 4px; }
 .knowledge-format-help { border-top: 1px solid var(--line-soft); padding: 13px 26px; font-size: 11px; color: var(--mut); }
 .knowledge-format-help summary { cursor: pointer; }
 .knowledge-format-help p { line-height: 1.8; margin-bottom: 0; }
@@ -87,3 +87,53 @@
 .knowledge-page button:focus-visible, .knowledge-format-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 1000px) { .knowledge-layout { grid-template-columns: 240px minmax(0, 1fr); gap: 12px; } .knowledge-local { display: none; } .knowledge-editor-heading { padding: 20px; } .knowledge-editor-heading .knowledge-actions { width: 100%; justify-content: flex-start; } }
 @media (max-width: 760px) { .knowledge-layout { grid-template-columns: 1fr; } .knowledge-entries { max-height: 230px; } .knowledge-toolbar { flex-wrap: wrap; } .knowledge-editor-heading .knowledge-actions { width: auto; } .knowledge-editor-footer { flex-wrap: wrap; } .knowledge-placeholder { padding-block: 45px; } }
+
+.knowledge-tools {
+  display: flex;
+  gap: 12px;
+}
+
+.knowledge-migration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.knowledge-report {
+  max-height: 52vh;
+  margin: 0;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.knowledge-glossaries,
+.knowledge-changes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.knowledge-glossaries li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.knowledge-glossaries small {
+  margin-right: auto;
+}
+
+.knowledge-changes .refused,
+.knowledge-changes .note {
+  opacity: .7;
+}

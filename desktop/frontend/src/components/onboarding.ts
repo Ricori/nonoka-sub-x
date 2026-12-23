@@ -59,6 +59,14 @@ const LAYER_META: Record<RuntimeLayerId, { label: string; description: string }>
     label: "MOSS 0.9B 模型层",
     description: "MOSS-Transcribe-Diarize 语音识别与说话人声纹模型",
   },
+  "models-joint": {
+    label: "转写增强模型",
+    description: "给 MOSS 0.9B 与云 API 转写用：断句更自然、逐字时间更准、补回漏掉的歌（可选，推荐）",
+  },
+  readings: {
+    label: "日语读音库",
+    description: "日语视频按读音对照人名与专名（按需安装）",
+  },
   "screen-text": {
     label: "文字识别层",
     description: "识别画面上的字、抹掉原字用的运行环境与模型（按需安装）",

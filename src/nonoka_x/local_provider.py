@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import signal
@@ -190,8 +191,45 @@ def _issues_of(readiness: Any) -> list[dict[str, str]]:
     return [issue.to_dict() for issue in readiness.issues]
 
 
+#: The first NVIDIA driver branch CUDA 13 runs on; below it the Python layer's torch finds no card.
+MINIMUM_DRIVER = 580
+#: How long one answer of `nvidia-smi` about the driver is reused.
+DRIVER_CHECK_SECONDS = 60.0
+_driver_checked: tuple[float, str] | None = None
+
+
+def _driver_version() -> str:
+    """The NVIDIA driver's version as `nvidia-smi` gives it (`581.42`), or "" when it does not say."""
+
+    global _driver_checked
+    now = time.monotonic()
+    if _driver_checked is not None and now - _driver_checked[0] < DRIVER_CHECK_SECONDS:
+        return _driver_checked[1]
+    executable = shutil.which("nvidia-smi")
+    version = ""
+    if executable:
+        try:
+            result = subprocess.run(
+                [executable, "--query-gpu=driver_version", "--format=csv,noheader"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            version = next((line.strip() for line in result.stdout.splitlines() if line.strip()), "")
+        except (OSError, subprocess.SubprocessError):
+            version = ""
+    _driver_checked = (now, version)
+    return version
+
+
+def _driver_too_old(version: str) -> bool:
+    """Whether `version` is below `MINIMUM_DRIVER`; one that cannot be read is let through."""
+
+    major = version.split(".", 1)[0]
+    return major.isdigit() and int(major) < MINIMUM_DRIVER
+
+
 def _gpu_findings(spec: Any) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """What a missing card means for an engine, from `spec.environment.gpu`: (issues, warnings).
+    """What a missing card or an old driver means for an engine, from `spec.environment.gpu`: (issues, warnings).
 
     `optional`: it runs on the CPU too, only slowly, so the card is a warning
     -- an issue would make `ready` false and grey the whole local execution
@@ -199,8 +237,16 @@ def _gpu_findings(spec: Any) -> tuple[list[dict[str, str]], list[dict[str, str]]
     """
 
     need = spec.environment.gpu
-    if need == "none" or sys.platform != "win32" or shutil.which("nvidia-smi"):
+    if need == "none" or sys.platform != "win32":
         return [], []
+    if shutil.which("nvidia-smi"):
+        driver = _driver_version()
+        if not _driver_too_old(driver):
+            return [], []
+        upgrade = f"NVIDIA 驱动版本 {driver} 过旧，需要 {MINIMUM_DRIVER} 或更新"
+        if need == "required":
+            return [_issue("gpu_driver_outdated", f"{upgrade}：{spec.label} 要用显卡，请先升级驱动")], []
+        return [], [_issue("gpu_driver_outdated", f"{upgrade}：将以 CPU 模式运行，速度显著低于显卡，请升级驱动")]
     if need == "required":
         return [_issue("missing_gpu", f"{spec.label} 需要 NVIDIA 显卡，未检测到 NVIDIA 驱动或 GPU")], []
     return [], [_issue("missing_gpu", "未检测到 NVIDIA 驱动或 GPU，将以 CPU 模式运行，速度显著低于显卡")]
@@ -405,6 +451,7 @@ def capabilities(
     if issues is not None:
         runtime["issues"] = issues
         runtime["ready"] = not issues
+    engine_options = _saved_engine_options(settings)
     return {
         "provider": "local",
         "adapter_schema": 1,
@@ -430,7 +477,7 @@ def capabilities(
         # transcription engine is asked whether it can run at all; the
         # correction engine whether it can take a task to `final-srt`.
         "transcription_engines": [
-            engine_capability(engine.spec, engine.readiness(ReadinessContext()))
+            engine_capability(engine.spec, engine.readiness(ReadinessContext(options=engine_options.get(engine.spec.id) or {})))
             for engine in transcription_engines
         ],
         "correction_engines": [
@@ -441,6 +488,23 @@ def capabilities(
             "llm_key_configured": bool(settings.snapshot().get("llmKeyConfigured")) if settings else False
         },
     }
+
+
+def _saved_engine_options(settings: Any) -> Mapping[str, Mapping[str, Any]]:
+    """What the settings page keeps per transcription engine; nothing for a settings object without them (tests')."""
+
+    read = getattr(settings, "engine_options", None)
+    return read() if read is not None else {}
+
+
+def with_engine_options(request: Mapping[str, Any], saved: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The request with the settings page's choices for its engine under its own options, which win."""
+
+    block = request.get("transcription")
+    kept = saved.get(str(block.get("engine") or "")) if isinstance(block, Mapping) else None
+    if not kept or not isinstance(block.get("options") or {}, Mapping):
+        return request
+    return {**request, "transcription": {**block, "options": {**kept, **(block.get("options") or {})}}}
 
 
 #: Mirrors the engine's `MAX_KNOWLEDGE_SUBJECTS`: every correction window
@@ -631,6 +695,7 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
         raise ProviderError("invalid_request", "correction must be an object")
     if correction.get("media", "audio") not in {"text", "audio", "video"}:
         raise ProviderError("invalid_request", "correction.media must be text, audio, or video")
+    _normalize_correction(correction)
     request.setdefault("language", "ja")
     device = request.setdefault("device", "cuda")
     if not isinstance(device, str):
@@ -710,8 +775,99 @@ def validate_request(value: Mapping[str, Any], *, engines: Mapping[str, Any] | N
         request.pop("diarization", None)
     else:
         request["diarization"] = diarization
+    _normalize_side_tracks(request)
     _normalize_transcription(request, builtin_engine_specs() if engines is None else engines)
     return request
+
+
+#: `correction.filler_tier`: how many whole lines of fillers and backchannels a translation keeps.
+FILLER_TIERS = ("keep", "standard", "lean")
+#: `correction.chat_condense`: how a chat track is picked down to what helps (the engine's `--chat-condense`).
+CHAT_CONDENSE_MODES = ("auto", "decisions", "llm", "literal")
+#: `correction.side_tracks`: a work's subtitles or the viewers' comments, by file type.
+SIDE_TRACK_FILES = {"media": (".srt", ".vtt", ".ass", ".ssa"), "chat": (".json", ".xml", ".srt", ".vtt", ".ass", ".ssa")}
+#: Whether the recording carries the work's sound; a media track says so.
+SIDE_TRACK_AUDIO = ("present", "absent", "partial")
+MAX_SIDE_TRACKS = 8
+_SIDE_TRACK_TEXT = {"label": 300, "reliability": 600}
+
+
+def _normalize_correction(correction: dict[str, Any]) -> None:
+    """The correction block's choices that are not the engine's to refuse later."""
+
+    for name, known in (("filler_tier", FILLER_TIERS), ("chat_condense", CHAT_CONDENSE_MODES)):
+        value = correction.get(name)
+        if value in (None, ""):
+            correction.pop(name, None)
+        elif value not in known:
+            raise ProviderError("invalid_request", f"correction.{name} must be one of: {', '.join(known)}")
+    if correction.get("accept_flawed") is None:
+        correction.pop("accept_flawed", None)
+    elif not isinstance(correction["accept_flawed"], bool):
+        raise ProviderError("invalid_request", "correction.accept_flawed must be a boolean")
+
+
+def _normalize_side_tracks(request: dict[str, Any]) -> None:
+    """`correction.side_tracks`: files that exist, each with what the model has to be told about it.
+
+    The engine uses them only when it translates at the `quality` difficulty, and a work heard in the recording only
+    with a speaker judge to tell its lines from the streamer's: a request that asks for them otherwise is refused
+    here rather than after the transcription."""
+
+    correction = request["correction"]
+    raw = correction.get("side_tracks")
+    if raw in (None, []):
+        correction.pop("side_tracks", None)
+        return
+    if not isinstance(raw, list) or len(raw) > MAX_SIDE_TRACKS:
+        raise ProviderError("invalid_request", f"correction.side_tracks must be a list of at most {MAX_SIDE_TRACKS} items")
+    if request["target"] == "raw-srt" or correction.get("difficulty", "quality") != "quality" or request["language"] == "zh":
+        raise ProviderError("invalid_request", "背景字幕和弹幕只能用在「quality」质量档的翻译任务里")
+    tracks: list[dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        label = f"correction.side_tracks[{index}]"
+        if not isinstance(item, dict) or item.get("kind") not in SIDE_TRACK_FILES:
+            raise ProviderError("invalid_request", f"{label}.kind must be media or chat")
+        kind = item["kind"]
+        path = _absolute_file(item.get("path"), f"{label}.path")
+        if path.suffix.lower() not in SIDE_TRACK_FILES[kind]:
+            raise ProviderError("invalid_request", f"{path.name}：只支持 " + "、".join(SIDE_TRACK_FILES[kind]))
+        offset = item.get("offset", 0)
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or not math.isfinite(offset):
+            raise ProviderError("invalid_request", f"{label}.offset must be a number of seconds")
+        track: dict[str, Any] = {"kind": kind, "path": str(path), "offset": float(offset)}
+        language = item.get("language")
+        if not isinstance(language, str) or not language.strip():
+            raise ProviderError("invalid_request", f"{label}.language is required")
+        track["language"] = language.strip()
+        for field, limit in _SIDE_TRACK_TEXT.items():
+            if field == "reliability" and kind == "chat":
+                continue
+            value = item.get(field)
+            if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+                raise ProviderError("invalid_request", f"{label}.{field} is required, at most {limit} characters")
+            track[field] = value.strip()
+        if kind == "media":
+            if item.get("audio") not in SIDE_TRACK_AUDIO:
+                raise ProviderError("invalid_request", f"{label}.audio must be one of: {', '.join(SIDE_TRACK_AUDIO)}")
+            track["audio"] = item["audio"]
+            level = (request.get("diarization") or {}).get("level", "off")
+            if track["audio"] != "absent" and level not in ("judge-text", "judge-audio"):
+                raise ProviderError(
+                    "invalid_request", "录像里听得到作品的声音时，要开「AI 复核」的说话人分离，才分得清哪些是作品台词")
+        tracks.append(track)
+    correction["side_tracks"] = tracks
+
+
+def _keep_side_tracks(request: Mapping[str, Any], task_dir: Path) -> None:
+    """Copy the task's side-track files into its directory: a resumed task needs them after the originals moved."""
+
+    for index, track in enumerate((request.get("correction") or {}).get("side_tracks") or (), start=1):
+        origin = Path(track["path"])
+        kept = task_dir / "side-tracks" / f"{index}{''.join(origin.suffixes[-2:]).lower()}"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origin, kept)
+        track["path"] = str(kept)
 
 
 def _normalize_transcription(request: dict[str, Any], specs: Mapping[str, Any]) -> None:
@@ -1095,6 +1251,8 @@ class LocalProvider:
         self._llm_process: subprocess.Popen[str] | None = None
         self._llm_lock = threading.Lock()
         self._llm_idle_timer: threading.Timer | None = None
+        #: The engine's own Codex login (`codex_login`), once the settings page asked.
+        self._codex_login: Any = None
         # Set when keys or routes are saved. The worker read both when it was
         # spawned, so the next call must start a fresh one -- otherwise a model
         # test right after saving a new key would still use the old one.
@@ -1168,7 +1326,50 @@ class LocalProvider:
         }
 
     def knowledge(self, request: dict) -> dict:
-        """The knowledge page's list, read or save, in a short-lived knowledge package process."""
+        """What the knowledge page asks: the knowledge package's own operations (`manage`), and the two that need
+        something it does not have -- a download, a model."""
+
+        action = request.get("action") if isinstance(request, dict) else None
+        if action == "glossary_fetch":
+            return self._fetch_glossary(str(request.get("game") or ""))
+        if action == "migrate_style":
+            return self._propose_migration(str(request.get("id") or ""))
+        if action == "glossary_install":  # by its path: only `_fetch_glossary` names one
+            raise ProviderError("invalid_request", "Unknown knowledge operation")
+        return self._knowledge(request)
+
+    def _fetch_glossary(self, game: str) -> dict:
+        """Download a published game glossary and install it into the knowledge base."""
+
+        import tempfile
+
+        from .runtime.fetch import DownloadAsset, DownloadError, NetworkConnectionError, download_file
+
+        offered = {item["game"]: item for item in self._knowledge({"action": "glossaries"})["glossaries"]}
+        found = offered.get(game)
+        if found is None or not found["url"]:
+            raise ProviderError("invalid_request", f"没有「{game}」的专名列表")
+        with tempfile.TemporaryDirectory(prefix="nonoka-glossary-") as scratch:
+            path = Path(scratch) / f"{found['sha256']}.json"
+            try:
+                download_file(DownloadAsset(found["url"], int(found["size"]), found["sha256"]), path)
+            except (DownloadError, NetworkConnectionError, OSError) as exc:
+                raise ProviderError("download_failed", f"专名列表没有下载成功：{exc}", http_status=502) from exc
+            return self._knowledge({"action": "glossary_install", "path": str(path)})
+
+    def _propose_migration(self, ident: str) -> dict:
+        """What a model would change in a style that still says something the old way; nothing is written. The page
+        sends the reply back to `migration_read` with `apply` once the user agrees."""
+
+        asked = self._knowledge({"action": "migration_prompt", "id": ident})
+        answer = self.llm_complete({"role": "general_capable", "max_tokens": MAX_LLM_OUTPUT_TOKENS,
+                                    "messages": [{"role": "user", "content": asked["prompt"]}]})
+        reply = {"action": "migration_read", "id": ident, "task": asked["task"], "rev": asked["rev"],
+                 "reply": str(answer.get("content") or "")}
+        return {**self._knowledge(reply), "reply": reply["reply"]}
+
+    def _knowledge(self, request: dict) -> dict:
+        """One operation of the knowledge package, in a short-lived process of it."""
 
         from . import engine_contexts, engine_host
 
@@ -1253,8 +1454,8 @@ class LocalProvider:
             return None
         if request["source"]["kind"] == "cloud_transcript" or "axis" in request or self._provisioner is None or spec is None:
             return None
-        wanted = [model for model in DIARIZATION_MODEL_IDS if model in spec.environment.optional_models]
-        if not wanted:
+        wanted = list(DIARIZATION_MODEL_IDS)
+        if not set(wanted) <= set(spec.environment.optional_models):  # a cloud engine only merges labels by voice
             return None
         states = {item.get("id"): item.get("state") for item in self._provisioner.status().get("optional_models") or ()}
         if not states:
@@ -1468,6 +1669,35 @@ class LocalProvider:
         self._llm_config_stale = True
         return result
 
+    def save_engine_options(self, engine: str, options: Any) -> dict[str, Any]:
+        """Keep an engine's choices from the settings page (`settings.ENGINE_OPTIONS`); the settings after it."""
+
+        if self._settings is None:
+            raise ProviderError("settings_unavailable", "FineSub settings are unavailable", http_status=503)
+        if not isinstance(options, Mapping):
+            raise ProviderError("invalid_request", "options must be an object")
+        try:
+            self._settings.save_engine_options(engine, options)
+        except ValueError as exc:
+            raise ProviderError("invalid_settings", str(exc)) from exc
+        return self.get_settings()
+
+    def codex_login(self, action: str = "") -> dict[str, Any]:
+        """The subtitle engine's own Codex login (`nonoka_x.codex_login`): how it stands, after `action` if any."""
+
+        from .codex_login import CodexLogin
+        from .engine_host import PackageError, PackageUnavailable
+
+        with self._lock:
+            if self._codex_login is None:
+                self._codex_login = CodexLogin(self._service_call)
+        try:
+            return self._codex_login.act(action) if action else self._codex_login.status()
+        except ValueError as exc:
+            raise ProviderError("invalid_request", str(exc)) from exc
+        except (PackageError, PackageUnavailable, OSError, subprocess.SubprocessError) as exc:
+            raise ProviderError("codex_login_failed", str(exc), http_status=503) from exc
+
     def set_cloud_account(self, account: Mapping[str, Any]) -> dict[str, Any]:
         if self._settings is None:
             raise ProviderError("settings_unavailable", "FineSub settings are unavailable", http_status=503)
@@ -1495,7 +1725,7 @@ class LocalProvider:
         from .transcription import DEFAULT_ENGINE, ReadinessContext, requested_engine, requested_options
 
         specs = self._engine_specs()
-        validated = validate_request(request, engines=specs)
+        validated = validate_request(with_engine_options(request, _saved_engine_options(self._settings)), engines=specs)
         if self._issues_override and self._issues:
             issue = self._issues[0]
             raise ProviderError(issue["code"], issue["message"], http_status=503)
@@ -1588,6 +1818,7 @@ class LocalProvider:
             "updated_at": now,
         }
         task_dir = self._task_dir(task_id)
+        _keep_side_tracks(validated, task_dir)
         _atomic_json(task_dir / "request.json", validated)
         _atomic_json(task_dir / "snapshot.json", snapshot)
         dropped = dropped_fields(request, validated)
@@ -2415,7 +2646,20 @@ class LocalProvider:
                 self._terminate(process)
         return self.status(task_id)
 
-    def retry(self, task_id: str) -> dict[str, Any]:
+    def retry(self, task_id: str, *, accept_flawed: bool = False) -> dict[str, Any]:
+        """`accept_flawed`: go on past the stretch the task stopped at, kept as it is, and past any later one."""
+
+        if accept_flawed:
+            path = self._task_dir(task_id) / "request.json"
+            with self._lock:
+                if self.status(task_id)["state"] not in {"failed", "cancelled"}:
+                    raise ProviderError("invalid_state", "Only a failed or cancelled task can be retried", http_status=409)
+                request = _read_json_when_free(path)
+                request["correction"] = {**(request.get("correction") or {}), "accept_flawed": True}
+                block = request.get("transcription")
+                if isinstance(block, dict) and block.get("engine") not in (None, "finesub"):
+                    block["options"] = {**(block.get("options") or {}), "accept_flawed": True}
+                _atomic_json(path, request)
         return self._restart(task_id, {"failed", "cancelled"})
 
     def resume(self, task_id: str) -> dict[str, Any]:
@@ -2423,6 +2667,8 @@ class LocalProvider:
 
     def shutdown(self) -> None:
         self._closed = True
+        if self._codex_login is not None:
+            self._codex_login.stop()
         self._stop_llm_worker()
         with self._lock:
             for task_id, process in list(self._processes.items()):
@@ -2490,6 +2736,7 @@ class LocalProvider:
             process.stdin.close()
             completed = False
             failure_message = ""
+            can_accept_flawed = False
             for raw_line in process.stdout:
                 line = raw_line.strip()
                 if not line:
@@ -2534,6 +2781,7 @@ class LocalProvider:
                         completed = True
                     elif event_type == "failed":
                         failure_message = str(payload.get("message") or "FineSub worker failed")
+                        can_accept_flawed = payload.get("can_accept_flawed") is True
                     elif payload.get("code") in _NOTICE_CODES:
                         _atomic_json(self._task_dir(task_id) / "snapshot.json",
                                      {**self.status(task_id), "notice": str(payload.get("message") or "")})
@@ -2546,7 +2794,10 @@ class LocalProvider:
                         self._set_state(task_id, "completed")
                     else:
                         message = failure_message or f"FineSub worker exited with code {return_code}"
-                        self._set_state(task_id, "failed", error={"code": classify_failure(message), "message": message})
+                        self._set_state(task_id, "failed", error={
+                            "code": classify_failure(message), "message": message,
+                            **({"can_accept_flawed": True} if can_accept_flawed else {}),
+                        })
                         if not failure_message:
                             self._append_event(task_id, "failed", {"message": message})
         except Exception as exc:

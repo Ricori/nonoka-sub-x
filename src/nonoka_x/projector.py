@@ -123,7 +123,8 @@ def _transcript_duration(path: Path | None) -> float | None:
 def close_raw_gaps(subtitles: list[dict[str, Any]], *, duration: float | None) -> list[dict[str, Any]]:
     """Untouched by a correction engine: FineSub's SRT timeline pass (0.3 s pad, gaps under 0.3 s closed)."""
 
-    ends = closed_ends([(s["t0"], s["t1"], s.get("spk")) for s in subtitles], audio_end=duration or None)
+    ends = closed_ends([(s["t0"], s["t1"], s.get("spk")) for s in subtitles], audio_end=duration or None,
+                       texts=[s["ja"] for s in subtitles])
     return [{**s, "t1": end} for s, end in zip(subtitles, ends)]
 
 

@@ -15,8 +15,10 @@ export interface RuntimeItem {
 /** 每个目标对应它要的运行环境层（`nonoka_x.runtime_install.TARGET_LAYERS`）：装任何一个工具都是装整个工具层，
     只有 yt-dlp 例外，单独下载（`TARGET_TOOLS`）。
     `repair` 对已装的层做完整核对（逐文件 sha256），有问题的整层重新安装。 */
-export type RuntimeInstallTarget = "media" | "runtime" | "models" | "models-moss" | "screen-text" | "all" | "optional-models" | "repair" | "yt-dlp" | "tokcount" | "aria2c" | "node" | "pot-provider" | "video-tools";
-export type RuntimeLayerId = "python" | "models" | "models-moss" | "tools" | "screen-text";
+export type RuntimeInstallTarget = "media" | "runtime" | "models" | "models-moss" | "models-joint" | "screen-text" | "readings" | "all" | "optional-models" | "repair" | "yt-dlp" | "tokcount" | "aria2c" | "node" | "pot-provider" | "video-tools";
+export type RuntimeLayerId = "python" | "models" | "models-moss" | "models-joint" | "tools" | "screen-text" | "readings";
+/** 没装也不影响任何引擎的层：云端转写与 MOSS 的增强模型、日语读音库。 */
+export type OptionalLayerId = "models-joint" | "readings";
 
 export interface OfflineArchivePick {
   layer: string;
@@ -161,6 +163,7 @@ export const fineSubRuntime = {
   removeAll: () => ProviderService.RemoveRuntime() as Promise<unknown> as Promise<RuntimeProvisionState>,
   removeModels: () => ProviderService.RemoveModels() as Promise<unknown> as Promise<RuntimeProvisionState>,
   removeModelsMoss: () => ProviderService.RemoveModelsMoss() as Promise<unknown> as Promise<RuntimeProvisionState>,
+  removeOptionalLayer: (layer: OptionalLayerId) => ProviderService.RemoveOptionalLayer(layer) as Promise<unknown> as Promise<RuntimeProvisionState>,
   removeScreenText: () => ProviderService.RemoveScreenText() as Promise<unknown> as Promise<RuntimeProvisionState>,
   /** 以当前转写引擎为准；sidecar 不认识的引擎只列旧版本。 */
   cleanupPlan: (engine: string) => ProviderService.UnusedRuntime(engine) as Promise<unknown> as Promise<RuntimeCleanupPlan>,

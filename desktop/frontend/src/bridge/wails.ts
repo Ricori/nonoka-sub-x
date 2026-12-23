@@ -12,6 +12,7 @@ export const localProviderBridge: LocalProviderBridge = {
   TaskEvents: ProviderService.TaskEvents,
   CancelTask: ProviderService.CancelTask,
   RetryTask: ProviderService.RetryTask,
+  RetryTaskAsIs: ProviderService.RetryTaskAsIs,
   ResumeTask: ProviderService.ResumeTask,
   TaskArtifacts: ProviderService.TaskArtifacts,
 };

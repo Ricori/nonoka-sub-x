@@ -9,6 +9,7 @@ import { Mark } from "./Mark.tsx";
 import { CustomSelect } from "./CustomSelect.tsx";
 import { Notice } from "./Notice.tsx";
 import type { NoticeTone } from "./Notice.tsx";
+import { CodexLoginRow } from "./CodexLoginRow.tsx";
 import "./LlmConfigurationCard.css";
 
 interface LlmConfigurationCardProps {
@@ -337,6 +338,8 @@ export function LlmConfigurationCard({
               <Mark tone={isLlmReady ? "ok" : "neutral"}>{isLlmReady ? "已就绪" : "待配置"}</Mark>
             </div>
           </div>
+
+          {selected?.id === "local-codex" && selected.available && <CodexLoginRow />}
 
           {selected?.requiresKey && (
             <>

@@ -381,6 +381,8 @@ TRANSCRIPTION_ENGINES: tuple[str, ...] = (
     "nonoka_x.transcription.engines.gemini:GeminiEngine",
     "nonoka_x.transcription.engines.moss_pro:MossProEngine",
     "nonoka_x.transcription.engines.scribe:ScribeEngine",
+    "nonoka_x.transcription.engines.qwen:QwenEngine",
+    "nonoka_x.transcription.engines.moss_local:MossDiarizationAlignerEngine",
 )
 CORRECTION_ENGINES: tuple[str, ...] = ()
 
@@ -835,6 +837,19 @@ def core_renders_raw_srt(request: Mapping[str, Any], packages: Mapping[str, Any]
     )
 
 
+def can_accept_flawed(exc: BaseException) -> dict[str, bool]:
+    """`{"can_accept_flawed": True}` when the task stopped on one stretch no retry put right, and a run told to
+    accept such a stretch would go on: a transcribed one in another language's script, or what the correction
+    package says of its own failure. Nothing otherwise."""
+
+    from .transcription.wrongscript import WrongScriptError
+
+    flawed = isinstance(exc, WrongScriptError) or bool(
+        isinstance(exc, engine_host.PackageError) and exc.payload.get("can_accept_flawed")
+    )
+    return {"can_accept_flawed": True} if flawed else {}
+
+
 def _engine_commit(packages: Mapping[str, Any], *engines: Any) -> str:
     """The engine release a task's artifacts came from: the package that ran it, else any installed one."""
 
@@ -978,10 +993,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except engine_host.PackageError as exc:
         # The package formatted its failure, and printed its traceback, itself.
-        emit("failed", {"message": exc.formatted})
+        emit("failed", {"message": exc.formatted, **can_accept_flawed(exc)})
         return 1
     except Exception as exc:
-        emit("failed", {"message": f"{type(exc).__name__}: {str(exc).strip()}"})
+        emit("failed", {"message": f"{type(exc).__name__}: {str(exc).strip()}", **can_accept_flawed(exc)})
         if os.environ.get("NONOKA_DEBUG") or not type(exc).__name__.startswith("LocalAgent"):
             traceback.print_exc(file=sys.stderr)
         return 1

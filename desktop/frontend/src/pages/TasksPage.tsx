@@ -22,7 +22,7 @@ interface TasksPageProps {
   onNavigateLibrary: () => void;
   onOpenEditor?: (entry: MediaEntry) => void;
   onClearTasks: () => Promise<void>;
-  onTaskAction: (item: TaskHistoryEntry, action: "cancel" | "resume") => Promise<void>;
+  onTaskAction: (item: TaskHistoryEntry, action: "cancel" | "resume" | "accept-flawed") => Promise<void>;
   onDismissMessage: () => void;
 }
 
@@ -154,8 +154,13 @@ export function TasksPage(props: TasksPageProps) {
           {isActive && (
             <button className="danger-button btn-sm" onClick={() => void onTaskAction(item, "cancel")}>取消</button>
           )}
+          {isRecoverable && snapshot.error?.can_accept_flawed && (
+            <button className="quiet-button btn-sm" onClick={() => void onTaskAction(item, "accept-flawed")}
+              title="这一段照原样留下，标出位置，其余的继续处理；之后可以在编辑器里自己改">带着这一段继续</button>
+          )}
           {isRecoverable && (
-            <button className="primary-button btn-sm resume" onClick={() => void onTaskAction(item, "resume")}>继续</button>
+            <button className="primary-button btn-sm resume" title={snapshot.error?.can_accept_flawed ? "对停下的那一段再问一次" : undefined}
+              onClick={() => void onTaskAction(item, "resume")}>{snapshot.error?.can_accept_flawed ? "重试" : "继续"}</button>
           )}
           {isCompleted && (
             canEditDirect && matchedMedia && onOpenEditor ? (

@@ -2,14 +2,16 @@ import type { RuntimeCleanupItem, RuntimeInstallTarget, RuntimeLayerOverview, Ru
 import type { EngineLayers } from "../providers/types.ts";
 
 /** 运行环境层的名字，按安装顺序（`nonoka_x.runtime_install.INSTALL_ORDER`）。 */
-export const LAYER_ORDER = ["tools", "python", "models", "models-moss", "screen-text"] as const;
+export const LAYER_ORDER = ["tools", "python", "models", "models-moss", "models-joint", "screen-text", "readings"] as const;
 
 export const LAYER_LABELS: Record<string, string> = {
   python: "Python 环境层",
   models: "模型层",
   "models-moss": "MOSS 模型层",
+  "models-joint": "转写增强模型",
   tools: "工具层",
   "screen-text": "文字识别层",
+  readings: "日语读音库",
 };
 
 export const layerLabel = (layer: string) => LAYER_LABELS[layer] ?? layer;
@@ -53,6 +55,24 @@ export function engineLayerStatus(layers: EngineLayers | undefined, provision: R
   };
 }
 
+/** `models-joint` 层做什么，给设置页的层列表和引擎卡片用。 */
+export const JOINT_LAYER_PURPOSE = "断句更自然、逐字时间更准、补回漏掉的歌";
+
+/**
+ * 引擎卡片上「推荐」那一句：没装转写增强模型的云 API 引擎与 MOSS 才有，装好了、
+ * 这个版本没有这一层、或引擎用不到它时为空。
+ */
+export function recommendedLayerNote(layers: EngineLayers | undefined, provision: RuntimeProvisionState | null): string {
+  const joint = provision?.layers?.find((item) => item.id === "models-joint");
+  if (!joint || !provision?.runtime_supported || !layers?.optional.includes("models-joint")) return "";
+  const python = provision.layers.find((item) => item.id === "python");
+  const needsPython = layers.optional.includes("python") && python?.state !== "ready";
+  if (joint.state === "ready" && !needsPython) return "";
+  if (joint.state === "ready") return `推荐：再装好 Python 环境层，转写增强模型才能用上（${JOINT_LAYER_PURPOSE}）。`;
+  const size = joint.archive_bytes > 0 ? `，下载约 ${(joint.archive_bytes / 1024 ** 3).toFixed(1)} GB` : "";
+  return `推荐：在下方「运行环境」安装转写增强模型${size}：${JOINT_LAYER_PURPOSE}。${needsPython ? "还需要 Python 环境层。" : ""}不装也能转写。`;
+}
+
 /**
  * 只装这几层要用的安装目标：能盖住它们的最小一个。安装任务本身只下没装好的层
  * （`provision._run`），所以选「全部」也不会重下已经装好的工具层。
@@ -64,7 +84,9 @@ export function installTargetFor(missing: string[]): RuntimeInstallTarget | null
   if (within(["tools", "python"])) return "runtime";
   if (within(["models"])) return "models";
   if (within(["models-moss"])) return "models-moss";
+  if (within(["models-joint"])) return "models-joint";
   if (within(["screen-text"])) return "screen-text";
+  if (within(["readings"])) return "readings";
   return "all";
 }
 
@@ -196,7 +218,7 @@ export function cleanupView(items: RuntimeCleanupItem[], provision: RuntimeProvi
       label: layerLabel(layer),
       bytes: rows.reduce((sum, item) => sum + item.bytes, 0),
       downloadBytes: byId.get(layer)?.archive_bytes ?? 0,
-      neededBy: owners.filter((owner) => owner.layers?.required.includes(layer)).map((owner) => owner.label),
+      neededBy: owners.filter((owner) => owner.layers?.required.includes(layer) || owner.layers?.optional.includes(layer)).map((owner) => owner.label),
       blocked: rows.find((item) => item.blocked)?.blocked ?? "",
     };
   });

@@ -181,6 +181,14 @@ export interface TaskRequest {
     fast: "auto" | "off";
     extra_info: string;
     extra_style: string;
+    /** 整行语气词、附和留多少。缺省由引擎定：风格里写了按风格，没写就是标准。 */
+    filler_tier?: "keep" | "standard" | "lean";
+    /** 重试用尽的那一小段照收、继续往下跑。 */
+    accept_flawed?: boolean;
+    /** 弹幕怎么挑；缺省 `auto`。 */
+    chat_condense?: "auto" | "decisions" | "llm" | "literal";
+    /** 作品字幕与弹幕，只给模型参考；只在 `quality` 档的翻译任务里有。 */
+    side_tracks?: SideTrack[];
   };
   /** FineSub 0.6.0 起 `collect` 更名为 `read`：只读取知识库，不再收集反馈。 */
   knowledge: "none" | "read" | "update";
@@ -196,6 +204,22 @@ export interface TaskRequest {
   transcription?: TranscriptionRequest;
   /** 只在日文轴上出现：worker 据它跳过识别，直接补译文。其余轴型不进任务请求 */
   axis?: TaskAxis;
+}
+
+/** 一条参考轨：主播陪看的作品的字幕，或观众的弹幕（provider-spec 4.2）。 */
+export interface SideTrack {
+  kind: "media" | "chat";
+  /** 本机文件的绝对路径；任务开始时 sidecar 另存一份。 */
+  path: string;
+  language: string;
+  /** 给模型看的一句说明。 */
+  label: string;
+  /** 秒：文件的 0 秒在录像的哪里。 */
+  offset: number;
+  /** 仅作品字幕：录像里听不听得到它的声音。 */
+  audio?: "present" | "absent" | "partial";
+  /** 仅作品字幕：来源与可信程度，给模型看。 */
+  reliability?: string;
 }
 
 export type DiarizationLevel = "off" | "acoustics" | "judge-text" | "judge-audio";
@@ -216,6 +240,8 @@ export interface TaskProgress {
 export interface TaskError {
   code: string;
   message: string;
+  /** 停在一小段怎么重试都不行的地方：重试时可以带着它继续（`retry(id, { acceptFlawed: true })`）。 */
+  can_accept_flawed?: boolean;
 }
 
 export interface TaskSnapshot {
@@ -302,7 +328,7 @@ export interface ExecutionProvider {
   status(taskId: string): Promise<TaskSnapshot>;
   events(taskId: string, afterCursor: number): Promise<TaskEventPage>;
   cancel(taskId: string): Promise<TaskSnapshot>;
-  retry(taskId: string): Promise<TaskSnapshot>;
+  retry(taskId: string, options?: { acceptFlawed?: boolean }): Promise<TaskSnapshot>;
   resume(taskId: string): Promise<TaskSnapshot>;
   artifacts(taskId: string): Promise<ArtifactManifest>;
 }

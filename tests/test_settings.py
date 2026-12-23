@@ -474,6 +474,7 @@ class FineSubSettingsTests(unittest.TestCase):
                 [
                     "gemini/gemini-4-hydrogen",
                     "gemini/gemini-3.8-flash",
+                    "gemini/gemini-4-helium",
                     "gemini/gemini-3.6-flash",
                     "gemini/gemini-3.5-flash-lite",
                 ],
@@ -671,9 +672,10 @@ class FineSubSettingsTests(unittest.TestCase):
 
         cases = (
             ("local-codex", "gpt-6.2-sol", "local-codex-gpt-6_2-sol", False),
-            ("local-codex", "gpt-6.3-astra", "local-codex-gpt-6_3-astra", False),
+            ("local-codex", "gpt-6.3-astra", "local-codex-gpt-6_3-astra", True),
             ("local-codex", "gpt-6.2-astra", "local-codex-gpt-6_2-astra", False),
             ("local-codex", "gpt-6-luna", "local-codex-gpt-6-luna", False),
+            ("local-agy", "gemini-helium", "local-agy-gemini-helium", True),
             ("local-agy", "gemini-4-hydrogen", "local-agy-gemini-4-hydrogen", True),
             ("local-agy", "gemini-4-neon", "local-agy-gemini-4-neon", True),
             ("local-agy", "gemini-3.8-flash", "local-agy-gemini-3_8-flash", True),
@@ -685,6 +687,7 @@ class FineSubSettingsTests(unittest.TestCase):
             ("local-codebuddy", "hy4-preview", "local-codebuddy-hy4-preview", False),
             ("local-codebuddy", "kimi-k3", "local-codebuddy-kimi-k3", False),
             ("local-codebuddy", "minimax-m3", "local-codebuddy-minimax-m3", False),
+            ("local-opencode", "opencode/muse-ember-1.1-free", "local-opencode-muse-ember-1_1-free", False),
         )
         for provider, model, target_id, media in cases:
             with self.subTest(provider=provider, model=model), tempfile.TemporaryDirectory() as temporary, patch.dict(
@@ -782,6 +785,7 @@ class FineSubSettingsTests(unittest.TestCase):
             self.assertEqual(
                 [model["id"] for model in agy["models"]],
                 [
+                    "gemini-helium",
                     "gemini-4-hydrogen",
                     "gemini-4-neon",
                     "gemini-3.8-flash",
@@ -789,12 +793,12 @@ class FineSubSettingsTests(unittest.TestCase):
                     "claude-opus-5-5",
                 ],
             )
-            self.assertEqual(agy["defaultModel"], "gemini-4-hydrogen")
-            # All three Gemini rows on agy accept media; the Claude rows are text only.
-            for index in range(3):
+            self.assertEqual(agy["defaultModel"], "gemini-helium")
+            # All four Gemini rows on agy accept media; the Claude rows are text only.
+            for index in range(4):
                 self.assertTrue(agy["models"][index]["supportsAudio"])
                 self.assertTrue(agy["models"][index]["supportsVideo"])
-            for index in (3, 4):
+            for index in (4, 5):
                 self.assertFalse(agy["models"][index]["supportsAudio"])
                 self.assertFalse(agy["models"][index]["supportsVideo"])
             config = _derived(temporary, "finesub.toml").read_text(encoding="utf-8")
@@ -1350,7 +1354,7 @@ class FineSubSettingsTests(unittest.TestCase):
             ("gpt-6.1-terra", "local-codex-gpt-6_1-terra", ()),
             ("gpt-6.2-sol", "local-codex-gpt-6_2-sol", ()),
             ("claude-opus-5-5", "local-claude-opus", ("max_input_tokens", "max_output_tokens", "context_window")),
-            ("claude-sonnet-5", "local-claude-sonnet", ("max_input_tokens", "max_output_tokens", "context_window")),
+            ("claude-sonnet-5-5", "local-claude-sonnet", ("max_input_tokens", "max_output_tokens", "context_window")),
             ("claude-haiku-5-5", "local-claude-haiku", ("max_input_tokens", "max_output_tokens", "context_window")),
             ("deepseek-flash", "local-dsh-deepseek-v4_1-flash", ("max_input_tokens", "max_output_tokens", "context_window")),
             ("deepseek-v4-pro", "local-dsh-deepseek-v4-pro", ("max_input_tokens", "max_output_tokens", "context_window")),

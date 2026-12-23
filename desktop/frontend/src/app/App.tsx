@@ -12,7 +12,7 @@ import type { CloudEntry, CloudSession } from "../bridge/cloud.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
 import type { FineSubSettingsState } from "../bridge/settings.ts";
 import { fineSubRuntime } from "../bridge/runtime.ts";
-import type { PythonBootstrapState, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeLayerId, RuntimeProvisionState } from "../bridge/runtime.ts";
+import type { OptionalLayerId, PythonBootstrapState, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeLayerId, RuntimeProvisionState } from "../bridge/runtime.ts";
 import { desktopPreferences } from "../bridge/preferences.ts";
 import { desktopTaskHistory } from "../bridge/taskHistory.ts";
 import { desktopPlugins, mountedTools } from "../bridge/plugins.ts";
@@ -1165,7 +1165,7 @@ export default function App() {
     void fineSubSettings.read().then(setSettings).catch(() => undefined);
   }, [cloudAuthenticated]);
 
-  const actOnHistoryTask = useCallback(async (item: TaskHistoryEntry, action: "cancel" | "resume") => {
+  const actOnHistoryTask = useCallback(async (item: TaskHistoryEntry, action: "cancel" | "resume" | "accept-flawed") => {
     const taskProvider = item.provider === "local" ? localProvider : cloudProvider;
     setTaskHistoryMessage(noNotice);
     try {
@@ -1175,7 +1175,7 @@ export default function App() {
       // checkpoints, so the button means the same thing to the user either way.
       const restart = item.snapshot.state === "interrupted" ? "resume" : "retry";
       const nowIso = new Date().toISOString();
-      if (action === "resume") {
+      if (action !== "cancel") {
         setTaskHistory((current) => current.map((record) =>
           record.taskId === item.taskId
             ? {
@@ -1194,15 +1194,16 @@ export default function App() {
       }
       const rawSnapshot = action === "cancel"
         ? await taskProvider.cancel(item.taskId)
-        : restart === "resume" ? await taskProvider.resume(item.taskId) : await taskProvider.retry(item.taskId);
+        : restart === "resume" ? await taskProvider.resume(item.taskId)
+          : await taskProvider.retry(item.taskId, { acceptFlawed: action === "accept-flawed" });
       if (!rawSnapshot) return;
-      const snapshot: TaskSnapshot = action === "resume"
+      const snapshot: TaskSnapshot = action !== "cancel"
         ? { ...rawSnapshot, started_at: rawSnapshot.started_at || nowIso }
         : rawSnapshot;
       setTaskHistory((current) => current.map((record) => record.taskId === item.taskId ? { ...record, snapshot } : record));
     } catch (value) {
       const detail = value instanceof Error ? value.message : String(value);
-      if (action !== "resume") {
+      if (action === "cancel") {
         setTaskHistoryMessage(warnNotice(detail));
         return;
       }
@@ -1787,6 +1788,20 @@ export default function App() {
     }
   }, [refresh]);
 
+  const saveEngineOption = useCallback(async (engine: string, options: Record<string, boolean | string | null>, name: string) => {
+    setKeysBusy(true);
+    setKeysMessage("");
+    try {
+      setSettings(await fineSubSettings.saveEngineOptions(engine, options));
+      setKeysMessage(`${name} 已保存。`);
+      await refresh();
+    } catch (value) {
+      setKeysMessage(value instanceof Error ? value.message : String(value));
+    } finally {
+      setKeysBusy(false);
+    }
+  }, [refresh]);
+
   const installRuntime = useCallback(async (target: RuntimeInstallTarget) => {
     setProvisionMessage("");
     setDismissedProvisionJobKey("");
@@ -1855,6 +1870,18 @@ export default function App() {
     setDismissedProvisionJobKey("");
     try {
       setRuntimeProvision(await fineSubRuntime.removeScreenText());
+      await refresh();
+    } catch (value) {
+      setProvisionMessage(value instanceof Error ? value.message : String(value));
+      await refresh({ silent: true });
+    }
+  }, [refresh]);
+
+  const removeOptionalLayer = useCallback(async (layer: OptionalLayerId) => {
+    setProvisionMessage("");
+    setDismissedProvisionJobKey("");
+    try {
+      setRuntimeProvision(await fineSubRuntime.removeOptionalLayer(layer));
       await refresh();
     } catch (value) {
       setProvisionMessage(value instanceof Error ? value.message : String(value));
@@ -2384,6 +2411,7 @@ export default function App() {
               storageMessage={storageMessage}
               setDrafts={setKeyDraft}
               onSaveKey={saveKeys}
+              onSaveEngineOption={saveEngineOption}
               onSaveCacheLimit={saveCacheLimit}
               onClearCache={clearCache}
               onChooseStorage={chooseStorage}
@@ -2415,6 +2443,7 @@ export default function App() {
                 onRemoveModels: removeModels,
                 onRemoveModelsMoss: removeModelsMoss,
                 onRemoveScreenText: removeScreenText,
+                onRemoveOptionalLayer: removeOptionalLayer,
                 onRemoveUnused: removeUnusedRuntime,
                 cleanup: cleanupPlan,
                 onOpenOnboarding: openOnboardingWizard,

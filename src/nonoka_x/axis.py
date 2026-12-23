@@ -43,6 +43,13 @@ MAX_SPEAKERS = 10
 #: keeps the rest (`DocumentStore.create`).
 AXIS_TRACK_PREFIX = "axis"
 DIARIZATION_TRACK_PREFIX = "diar"
+#: The lanes unnamed small tracks share, `其他1`, `其他2`, … (FineSub 0.9.0's `subtitles/speaker_styles.py`): a track
+#: is small under `SMALL_SECONDS` of talk and under `SMALL_SHARE` of the whole's, and goes to the first lane where
+#: every line of it is `LANE_GAP` seconds from the other tracks' there. The editor draws them grey.
+LANE = "其他"
+SMALL_SECONDS = 20.0
+SMALL_SHARE = 0.05
+LANE_GAP = 30.0
 GENERATED_TRACK_PREFIXES = (AXIS_TRACK_PREFIX, DIARIZATION_TRACK_PREFIX)
 
 
@@ -263,10 +270,40 @@ def diarized_speakers(segments: Sequence[Mapping[str, Any]]) -> list[str]:
     return [] if len(ordered) < 2 else [name for name, _ in ordered[:MAX_SPEAKERS]]
 
 
+def _unnamed(speaker: str) -> bool:
+    return speaker[:1] == "s" and speaker[1:].isdigit()
+
+
+def small_track_lanes(segments: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The small tracks nobody named, each to the lane it shares with others (`LANE`)."""
+
+    spans: dict[str, list[tuple[float, float]]] = {}
+    for segment in segments:
+        if speaker := str(segment.get("spk") or ""):
+            spans.setdefault(speaker, []).append((float(segment["t0"]), float(segment["t1"])))
+    talk = {speaker: sum(max(0.0, end - start) for start, end in lines) for speaker, lines in spans.items()}
+    total = sum(talk.values())
+    small = [speaker for speaker, seconds in talk.items()
+             if _unnamed(speaker) and seconds < SMALL_SECONDS and seconds < SMALL_SHARE * total]
+    lanes: list[list[tuple[float, float]]] = []
+    found: dict[str, str] = {}
+    for speaker in sorted(small, key=lambda item: min(spans[item])):
+        own = spans[speaker]
+        for index, lane in enumerate(lanes):
+            if all(max(b[0] - a[1], a[0] - b[1]) >= LANE_GAP for a in own for b in lane):
+                lane.extend(own)
+                break
+        else:
+            index = len(lanes)
+            lanes.append(list(own))
+        found[speaker] = f"{LANE}{index + 1}"
+    return found
+
+
 def diarized_track_name(speaker: str) -> str:
     """`s3` is a track number, only meaningful within this run; a name is a person."""
 
-    return f"说话人 {speaker}" if speaker[:1] == "s" and speaker[1:].isdigit() else speaker
+    return f"说话人 {speaker}" if _unnamed(speaker) else speaker
 
 
 def split_diarized_tracks(projection: Mapping[str, Any]) -> dict[str, Any]:
@@ -275,13 +312,17 @@ def split_diarized_tracks(projection: Mapping[str, Any]) -> dict[str, Any]:
     One track per speaker, the busiest on the document's own lane, so that two
     people talking over each other stay two lines instead of one lane's
     overlap trim eating one of them. Lines without a label stay on the main
-    lane. Without at least two labelled speakers nothing is split, and the
+    lane, and unnamed small tracks share a few (`small_track_lanes`). Without at least two labelled speakers nothing is split, and the
     labels are dropped either way: the track is the speaker. Every speaker's
     source lane stays visible like the main lane's: a source-only run has no
     translation, so a hidden source lane would drop that speaker from the export.
     """
 
     segments = list(projection.get("subtitles") or [])
+    lanes = small_track_lanes(segments)
+    if lanes:
+        segments = [{**segment, "spk": lanes.get(str(segment.get("spk") or ""), segment.get("spk"))}
+                    if segment.get("spk") else segment for segment in segments]
     rows = [{"t0": segment.get("t0", 0.0), "t1": segment.get("t1", 0.0), "spk": segment.get("spk", "")}
             for segment in segments]
     speakers = diarized_speakers(segments)

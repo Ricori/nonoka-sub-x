@@ -42,7 +42,7 @@ export interface BatchHost {
 
 // Failures every other video would hit too, so the queue stops instead of burning through.
 const SHARED_FAILURES = new Set([
-  "missing_llm_key", "missing_gpu", "missing_model", "missing_dependency",
+  "missing_llm_key", "missing_gpu", "gpu_driver_outdated", "missing_model", "missing_dependency",
   "insufficient_disk", "quota_exceeded", "auth_failed",
 ]);
 const MAX_FAILURES_IN_A_ROW = 3;

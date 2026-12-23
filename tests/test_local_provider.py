@@ -151,6 +151,49 @@ class LocalProviderTests(ProviderFixture):
         self.assertNotIn("stage_started_at", restarted)
         provider.shutdown()
 
+    def test_an_engine_s_saved_choices_are_under_the_request_s_own(self) -> None:
+        from nonoka_x.local_provider import with_engine_options
+        from nonoka_x.settings import FineSubSettings
+
+        settings = FineSubSettings(self.root / "options")
+        settings.save_engine_options("gemini-transcribe", {"paid": True})
+        settings.save_engine_options("moss-diarization-aligner", {"rows": "mai2"})
+        settings.save_engine_options("moss-diarization-aligner", {"rows": "scribe"})
+        self.assertEqual(settings.snapshot()["engineOptions"],
+                         {"gemini-transcribe": {"paid": True}, "moss-diarization-aligner": {"rows": "scribe"}})
+        for engine, options in (("mai2", {"paid": True}), ("gemini-transcribe", {"rows": "mai2"}),
+                                ("moss-diarization-aligner", {"rows": "moss-pro"})):
+            with self.assertRaises(ValueError):
+                settings.save_engine_options(engine, options)
+        saved = settings.engine_options()
+
+        def options(engine: str, **given: object) -> dict:
+            request = {"transcription": {"engine": engine, "options": given}}
+            return with_engine_options(request, saved)["transcription"]["options"]
+
+        self.assertEqual(options("gemini-transcribe", repair="off"), {"paid": True, "repair": "off"})
+        self.assertEqual(options("gemini-transcribe", paid=False), {"paid": False})
+        self.assertEqual(options("mai2"), {})
+        self.assertEqual(with_engine_options({"target": "raw-srt"}, saved), {"target": "raw-srt"})
+        settings.save_engine_options("gemini-transcribe", {"paid": None})
+        self.assertNotIn("gemini-transcribe", settings.engine_options())
+
+    def test_a_retry_can_go_on_with_the_stretch_it_stopped_at(self) -> None:
+        provider = self.provider()
+        task_id = provider.start(self.request("fail"))["task_id"]
+        self.assertNotIn("can_accept_flawed", wait_state(provider, task_id, {"failed"})["error"])
+        path = provider._task_dir(task_id) / "request.json"
+        request = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**request, "transcription": {"engine": "moss-pro", "options": {"paid": True}}}), encoding="utf-8")
+        with patch.object(provider, "_spawn"):
+            provider.retry(task_id, accept_flawed=True)
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(kept["correction"]["accept_flawed"])
+        self.assertEqual(kept["transcription"], {"engine": "moss-pro", "options": {"paid": True, "accept_flawed": True}})
+        with self.assertRaises(ProviderError):  # queued now
+            provider.retry(task_id, accept_flawed=True)
+        provider.shutdown()
+
     def test_local_provider_rejects_cloud_vocal_profile(self) -> None:
         provider = self.provider()
         request = self.request()
@@ -529,6 +572,33 @@ class LocalProviderTests(ProviderFixture):
         self.assertIn("missing_gpu", {warning["code"] for warning in report["warnings"]})
         raw_stage = next(stage for stage in report["stages"] if stage["id"] == "raw-srt")
         self.assertTrue(raw_stage["ready"])
+
+    def test_a_driver_too_old_for_cuda_13_warns_or_blocks(self) -> None:
+        """Below 580 torch finds no card: FineSub goes to the CPU, an engine that needs the card is refused."""
+
+        from nonoka_x import local_provider
+        from nonoka_x.transcription import EngineEnvironment, EngineSpec
+
+        def spec(gpu: str) -> EngineSpec:
+            return EngineSpec(id="demo", label="Demo", kind="local-gpu", environment=EngineEnvironment(gpu=gpu))
+
+        def findings(driver: str, gpu: str) -> tuple[list[str], list[str]]:
+            local_provider._driver_checked = None
+            with (
+                patch("nonoka_x.local_provider.sys.platform", "win32"),
+                patch("nonoka_x.local_provider.shutil.which", return_value="nvidia-smi"),
+                patch("nonoka_x.local_provider.subprocess.run",
+                      side_effect=lambda *_args, **_kwargs: SimpleNamespace(stdout=f"{driver}\n")),
+            ):
+                issues, warnings = local_provider._gpu_findings(spec(gpu))
+            return [item["code"] for item in issues], [item["code"] for item in warnings]
+
+        self.addCleanup(setattr, local_provider, "_driver_checked", None)
+        self.assertEqual(findings("572.16", "optional"), ([], ["gpu_driver_outdated"]))
+        self.assertEqual(findings("572.16", "required"), (["gpu_driver_outdated"], []))
+        self.assertEqual(findings("572.16", "none"), ([], []))
+        for fine in ("580.88", "591.0", "", "[N/A]"):
+            self.assertEqual(findings(fine, "required"), ([], []), fine)
 
     def test_device_list_always_offers_the_cpu(self) -> None:
         """Empty used to mean "no choice at all" in the desktop's picker."""
@@ -1526,20 +1596,21 @@ class EngineSelectionTests(ProviderFixture):
 
     def test_cleanup_keeps_what_the_current_engine_and_the_correction_need(self) -> None:
         provider, calls = self.cleanup_provider()
-        # The on-screen text layer is an add-on no engine names: kept whatever the engine.
-        for engine, needed in (("mai2", {"tools", "python", "screen-text"}), ("finesub-cloud", {"tools", "python", "screen-text"}),
-                               ("finesub", {"tools", "python", "models", "screen-text"}), ("no-such-engine", None), (None, None)):
+        # The on-screen text and readings layers are add-ons no engine names: kept whatever the engine.
+        base = {"tools", "python", "screen-text", "readings"}
+        for engine, needed in (("mai2", {*base, "models-joint"}), ("finesub-cloud", base),
+                               ("finesub", {*base, "models"}), ("no-such-engine", None), (None, None)):
             with self.subTest(engine=engine):
                 plan = provider.runtime_cleanup_plan(engine)
                 self.assertEqual(calls[-1], ("plan", needed, set()))
                 self.assertEqual(plan["engine_available"], needed is not None)
                 self.assertEqual(plan["needed"], None if needed is None else [
-                    layer for layer in ("tools", "python", "models", "screen-text") if layer in needed])
+                    layer for layer in ("tools", "python", "models", "models-joint", "screen-text", "readings") if layer in needed])
         # Only old versions unless the user ticked whole layers (2026-11-19).
         provider.remove_unused_runtime("mai2")
-        self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "screen-text"}, set(), ()))
+        self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "models-joint", "screen-text", "readings"}, set(), ()))
         provider.remove_unused_runtime("mai2", ["models", "python", "models"])
-        self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "screen-text"}, set(), ("models", "python")))
+        self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "models-joint", "screen-text", "readings"}, set(), ("models", "python")))
         with self.assertRaises(ProviderError) as caught:
             provider.runtime_cleanup_plan("Not An Id")
         self.assertEqual(caught.exception.code, "invalid_request")
@@ -1554,11 +1625,11 @@ class EngineSelectionTests(ProviderFixture):
         self.assertEqual(calls[-1][2], set())
         self.unfinished(provider, "mai2", "interrupted")
         provider.runtime_cleanup_plan("mai2")
-        self.assertEqual(calls[-1][2], {"tools", "python"})
+        self.assertEqual(calls[-1][2], {"tools", "python", "models-joint"})
         # A task from before the field ran on FineSub; one on an engine gone since may need anything.
         self.unfinished(provider, None, "queued")
         provider.runtime_cleanup_plan("mai2")
-        self.assertEqual(calls[-1][2], {"tools", "python", "models"})
+        self.assertEqual(calls[-1][2], {"tools", "python", "models", "models-joint"})
 
     def test_cleanup_routes_carry_the_current_engine(self) -> None:
         provider, calls = self.cleanup_provider()
@@ -1577,11 +1648,11 @@ class EngineSelectionTests(ProviderFixture):
 
         try:
             self.assertEqual(call("GET", "?engine=mai2")["engine"], "mai2")
-            self.assertEqual(calls[-1], ("plan", {"tools", "python", "screen-text"}, set()))
-            self.assertEqual(call("DELETE", "?engine=finesub")["needed"], ["tools", "python", "models", "screen-text"])
+            self.assertEqual(calls[-1], ("plan", {"tools", "python", "models-joint", "screen-text", "readings"}, set()))
+            self.assertEqual(call("DELETE", "?engine=finesub")["needed"], ["tools", "python", "models", "screen-text", "readings"])
             self.assertEqual(calls[-1][0], "cleanup")
             call("DELETE", "?engine=mai2&layers=python,models")
-            self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "screen-text"}, set(), ("python", "models")))
+            self.assertEqual(calls[-1], ("cleanup", {"tools", "python", "models-joint", "screen-text", "readings"}, set(), ("python", "models")))
             # A desktop from before WP-UI names no engine: old versions only.
             self.assertIsNone(call("DELETE")["needed"])
             self.assertEqual(calls[-1], ("cleanup", None, set(), ()))
@@ -1642,7 +1713,8 @@ class EngineSelectionTests(ProviderFixture):
         with self.no_gpu_no_harness_probe(), patch("nonoka_x.local_provider.sys.platform", "win32"):
             capabilities = provider.get_capabilities()
         engines = {item["id"]: item for item in capabilities["transcription_engines"]}
-        self.assertEqual(list(engines), ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe"])
+        self.assertEqual(list(engines), ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe", "qwen-asr",
+                          "moss-diarization-aligner"])
         self.assertEqual(engines["moss-local"]["label"], "MOSS 0.9B")
         self.assertEqual(engines["moss-local"]["kind"], "local-gpu")
         self.assertEqual(engines["mai2"]["kind"], "cloud-api")
@@ -1653,9 +1725,10 @@ class EngineSelectionTests(ProviderFixture):
                          [{"id": "finesub", "ready": True, "issues": [], "layers": {"required": [], "optional": []}}])
         # The layers each engine needs, for the engine list's missing layers and sizes (WP-UI).
         self.assertEqual(engines["finesub"]["layers"], {"required": ["tools", "python", "models"], "optional": []})
-        self.assertEqual(engines["moss-local"]["layers"], {"required": ["tools", "python", "models-moss"], "optional": []})
-        for engine in ("mai2", "gemini-transcribe", "moss-pro", "scribe"):
-            self.assertEqual(engines[engine]["layers"], {"required": ["tools"], "optional": []}, engine)
+        self.assertEqual(engines["moss-local"]["layers"], {"required": ["tools", "python", "models-moss"], "optional": ["models-joint"]})
+        for engine in ("mai2", "gemini-transcribe", "moss-pro", "scribe", "qwen-asr"):
+            self.assertEqual(engines[engine]["layers"],
+                             {"required": ["tools"], "optional": ["python", "models-joint"]}, engine)
         # The stages keep their ids, and FineSub's tier is still the one the desktop greys out on.
         self.assertEqual([stage["id"] for stage in capabilities["runtime"]["stages"]],
                          ["media", "raw-srt", "harness", "final-srt", "knowledge", "video-multimodal"])
@@ -1732,7 +1805,8 @@ class EngineSelectionTests(ProviderFixture):
             context = worker.engine_context(self.root, None, ROOT / "engines")
             transcription_engines, correction_engines = worker.build_engines(**context)
             self.assertEqual([engine.spec.id for engine in transcription_engines],
-                             ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe"])
+                             ["finesub", "moss-local", "mai2", "gemini-transcribe", "moss-pro", "scribe", "qwen-asr",
+                          "moss-diarization-aligner"])
             self.assertEqual([engine.spec.id for engine in correction_engines], ["finesub"])
             # Nothing is opened until an engine asks.
             self.assertEqual(opened, [])

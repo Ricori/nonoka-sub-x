@@ -78,17 +78,20 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         "label": "本地 Codex",
         "command": "codex",
         # Which models the desktop offers on Codex, in display order -- the
-        # first is what selecting the provider fills in. FineSub 0.7.1 packages
-        # GPT-6.2 Sol in place of 6.1 Sol (Codex CLI 0.169.1 or newer); the Astras
-        # are declared in `LOCAL_AGENT_OVERLAY_MODELS` until FineSub packages them.
+        # first is what selecting the provider fills in. FineSub 0.9.0 packages
+        # GPT-6.3 Astra, the one that hears and sees; 6.2 Astra is declared in
+        # `LOCAL_AGENT_OVERLAY_MODELS`.
         "models": (
             "gpt-6.2-sol",
             "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6-luna",
         ),
-        # The engine only checks for 0.169.1, the version its own models need.
-        "note": "GPT-6.3 Astra 需要 Codex CLI 0.177.0 或更新版本。",
+        # The engine only checks for 0.169.1, the version its other models need.
+        "note": (
+            "GPT-6.3 Astra 需要 Codex CLI 0.177.0 或更新版本。用它听音频、看视频，要先给字幕引擎单独登录一次 Codex；"
+            "登录后，你自己的 AGENTS.md 也不会再混进字幕任务。"
+        ),
         # The Codex app keeps its CLI in a content-hashed directory under
         # %LOCALAPPDATA% and never puts it on PATH, so `codex` is a name
         # nothing can resolve on a machine that has it installed. Windows only
@@ -99,11 +102,12 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         "tier": "LOCAL_AGY",
         "label": "本地 Antigravity",
         "command": "agy",
-        # Gemini 4 (Hydrogen, Neon) and Gemini 3.8 Flash all accept media and
-        # share agy's Gemini allowance; the two Claude rows are text only and
-        # share agy's Claude allowance. FineSub 0.7.2 packages Neon and drops
-        # Argon (its allowance was folded into Gemini's).
+        # Gemini 4 (Helium, Hydrogen, Neon) and Gemini 3.8 Flash all accept
+        # media and share agy's Gemini allowance; the two Claude rows are text
+        # only and share agy's Claude allowance. Helium leads as in FineSub
+        # 0.9.0's own `agy-capable` group.
         "models": (
+            "gemini-helium",
             "gemini-4-hydrogen",
             "gemini-4-neon",
             "gemini-3.8-flash",
@@ -136,7 +140,7 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
         # with the list that login is entitled to. `hy4flash-free` is a
         # promotion until 2026-12-01; once it leaves the account's list, a
         # route on it stops with that answer instead of moving to `hy4flash`.
-        # Rows beyond the three FineSub 0.7.1 packages are declared in
+        # Rows beyond the three FineSub packages are declared in
         # `LOCAL_AGENT_OVERLAY_MODELS`.
         "models": (
             "deepseek-v4.1-flash",
@@ -153,9 +157,20 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
             "需要单独安装并登录 CodeBuddy Code CLI（建议 2.178.1 或更新）。"
         ),
     },
+    "local-opencode": {
+        "tier": "LOCAL_OPENCODE",
+        "label": "本地 OpenCode",
+        # Installed by its script, npm, scoop or choco: each puts it on PATH.
+        "command": "opencode",
+        "models": ("opencode/muse-ember-1.1-free",),
+        "note": (
+            "OpenCode 自带的限时免费模型，不用登录，只支持纯文本纠错。官方没有给出截止日期和限额，数据保留 30 天、不用于训练，"
+            "只有部分地区可用。需要安装 OpenCode 2.3.2 或更新版本。"
+        ),
+    },
 }
 
-#: Local-agent models Nonoka offers on top of FineSub 0.7.3's quality-locked
+#: Local-agent models Nonoka offers on top of FineSub 0.9.0's quality-locked
 #: `model_catalog.toml`. Each entry is `(fact_id, catalog_row)` in FineSub's
 #: `model_catalog.toml` schema; `FineSubSettings.llm_context` emits a row into
 #: the derived `model_catalog.toml` only when a saved route selects it, and
@@ -164,18 +179,6 @@ LOCAL_AGENT_PROVIDERS: Mapping[str, dict[str, Any]] = {
 #: locked engine file.
 LOCAL_AGENT_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]] = {
     "local-codex": {
-        "gpt-6.3-astra": (
-            "local-codex-gpt-6_3-astra",
-            {
-                "provider_tier": "LOCAL_CODEX",
-                "display_name": "GPT-6.3 Astra via Codex",
-                "api_model_id": "gpt-6.3-astra",
-                "max_input_tokens": 272_000,
-                "context_window": 272_000,
-                "thinking": ["high", "high", "low"],
-                "capability": "high",
-            },
-        ),
         "gpt-6.2-astra": (
             "local-codex-gpt-6_2-astra",
             {
@@ -369,11 +372,12 @@ CORRECTION_SECRET_NAMES: tuple[str, ...] = (
 #: The packaged catalog tier of each Gemini key pool.
 _GEMINI_TIERS: Mapping[str, str] = {"gemini-free": "GEMINI_FREE", "gemini-paid": "GEMINI_PAID"}
 
-#: Gemini API models Nonoka offers on top of FineSub 0.7.3's quality-locked
+#: Gemini API models Nonoka offers on top of FineSub 0.9.0's quality-locked
 #: `model_catalog.toml`. Each entry is `(fact_id, catalog_row)` in FineSub's
 #: `model_catalog.toml` schema, shown ahead of the packaged rows in each pool.
 #: 0.7.1 and later package the free tier's Hydrogen with these same values; its entry
-#: stays for the label and the first place in the free pool's list.
+#: stays for the label and the first place in the free pool's list (0.9.0's free Helium
+#: is packaged only, so it follows).
 #: `FineSubSettings.llm_context` emits a row into the derived
 #: `model_catalog.toml` only when a saved route selects it; `bridge.py` wires
 #: unclaimed Gemini rows as `gemini_rest` targets and enables `thinkingLevel`
@@ -514,6 +518,17 @@ _MODEL_SETTING_TO_CONFIG = {
         for field in ("provider", "model")
     },
 }
+
+#: What the settings page keeps for a transcription engine: `{engine: {option: the values it may have}}`. Everything
+#: else an engine takes is chosen per task.
+ENGINE_OPTIONS: Mapping[str, Mapping[str, tuple[Any, ...]]] = {
+    # Go on past the free quota on the paid key; FineSub's defaults (off for Gemini, on for MOSS Pro).
+    "gemini-transcribe": {"paid": (True, False)},
+    "moss-pro": {"paid": (True, False)},
+    # Who writes the lines whose speakers local MOSS chooses.
+    "moss-diarization-aligner": {"rows": ("mai2", "scribe", "gemini-transcribe")},
+}
+
 
 def _catalog_thinking(value: str) -> bool | list[str] | list[int]:
     """A `ModelSpec.thinking` string as the TOML catalog's typed `thinking` key."""
@@ -943,6 +958,35 @@ class FineSubSettings:
         values = self.secret_store.read()
         return {name: values[name] for name in names if values.get(name)}
 
+    def engine_options(self) -> dict[str, dict[str, Any]]:
+        """The saved engine options, only those `ENGINE_OPTIONS` still knows."""
+
+        saved = self.settings_store.engine_options()
+        return {
+            engine: kept for engine, known in ENGINE_OPTIONS.items()
+            if (kept := {name: value for name, value in (saved.get(engine) or {}).items() if value in known.get(name, ())})
+        }
+
+    def save_engine_options(self, engine: str, options: Mapping[str, Any]) -> None:
+        """Set (None: forget) options of one engine; `ValueError` for one it does not have."""
+
+        known = ENGINE_OPTIONS.get(engine)
+        if known is None:
+            raise ValueError(f"{engine} has no options to save")
+        for name, value in options.items():
+            if name not in known or value is not None and value not in known[name]:
+                raise ValueError(f"{engine}: {name}={value!r} is not one of its options")
+
+        def apply(document: dict[str, Any]) -> None:
+            block = document.setdefault("engineOptions", {}).setdefault(engine, {})
+            for name, value in options.items():
+                if value is None:
+                    block.pop(name, None)
+                else:
+                    block[name] = value
+
+        self.settings_store.change(apply)
+
     def refresh_model_routes(self) -> None:
         """Write back what an engine sync made stale in the saved routes (`migrate_model_config`).
 
@@ -1105,6 +1149,7 @@ class FineSubSettings:
                 for item in keys
             ),
             "protection": protection,
+            "engineOptions": self.engine_options(),
         }
 
     def update_keys(self, updates: Mapping[str, Any], *, extra_key_names: frozenset[str] = frozenset()) -> dict[str, Any]:

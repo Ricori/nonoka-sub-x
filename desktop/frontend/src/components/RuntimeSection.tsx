@@ -1,17 +1,18 @@
 import type { Snapshot as SidecarSnapshot } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/sidecar/models.js";
 import { useState } from "react";
-import type { PythonBootstrapState, RuntimeCleanupItem, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeItem, RuntimeLayerId, RuntimeLayerOverview, RuntimeProvisionState } from "../bridge/runtime.ts";
+import type { OptionalLayerId, PythonBootstrapState, RuntimeCleanupItem, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeItem, RuntimeLayerId, RuntimeLayerOverview, RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { RelocationProgress, StorageDestination, StorageStatus, StorageTarget } from "../bridge/storage.ts";
 import type { RuntimeCacheState } from "./runtimeCache.ts";
 import { openQQGroup, QQ_GROUP_URL } from "../app/community.ts";
 import { OFFLINE_PACK_URL, openOfflinePackPage } from "../app/offlinePack.ts";
-import { cleanupView, layerLabel } from "./engineLayers.ts";
+import { cleanupView, JOINT_LAYER_PURPOSE, layerLabel, LAYER_ORDER } from "./engineLayers.ts";
 import { InfoTip } from "./InfoTip.tsx";
 import { Mark } from "./Mark.tsx";
 import "./RuntimeSection.css";
 import "./InstallLocationCard.css";
 import "./StorageLocationsCard.css";
 import { Notice } from "./Notice.tsx";
+import { OptionalLayerRow } from "./OptionalLayerRow.tsx";
 import {
   RelocationConfirm,
   RelocationProgressView,
@@ -35,6 +36,7 @@ interface RuntimeSectionProps {
   onRemoveModels: () => Promise<void>;
   onRemoveModelsMoss?: () => Promise<void>;
   onRemoveScreenText?: () => Promise<void>;
+  onRemoveOptionalLayer: (layer: OptionalLayerId) => Promise<void>;
   onRemoveUnused: (layers: string[]) => Promise<void>;
   cleanup: RuntimeCleanupPlan | null;
   storage: StorageStatus | null;
@@ -83,10 +85,24 @@ const stageOrder: Record<string, number> = {
   completed: 4,
 };
 
-const KNOWN_LAYER_IDS = new Set<string>(["tools", "python", "models", "models-moss", "screen-text"]);
+const KNOWN_LAYER_IDS = new Set<string>(LAYER_ORDER);
 
 /** 文字识别层的说明（设置页的小问号）。 */
 const SCREEN_TEXT_TIP = "编辑器里「文字识别」要用它：识别画面上的字，翻译后盖在原处，也能抹掉原字再压制。\n只支持 Windows；有 NVIDIA 显卡（驱动 580 以上）会快很多。";
+
+/** 两个可选层：这个版本发布了才显示。 */
+const OPTIONAL_LAYERS: Array<{ id: OptionalLayerId; recommended: boolean; tip: string }> = [
+  {
+    id: "models-joint",
+    recommended: true,
+    tip: `给 MOSS 0.9B 和云 API 转写用：${JOINT_LAYER_PURPOSE}。\n不装也能转写，任务日志会写明少了哪些修补。云 API 转写要用上它，还需要 Python 环境层。\nWhisper 工程用不到。`,
+  },
+  {
+    id: "readings",
+    recommended: false,
+    tip: "日语视频用：按读音把听错的人名、专名对上知识库和游戏专名列表。\n不装时只按写法对照。",
+  },
+];
 
 function isRuntimeLayerId(value: string): value is RuntimeLayerId {
   return KNOWN_LAYER_IDS.has(value);
@@ -229,6 +245,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     onRemoveModels,
     onRemoveModelsMoss,
     onRemoveScreenText,
+    onRemoveOptionalLayer,
     onRemoveUnused,
     cleanup,
     storage,
@@ -400,10 +417,31 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     if (job.target === "media") return "tools";
     if (job.target === "models" || job.target === "optional-models") return "models";
     if (job.target === "models-moss") return "models-moss";
-    if (job.target === "screen-text") return "screen-text";
+    if (isRuntimeLayerId(job.target)) return job.target;
     if (job.target === "runtime" || job.target === "all") return toolsState !== "ready" ? "tools" : pythonState !== "ready" ? "python" : null;
     return null;
   })();
+
+  const optionalLayerRows = OPTIONAL_LAYERS.flatMap(({ id, recommended, tip }) => {
+    const layer = layerById.get(id);
+    if (!layer || !pythonSupported) return [];
+    return [(
+      <OptionalLayerRow
+        key={id}
+        label={layerLabel(id)}
+        tip={tip}
+        tag={recommended && layer.state !== "ready" ? <Mark tone="accent">推荐</Mark> : undefined}
+        layer={layer}
+        working={jobRunning && (job?.resource === id || job?.target === id || job?.target === `offline:${id}`)}
+        blocked={connectionBlocked || jobBlocked}
+        removeBlocked={connectionBlocked || jobBlocked}
+        offlineTitle={offlineButtonTitle(layer, connectionBlocked || jobBlocked)}
+        onInstall={() => void onInstall(id)}
+        onInstallOffline={onInstallOffline ? () => void onInstallOffline(id) : undefined}
+        onRemove={() => void onRemoveOptionalLayer(id)}
+      />
+    )];
+  });
 
   const toolsActionLabel = toolsState === "outdated" ? "更新" : toolsState === "damaged" ? "修复" : "安装";
   const pythonActionLabel = pythonState === "outdated" ? "更新" : pythonState === "damaged" ? "修复" : "安装";
@@ -744,6 +782,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
               )}
             </div>
           </div>
+
+          {optionalLayerRows}
 
           <div className="runtime-layer-row">
             <div className="runtime-layer-info">

@@ -44,6 +44,8 @@ class SpeakerIdTests(unittest.TestCase):
             "s3?": "s3",
             "s3?(s5)": "s3",
             "s4*": "s4",
+            "s3~+s5": "s3",
+            "s3-Ema?": "s3-Ema",
             "s0+s1": "s0",
             "s1?+s0": "s1",
             "s7<s3": "s7",
@@ -76,6 +78,25 @@ class AnnotatedLayoutTests(unittest.TestCase):
         self.assertEqual(rows[0]["translation"], "你好")
 
 
+class SmallTrackTests(unittest.TestCase):
+    def test_unnamed_small_tracks_share_lanes_far_enough_apart(self) -> None:
+        def line(spk: str, start: float, seconds: float = 1.0) -> dict:
+            return {"t0": start, "t1": start + seconds, "ja": spk, "zh": "", "spk": spk}
+
+        subtitles = [line("s1", 0, 600), line("s2", 700, 300), line("s3", 10), line("s4", 20), line("s5", 100),
+                     line("小明", 200)]
+        split = split_diarized_tracks({"subtitles": subtitles})
+        names = {track["name"]: [segment["ja"] for segment in track["segs"]] for track in split["tracks"]}
+        # s3 and s4 are 9 s apart, so on two lanes; s5 joins the first; a named person keeps their own track
+        self.assertEqual(names, {"说话人 s2": ["s2"], "其他1": ["s3", "s5"], "其他2": ["s4"], "小明": ["小明"]})
+        self.assertEqual(split["track_meta"]["name"], "说话人 s1")
+
+    def test_a_short_recording_has_no_small_tracks(self) -> None:
+        lines = [{"t0": k, "t1": k + 1.0, "ja": "", "zh": "", "spk": f"s{k % 3 + 1}"} for k in range(9)]
+        names = [track["name"] for track in split_diarized_tracks({"subtitles": lines})["tracks"]]
+        self.assertEqual(names, ["说话人 s2", "说话人 s3"])
+
+
 class DiarizedProjectionTests(unittest.TestCase):
     def test_stable_projection_carries_speakers_and_splits_into_tracks(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -84,14 +105,14 @@ class DiarizedProjectionTests(unittest.TestCase):
                 {"labels": [], "track": 0}, None,
             ])
             projection = project_edit_document(stable, video_id="v", title="v")
-        self.assertEqual([item.get("spk") for item in projection["subtitles"]], ["s0", "s1", "s0", None])
+        self.assertEqual([item.get("spk") for item in projection["subtitles"]], ["s1", "s2", "s1", None])
 
         split = split_diarized_tracks(projection)
         # The busiest speaker keeps the main lane, together with unlabelled lines.
-        self.assertEqual(split["track_meta"]["name"], "说话人 s0")
+        self.assertEqual(split["track_meta"]["name"], "说话人 s1")
         self.assertEqual([item["ja"] for item in split["subtitles"]], ["行1", "行3", "行4"])
         self.assertEqual([track["id"] for track in split["tracks"]], ["diar1"])
-        self.assertEqual(split["tracks"][0]["name"], "说话人 s1")
+        self.assertEqual(split["tracks"][0]["name"], "说话人 s2")
         self.assertEqual([item["ja"] for item in split["tracks"][0]["segs"]], ["行2"])
         # Unlike an editor-made track, a speaker's source lane is shown: a
         # source-only run has nothing else to export for them.
@@ -100,16 +121,31 @@ class DiarizedProjectionTests(unittest.TestCase):
         # The track is the speaker; nothing keeps the label on the line.
         self.assertFalse(any("spk" in item for item in split["subtitles"]))
 
+    def test_stable_speakers_are_numbered_as_the_spk_column_numbers_them(self) -> None:
+        """The main speakers first, from `s1`: the acoustic layer's own track numbers never reach the editor."""
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "x-stable.json"
+            tracks = [(7, 1.0), (4, 60.0), (4, 60.0), (2, 60.0)]
+            at, segments = 0.0, []
+            for index, (track, length) in enumerate(tracks, start=1):
+                segments.append({"id": str(index), "start": at, "end": at + length, "text": f"行{index}",
+                                 "speaker": {"labels": [], "track": track, "block": 0}})
+                at += length
+            path.write_text(json.dumps({"segments": segments}, ensure_ascii=False), encoding="utf-8")
+            projection = project_edit_document(path, video_id="v", title="v")
+        self.assertEqual([item.get("spk") for item in projection["subtitles"]], ["s3", "s1", "s1", "s2"])
+
     def test_final_projection_prefers_the_spk_cell_over_stable_labels(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stable = _stable(root / "x-stable.json", [{"labels": [], "track": 0}, {"labels": [], "track": 0}])
             annotated = root / "x-annotated.csv"
-            # The judge moved line 2 to s3 (`s3<s0`); line 1 has no cell.
+            # The judge moved line 2 to s3 (`s3<s1`); line 1 has no cell.
             annotated.write_text(
                 HEADER_060 + "\n"
                 "sub|1|0.8|0.0|行1|第一行|high|3||\n"
-                "sub|2|0.8|0.0|行2|第二行|high|3|s3<s0|\n",
+                "sub|2|0.8|0.0|行2|第二行|high|3|s3<s1|\n",
                 encoding="utf-8",
             )
             final = root / "x.srt"
@@ -120,7 +156,7 @@ class DiarizedProjectionTests(unittest.TestCase):
             projection = project_edit_document(
                 stable, annotated_csv=annotated, final_srt=final, video_id="v", title="v"
             )
-        self.assertEqual([item.get("spk") for item in projection["subtitles"]], ["s0", "s3"])
+        self.assertEqual([item.get("spk") for item in projection["subtitles"]], ["s1", "s3"])
 
     def test_one_speaker_is_not_split(self) -> None:
         projection = {"subtitles": [{"t0": 0.0, "t1": 1.0, "ja": "a", "spk": "s0"}], "tracks": []}

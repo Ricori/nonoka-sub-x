@@ -103,10 +103,11 @@ export function executionModeFor(engine: string): ExecutionMode {
  * 本机任务把引擎记进 `transcription`；选 FineSub 时就是默认的
  * `{"engine":"finesub","options":{}}`，请求与引擎可选之前只差这一个字段。
  * 日文轴（`sourceTextAxis`）不跑识别，只能在本机走 FineSub 的续跑那条路，
- * 不管选的是哪个引擎。
+ * 不管选的是哪个引擎。`options` 是「更多选项」里改过的（`engineOptions`），云端没有。
  */
-export function requestForTranscriptionEngine(engine: string, request: TaskRequest, entry: MediaEntry, sourceTextAxis = false): TaskRequest {
+export function requestForTranscriptionEngine(engine: string, request: TaskRequest, entry: MediaEntry, sourceTextAxis = false,
+  options: Record<string, unknown> = {}): TaskRequest {
   const runsOn: ExecutionMode = sourceTextAxis ? "local" : executionModeFor(engine);
-  const transcription = runsOn === "local" && !sourceTextAxis ? { engine, options: {} } : request.transcription;
+  const transcription = runsOn === "local" && !sourceTextAxis ? { engine, options } : request.transcription;
   return requestForEngine(runsOn, { ...request, transcription }, entry);
 }

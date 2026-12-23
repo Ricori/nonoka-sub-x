@@ -23,9 +23,20 @@ export interface FineSubSettingsState {
   /** Nonoka 自己的转写引擎读的 Key（OpenRouter STT、Azure Speech、MOSS Pro 等），不在 `keys` 里、也不交给 FineSub；
       设置页的转写引擎面板列它们。 */
   engineKeys: FineSubKeyState[];
+  /** 设置页替转写引擎记住的选项：每个任务以它为底，引擎就绪与否也按它判断。旧 sidecar 没有。 */
+  engineOptions?: Record<string, Record<string, boolean | string>>;
 }
 
-export type FineSubModelProviderID = "nonoka-cloud" | "gemini-free" | "gemini-paid" | "openai" | "anthropic" | "deepseek" | "kimi" | "aliyun-bailian" | "openai-compat" | "anthropic-compat" | "local-codex" | "local-agy" | "local-codebuddy";
+/** 字幕引擎自己的 Codex 登录。`unneeded`：你的 Codex 提供商从环境变量读密钥；`missing`：没装 Codex。 */
+export interface CodexLoginState {
+  state: "logged-in" | "logged-out" | "unneeded" | "unknown" | "missing";
+  detail: string;
+  /** 正在等你在浏览器里登录；`url` 是登录页，浏览器没自己打开时用。 */
+  running: boolean;
+  url: string;
+}
+
+export type FineSubModelProviderID = "nonoka-cloud" | "gemini-free" | "gemini-paid" | "openai" | "anthropic" | "deepseek" | "kimi" | "aliyun-bailian" | "openai-compat" | "anthropic-compat" | "local-codex" | "local-agy" | "local-codebuddy" | "local-opencode";
 
 export interface FineSubModelOption {
   id: string;
@@ -96,6 +107,10 @@ export const fineSubSettings = {
   read: () => ProviderService.Settings() as Promise<unknown> as Promise<FineSubSettingsState>,
   saveKeys: (keys: Record<string, string | null>) =>
     ProviderService.SaveKeys(keys) as Promise<unknown> as Promise<FineSubSettingsState>,
+  saveEngineOptions: (engine: string, options: Record<string, boolean | string | null>) =>
+    ProviderService.SaveEngineOptions(engine, options) as Promise<unknown> as Promise<FineSubSettingsState>,
+  codexLogin: (action: "" | "login" | "cancel" | "logout") =>
+    ProviderService.CodexLogin(action) as Promise<unknown> as Promise<CodexLoginState>,
   // 用已保存的全局模型发一次最小请求。输出预算留宽一些：推理模型会先花掉
   // 一部分 token 在思考上，太紧会拿到空回复。
   testModel: (timeoutSeconds: number) =>

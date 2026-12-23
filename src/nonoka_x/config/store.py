@@ -10,14 +10,17 @@ in FineSub's formats.
       "llm": {"routes": {"default":    {"provider": "...", "model": "..."},
                          "correction": {...}, "research": {...}, "knowledge": {...}}},
       "baseUrls": {"GEMINI_BASE_URL": "...", "OPENAI_COMPAT_BASE_URL": "..."},
-      "cloud": {"llmBaseUrl": "https://..."}
+      "cloud": {"llmBaseUrl": "https://..."},
+      "engineOptions": {"gemini-transcribe": {"paid": true}, "moss-diarization-aligner": {"rows": "mai2"}}
     }
 
 `llm.routes` is the model routing the settings page saves: the global route
 and the three task routes. `baseUrls` are the provider endpoints the user
 changed, under the names the settings page uses. `cloud.llmBaseUrl` is the
 Nonoka Cloud LLM address, present while an account is signed in (its key is in
-`secrets.json`). Keys and other secrets never come here (`config.secrets`).
+`secrets.json`). `engineOptions` are the choices the settings page keeps for a
+transcription engine (`nonoka_x.settings.ENGINE_OPTIONS`): each task on that
+engine starts from them, and its readiness is judged with them. Keys and other secrets never come here (`config.secrets`).
 """
 
 from __future__ import annotations
@@ -63,6 +66,13 @@ def _check(document: Any, where: str) -> dict[str, Any]:
             not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
         ):
             raise SettingsStoreError(f"{where}: {section} is not a name -> string map")
+    options = document.get("engineOptions")
+    if options is not None and (
+        not isinstance(options, dict)
+        or not all(isinstance(block, dict) and all(isinstance(value, (bool, str)) for value in block.values())
+                   for block in options.values())
+    ):
+        raise SettingsStoreError(f"{where}: engineOptions is not an engine -> options map")
     return document
 
 
@@ -83,6 +93,9 @@ def _pruned(document: dict[str, Any]) -> dict[str, Any]:
         values = {name: value for name, value in (document.get(section) or {}).items() if value}
         if values:
             result[section] = values
+    options = {engine: dict(block) for engine, block in sorted((document.get("engineOptions") or {}).items()) if block}
+    if options:
+        result["engineOptions"] = options
     return result
 
 
@@ -138,6 +151,9 @@ class SettingsStore:
 
     def base_urls(self) -> dict[str, str]:
         return dict(self.read().get("baseUrls") or {})
+
+    def engine_options(self) -> dict[str, dict[str, Any]]:
+        return copy.deepcopy(self.read().get("engineOptions") or {})
 
     def cloud(self) -> dict[str, str]:
         return dict(self.read().get("cloud") or {})

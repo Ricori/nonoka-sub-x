@@ -122,6 +122,13 @@ class SidecarHandler(BaseHTTPRequestHandler):
             self._json(200, provider.knowledge(self._body()))
         elif self.command == "PUT" and parts == ["v1", "settings", "keys"]:
             self._json(200, provider.update_keys(self._body().get("keys", {})))
+        elif self.command == "PUT" and parts == ["v1", "settings", "engine-options"]:
+            body = self._body()
+            self._json(200, provider.save_engine_options(str(body.get("engine") or ""), body.get("options")))
+        elif self.command == "GET" and parts == ["v1", "settings", "codex-login"]:
+            self._json(200, provider.codex_login())
+        elif self.command == "POST" and parts == ["v1", "settings", "codex-login"]:
+            self._json(200, provider.codex_login(str(self._body().get("action") or "")))
         elif self.command == "PUT" and parts == ["v1", "settings", "cloud"]:
             self._json(200, provider.set_cloud_account(self._body()))
         elif self.command == "GET" and parts == ["v1", "tasks"]:
@@ -175,7 +182,7 @@ class SidecarHandler(BaseHTTPRequestHandler):
             elif self.command == "POST" and parts[3:] == ["cancel"]:
                 self._json(200, provider.cancel(task_id))
             elif self.command == "POST" and parts[3:] == ["retry"]:
-                self._json(200, provider.retry(task_id))
+                self._json(200, provider.retry(task_id, accept_flawed=self._body().get("accept_flawed") is True))
             elif self.command == "POST" and parts[3:] == ["resume"]:
                 self._json(200, provider.resume(task_id))
             else:

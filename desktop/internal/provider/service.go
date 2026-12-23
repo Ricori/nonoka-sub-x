@@ -27,7 +27,7 @@ var validTaskID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // message is derived from it rather than written out again, because the two
 // drifted apart once already -- aria2c was added to the Python side and this
 // list still refused it, naming the old tools in the error.
-var runtimeTargets = []string{"media", "runtime", "models", "models-moss", "screen-text", "all", "optional-models", "repair", "yt-dlp", "tokcount", "aria2c", "node", "pot-provider", "video-tools"}
+var runtimeTargets = []string{"media", "runtime", "models", "models-moss", "models-joint", "screen-text", "readings", "all", "optional-models", "repair", "yt-dlp", "tokcount", "aria2c", "node", "pot-provider", "video-tools"}
 
 // taskIDPattern is the shape of a local task id (a uuid4 hex).
 var taskIDPattern = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
@@ -131,11 +131,13 @@ type OfflineArchivePick struct {
 }
 
 var layerDialogLabels = map[string]string{
-	"tools":       "工具层",
-	"python":      "Python 环境层",
-	"models":      "AI 模型层",
-	"models-moss": "MOSS 模型层",
-	"screen-text": "文字识别层",
+	"tools":        "工具层",
+	"python":       "Python 环境层",
+	"models":       "AI 模型层",
+	"models-moss":  "MOSS 模型层",
+	"models-joint": "转写增强模型",
+	"screen-text":  "文字识别层",
+	"readings":     "日语读音库",
 }
 
 func dialogDismissed(err error) bool {
@@ -167,7 +169,7 @@ func (s *Service) ChooseLayerOfflineArchive(layer string) (OfflineArchivePick, e
 		label = layer
 	}
 	picked, err := app.Dialog.OpenFile().
-		SetTitle("选择 " + label + " 离线包（.tar.zst）").
+		SetTitle("选择 "+label+" 离线包（.tar.zst）").
 		AttachToWindow(dialogOwner).
 		AddFilter("运行环境层离线包 (*.tar.zst)", "*.tar.zst").
 		AddFilter("所有文件 (*.*)", "*.*").
@@ -306,6 +308,19 @@ func (s *Service) RemoveScreenText() (map[string]any, error) {
 	return result, err
 }
 
+// optionalLayers are the layers no engine needs, removable from their own row.
+var optionalLayers = []string{"models-joint", "readings"}
+
+// RemoveOptionalLayer removes one of optionalLayers.
+func (s *Service) RemoveOptionalLayer(layer string) (map[string]any, error) {
+	if !slices.Contains(optionalLayers, layer) {
+		return nil, fmt.Errorf("unknown optional layer: %q", layer)
+	}
+	var result map[string]any
+	err := s.provider.DoJSON(context.Background(), http.MethodDelete, "/v1/runtime/provision?layer="+url.QueryEscape(layer), nil, &result)
+	return result, err
+}
+
 // RuntimeCacheStatus measures the runtime's download caches: the uv package
 // cache, the runtime wheels and the resource archives under the install root.
 func (s *Service) RuntimeCacheStatus() (map[string]any, error) {
@@ -338,7 +353,7 @@ func (s *Service) UnusedRuntime(engine string) (map[string]any, error) {
 }
 
 // runtimeLayers are the layers a user may tick for removal as a whole.
-var runtimeLayers = []string{"tools", "python", "models", "models-moss", "screen-text"}
+var runtimeLayers = []string{"tools", "python", "models", "models-moss", "models-joint", "screen-text", "readings"}
 
 // RemoveUnusedRuntime deletes the old layer versions UnusedRuntime(engine)
 // lists, and of the whole layers it offers only those the user ticked
@@ -381,8 +396,16 @@ func (s *Service) Settings() (map[string]any, error) {
 	return result, err
 }
 
+// Knowledge runs one operation of the knowledge page. Two of them wait on more
+// than the store: a game glossary is downloaded, and a style's migration asks
+// the user's model.
 func (s *Service) Knowledge(request map[string]any) (map[string]any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	timeout := 120 * time.Second
+	switch request["action"] {
+	case "migrate_style", "glossary_fetch":
+		timeout = llmCallTimeout + timeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var result map[string]any
 	err := s.provider.DoJSON(ctx, http.MethodPost, "/v1/knowledge", request, &result)
@@ -396,6 +419,72 @@ func (s *Service) SaveKeys(keys map[string]any) (map[string]any, error) {
 	var result map[string]any
 	err := s.provider.DoJSON(context.Background(), http.MethodPut, "/v1/settings/keys", map[string]any{"keys": keys}, &result)
 	return result, err
+}
+
+// SaveEngineOptions keeps an engine's own choices from the settings page (going
+// on past the free quota, who writes the lines). The sidecar knows which engine
+// has which; a nil value forgets one.
+func (s *Service) SaveEngineOptions(engine string, options map[string]any) (map[string]any, error) {
+	if options == nil {
+		return nil, errors.New("options are required")
+	}
+	var result map[string]any
+	err := s.provider.DoJSON(context.Background(), http.MethodPut, "/v1/settings/engine-options",
+		map[string]any{"engine": engine, "options": options}, &result)
+	return result, err
+}
+
+// CodexLogin reads the subtitle engine's own Codex login, after acting on it:
+// "login" opens the user's browser and returns while it waits, "cancel" ends
+// that, "logout" forgets the login, "" only reads.
+func (s *Service) CodexLogin(action string) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	defer cancel()
+	var result map[string]any
+	if action == "" {
+		err := s.provider.DoJSON(ctx, http.MethodGet, "/v1/settings/codex-login", nil, &result)
+		return result, err
+	}
+	if !slices.Contains([]string{"login", "cancel", "logout"}, action) {
+		return nil, fmt.Errorf("unknown Codex login action: %q", action)
+	}
+	err := s.provider.DoJSON(ctx, http.MethodPost, "/v1/settings/codex-login", map[string]any{"action": action}, &result)
+	return result, err
+}
+
+// sideTrackFilters are the files a task's side track of each kind can be, as
+// the sidecar checks them (`local_provider.SIDE_TRACK_FILES`).
+var sideTrackFilters = map[string][2]string{
+	"media": {"作品字幕 (*.srt, *.vtt, *.ass, *.ssa)", "*.srt;*.vtt;*.ass;*.ssa"},
+	"chat":  {"弹幕 (YouTube *.live_chat.json, B 站 *.xml, 字幕)", "*.json;*.xml;*.srt;*.vtt;*.ass;*.ssa"},
+}
+
+// ChooseSideTrack opens a native picker for a work's subtitles ("media") or a
+// chat replay ("chat"); empty when the user picked nothing.
+func (s *Service) ChooseSideTrack(kind string) (string, error) {
+	filter, known := sideTrackFilters[kind]
+	if !known {
+		return "", fmt.Errorf("unknown side track kind: %q", kind)
+	}
+	s.mu.RLock()
+	app, window := s.app, s.window
+	s.mu.RUnlock()
+	if app == nil || window == nil {
+		return "", errors.New("application window is not ready")
+	}
+	dialogOwner := application.Window(window)
+	if current := app.Window.Current(); current != nil {
+		dialogOwner = current
+	}
+	picked, err := app.Dialog.OpenFile().
+		SetTitle(map[string]string{"media": "选择作品字幕", "chat": "选择弹幕文件"}[kind]).
+		AttachToWindow(dialogOwner).
+		AddFilter(filter[0], filter[1]).
+		PromptForSingleSelection()
+	if dialogDismissed(err) {
+		return "", nil
+	}
+	return strings.TrimSpace(picked), err
 }
 
 // llmCallTimeout outlives the sidecar's own LLM_CALL_TIMEOUT_SEC on purpose.
@@ -558,24 +647,30 @@ func (s *Service) TaskArtifacts(taskID string) (map[string]any, error) {
 }
 
 func (s *Service) CancelTask(taskID string) (map[string]any, error) {
-	return s.taskAction(taskID, "cancel")
+	return s.taskAction(taskID, "cancel", map[string]any{})
 }
 
 func (s *Service) RetryTask(taskID string) (map[string]any, error) {
-	return s.taskAction(taskID, "retry")
+	return s.taskAction(taskID, "retry", map[string]any{})
+}
+
+// RetryTaskAsIs goes on with a task past the stretch it stopped at: what no
+// retry put right is kept as it is (`error.can_accept_flawed` offers it).
+func (s *Service) RetryTaskAsIs(taskID string) (map[string]any, error) {
+	return s.taskAction(taskID, "retry", map[string]any{"accept_flawed": true})
 }
 
 func (s *Service) ResumeTask(taskID string) (map[string]any, error) {
-	return s.taskAction(taskID, "resume")
+	return s.taskAction(taskID, "resume", map[string]any{})
 }
 
-func (s *Service) taskAction(taskID, action string) (map[string]any, error) {
+func (s *Service) taskAction(taskID, action string, body map[string]any) (map[string]any, error) {
 	endpoint, err := taskEndpoint(taskID, action)
 	if err != nil {
 		return nil, err
 	}
 	var result map[string]any
-	err = s.provider.DoJSON(context.Background(), http.MethodPost, endpoint, map[string]any{}, &result)
+	err = s.provider.DoJSON(context.Background(), http.MethodPost, endpoint, body, &result)
 	return result, err
 }
 

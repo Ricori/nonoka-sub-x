@@ -74,6 +74,11 @@ func TestServiceMapsFixedProviderEndpoints(t *testing.T) {
 	_, _ = service.TaskArtifacts(taskID)
 	_, _ = service.CancelTask(taskID)
 	_, _ = service.RetryTask(taskID)
+	_, _ = service.RetryTaskAsIs(taskID)
+	_, _ = service.SaveEngineOptions("gemini-transcribe", map[string]any{"paid": true})
+	_, _ = service.CodexLogin("")
+	_, _ = service.CodexLogin("login")
+	_, _ = service.CodexLogin("dance")
 	_, _ = service.ResumeTask(taskID)
 
 	want := []call{
@@ -99,6 +104,10 @@ func TestServiceMapsFixedProviderEndpoints(t *testing.T) {
 		{method: "GET", endpoint: "/v1/tasks/" + taskID + "/artifacts"},
 		{method: "POST", endpoint: "/v1/tasks/" + taskID + "/cancel", body: map[string]any{}},
 		{method: "POST", endpoint: "/v1/tasks/" + taskID + "/retry", body: map[string]any{}},
+		{method: "POST", endpoint: "/v1/tasks/" + taskID + "/retry", body: map[string]any{"accept_flawed": true}},
+		{method: "PUT", endpoint: "/v1/settings/engine-options", body: map[string]any{"engine": "gemini-transcribe", "options": map[string]any{"paid": true}}},
+		{method: "GET", endpoint: "/v1/settings/codex-login"},
+		{method: "POST", endpoint: "/v1/settings/codex-login", body: map[string]any{"action": "login"}},
 		{method: "POST", endpoint: "/v1/tasks/" + taskID + "/resume", body: map[string]any{}},
 	}
 	if !reflect.DeepEqual(transport.calls, want) {

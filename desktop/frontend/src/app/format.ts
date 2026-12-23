@@ -54,9 +54,11 @@ const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
   [CLOUD_TRANSCRIPTION_ENGINE]: "Whisper 工程",
   "moss-local": "MOSS 0.9B",
   mai2: "MAI-Transcribe-2.5",
-  "gemini-transcribe": "Gemini 3.5 Transcribe",
+  "gemini-transcribe": "Gemini Transcribe 1",
   "moss-pro": "MOSS Pro",
   scribe: "ElevenLabs Scribe",
+  "qwen-asr": "Qwen-Audio 3.1 ASR",
+  "moss-diarization-aligner": "云端台词 + MOSS 判说话人",
 };
 
 /**
@@ -122,6 +124,7 @@ const INTERNAL_BLOCK_TIMECODE = /^\d{1,2}:\d{2}(?::\d{2})?$/;
 const errorCodeLabels: Record<string, string> = {
   missing_llm_key: "缺少 API Key",
   missing_gpu: "未检测到可用 GPU",
+  gpu_driver_outdated: "显卡驱动过旧",
   missing_model: "缺少所需模型",
   insufficient_disk: "磁盘空间不足",
   missing_dependency: "缺少系统依赖",

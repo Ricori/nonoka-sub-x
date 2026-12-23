@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
 import type { MediaEntry } from "../bridge/library.ts";
 import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
+import { engineOptionFields, engineOptions, type EngineOptionValues } from "../home/engineOptions.ts";
 import { cloudAcceptsDuration } from "../home/executionAvailability.ts";
+import { needsJudge, sideTrackProblem, sideTrackRequest, type SideTrackDraft } from "../home/sideTracks.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, GPU_TIERS } from "../providers/types.ts";
 import type { Capabilities, DiarizationLevel, GpuTier, KnowledgeSubject, TaskAxis, TaskRequest } from "../providers/types.ts";
 import type { FineSubSettingsState } from "../bridge/settings.ts";
@@ -10,6 +12,7 @@ import type { ExecutionMode } from "../app/types.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
 import type { SettingsAnchor } from "../pages/SettingsPage.tsx";
 import { CustomSelect } from "./CustomSelect.tsx";
+import { SideTracksField } from "./SideTracksField.tsx";
 import { sourceAxis, type AxisSource } from "./AssImportDialog.tsx";
 import { AXIS_KIND_SHORT } from "../subtitles/assAxis.ts";
 import { axisAssBinding } from "../subtitles/ass/opened.ts";
@@ -187,6 +190,14 @@ const RETRIEVAL_OPTIONS: Array<{ value: TaskRequest["correction"]["retrieval"]; 
 const MEDIA_SHORT: Record<TaskRequest["correction"]["media"], string> = { text: "参考文本", audio: "参考音频", video: "参考视频" };
 const RETRIEVAL_SHORT: Record<TaskRequest["correction"]["retrieval"], string> = { none: "不检索", local: "本地检索", native: "原生检索" };
 
+type FillerTier = NonNullable<TaskRequest["correction"]["filler_tier"]> | "";
+const FILLER_OPTIONS: Array<{ value: FillerTier; label: string; hint?: string }> = [
+  { value: "", label: "默认", hint: "知识库里的翻译风格写了档位就按它，没写就是「标准」" },
+  { value: "keep", label: "保留", hint: "「うん」「へえ」这类整行附和都留下" },
+  { value: "standard", label: "标准", hint: "删掉不带信息的整行附和；回答问话的应答、带情绪的感叹和口癖照留" },
+  { value: "lean", label: "精简", hint: "整行的语气词和附和能删就删" },
+];
+
 /** 少量互斥选项直接平铺成一排按钮，比下拉少点一次。 */
 function ChoiceRow<T extends string>({ label, value, options, onChange }: {
   label: string;
@@ -323,9 +334,13 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const knowledgeActive = supportsKnowledge && finalOutput && request.knowledge !== "none" && !chineseSource;
   const knowledgeWrites = knowledgeActive && request.knowledge === "update";
   const devices = localCapabilities?.devices ?? [];
-  const cpuOnly = (localCapabilities?.runtime?.warnings ?? []).some((warning) => warning.code === "missing_gpu");
+  const cpuOnly = (localCapabilities?.runtime?.warnings ?? []).some(
+    (warning) => warning.code === "missing_gpu" || warning.code === "gpu_driver_outdated",
+  );
   const speakers = axisParse && axisParse.speakers.length >= 2 ? axisParse.speakers : [];
   const [diarizationChoice, setDiarizationChoice] = useState<DiarizationLevel>("off");
+  const [asrOptions, setAsrOptions] = useState<EngineOptionValues>({});
+  const [sideTracks, setSideTracks] = useState<SideTrackDraft[]>([]);
 
   const limits = useMemo((): KeyLimits => {
     // 读不到本地设置时不做限制，避免误锁死；真不能跑时任务会在启动那一刻被本机拒绝。
@@ -545,19 +560,31 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const knowledgeSubjectMissing = knowledgeWrites && (
     !knowledgeLoaded || knowledgeSubjects.length === 0 || knowledgeSubjects.some((item) => !item.subject.trim())
   );
+  // 参考轨只给翻译任务；批量时每个视频的文件不同，不在这里选。
+  const sideTracksOffered = finalOutput && !chineseSource && !inPage;
+  const activeSideTracks = sideTracksOffered ? sideTracks : [];
+  // 录像里听得到作品的声音，就要有复核来分清哪些是作品台词。
+  const judgeMissing = needsJudge(activeSideTracks) && diarization !== "judge-text" && diarization !== "judge-audio";
+  const optionFields = translateOnly ? [] : engineOptionFields(transcriptionEngine);
   const runsOn: ExecutionMode = translateOnly ? "local" : engine;
   const startBlocked = busy
     || (translateOnly ? !correctionAvailable : engineIssue(engine) !== "")
     || (finalOutput && !correctionAvailable)
-    || knowledgeSubjectMissing;
+    || knowledgeSubjectMissing
+    || judgeMissing
+    || activeSideTracks.some((track) => sideTrackProblem(track) !== "");
   // 引擎记进请求（见 requestForTranscriptionEngine）：选 FineSub 时请求与第一阶段相同。
   const startRequest: TaskRequest = requestForTranscriptionEngine(transcriptionEngine, {
     ...request,
     knowledge: finalOutput && !chineseSource ? request.knowledge : "none",
     knowledge_subjects: knowledgeSubjects,
-    correction: chineseSource ? { ...request.correction, extra_style: "" } : request.correction,
+    correction: {
+      ...request.correction,
+      ...(chineseSource ? { extra_style: "", filler_tier: undefined } : {}),
+      ...(activeSideTracks.length ? { side_tracks: sideTrackRequest(activeSideTracks) } : {}),
+    },
     ...(diarization !== "off" ? { diarization: { level: diarization } } : {}),
-  }, entry, translateOnly);
+  }, entry, translateOnly, engineOptions(transcriptionEngine, asrOptions));
   const uploadingCloudAudio = busy && runsOn === "cloud";
 
   const enqueue = () => {
@@ -577,6 +604,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const asrFoldSummary = [
     localGpuEngine && (request.device === "cpu" ? "CPU 运行" : "显卡加速"),
     separationOffered && (request.separate ? "人声分离" : "不分离人声"),
+    optionFields.length > 0 && (Object.keys(engineOptions(transcriptionEngine, asrOptions)).length ? "已改动转写选项" : "字幕长度、补漏、对齐"),
   ].filter(Boolean).join(" · ");
   const llmFoldSummary = [
     MEDIA_SHORT[request.correction.media],
@@ -622,10 +650,11 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
           </div>
           {diarizationNote && <p className="transcription-note">{diarizationNote}{diarizationModelsMissing && <button type="button" className="inline-link" onClick={onOpenRuntime}>前往下载</button>}</p>}
 
-          {(localGpuEngine || separationOffered) && <Fold id="asr" summary={asrFoldSummary}>
+          {(localGpuEngine || separationOffered || optionFields.length > 0) && <Fold id="asr" summary={asrFoldSummary}>
             <div className="form-grid">
               {localGpuEngine && <label>计算设备<CustomSelect value={request.device} options={deviceOptions(devices)} onChange={(device) => setRequest((current) => ({ ...current, device, gpu_tier: device === "cpu" ? "cpu" : current.gpu_tier === "cpu" ? "auto" : current.gpu_tier }))} /></label>}
               {localGpuEngine && <label>显卡档位<CustomSelect value={request.gpu_tier} options={GPU_TIER_OPTIONS} onChange={(gpu_tier) => setRequest((current) => ({ ...current, gpu_tier }))} /></label>}
+              {optionFields.map((field) => <label key={field.name}>{field.label}<CustomSelect value={asrOptions[field.name] ?? field.initial} options={field.choices} onChange={(value) => setAsrOptions((current) => ({ ...current, [field.name]: value }))} /></label>)}
               {separationOffered && <label>人声分离<CustomSelect value={request.separate ? "on" : "off"} options={[{ value: "on", label: "开启" }, { value: "off", label: "关闭（输入已是纯人声）", hint: SKIP_SEPARATION_HINT }]} onChange={(value) => setRequest((current) => ({ ...current, separate: value === "on" }))} /></label>}
             </div>
           </Fold>}
@@ -703,6 +732,15 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
           <div className="prompt-grid single-column transcription-block-fields">
             <label>背景信息<textarea rows={2} maxLength={4000} placeholder="人物、节目、专有名词等，帮 AI 认对名字（可选）" value={request.correction.extra_info} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_info: event.target.value } }))} /></label>
           </div>
+
+          {!chineseSource && <ChoiceRow label="语气词" value={(request.correction.filler_tier ?? "") as FillerTier} options={FILLER_OPTIONS}
+            onChange={(tier) => setRequest((current) => ({ ...current, correction: { ...current.correction, filler_tier: tier || undefined } }))} />}
+
+          {sideTracksOffered && <SideTracksField tracks={sideTracks} language={request.language} onChange={setSideTracks} />}
+          {judgeMissing && <p className="option-unavailable">录像里听得到作品的声音时，要开启说话人分离的复核，才分得清哪些是作品台词。
+            {diarizationSelectable && judgeTextAllowed
+              ? <button onClick={() => setDiarizationChoice("judge-text")}>开启文本复核</button>
+              : diarizationModelsMissing ? <button onClick={onOpenRuntime}>下载说话人模型</button> : "当前引擎或轴不支持，请移除这条字幕。"}</p>}
 
           <Fold id="llm" summary={llmFoldSummary}>
             <div className="form-grid">

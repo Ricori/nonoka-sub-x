@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { engineChoices } from "../src/components/engineChoices.ts";
-import { cleanupBytes, cleanupView, engineInstallView, engineLayerStatus, installTargetFor, layerUsage } from "../src/components/engineLayers.ts";
+import { cleanupBytes, cleanupView, engineInstallView, engineLayerStatus, installTargetFor, layerUsage, recommendedLayerNote } from "../src/components/engineLayers.ts";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -54,8 +54,31 @@ test("the install target covers only the missing layers", () => {
   assert.equal(installTargetFor(["tools", "python"]), "runtime");
   assert.equal(installTargetFor(["models"]), "models");
   assert.equal(installTargetFor(["models-moss"]), "models-moss");
+  assert.equal(installTargetFor(["models-joint"]), "models-joint");
+  assert.equal(installTargetFor(["readings"]), "readings");
   // The job installs only the layers not ready (provision._run), so "all" never re-downloads the tools.
   assert.equal(installTargetFor(["python", "models"]), "all");
+});
+
+test("the repair models are recommended, never required", () => {
+  const cloud = { required: ["tools"], optional: ["python", "models-joint"] };
+  const moss = { required: ["tools", "python", "models-moss"], optional: ["models-joint"] };
+  const joint = (state, python = "ready") => provision([
+    layer("tools", "ready"), layer("python", python), layer("models-moss", "ready"), layer("models-joint", state, { archive: 2.9 * GB }),
+  ]);
+  assert.match(recommendedLayerNote(moss, joint("missing")), /^推荐：.*下载约 2\.9 GB.*不装也能转写。$/);
+  assert.doesNotMatch(recommendedLayerNote(moss, joint("missing")), /还需要/);
+  assert.match(recommendedLayerNote(cloud, joint("missing", "missing")), /还需要 Python 环境层/);
+  // A cloud engine cannot use it without the Python layer; with both in, nothing is left to say.
+  assert.match(recommendedLayerNote(cloud, joint("ready", "outdated")), /再装好 Python 环境层/);
+  assert.equal(recommendedLayerNote(cloud, joint("ready")), "");
+  // Not for the Whisper engine, a version without the layer, or a platform without layers.
+  assert.equal(recommendedLayerNote(FINESUB, joint("missing")), "");
+  assert.equal(recommendedLayerNote(cloud, toolsOnly), "");
+  assert.equal(recommendedLayerNote(cloud, { ...joint("missing"), runtime_supported: false }), "");
+  assert.equal(recommendedLayerNote(undefined, joint("missing")), "");
+  // It never counts as missing.
+  assert.deepEqual(engineLayerStatus(moss, joint("missing")).missing, []);
 });
 
 test("choosing an engine that lacks layers offers to download only those, and where", () => {

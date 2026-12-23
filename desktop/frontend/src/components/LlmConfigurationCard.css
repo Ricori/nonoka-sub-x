@@ -372,3 +372,18 @@
       flex: 1;
    }
 }
+
+/* 字幕引擎的 Codex 登录：状态一句话占满，按钮靠右 */
+.llm-route-controls.codex-login {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.codex-login > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

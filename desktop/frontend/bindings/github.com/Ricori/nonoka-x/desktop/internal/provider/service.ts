@@ -39,12 +39,29 @@ export function ChooseLayerOfflineArchive(layer: string): $CancellablePromise<$m
 }
 
 /**
+ * ChooseSideTrack opens a native picker for a work's subtitles ("media") or a
+ * chat replay ("chat"); empty when the user picked nothing.
+ */
+export function ChooseSideTrack(kind: string): $CancellablePromise<string> {
+    return $Call.ByID(4284435561, kind);
+}
+
+/**
  * ClearRuntimeCache empties those caches and reports what was freed. The
  * installed runtime, the models and FineSub's state file are left alone; the
  * sidecar refuses while an install or a local task is running.
  */
 export function ClearRuntimeCache(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1305808367);
+}
+
+/**
+ * CodexLogin reads the subtitle engine's own Codex login, after acting on it:
+ * "login" opens the user's browser and returns while it waits, "cancel" ends
+ * that, "logout" forgets the login, "" only reads.
+ */
+export function CodexLogin(action: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(20494340, action);
 }
 
 export function Document(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
@@ -97,6 +114,11 @@ export function InstallRuntime(target: string): $CancellablePromise<{ [_ in stri
     return $Call.ByID(477675293, target);
 }
 
+/**
+ * Knowledge runs one operation of the knowledge page. Two of them wait on more
+ * than the store: a game glossary is downloaded, and a style's migration asks
+ * the user's model.
+ */
 export function Knowledge(request: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1766155084, request);
 }
@@ -132,6 +154,13 @@ export function RemoveModels(): $CancellablePromise<{ [_ in string]?: any } | nu
  */
 export function RemoveModelsMoss(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1890846764);
+}
+
+/**
+ * RemoveOptionalLayer removes one of optionalLayers.
+ */
+export function RemoveOptionalLayer(layer: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(335293401, layer);
 }
 
 /**
@@ -175,6 +204,14 @@ export function RetryTask(taskID: string): $CancellablePromise<{ [_ in string]?:
 }
 
 /**
+ * RetryTaskAsIs goes on with a task past the stretch it stopped at: what no
+ * retry put right is kept as it is (`error.can_accept_flawed` offers it).
+ */
+export function RetryTaskAsIs(taskID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(4148765575, taskID);
+}
+
+/**
  * RuntimeCacheStatus measures the runtime's download caches: the uv package
  * cache, the runtime wheels and the resource archives under the install root.
  */
@@ -188,6 +225,15 @@ export function RuntimeProvisionStatus(): $CancellablePromise<{ [_ in string]?: 
 
 export function SaveDocument(videoID: string, document: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(511995828, videoID, document);
+}
+
+/**
+ * SaveEngineOptions keeps an engine's own choices from the settings page (going
+ * on past the free quota, who writes the lines). The sidecar knows which engine
+ * has which; a nil value forgets one.
+ */
+export function SaveEngineOptions(engine: string, options: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2551164831, engine, options);
 }
 
 export function SaveKeys(keys: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {

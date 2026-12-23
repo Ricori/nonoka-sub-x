@@ -14,6 +14,7 @@ import { inkMetricsOf } from './metrics.ts';
 import { anchorOnBox } from './position.ts';
 import { cachedLines, idOf, inBuild } from './eventCache.ts';
 import type { BlockRect, PlacedPos } from './layout.ts';
+import { withSpeakerColors } from './speakerColors.ts';
 import { assHeadOf, resolveStyleIn } from './styles.ts';
 import type { StyleSheet } from './styles.ts';
 import type {
@@ -796,7 +797,19 @@ function wrappedAssText(raw: string, style: AssStyle | undefined, sheet: StyleSh
  * end up under every piece of text without renumbering any existing layer.
  */
 export function buildAssFrom(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions = {}): string {
-  return inBuild(() => buildAssBody(source, sheet, options));
+  const colored = coloredOf(source, sheet);
+  return inBuild(() => buildAssBody(colored.source, colored.sheet, options));
+}
+
+/** 逐事件缓存按样式表的身份记：同一份样式表、同样的说话人轨，就给回同一份上过色的表 */
+const coloredSheets = new WeakMap<StyleSheet, { key: string; sheet: StyleSheet }>();
+function coloredOf(source: SubtitleSource, sheet: StyleSheet): { source: SubtitleSource; sheet: StyleSheet } {
+  const made = withSpeakerColors(source, sheet);
+  if (made.sheet === sheet) return made;
+  const kept = coloredSheets.get(sheet);
+  if (kept?.key === made.sheet.stylesBlock) return { source: made.source, sheet: kept.sheet };
+  coloredSheets.set(sheet, { key: made.sheet.stylesBlock, sheet: made.sheet });
+  return made;
 }
 
 function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions): string {

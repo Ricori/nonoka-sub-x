@@ -36,6 +36,7 @@ interface SettingsPageProps {
   storageMessage: string;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
+  onSaveEngineOption: (engine: string, options: Record<string, boolean | string | null>, name: string) => Promise<void>;
   onSaveCacheLimit: (limit: number) => Promise<void>;
   onClearCache: () => Promise<void>;
   onChooseStorage: (target: StorageTarget) => Promise<StorageDestination | null>;
@@ -80,6 +81,7 @@ export function SettingsPage(props: SettingsPageProps) {
     storageMessage,
     setDrafts,
     onSaveKey,
+    onSaveEngineOption,
     onSaveCacheLimit,
     onClearCache,
     onChooseStorage,
@@ -139,6 +141,10 @@ export function SettingsPage(props: SettingsPageProps) {
           onDismissMessage={onDismissMessage}
           setDrafts={setDrafts}
           onSaveKey={saveFrom("engine")}
+          onSaveOption={(engine, options, name) => {
+            setMessageSource("engine");
+            return onSaveEngineOption(engine, options, name);
+          }}
           provision={runtime.provision}
           onSelect={onSelectEngine}
           onOpenAccount={onOpenAccount}

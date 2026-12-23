@@ -39,7 +39,7 @@ Sources (retrieved 2026-09-04), one per family:
             "cannot be disabled" are from a gateway's page, not Meta's own:
             https://docs.empiriolabs.ai/models/muse-ember-1-1
 
-Where FineSub's packaged catalog has the same model (0.7.3, as a local CLI's
+Where FineSub's packaged catalog has the same model (0.9.0, as a local CLI's
 row), the effort mapping, output cap, shared context and capability tier here
 follow it; a FineSub update is the time to compare them again.
 

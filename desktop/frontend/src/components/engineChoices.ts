@@ -15,6 +15,41 @@ export interface EngineChoice {
   layers?: EngineLayers;
 }
 
+/** What the settings page keeps for an engine (`nonoka_x.settings.ENGINE_OPTIONS`), beside its keys. */
+export interface EngineSetting {
+  name: "paid" | "rows";
+  label: string;
+  hint: string;
+  /** Used while nothing is saved; "" when the user has to choose. */
+  initial: string;
+  options: Array<{ value: string; label: string }>;
+}
+
+const paidSetting = (initial: "on" | "off", hint: string): EngineSetting => ({
+  name: "paid", label: "免费额度用完后付费继续", hint, initial, options: [{ value: "off", label: "停下" }, { value: "on", label: "付费继续" }],
+});
+
+const ENGINE_SETTINGS: Record<string, EngineSetting[]> = {
+  "gemini-transcribe": [paidSetting("off", "免费 Key 当天的次数用完后，接着用 Gemini 付费 Key 转写。只配了付费 Key 时，要打开它才能转写。")],
+  "moss-pro": [paidSetting("on", "免费时长用完后，最后一把 Key 按余额付费继续。")],
+  "moss-diarization-aligner": [{
+    name: "rows", label: "台词来源", hint: "台词和时间由这一家云端引擎转写，说话人由本机的 MOSS 判断。它的 Key 在它自己那一行配置。", initial: "",
+    options: [{ value: "mai2", label: "MAI-Transcribe-2.5" }, { value: "scribe", label: "ElevenLabs Scribe" }, { value: "gemini-transcribe", label: "Gemini Transcribe 1" }],
+  }],
+};
+
+export const engineSettings = (engine: string): EngineSetting[] => ENGINE_SETTINGS[engine] ?? [];
+
+/** The setting as the control shows it. */
+export function engineSettingValue(setting: EngineSetting, saved: Record<string, boolean | string> | undefined): string {
+  const value = saved?.[setting.name];
+  return value === undefined ? setting.initial : typeof value === "boolean" ? (value ? "on" : "off") : value;
+}
+
+/** The control's value as the sidecar keeps it; null for the default, which is not kept. */
+export const engineSettingUpdate = (setting: EngineSetting, value: string): boolean | string | null =>
+  value === setting.initial ? null : setting.name === "paid" ? value === "on" : value;
+
 /**
  * What the list offers: the local provider's engines (FineSub first, as
  * registered), then Nonoka Cloud's FineSub. Until the sidecar has

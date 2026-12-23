@@ -144,7 +144,7 @@ class ProjectorTests(unittest.TestCase):
         self.assertEqual(
             [(item["ja"], item["t0"], item["t1"], item.get("spk")) for item in document["subtitles"]],
             # ends padded 0.3 s (A stops at B's start): the raw timeline pass
-            [("A", 0.0, 1.0, "s0"), ("B", 1.0, 2.3, "s1"), ("C", 3.0, 4.3, "s0")],
+            [("A", 0.0, 1.0, "s1"), ("B", 1.0, 2.3, "s2"), ("C", 3.0, 4.3, "s1")],
         )
 
     def test_annotated_ids_count_the_split_rows(self) -> None:
@@ -167,7 +167,7 @@ class ProjectorTests(unittest.TestCase):
                 stable, annotated_csv=annotated, final_srt=final, video_id="video-1", title="Sample"
             )
         self.assertEqual([item["words"][0]["word"] for item in document["subtitles"]], ["B", "C"])
-        self.assertEqual([item["spk"] for item in document["subtitles"]], ["s1", "s0"])
+        self.assertEqual([item["spk"] for item in document["subtitles"]], ["s2", "s1"])
 
     def test_a_judges_second_half_and_inserted_line_have_ids(self) -> None:
         judgments = Judgments(
@@ -386,8 +386,8 @@ class ProjectorTests(unittest.TestCase):
 
         timings = [(cue["t0"], cue["t1"]) for cue in document["subtitles"]]
         # The second segment starts before the floor would put the first one's
-        # end, so the first stops there instead of swallowing it; then the 0.3 s pad.
-        self.assertEqual(timings, [(1.0, 1.02), (1.02, 1.36), (4.0, 4.34)])
+        # end, so the first stops there instead of swallowing it; then the 0.3 s pad and the least time shown (0.6 s).
+        self.assertEqual(timings, [(1.0, 1.02), (1.02, 1.62), (4.0, 4.6)])
 
     def test_zero_duration_final_srt_cue_is_widened_instead_of_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -542,7 +542,7 @@ class NonokaFormatProjectionTests(unittest.TestCase):
             })
             document = projector.project_edit_document(transcript_json=transcript, video_id="v", title="t")
         self.assertEqual(document["subtitles"], [
-            {"t0": 1.0, "t1": 1.02, "ja": "はい", "zh": "",
+            {"t0": 1.0, "t1": 1.6, "ja": "はい", "zh": "",
              "words": [{"text": "はい", "start": 1.0, "end": 1.0}], "spk": "S1"},
             {"t0": 1.02, "t1": 2.3, "ja": "うん", "zh": ""},
         ])

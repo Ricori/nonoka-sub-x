@@ -5,8 +5,9 @@ import type { RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { FineSubKeyState, FineSubSettingsState } from "../bridge/settings.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
-import type { EngineChoice } from "./engineChoices.ts";
-import { engineLayerStatus } from "./engineLayers.ts";
+import { engineSettings, engineSettingUpdate, engineSettingValue, type EngineChoice } from "./engineChoices.ts";
+import { CustomSelect } from "./CustomSelect.tsx";
+import { engineLayerStatus, recommendedLayerNote } from "./engineLayers.ts";
 import { InfoTip } from "./InfoTip.tsx";
 import { Mark } from "./Mark.tsx";
 import { Notice, type NoticeTone } from "./Notice.tsx";
@@ -34,6 +35,7 @@ const ENGINE_KEY_LINKS: Record<string, { label: string; href: string }> = {
   "moss-pro": { label: "白嫖教程点此", href: FREE_QUOTA_GUIDE_URL },
   mai2: { label: "白嫖教程点此", href: FREE_QUOTA_GUIDE_URL },
   scribe: { label: "获取 key", href: "https://elevenlabs.io/app/settings/api-keys" },
+  "qwen-asr": { label: "获取 key（华北 2 北京地域）", href: "https://bailian.console.aliyun.com/?tab=model#/api-key" },
 };
 
 interface TranscriptionEngineSectionProps {
@@ -48,6 +50,7 @@ interface TranscriptionEngineSectionProps {
   provision: RuntimeProvisionState | null;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
+  onSaveOption: (engine: string, options: Record<string, boolean | string | null>, name: string) => Promise<void>;
   onSelect: (engine: string) => void;
   onOpenAccount: () => void;
 }
@@ -60,9 +63,10 @@ function keyState(settings: FineSubSettingsState | null, name: string): FineSubK
 function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null): string {
   const parts = [KIND_NOTES[item.kind]];
   if (item.id === DEFAULT_TRANSCRIPTION_ENGINE || item.id === CLOUD_TRANSCRIPTION_ENGINE) parts.unshift(WHISPER_NOTE);
-  if (item.id === "moss-local") {
+  if (item.id === "moss-local" || item.id === "moss-diarization-aligner") {
     parts.push("需要 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存）。");
   }
+  if (item.kind === "local-gpu") parts.push("NVIDIA 驱动须 580 或更新。");
   if (item.billing) parts.push(item.billing);
   if (item.kind === "local-gpu") {
     const status = engineLayerStatus(item.layers, provision);
@@ -71,6 +75,8 @@ function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null)
       parts.push(missingBase ? "需先在下方「运行环境」完成基础环境初始化。" : `需在下方「运行环境」下载 AI 模型（约 ${formatStorageBytes(status.downloadBytes)}）。`);
     }
   }
+  const recommended = recommendedLayerNote(item.layers, provision);
+  if (recommended) parts.push(recommended);
   const issue = item.issues[0]?.message;
   if (!item.ready && issue) parts.push(`当前状态：${issue}`);
   return parts.join("\n");
@@ -104,6 +110,7 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
     provision,
     setDrafts,
     onSaveKey,
+    onSaveOption,
     onSelect,
     onOpenAccount,
   } = props;
@@ -178,13 +185,13 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                   <InfoTip text={tip} label={item.label} />
                 </div>
                 <div className="engine-row-actions" onClick={(event) => event.stopPropagation()}>
-                  {item.kind === "cloud-api" && item.keys.length > 0 && (
+                  {(item.kind === "cloud-api" && item.keys.length > 0 || engineSettings(item.id).length > 0) && (
                     <button
                       type="button"
                       className="quiet-button engine-action-btn"
                       onClick={() => setModalEngineId(item.id)}
                     >
-                      配置 Key
+                      {item.keys.length > 0 ? "配置 Key" : "设置"}
                     </button>
                   )}
                   {item.kind === "cloud-service" && !item.ready && (
@@ -215,7 +222,7 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
           >
             <header className="settings-modal-header">
               <div className="settings-modal-title-block">
-                <h3 id="engine-key-modal-title">{editingEngine.label} · 凭据配置</h3>
+                <h3 id="engine-key-modal-title">{editingEngine.label} · {editingEngine.keys.length > 0 ? "凭据配置" : "设置"}</h3>
                 {(editingEngine.billing || editingEngineKeyLink) && (
                   <p className="settings-modal-subtitle">
                     {editingEngine.billing}
@@ -293,6 +300,23 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                     </div>
                   );
                 })}
+                {engineSettings(editingEngine.id).map((setting) => {
+                  const value = engineSettingValue(setting, settings?.engineOptions?.[editingEngine.id]);
+                  return (
+                    <div className="modal-key-item" key={setting.name}>
+                      <div className="modal-key-item-top"><strong>{setting.label}</strong></div>
+                      <p className="modal-key-desc">{setting.hint}</p>
+                      <CustomSelect
+                        ariaLabel={setting.label}
+                        value={value}
+                        disabled={busy || !settings}
+                        placeholder="请选择"
+                        options={setting.options}
+                        onChange={(next) => void onSaveOption(editingEngine.id, { [setting.name]: engineSettingUpdate(setting, next) }, setting.label)}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -301,19 +325,19 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                 {message ? (
                   <Notice className="modal-footer-notice" message={message} tone={messageTone} onDismiss={onDismissMessage} />
                 ) : (
-                  <span>{modalHasChanges ? "有未保存的更改" : "输入后点击保存"}</span>
+                  <span>{modalHasChanges ? "有未保存的更改" : modalKeys.length > 0 ? "输入后点击保存" : ""}</span>
                 )}
               </div>
               <div className="settings-modal-actions">
                 <button type="button" className="quiet-button" onClick={closeModal}>关闭</button>
-                <button
+                {modalKeys.length > 0 && <button
                   type="button"
                   className="primary-button"
                   disabled={busy || !modalHasChanges}
                   onClick={() => void saveModalKeys()}
                 >
                   {busy ? "正在保存…" : "保存"}
-                </button>
+                </button>}
               </div>
             </footer>
           </div>
