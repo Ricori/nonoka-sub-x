@@ -11,7 +11,7 @@ Nonoka X 是一个本地优先的 AI 字幕生产与编辑桌面应用，核心�
 - **产品与算法解耦**：Nonoka X 负责桌面媒体库、任务调度、统一字幕文档（EditDocument）、JASSUB 轨道编辑与多格式导出；转写与纠错翻译的算法由可插拔的引擎提供。
 - **两层引擎**：转写层（`nonoka_x.transcription`）把媒体变成 Nonoka 自己的 `transcript.json`；纠错层（`nonoka_x.correction`）从 `transcript.json`（加转写引擎的私有附件）往后出字幕、纠错、翻译。worker 只按任务请求从两层的注册表里取实现，没有任何引擎的专属分支。详见 [转写引擎与纠错引擎](transcription-engines.md)。
 - **FineSub 是可插拔的引擎包**：[FineSub](https://github.com/caca2331/finesub) 的人声分离、VAD、Whisper fw-refine、稳定化、说话人分离、LLM 纠错翻译与知识库，分装在 `engines/` 下的三个包里（转写、纠错翻译、知识库），各跑在自己的进程里；核心不 import 包里的任何代码，删掉哪个包，核心照常启动、其余引擎照常可用。
-- **托管、密闭的运行环境**：本机 FineSub 转写跑在 Nonoka 构建、托管在 R2 的三层预制包上（Python 环境、模型、工具），不用用户机器上的 Python；每个包进程的环境都从零构建，转写进程另在沙箱里跑。
+- **托管、密闭的运行环境**：本机 FineSub 转写跑在 Nonoka 构建、托管在 R2 的预制包上（Python 环境、模型、工具，另有几个可选层），不用用户机器上的 Python；每个包进程的环境都从零构建，转写进程另在沙箱里跑。
 - **云端只做识别**：Cloud Provider 只在 GPU 容器里跑 FineSub 转写包到 stable，交出与本机转写引擎同形的结果（`transcript.json` 加不透明附件）；纠错与翻译取回本机，用本机配置的模型完成。
 - **本地优先**：用户媒体和字幕编辑文档默认始终保存在本机；云端任务与字幕云端同步作为独立扩展能力，不破坏离线编辑的核心体验。
 
@@ -29,7 +29,9 @@ Nonoka X 是一个本地优先的 AI 字幕生产与编辑桌面应用，核心�
                 ▼                                     │ 以 cloud_transcript 交本机续跑
   转写层：注册表按 transcription.engine 取              │
   ├─ finesub ──────────► engines/finesub-transcribe（独立进程，沙箱，三层）
-  ├─ mai2 / gemini-transcribe / moss-pro（核心自带，worker 进程内，只要工具层）
+  ├─ mai2 / scribe / gemini-transcribe / qwen-asr / moss-pro（核心自带，只要工具层；
+  │    装了 Python 环境层就放进它的子进程里跑，带修补）
+  ├─ moss-local / moss-diarization-aligner（核心自带，Python 环境层的子进程）
   └─ finesub-cloud ───► 任务交给 Cloud Provider ───────┘
                 │
                 │ transcript.json + 引擎的私有附件（tasks/<id>/native/<包>/）
@@ -67,7 +69,7 @@ FineSub 转写进程 = Python 环境层的 python.exe -I -B
 ## 2. 核心组件与职责边界
 
 ### 2.1 引擎层与纠错层
-- **转写层** `src/nonoka_x/transcription/`：`EngineSpec`（ID、种类 `local-gpu` / `cloud-api` / `cloud-service`、能力、要的密钥、要的运行环境）、`TranscriptionEngine` 协议、注册表与 `transcript.json` 的读写校验。核心自带三个云 API 引擎（MAI-Transcribe-2、Gemini 3.5 Transcribe、MOSS Pro），在 worker 进程里跑，不 import FineSub。
+- **转写层** `src/nonoka_x/transcription/`：`EngineSpec`（ID、种类 `local-gpu` / `cloud-api` / `cloud-service`、能力、要的密钥、要的运行环境）、`TranscriptionEngine` 协议、注册表与 `transcript.json` 的读写校验。核心自带五个云 API 引擎（MAI-Transcribe-2.5、ElevenLabs Scribe、Gemini Transcribe 1、阿里云 Qwen-Audio 3.1、MOSS Pro）和两个用本地 MOSS 0.9B 的引擎，都不 import FineSub。云 API 引擎在装了 Python 环境层时整个放到那一层的子进程里跑，好用上分句、强制对齐这些修补；没装时在 worker 进程里跑，只是少了修补。
 - **纠错层** `src/nonoka_x/correction/`：只有协议、注册表和 `correction.json` 的读写校验；目前唯一的实现是 FineSub 纠错包（ID `finesub`），界面不提供选择。
 - **worker** `src/nonoka_x/worker.py`：只做编排——转写引擎交出 `TranscriptionResult`（`transcript.json` 路径加 `native` 附件表），目标过了 `stable` 再交给纠错引擎。没装纠错包时，`raw-srt` 由核心从 `transcript.json` 渲染（现状例外见 [transcription-engines.md](transcription-engines.md) 第 1 节）。
 - 契约细节见 [转写引擎与纠错引擎](transcription-engines.md) 与 [Provider 接口规范](provider-spec.md) 第 4.1.1、7 节。
@@ -85,9 +87,9 @@ FineSub 按固定的上游 commit（`UPSTREAM.json`）分装成三个包，代�
 - 包里的 FineSub 文件逐字节等于分包前的上锁文件（各包的 `QUALITY_LOCK.json`），规则见 [FineSub 引擎集成、质量锁与上游对齐](engine.md)。
 - 引擎读写的私有数据在 `<数据目录>/engines/<包>/`，任务的原生产物在 `tasks/<id>/native/<包>/`；核心只把原生产物当不透明附件登记，不解析。
 
-### 2.3 运行环境：三层预制包与沙箱
+### 2.3 运行环境：预制层与沙箱
 - **层管理器** `src/nonoka_x/runtime/`：按 `resources/layers.json` 下载各层的 `tar.zst` 与逐文件清单，校验、解压、切换 `current.json`、修复、清理。层的版本号取自它清单的哈希；就绪 = 当前版本目录与清单相符。
-- **各引擎要什么**由 `EngineSpec.environment` / `PACKAGE.json` 声明：FineSub 转写要三层；云 API 引擎只要工具层；FineSub 纠错与知识库不要层（跑在启动器里），只用工具层里的 ffmpeg、ffprobe、tokcount。
+- **各引擎要什么**由 `EngineSpec.environment` / `PACKAGE.json` 声明：FineSub 转写要工具、Python 环境、模型三层；MOSS 0.9B 把模型层换成 `models-moss`；云 API 引擎只要工具层，Python 环境层和 `models-joint`（转写增强模型）可选；FineSub 纠错与知识库不要层（跑在启动器里），只用工具层里的 ffmpeg、ffprobe、tokcount。
 - **密闭运行**：包进程的环境从零构建，每个变量要么是按名带的系统必需项、要么由 Nonoka 无条件写入，其余一律不存在；解释器以 `-I` 启动。机器上的外部环境变量（代理、HF 镜像、`CUDA_VISIBLE_DEVICES`、线程数……）和外部配置文件不再影响引擎，外部的东西要生效只能先成为 Nonoka 的设置。
 - **转写进程的沙箱**：用户目录与临时目录指向 `engines/finesub-transcribe/sandbox/`（`home/` 跨运行共用，`temp/<进程>/` 每进程一份、结束即删），当前目录是任务目录，模型离线加载（`HF_HUB_OFFLINE=1`）。纠错与知识库进程不进沙箱，用真实的用户目录（本地 Agent CLI 要自己的登录状态）。启动细节见 [engine.md](engine.md) 2.1a（受进程级沙箱约束，OS 级全局缓存与显卡驱动行为除外）。
 - **桌面端关闭全部编译加速**：人声分离与 qwen 裁判都走 eager，结果不随机器与编译器变化，代价是更慢。
@@ -159,8 +161,8 @@ interface ExecutionProvider {
   "artifact_schema": 1,
   "engine": {
     "name": "finesub",
-    "version": "0.7.3",
-    "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16"
+    "version": "0.9.0",
+    "commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468"
   },
   "features": {
     "raw_srt": true,
@@ -244,8 +246,8 @@ interface ExecutionProvider {
     "message": "正在转写"
   },
   "engine": {
-    "version": "0.7.3",
-    "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16"
+    "version": "0.9.0",
+    "commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468"
   },
   "transcription_engine": "finesub",
   "requested_capabilities": {},
@@ -386,7 +388,7 @@ FineSub 产物到这些项的对应（final SRT 的时间、annotated 表的纠�
 
 | 目录 | 默认位置 | 内容 |
 | :--- | :--- | :--- |
-| 大文件根（运行环境） | `<数据目录>/runtime` | 预制运行环境层 `layers/<层>/<版本>/`（`python`、`models`、`tools` 三层，每层旁边一个 `current.json` 指向在用的版本）与 `cache/`（只放随时可删的东西：`downloads/` 是还没装完的层压缩包，断点续传用；`<包>/` 是引擎的编译缓存） |
+| 大文件根（运行环境） | `<数据目录>/runtime` | 预制运行环境层 `layers/<层>/<版本>/`（`python`、`models`、`models-moss`、`models-joint`、`tools`、`screen-text`、`readings`，装了哪层有哪层，每层旁边一个 `current.json` 指向在用的版本）与 `cache/`（只放随时可删的东西：`downloads/` 是还没装完的层压缩包，断点续传用；`<包>/` 是引擎的编译缓存） |
 | 视频缓存目录 | `<数据目录>/videos` | 任务执行期间复制的视频工作副本，按缓存上限 LRU 回收 |
 
 - 选择结果记在数据目录根部的 `storage.json`；字段为空即表示仍用默认位置，因此备份还原到另一台机器不会带着一个不存在的盘符。

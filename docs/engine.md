@@ -8,8 +8,8 @@
 
 **FineSub 原先的转写、纠错、翻译质量必须保住。** 编排可以拆、可以重组，但结果不能变。
 
-1. **算法文件上锁。** FineSub 分装在三个引擎包里（见 2.1）。每个包 `src/` 下除第 2 条的两处外，每个文件的 sha256 都记在该包的 `QUALITY_LOCK.json`，由 `tests/test_finesub_quality_lock.py` 检查：哈希相同，文件不多不少，而且每一条都等于分包前基准锁（`tests/engine-packages/vendor-quality-lock.json`）里同一路径的那一条。分包前的 550 个上锁文件，每个要么在某个包里，要么列在 `tests/engine-packages/not-carried.json` 并写明不带原因（`tests/test_engine_packages.py`）。运行时锁、运行时清单和模型清单按内容钉在 `src/nonoka_x/resources/RUNTIME_PINS.json`，由 `tests/test_runtime_pins.py` 看住。
-2. **只解锁两处**，它们是编排和安装设施，不是算法：`finesub/stages.py`、`finesub_bootstrap/`（知识库包的 18 处知识库访问点按协议隔离，仍受 `QUALITY_LOCK.json` 看住）。
+1. **算法文件上锁。** FineSub 分装在三个引擎包里（见 2.1）。每个包 `src/` 下除第 2 条的两处外，每个文件的 sha256 都记在该包的 `QUALITY_LOCK.json`，由 `tests/test_finesub_quality_lock.py` 检查：哈希相同，文件不多不少，而且每一条都等于分包前基准锁（`tests/engine-packages/vendor-quality-lock.json`）里同一路径的那一条。基准锁里的 665 个文件（0.9.0），每个要么在某个包里，要么列在 `tests/engine-packages/not-carried.json` 并写明不带原因（`tests/test_engine_packages.py`）。运行时锁、运行时清单和模型清单按内容钉在 `src/nonoka_x/resources/RUNTIME_PINS.json`，由 `tests/test_runtime_pins.py` 看住。
+2. **只解锁两处**，它们是编排和安装设施，不是算法：`finesub/stages.py`、`finesub_bootstrap/`（另两个包的 76 处知识库访问点按协议隔离，仍受 `QUALITY_LOCK.json` 看住）。
 3. **解锁的地方改完，FineSub 路径的结果必须和改之前一致**，由回归闸门 `scripts/quality_gate.py` 证明。默认逐字节比对；仅以下本身含时间戳/随机流号的产物按内容比对：`-stable.json` / `-aligned.json`（除顶层 `metadata` 外逐项一致）、`-vocal.ogg`（解码采样一致）、`-vad.json`（去掉 `source.mtime_ns`、顶层 `timing` 与 `*_sec` 后逐项一致）。
 4. **Nonoka 传给 FineSub 的参数和环境、装出来的运行环境内容，都与基线等价。**
 5. **闸门不过就停下来报告**，不许为了过闸门去调参数、改算法文件或放宽比对标准。
@@ -64,7 +64,6 @@ engines/
 - `CUDA_VISIBLE_DEVICES`：请求是 `cuda:N` 时由转写适配器在调 `run_transcription` 之前无条件设成 `N`，其余情况不存在；父进程的值从不带进来。
 - **重命名会等一等**：上锁文件里直接调用 `os.replace`，Windows 上目标文件刚好被杀毒软件等打开时会报 WinError 5。`bridge.install_replace_policy` 让进程内的重命名最多重试约 2 秒（`tests/test_finesub_bridge.py`），上锁文件不动。
 - **老显卡不走 cuDNN 注意力**：上锁的 `separator/accel.py` 直接调用 cuDNN 注意力算子，绕过了 torch 的显卡检查，而它只支持 sm80（RTX 30 系）及以上。转写适配器的 `engine.install_separator_attention_policy` 让更老的卡（RTX 20、GTX 16 系）改用 efficient 算子，sm80 及以上不变（`tests/test_engine_finesub.py`），上锁文件不动。**何时去掉**：上游自己按显卡选算子时。
-- **agy 可以和用户自己的 hook 共存**：`agy /hooks` 把全局、插件、项目的 hook 一起列出，上锁文件却只接受恰好一条。纠错包的 `agy_hooks.install_agy_hook_policy` 仍按原样严格校验 FineSub 自己那条；别处来的 hook，停用的忽略，不介入工具调用的放行并警告，`PreToolUse` 和不认识的事件拒绝（它能改写工具参数，绕过读文件的限制）。注册后先存项目 id 再校验，失败重试不会再新建项目（`tests/test_agy_foreign_hooks.py`），上锁文件不动。**何时去掉**：同步到修复了 [caca2331/finesub#23](https://github.com/caca2331/finesub/issues/23) 的版本时删掉这个补丁，否则上游自己的 hook 规则不会生效；`llm.py` 的 `refusal_details` 也一并看看还要不要。
 - **agy 项目不必每次都检查**：上锁文件在每次调用前跑一次 `agy /hooks`，确认工具守卫生效，每次要重新登录，约 4–5 秒。纠错包的 `agy_checks.install_agy_check_policy` 在同一进程里复用通过的检查：守卫文件、agy 程序、用户的 agy 设置和插件 hook 都没变，且不超过 10 分钟；CLI 异常退出后重新检查。项目记录已经不在时直接重新注册，不先跑一次必然失败的检查（`tests/test_agy_checks.py`），上锁文件不动。
 - **token 计数不阻塞测试与正常调用**：设置页测试模型（`ignore_cooldown=True`）直接走本地启发式估算且不做重试，不启动 `tokcount` 也不请求远端 `countTokens`；正常调用中，纠错包的 `token_counter.install_token_counter_policy` 给 `GeminiCountTokensCounter` 加上整体墙钟超时（8 秒，超时主动拆 socket）并在连接/超时失败后按路由退避休眠，同时收紧本地 `tokcount` 的单次等待上限（`tests/test_token_counter_policy.py`），上锁文件不动。
 - **端点不认推理强度时去掉重发**：型号表不认识的模型也会带上推理强度（`model_specs.UNKNOWN_MODEL_SPEC`），否则始终思考的模型会按自己的默认档（可能是最高档）把输出额度用光。端点回 400 / 422 时，纠错包的 `reasoning_effort.install_reasoning_effort_policy` 去掉推理强度重发一次，成功才在本进程内记住这个端点、模型和档位（`tests/test_reasoning_effort_policy.py`），上锁文件不动。
@@ -78,10 +77,10 @@ engines/
 ### 2.2 `UPSTREAM.json`
 ```json
 {
-  "commit": "7123055da0cd6e037d8e37feb53b82f9e428c5cb",
-  "engine_bundle_id": "finesub-0.7.0+7123055da0cd",
-  "engine_version": "0.7.0",
-  "ref": "v0.7.0",
+  "commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468",
+  "engine_bundle_id": "finesub-0.9.0+c9aa3b2fabbe",
+  "engine_version": "0.9.0",
+  "ref": "v0.9.0",
   "repository": "https://github.com/caca2331/finesub"
 }
 ```
@@ -113,26 +112,28 @@ python -m pytest -q tests/test_finesub_quality_lock.py
 python scripts/quality_gate.py
 
 # 某个上游版本在关键算法路径上改了什么
-python scripts/finesub_align.py diff --ref v0.8.0
+python scripts/finesub_align.py diff --ref v0.10.0
 ```
 
 ### 3.4 下载线路与离线版
 
-> **下载线路**：桌面端和本地服务的每个下载都走同一条阶梯：离线包（有就用）→ 经代理（设置页的自定义代理，没有则系统代理）从官方源 → 直连官方源 → 报错提示开代理。**没有镜像、不按地区选线路**：官方源慢的地方靠用户自己的本地代理。Go 侧是 `desktop/internal/app/download_route.go`（启动器 Python），Python 侧是 `nonoka_x.runtime.fetch` 与 `nonoka_x.download_route`。运行环境的三层按 `src/nonoka_x/resources/layers.json` 下载与校验。
+> **下载线路**：桌面端和本地服务的每个下载都走同一条阶梯：离线包（有就用）→ 经代理（设置页的自定义代理，没有则系统代理）从官方源 → 直连官方源 → 报错提示开代理。**没有镜像、不按地区选线路**：官方源慢的地方靠用户自己的本地代理。Go 侧是 `desktop/internal/app/download_route.go`（启动器 Python），Python 侧是 `nonoka_x.runtime.fetch` 与 `nonoka_x.download_route`。运行环境的各层按 `src/nonoka_x/resources/layers.json` 下载与校验。
 
 > **离线版**：exe 旁边的 `offline-pack/`（或 `NONOKA_OFFLINE_PACK` 指向的目录，里面有 `pack.json`）排在下载阶梯最前面，缺的文件照常在线下载。内容：
-> - 三层的清单与压缩包，路径与 R2 上相同：`v1/<层>/<清单 sha256>.json`、`v1/<层>/<压缩包 sha256>.tar.zst`。层管理器（`nonoka_x.runtime.layers`）按 `layers.json` 找它们，大小对上就原地读、不复制、不删，装完照常按清单核对。
+> - 各层的清单与压缩包，路径与 R2 上相同：`v1/<层>/<清单 sha256>.json`、`v1/<层>/<压缩包 sha256>.tar.zst`。层管理器（`nonoka_x.runtime.layers`）按 `layers.json` 找它们，大小对上就原地读、不复制、不删，装完照常按清单核对。
 > - 启动器 Python 要的三样（断网机器要先有它才能跑本地服务，层是本地服务装的）：`files/<sha256>/`（uv）、`python/<tag>/`（uv 安装的解释器，uv 的镜像结构）、`launcher/`（启动器 wheel）。
 >
 > 文件按内容存放，不绑定版本，新文件可以直接合并进旧包。在 `desktop/scripts` 下构建，产物默认在 `desktop/bin/offline/`：
 > `node build-offline-package.mjs --uv <对应版本的 uv> --exe "../bin/Nonoka Sub X.exe"`
-> 层默认按 `src/nonoka_x/resources/layers.json` 从 R2 下载；`--layers <dist\layers>` 改从本机构建产出（`scripts/build_layers.py`）复制。两种来源都按 `layers.json` 的大小和 sha256 校验，所以包里的层文件与 R2 上同版本的逐字节相同。`--layers-only` 只放三层；不给 `--exe` 只写 `offline-pack/`。版本更新时加 `--since <旧的 offline-pack>` 只输出新增文件，合并进旧包并换上新 exe 即可。约 5.8 GB。
+> 层默认按 `src/nonoka_x/resources/layers.json` 从 R2 下载；`--layers <dist\layers>` 改从本机构建产出（`scripts/build_layers.py`）复制。两种来源都按 `layers.json` 的大小和 sha256 校验，所以包里的层文件与 R2 上同版本的逐字节相同。`--layers-only` 只放各层；不给 `--exe` 只写 `offline-pack/`。版本更新时加 `--since <旧的 offline-pack>` 只输出新增文件，合并进旧包并换上新 exe 即可。约 5.8 GB。
 
 ---
 
 ## 4. Patched CTranslate2 构建
 
-FineSub `0.6.0` 的 `fw-refine` 后端深度依赖 CTranslate2 解码器内部的 attention、beam winner lineage、终止事件与 chosen logprob 接口，原生 CTranslate2 不具备此能力。桌面端的托管运行时直接安装上游 CI 构建的 Windows wheel（`ct2-4.8.1+finesub0.6.0`，见运行时锁）；云端镜像从源码编译同一套补丁。
+FineSub `0.6.0` 的 `fw-refine` 后端深度依赖 CTranslate2 解码器内部的 attention、beam winner lineage、终止事件与 chosen logprob 接口，原生 CTranslate2 不具备此能力。桌面端的托管运行时直接安装上游 CI 构建的 Windows wheel（`ct2-4.8.1+finesub0.8.0`，见运行时锁）；云端镜像从源码编译同一套补丁。
+
+从这一版起用 CUDA 13 编译，运行时只找 `cublas64_13.dll` / `libcublas.so.13`，所以 torch、CTranslate2 和云端镜像必须同是 CUDA 13。**NVIDIA 驱动要 580 或更新**：更旧的驱动上 torch 找不到显卡，Whisper 工程退回 CPU 并给出警告，MOSS 0.9B 在开始前就拦下（`local_provider._gpu_findings`）。Volta（V100、TITAN V）及更老的卡不再支持。
 
 ### 4.1 补丁序列
 补丁源码位于 nonoka-sub-cloud 仓库的 `modal_compute/ct2_patches/`，基于上游 `v4.8.1 / 0d8bcd36`：
@@ -141,8 +142,9 @@ FineSub `0.6.0` 的 `fw-refine` 后端深度依赖 CTranslate2 解码器内部�
 - `0009`–`0010`：Beam winner lineage 与 disfluency weights。
 - `0011`：逐样本 `real_audio_frames` 支持。
 - `0012`–`0013`（FineSub 0.6.0）：flash attention 只作用于 Whisper encoder，并暴露 `flash_attention_available()`；构建只编 encoder 用得到的那一份 kernel。上游原样复制，哈希由 nonoka-sub-cloud 仓库的 `modal_compute/tests/test_ct2_source_build.py` 钉住。
+- `0014`（FineSub 0.8.0）：CUDA 13 的 Windows 工具链把 DLL 放在 `bin\x64`，cuBLAS 的查找跟着改；对 Linux 没有影响，为与上游的补丁序列一致照带。
 
 ### 4.2 镜像构建与验证
-构建环境拉取源码、应用 13 个补丁并以 `-DWITH_FLASH_ATTN=ON` 编译 Linux CUDA wheel。构建末尾断言 `return_refine_paths`、`return_refine_weights` 与 `flash_attention_available()`，确保运行时能力完备。
+构建环境拉取源码、应用 14 个补丁并以 `-DWITH_FLASH_ATTN=ON` 编译 Linux CUDA wheel。构建末尾断言 `return_refine_paths`、`return_refine_weights` 与 `flash_attention_available()`，并确认编进去的是 `libcublas.so.13`，确保运行时能力完备。
 
 flash attention 只在 compute capability ≥ 8.0 的卡上生效。

@@ -1,6 +1,6 @@
 # 转写引擎与纠错引擎
 
-本文说明 Nonoka X 中一个任务从媒体到字幕要经过哪些部件：转写层与纠错层的契约、已注册的引擎、FineSub 三个引擎包的发现与密闭拉起方式、三层预制运行环境，以及如何扩展接入新引擎。
+本文说明 Nonoka X 中一个任务从媒体到字幕要经过哪些部件：转写层与纠错层的契约、已注册的引擎、FineSub 三个引擎包的发现与密闭拉起方式、预制运行环境层，以及如何扩展接入新引擎。
 
 相关文档：
 
@@ -51,15 +51,30 @@ TaskRequest
 | ID | 名称 | `kind` | 在哪跑 | 要什么 |
 | :--- | :--- | :--- | :--- | :--- |
 | `finesub` | FineSub | `local-gpu` | 转写包 `engines/finesub-transcribe/` 的独立进程，沙箱里 | Python 环境层、模型层、工具层；显卡可选（没有只是警告）；`HF_TOKEN` 可选 |
-| `moss-local` | MOSS 0.9B | `local-gpu` | Python 环境层子进程（或当前已带 ASR 依赖的进程），核心自带 | Python 环境层、MOSS 模型层（`models-moss`）、工具层；必须有 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存） |
-| `mai2` | MAI-Transcribe-2.5 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；`VERCEL_STT_KEY`、`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT`（按这个顺序选线路） |
-| `gemini-transcribe` | Gemini 3.5 Transcribe | `cloud-api` | 同上 | 工具层；`GEMINI_FREE` 池里至少一个免费 Key |
-| `moss-pro` | MOSS Pro | `cloud-api` | 同上 | 工具层；`MOSS_PRO` 池里至少一个 Key |
+| `moss-local` | MOSS 0.9B | `local-gpu` | Python 环境层子进程（或当前已带 ASR 依赖的进程），核心自带 | Python 环境层、MOSS 模型层（`models-moss`）、工具层；必须有 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存），驱动 580 或更新；`models-joint` 可选 |
+| `moss-diarization-aligner` | 云端台词 + MOSS 判说话人 | `local-gpu` | 同上 | 同上，加上台词来源那个云 API 引擎的 Key（选项 `rows`，设置页里选） |
+| `mai2` | MAI-Transcribe-2.5 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；Python 环境层与 `models-joint` 可选；`VERCEL_STT_KEY`、`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT`（按这个顺序选线路） |
+| `scribe` | ElevenLabs Scribe | `cloud-api` | 同上 | 同上的层；`ELEVENLABS` 池里至少一个 Key |
+| `gemini-transcribe` | Gemini Transcribe 1 | `cloud-api` | 同上 | 同上的层；`GEMINI_FREE` 池里至少一个免费 Key。打开「免费额度用完后付费继续」后也用 `GEMINI_PAID` |
+| `qwen-asr` | 阿里云 Qwen-Audio 3.1 | `cloud-api` | 同上 | 同上的层；`QWEN_ASR` 池里至少一个 Key（百炼，仅华北 2 北京地域） |
+| `moss-pro` | MOSS Pro | `cloud-api` | 同上 | 同上的层；`MOSS_PRO` 池里至少一个 Key |
 | `finesub-cloud` | 云端 FineSub | `cloud-service` | Nonoka Cloud（任务交给 Cloud Provider） | 已登录且有额度；桌面端列出，sidecar 不注册 |
 
-- 三个云 API 引擎由 Nonoka 维护，共用 `engines/cloud.py`：ffprobe 取时长 → 调提供方（每次调用的原始回答缓存在任务的缓存目录，重跑不花额度）→ `lines.py` 断行 → 写 `transcript.json`。它们只在启动器环境里跑，不 import FineSub、torch、numpy。首次上传前会在任务日志里说明音频将离开本机。
+- 除 `finesub` 与 `finesub-cloud` 外的引擎都由 Nonoka 维护，移植自 FineSub 0.9.0 的联合 ASR（`speech/joint/`），共用一条流程（`transcription/joint.py`）：ffprobe 取时长 → 切段 → 调提供方或本地模型（每次调用的原始回答缓存在任务的缓存目录，重跑不花额度）→ 各项修补 → `lines.py` 断行 → 写 `transcript.json`。它们不 import FineSub。首次上传前会在任务日志里说明音频将离开本机。
+- **装了 Python 环境层时，云 API 引擎整个放到那一层的子进程里跑**（`engines/child.py`；密钥只经标准输入交过去，状态文件与缓存照旧），能解码音频、用模型，下表的修补才能用。没装时在 worker 进程里跑：切点落在固定位置，逐字时间按字数推算，不做需要听音频的修补。每次运行都在日志里写明少了哪几项。
+
+  | 修补 | 模块 | 要什么 | 做什么 |
+  | :--- | :--- | :--- | :--- |
+  | 补问漏转 | `repair.py`、`fill.py`、`enhance/live.py` | Python 环境层 | Silero 听到有人说话而转写没有字的空档，再问一次 |
+  | 补回星号词 | `masks.py`、`mask_fill.py`、`fish.py` | Python 环境层 | MAI 经 Vercel 转写时被打成星号的词，把那一小段音频发给 Fish Audio 补 |
+  | 分句 | `enhance/sbd.py` | `models-joint` | 句子在哪结束，断行更自然 |
+  | 强制对齐 | `enhance/aligner.py`、`retime.py` | `models-joint` | 逐字时间 |
+  | 补歌 | `enhance/singing.py`、`dfsmn.py` | `models-joint` | 找出漏掉的歌再转一次 |
+  | 声纹 | `enhance/relink.py`、`voices.py` | 任一模型层（都带裁剪后的 `speaker-embedding`） | 分段之间认出同一个人；声纹比较作为附件交给说话人裁判 |
+  | 换一家 | `wrongscript.py`、`fallback.py`、`langfix.py` | 备用引擎的 Key | 一段写成别的语言时重问，仍不行就交给备用引擎或停下 |
+
+- 各引擎接受的选项见 [provider-spec.md](provider-spec.md) 4.2.4；界面在任务设置的「更多选项」里，免费额度用完后付费继续、台词来源两项在设置页的引擎卡片里。
 - 本地 MOSS 的进度都在 `asr` 阶段：准备步骤（读音频、加载模型、检测人声、准备显卡加速）发 `stage`，识别按已完成的分钟数发 `progress`。加载模型前把 `nvidia-smi` 报的空闲显存记进日志，不到约 5 GB 时在任务卡片上提醒关闭其他程序；Triton 缓存目录在 Python 里设置（它读不了含中文的 `TRITON_CACHE_DIR`）。
-- 可选增强模块（`transcription/enhance/`：Silero 空档重问、声纹重连、断句、强制对齐等）暂不启用；本地 MOSS（`engines/moss_local/`）暂不注册。
 - 用户在设置页全局选定一个已就绪的转写引擎（未配置或未就绪的引擎在配置完凭据/环境前不可选中），新建任务时从全局设置填入请求；重试与续跑沿用请求里记的引擎（换引擎等于新任务）。
 
 ### 2.3 请求
@@ -180,17 +195,19 @@ TaskRequest
 
 ## 5. 运行环境
 
-五层预制包装在大文件根 `runtime/layers/<层>/<版本>/`，由层管理器（`src/nonoka_x/runtime/`）从 R2 下载（或由用户在界面上按层选择与 R2 完全一致的本地 `.tar.zst` 离线包导入）、核对、切换：
+预制层装在大文件根 `runtime/layers/<层>/<版本>/`，由层管理器（`src/nonoka_x/runtime/`）从 R2 下载（或由用户在界面上按层选择与 R2 完全一致的本地 `.tar.zst` 离线包导入）、核对、切换：
 
 | 层 | 内容 | 谁要 |
 | :--- | :--- | :--- |
-| `python` | python-build-standalone 3.12.1，锁里的全部包装进解释器自己的 `site-packages`（不建 venv），`.py` 全部预编译 | FineSub 转写、MOSS 0.9B |
+| `python` | python-build-standalone 3.12.1，锁里的全部包装进解释器自己的 `site-packages`（不建 venv），`.py` 全部预编译。CUDA 13（torch 2.11.0+cu130），NVIDIA 驱动 580 或更新 | FineSub 转写、MOSS 0.9B；云 API 引擎可选 |
 | `models` | 模型清单里 FineSub 默认路径要的 5 个模型（不含编译加速产物） | FineSub 转写 |
 | `models-moss` | `moss-transcribe-diarize` 与裁剪后的 `speaker-embedding`（`wespeaker-cpu.ts` + `plda/*`，约 26 MB） | MOSS 0.9B |
+| `models-joint` | 可选，界面标「推荐」：`qwen-aligner`（1.8 GB）、`sentence-boundary`（1.1 GB）、`fireredvad-aed`（2 MB）与裁剪后的 `speaker-embedding` | MOSS 0.9B、云 API 引擎；没装照常就绪，日志写明少了哪些修补 |
 | `tools` | ffmpeg、ffprobe、tokcount、yt-dlp、aria2c、node、pot-provider | 所有引擎；桌面自己的导出与下载器 |
 | `screen-text` | 可选层（仅 Windows）：独立 Python 3.12 + FlowOCR 依赖（ORT-GPU/CUDA 13/cuDNN 9.13/OpenCV）+ PP-OCRv6 与 LaMa 模型及预生成派生图 | 文字识别层（编辑器「文字识别」功能，`flowocr` 包） |
+| `readings` | 可选：日语读音库（FineSub 的 `kb-phonetic` 附加包加 numpy），解开的 wheel 放在 `site-packages/` 下，没有解释器 | 纠错包：启动上下文的 `runtime.readings`，接在启动器自己的包后面。没装时知识库与游戏专名只按写法对照 |
 
-引擎在 `EngineEnvironment` 里用组件 ID 声明要什么（`nonoka_x.runtime`）：`asr-runtime` = Python 环境层；`media` = 工具层的 ffmpeg 加 ffprobe；单个工具按它自己的 ID；层按 `python` / `models` / `models-moss` / `tools`；模型按模型清单里的 ID（`separator`、`whisper`、`qwen-referee`、`moss-transcribe-diarize`，可选的 `nemotron3`、`speaker-embedding`）。就绪 = 要的组件在、当前版本与清单相符；**工具只认工具层**，用户 PATH 上的 ffmpeg 不算，核心自己的 `media` 档也一样。工具层与 Python 环境层属于默认基础层，安装后支持更新与完整核对、不提供整层删除；`models` 与 `models-moss` 两个模型层均支持按需下载、按层离线安装与单层删除（`DELETE /v1/runtime/provision?layer=models|models-moss`）；存在旧版本残留时可在设置页一键清理。
+引擎在 `EngineEnvironment` 里用组件 ID 声明要什么（`nonoka_x.runtime`）：`asr-runtime` = Python 环境层；`media` = 工具层的 ffmpeg 加 ffprobe；单个工具按它自己的 ID；层按各自的 ID；模型按模型清单里的 ID（`separator`、`whisper`、`qwen-referee`、`moss-transcribe-diarize`，可选的 `nemotron3`、`speaker-embedding`）。就绪 = 要的组件在、当前版本与清单相符；**工具只认工具层**，用户 PATH 上的 ffmpeg 不算，核心自己的 `media` 档也一样。工具层与 Python 环境层属于默认基础层，安装后支持更新与完整核对、不提供整层删除；`models` 与 `models-moss` 两个模型层均支持按需下载、按层离线安装与单层删除（`DELETE /v1/runtime/provision?layer=models|models-moss`）；存在旧版本残留时可在设置页一键清理。
 
 FineSub 引擎的代码不进层，随桌面安装包下发，与核心同步升级。
 

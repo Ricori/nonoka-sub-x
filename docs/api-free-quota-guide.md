@@ -8,9 +8,9 @@
 
 | 引擎名称 | 对应配置项 | 获取渠道 | 免费额度 | 刷新周期 | 特点与建议 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Gemini 3.5 Transcribe** | `Gemini 免费池` | [Google AI Studio](https://aistudio.google.com/) | 按日免费调用额度 | 每日刷新（太平洋时间 00:00） | 无需绑卡；同时还可用于 LLM 纠错与翻译；支持最多 2 个 Key 轮换 |
+| **Gemini Transcribe 1** | `Gemini 免费池` | [Google AI Studio](https://aistudio.google.com/) | 每个 Google Cloud 项目每天 300 次（约 32 小时），与纠错用的次数分开算 | 每日刷新（太平洋时间 00:00） | 无需绑卡；同时还可用于 LLM 纠错与翻译；免费 Key 按顺序用，一个当天用完换下一个 |
 | **MOSS Pro** | `MOSS Pro 池` | [MOSS 创作平台](https://create.moss.cn/) | 每日登录领 50 积分（约 1.2 小时/天） | 每日刷新（北京时间 00:00） | 国内直连无需代理；支持最多 3 个 Key 轮换 |
-| **MAI-Transcribe-2.5** | `Vercel AI Gateway` | [Vercel AI Gateway](https://vercel.com/dashboard) | 每月 \$5 免费额度（约 \$0.10/小时，折合约 50 小时/月） | 每月刷新 | 额度充裕、带词级时间戳与说话人区分；可能需要绑卡验证账号 |
+| **MAI-Transcribe-2.5** | `Vercel AI Gateway` | [Vercel AI Gateway](https://vercel.com/dashboard) | 每月 \$5 免费额度（2026-12-31 前优惠期约够转 50 小时/月，2027 年起约 14 小时/月） | 每月刷新 | 额度充裕、带词级时间戳与说话人区分；可能需要绑卡验证账号 |
 
 > [!TIP]
 > **音频上传与缓存说明**：云 API 引擎会将音频上传至对应服务商进行识别。Nonoka 会把每次接口返回的原始结果缓存在本地任务目录中，**重跑同一任务不会重复消耗额度**。
@@ -20,7 +20,7 @@
 
 ## 一、Gemini 免费池（Google AI Studio）
 
-配置 **Gemini 免费池** 后，不仅可以使用 **Gemini 3.5 Transcribe** 进行云端转写，还可以同时用于字幕的 **LLM 纠错、翻译与 Gemma 搜索**。
+配置 **Gemini 免费池** 后，不仅可以使用 **Gemini Transcribe 1** 进行云端转写，还可以同时用于字幕的 **LLM 纠错、翻译与 Gemma 搜索**。
 
 ### 前置条件
 - 一个 Google 账号
@@ -44,9 +44,9 @@
    ![API 密钥详细信息弹窗与复制密钥](assets/cloud-api-guide/gemini-key-detail.jpg)
 
 4. **填入 Nonoka 设置（转写 + 纠错翻译两处通用）**
-   - **方式 A（在转写引擎中配置）**：打开 Nonoka，进入 **设置 → 转写引擎**，找到 **Gemini 3.5 Transcribe**，点击右侧的 **配置 Key**，将密钥粘贴到 **Gemini 免费池** 输入框中并点击 **保存**。
+   - **方式 A（在转写引擎中配置）**：打开 Nonoka，进入 **设置 → 转写引擎**，找到 **Gemini Transcribe 1**，点击右侧的 **配置 Key**，将密钥粘贴到 **Gemini 免费池** 输入框中并点击 **保存**。
 
-   ![Nonoka 设置页中「Gemini 3.5 Transcribe · 凭据配置」弹窗](assets/cloud-api-guide/nonoka-gemini-modal.jpg)
+   ![Nonoka 设置页中「Gemini Transcribe 1 · 凭据配置」弹窗](assets/cloud-api-guide/nonoka-gemini-modal.jpg)
 
    - **方式 B（在纠错与翻译中配置/选用）**：向下滚动到 **纠错与翻译** 区域，将 **全局模型** 设为 `Gemini`（如 `3.8 Flash · gemini/gemini-3.8-flash`），**档位** 选择 `免费池`。这里与上方的 **Gemini 免费池** 共用同一份密钥，只需填写一次即可同时生效；点击右下角 **保存** 后还可点 **测试** 验证连通性。
 
@@ -54,7 +54,7 @@
 
 > [!NOTE]
 > - **额度稳定性提示**：Google 免费池经常容易出现额度耗尽或**高峰期无可用资源**的情况，适合轻量体验或临时应急；如果有长期、稳定的使用需求，建议绑定结算账号并使用付费池。
-> - **多 Key 轮换**：如果你有多个 Google 账号的免费 Key，可以用英文逗号 `,` 隔开一起填入（例如 `AIzaSy...1,AIzaSy...2`），也可以加上备注名（如 `主号:AIzaSy...1,小号:AIzaSy...2`）。`Gemini 3.5 Transcribe` 最多按顺序使用前 **2 个** Key，前一个当天额度用尽后会自动切换到下一个。
+> - **多 Key 轮换**：如果你有多个 Google 账号的免费 Key，可以用英文逗号 `,` 隔开一起填入（例如 `AIzaSy...1,AIzaSy...2`），也可以加上备注名（如 `主号:AIzaSy...1,小号:AIzaSy...2`）。`Gemini Transcribe 1` 最多按顺序使用前 **2 个** Key，前一个当天额度用尽后会自动切换到下一个。
 
 ---
 
@@ -97,7 +97,10 @@ MOSS Pro 国内网络可直接访问，适合中文、日文等多语种场景�
 
 **MAI-Transcribe-2.5** 是微软推出的高精度语音转写模型，是目前 ASR 领域**最强模型**。支持词级时间戳与说话人区分。在 Nonoka 中，只要配置了 **Vercel AI Gateway** 的 Key，就会走 Vercel 渠道调用该模型。
 
-按照约 **\$0.10 / 小时** 的费率计算，Vercel 每月赠送的 **\$5 免费额度** 足够转写约 **50 小时** 的音视频，非常适合中重度用户。
+到 2026-12-31 为止按优惠价约 **\$0.10 / 小时** 计，Vercel 每月赠送的 **\$5 免费额度** 够转写约 **50 小时**；2027 年起恢复原价，约够 14 小时。以 Vercel 当时的计费说明为准。
+
+> [!NOTE]
+> 经 Vercel 转写时，被微软当成脏话的字会变成星号，正常的词也会误伤。Nonoka 会把星号前后的一小段音频经 Vercel 发给 Fish Audio 补字（用同一把 Key）。不想发的，在任务设置的「更多选项」里把「补问漏掉的话」关掉（补漏转也一起关掉）；想要完整原文，改用 OpenRouter 或 Azure 的 Key。
 
 ### 前置条件
 - 一个 Vercel 账号（可用 GitHub / Google / 邮箱注册）

@@ -75,7 +75,7 @@ interface ExecutionProvider {
   cancel(taskId: string): Promise<TaskSnapshot>;
 
   /** 重试 failed / cancelled 的任务。 */
-  retry(taskId: string): Promise<TaskSnapshot>;
+  retry(taskId: string, options?: { acceptFlawed?: boolean }): Promise<TaskSnapshot>;
 
   /** 续跑 interrupted 的任务。 */
   resume(taskId: string): Promise<TaskSnapshot>;
@@ -105,9 +105,9 @@ interface ExecutionProvider {
   "artifact_schema": 1,            // 必填，固定为 1
   "engine": {                      // 本地 Provider：已装引擎包所带的 FineSub 版本；一个包都没装时各项为空串
     "name": "finesub",             // 可选，引擎名
-    "version": "0.7.3",            // 必填，引擎版本
-    "commit": "e977f5220415fda4e1b8385ede66bbd1141c3b16", // 必填，引擎 commit
-    "bundle_id": "finesub-0.7.3+889cb7e19086"             // 可选，引擎包标识
+    "version": "0.9.0",            // 必填，引擎版本
+    "commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468", // 必填，引擎 commit
+    "bundle_id": "finesub-0.9.0+c9aa3b2fabbe"             // 可选，引擎包标识
   },
   "features": {                    // 必填，六个布尔位缺一不可
     "raw_srt": true,               // 支持 target=raw-srt
@@ -149,7 +149,7 @@ interface ExecutionProvider {
 "transcription_engines": [
   {
     "id": "mai2",                  // 引擎 ID：小写字母、数字与 -
-    "label": "MAI-Transcribe-2",
+    "label": "MAI-Transcribe-2.5",
     "kind": "cloud-api",           // local-gpu | cloud-api | cloud-service
     "provider": "local",           // 由 kind 推出：cloud-service → cloud，其余 → local
     "ready": false,
@@ -162,8 +162,8 @@ interface ExecutionProvider {
       "languages": []              // 支持的语言码；空数组表示不限
     },
     "billing": "按音频时长计费，约 $0.10/小时",  // 一句计费说明；不计费时为空字符串
-    "keys": ["OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT"],  // 引擎读的 Key 名；宿主的引擎面板按它列输入框
-    "layers": { "required": ["tools"], "optional": [] }  // 引擎要的运行环境层（python、models、tools，按安装顺序）与可选的层
+    "keys": ["VERCEL_STT_KEY", "OPENROUTER_STT_KEY", "AZURE_SPEECH_KEY", "AZURE_SPEECH_ENDPOINT"],  // 引擎读的 Key 名；宿主的引擎面板按它列输入框
+    "layers": { "required": ["tools"], "optional": ["python", "models-joint"] }  // 引擎要的运行环境层（按安装顺序）与可选的层：可选的没装也就绪，只是少了修补
   }
 ],
 "correction_engines": [{ "id": "finesub", "ready": true, "issues": [], "layers": { "required": [], "optional": [] } }]
@@ -174,7 +174,7 @@ interface ExecutionProvider {
 | `kind` | `local-gpu`：在本机用托管运行时跑；`cloud-api`：在本机跑、调用第三方 API（音频会离开本机）；`cloud-service`：不在本机跑，任务交给云端 Provider（Nonoka Cloud 的 FineSub，ID 为 `finesub-cloud`） |
 | `provider` | 选中该引擎时任务请求的 `provider`；与 `kind` 矛盾的条目无效 |
 | `ready` / `issues` | 与 `runtime` 同义：`ready=false` 时 `issues` 不得为空，`ready=true` 时必须为空 |
-| `layers` | 由引擎声明的组件与模型推出（`nonoka_x.runtime_cleanup.environment_layers`）：`asr-runtime` → `python`，`media` 与各工具 → `tools`，有模型 → `models`；不认识的组件算作三层都要。宿主据此列出缺哪几层、要下多少、各引擎占多少，并只安装所选引擎缺的层。旧 Provider 没有这个字段 |
+| `layers` | 由引擎声明的组件与模型推出（`nonoka_x.runtime_cleanup.environment_layers`）：`asr-runtime` → `python`，`media` 与各工具 → `tools`，模型 → 装着它的模型层（`models`、`models-moss` 或 `models-joint`）；不认识的组件算作所有层都要。`optional` 是可选的层，没装不影响就绪。宿主据此列出缺哪几层、要下多少、各引擎占多少，并只安装所选引擎缺的层。旧 Provider 没有这个字段 |
 
 `runtime.stages` 里 `raw-srt` 的就绪改为按所选转写引擎判断：云 API 引擎只要 FFmpeg 和它自己的密钥，不要求 ASR 运行时与模型。
 
@@ -199,7 +199,13 @@ interface ExecutionProvider {
     "difficulty": "quality",
     "fast": "auto",
     "extra_info": "",
-    "extra_style": ""
+    "extra_style": "",
+    "filler_tier": "standard",
+    "side_tracks": [
+      { "kind": "media", "path": "/abs/anime.ja.srt", "label": "主播同步观看的动画第 1 集日语字幕", "language": "ja",
+        "audio": "present", "reliability": "官方字幕，人名可靠", "offset": 125 },
+      { "kind": "chat", "path": "/abs/stream.live_chat.json", "label": "观众弹幕", "language": "ja", "offset": -600 }
+    ]
   },
   "knowledge": "update",
   "knowledge_subjects": [
@@ -229,11 +235,15 @@ interface ExecutionProvider {
 | `correction.difficulty` | `efficiency` \| `intermediate` \| `quality` | — | LLM 质量档 |
 | `correction.fast` | `auto` \| `off` | — | 快速通道开关，默认 `auto`：字幕放得进单个窗口时走快速通道，放不下时走正常多窗口流程。 |
 | `correction.extra_info` / `extra_style` | `string` | — | 用户补充的背景信息与风格要求 |
+| `correction.filler_tier` | `keep` \| `standard` \| `lean` | — | 整行的语气词、附和留多少。缺省由纠错引擎定：知识库里选用的风格写了档位就按它，没写就是 `standard`。任务开工时锁定，续跑沿用；`efficiency` 档与中文只纠错的任务不受影响 |
+| `correction.side_tracks` | `[SideTrack]` | — | 作品字幕与弹幕，最多 8 条，只给模型参考，见 4.2.3。只能用在 `difficulty=quality`、目标不是 `raw-srt`、源语言不是中文的任务里，否则以 `invalid_request` 拒绝 |
+| `correction.chat_condense` | `auto` \| `decisions` \| `llm` \| `literal` | — | 弹幕怎么挑到只剩有用的，默认 `auto`：依次试专用打分模型、普通模型、按字面匹配 |
+| `correction.accept_flawed` | `boolean` | — | 某一小段重试用尽仍不行时，照收那一段继续，而不是停下整个任务。默认 `false`。转写那一半用 `transcription.options.accept_flawed` |
 | `knowledge` | `none` \| `read` \| `update` | — | 需 `features.knowledge=true`。`read` 只读取知识库，`update` 还会写回 |
 | `knowledge_subjects` | `[{id?, kind, subject, aliases, description}]` | 带了就至少一项（`knowledge=update`） | 用户手动选择的知识主体，最多 8 个，读取与写回共用。每项的 `kind` 为 `streamer`、`work` 或 `topic`，`subject` 是必填的官方/源语言名称，`aliases` 与 `description` 用于消歧。带 `id` 的是知识库里已有的主体；不带 `id` 的是新建主体，仅 `knowledge=update` 允许，Local Provider 会在任务开始前幂等建好词条。所选主体的词条常驻每个纠错窗口（引擎补丁 `0006`），`update` 时也固定为知识更新的写回目标。`read` 可不选，此时由模型按内容挑选条目；`none` 时忽略。不带这个字段的请求照常接受，由引擎自己选主体 |
 | `llm_model` | `string` \| `{任务组: string}` | — | 本次运行的模型覆盖，等价于引擎的 `--llm-model`。字符串钉住所有任务组，对象只钉它点名的那些。值是模型组或路由 target；名字由引擎的路由加载器校验。⚠ 钉住即**替换整条链**——钉住的模型做不了的调用会直接失败，后面不再挂任何兜底 |
 | `diarization` | `{level, max_speakers?}` | — | 说话人分离，需 `features.diarization=true`；缺省或 `level=off` 即不分离。`level` 为 `acoustics`（按声音区分）、`judge-text` / `judge-audio`（再由 LLM 在纠错阶段按窗口复核，实验）。裁判只在 `final-srt` 下运行，其余目标降为 `acoustics`；云端的纠错只读文本，`judge-audio` 降为 `judge-text`。有日文轴时拒绝（不跑识别）。`max_speakers` 为 1–32，上游建议不设。结果写在 `correction.json` 各行的 `speaker` 里（7.3），只决定每行放进哪条说话人轨，不改变字幕文本与时间；`-diar.json`（说话人时间线）留作复用，删掉才会重算 |
-| `transcription` | `{engine, options?}` | — | 转写引擎选择。`engine` 是 `Capabilities.transcription_engines` 里的 ID，缺省（或整个字段缺省）视为 `finesub`；`options` 是交给该引擎的选项对象，缺省为 `{}`。旧请求和已落盘的任务不用迁移。引擎记在请求里，重试与续跑沿用原引擎。不在注册表里的引擎以 `unsupported_engine` 拒绝。`kind` 不是 `local-gpu` 的引擎只接受 `raw-srt` / `translated-srt` / `final-srt`（`unsupported_target`），不能与 `cloud_transcript` 或 `axis` 同用（`invalid_request`）；引擎用不上的字段被丢掉——不用 GPU 的引擎丢 `device`、`gpu_tier`，不做人声分离的引擎丢 `separate`、`vocal_profile`——并在任务日志里写一条 `log` 事件（`payload.fields = {engine, dropped}`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝。`engine=finesub` 时规范化结果与不带此字段时完全相同，块原样保留。桌面端：本机 FineSub 发 `{"engine":"finesub","options":{}}`；云端任务的请求记 `finesub-cloud`，但桌面不把它转发给云端，云端识别后的本机续跑请求（`cloud_transcript`）也不带此字段 |
+| `transcription` | `{engine, options?}` | — | 转写引擎选择。`engine` 是 `Capabilities.transcription_engines` 里的 ID，缺省（或整个字段缺省）视为 `finesub`；`options` 是交给该引擎的选项对象，缺省为 `{}`，取值见 4.2.4。旧请求和已落盘的任务不用迁移。引擎记在请求里，重试与续跑沿用原引擎。不在注册表里的引擎以 `unsupported_engine` 拒绝。`kind` 不是 `local-gpu` 的引擎只接受 `raw-srt` / `translated-srt` / `final-srt`（`unsupported_target`），不能与 `cloud_transcript` 或 `axis` 同用（`invalid_request`）；引擎用不上的字段被丢掉——不用 GPU 的引擎丢 `device`、`gpu_tier`，不做人声分离的引擎丢 `separate`、`vocal_profile`——并在任务日志里写一条 `log` 事件（`payload.fields = {engine, dropped}`）；`diarization.level` 或 `language` 超出引擎声明的以 `invalid_request` 拒绝。`engine=finesub` 时规范化结果与不带此字段时完全相同，块原样保留。桌面端：本机 FineSub 发 `{"engine":"finesub","options":{}}`；云端任务的请求记 `finesub-cloud`，但桌面不把它转发给云端，云端识别后的本机续跑请求（`cloud_transcript`）也不带此字段 |
 | `correction.engine` | 纠错引擎 ID | — | 缺省为 `finesub`；界面不提供选择 |
 | `cleanup_intermediate` | `boolean` | — | 完成后是否清理中间产物 |
 | `axis` | `Axis` | — | 用户导入的已有产物；见 4.2.2。只在 `kind="ja"` 时出现，其余轴型不进任务请求 |
@@ -263,6 +273,40 @@ interface Axis {
 ```
 
 收到 `kind` 不是 `ja` 的 `axis`、或 `kind="ja"` 却搭配 `target="raw-srt"` 时，一律以 `invalid_axis` 拒绝——两者都意味着宿主与 Provider 对这条轴的理解不一致，静默跑完的代价是白花一次识别。
+
+#### 4.2.3 SideTrack（参考轨）
+
+```ts
+interface SideTrack {
+  kind: "media" | "chat";  // 主播陪看的作品的字幕 / 观众的弹幕
+  path: string;            // 绝对路径且真实存在。media：.srt .vtt .ass .ssa；chat：yt-dlp 的 .live_chat.json、B 站弹幕 .xml，或每条写成「@观众: 内容」的字幕
+  label: string;           // 给模型看的一句说明，≤ 300 字符
+  language: string;
+  offset?: number;         // 秒，默认 0：文件的 0 秒在录像的第几秒，可以为负
+  audio?: "present" | "partial" | "absent"; // media 必填：录像里听得到作品的声音 / 消过声、可能有残留 / 完全听不到
+  reliability?: string;    // media 必填：来源与可信程度，给模型看，≤ 600 字符
+}
+```
+
+`audio` 不是 `absent` 的作品字幕要求 `diarization.level` 是 `judge-text` 或 `judge-audio`：没有裁判就分不清哪些是作品台词，以 `invalid_request` 拒绝。Local Provider 在任务开始时把这些文件另存进任务目录（`tasks/<id>/side-tracks/`），之后续跑不再看原文件。
+
+#### 4.2.4 转写引擎的选项（`transcription.options`）
+
+只有 Nonoka 自带的引擎（`mai2`、`scribe`、`gemini-transcribe`、`qwen-asr`、`moss-pro`、`moss-local`、`moss-diarization-aligner`）读它们，`finesub` 不读。没写的取引擎的缺省；取值不对时任务在转写开始前失败，说明哪一项不对。
+
+| 选项 | 取值 | 缺省 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `split_length_scale` | 数字 | `1` | 字幕行长度的倍数：小于 1 更短，大于 1 更长 |
+| `repair` | `on` \| `off` | `on` | 补问漏转的空档；MAI 经 Vercel 转写时还包括补回被打成星号的词（把那一小段音频发给 Fish Audio） |
+| `song_rescue` | `auto` \| `off` | `auto` | 补回漏掉的歌，要 `models-joint` 层 |
+| `aligner` | `auto` \| `on` \| `off` | `auto` | 用强制对齐模型定逐字时间，要 `models-joint` 层。`auto` 只用于模型训练过的语言 |
+| `fallback` | `mai2` \| `scribe` \| `gemini-transcribe` | 不用 | `moss-pro`、`qwen-asr` 把一段写成别的语言、重试也不行时，只把这一段交给另一家 |
+| `overlap_cue` | `true` \| `false` | `true` | 把被别人插话切开的同一句话合成一条字幕（最多 28 字） |
+| `accept_flawed` | `true` \| `false` | `false` | 写成别的语言的那一段照收、继续，而不是停下任务 |
+| `paid` | `true` \| `false` | `gemini-transcribe` 关，`moss-pro` 开 | 免费额度用完后用付费 Key（或账户余额）继续 |
+| `rows` | `mai2` \| `scribe` \| `gemini-transcribe` | 必填 | `moss-diarization-aligner` 的台词由哪个引擎转写 |
+
+`paid` 与 `rows` 是用户在设置页存下的引擎选项（`PUT /v1/settings/engine-options`），新任务由 Local Provider 自动补上，请求里写了的以请求为准。
 
 #### 4.2.1 Source 变体
 
@@ -325,7 +369,7 @@ interface UploadedAudioSource {
   "transcription_engine": "finesub",  // 可选，任务所用的转写引擎 ID（取自请求的 transcription.engine）
   "requested_capabilities": { "target": "final-srt", "video_multimodal": false },
   "effective_capabilities": { "target": "final-srt", "video_multimodal": false },
-  "error": null,                   // 或 { "code": "...", "message": "..." }
+  "error": null,                   // 或 { "code": "...", "message": "...", "can_accept_flawed"?: true }
   "last_cursor": 128,              // 当前已产生的最大事件 cursor
   "created_at": "2026-08-28T00:00:00Z",  // RFC 3339 UTC，以 Z 结尾
   "stage_started_at": "2026-08-28T00:00:30Z",  // 可选，进入当前阶段的时间；重试 / 续跑时清除
@@ -367,6 +411,7 @@ interface UploadedAudioSource {
 
 - `cancel()` 对已处于终态的任务必须**幂等返回当前快照**，不得报错。
 - `retry()` 仅接受 `failed` / `cancelled`，`resume()` 仅接受 `interrupted`；状态不符必须返回 `invalid_state`（HTTP 409）。
+- `error.can_accept_flawed=true` 表示任务停在一小段怎么重试都不行的地方（转写写成了别的语言，或某个纠错窗口一直通不过检查）：`retry(id, { acceptFlawed: true })` 照收那一段、继续往下跑；不带它重试会对那一段再问一次。没有这一项的 Provider 忽略该选项。
 - `retry` / `resume` 均应复用已有断点，**不得从零重跑**（若引擎本身无检查点，须在自身文档中声明）。
 - 任务进入 `completed` 时，`artifacts()` 必须已经可用；宿主观察到 `completed` 后会立即拉取产物。
 
@@ -480,7 +525,9 @@ interface UploadedAudioSource {
 | `artifacts_not_ready` | 409 | 任务尚未产出产物清单 |
 | `unsupported_engine` | 400 | `transcription.engine` 不在本 Provider 的 `transcription_engines` 里 |
 | `missing_engine` | 503 | 所要的引擎包没装：所选转写引擎的包（同时出现在该引擎的 `issues` 与 `raw-srt` 档里），或纠错包（`harness` 及其后各档） |
-| `missing_key` | 503 | 所选转写引擎缺少它要的密钥（如 MAI-Transcribe-2 没配 OpenRouter STT 或 Azure Speech）；同时出现在该引擎 `transcription_engines[].issues` 与 `runtime.stages` 的 `raw-srt` 档里 |
+| `missing_key` | 503 | 所选转写引擎缺少它要的密钥（如 MAI-Transcribe-2.5 没配 Vercel、OpenRouter STT 或 Azure Speech）；同时出现在该引擎 `transcription_engines[].issues` 与 `runtime.stages` 的 `raw-srt` 档里 |
+| `missing_option` | 503 | 所选转写引擎有一个必填的选项还没设（`moss-diarization-aligner` 的 `rows`）；同时出现在该引擎的 `issues` 里 |
+| `gpu_driver_outdated` | 503 | NVIDIA 驱动低于 580，而所选引擎必须用显卡。显卡可选的引擎只在 `runtime.warnings` 里报这一条，退回 CPU 跑 |
 | `missing_diarization_model` | 503 | 请求要说话人分离，而所选本机引擎要用的说话人模型（模型层里的 `nemotron3`、`speaker-embedding`）没装；不跑到一半才丢掉说话人。云端续跑、日文轴与云 API 引擎不受影响 |
 | `missing_knowledge_package` | 503 | 知识库包不在，而任务读写知识库、从知识库取 ASR 上下文，或要做纠错与翻译（纠错从知识库读取风格目录，`knowledge` 为 `none` 也一样）；只到原始字幕的任务不受影响 |
 | *运行时就绪 issue code* | 503 | `start()` 时目标阶段未就绪，直接返回该 issue |
@@ -636,20 +683,22 @@ interface UploadedAudioSource {
 | `GET` | `/v1/tasks/{id}/events?after={cursor}` | `events(id, cursor)` | 200 |
 | `GET` | `/v1/tasks/{id}/artifacts` | `artifacts(id)` | 200 |
 | `POST` | `/v1/tasks/{id}/cancel` | `cancel(id)` | 200 |
-| `POST` | `/v1/tasks/{id}/retry` | `retry(id)` | 200 |
+| `POST` | `/v1/tasks/{id}/retry` | `retry(id)`；请求体 `{"accept_flawed": true}` 即带着停下的那一段继续 | 200 |
 | `POST` | `/v1/tasks/{id}/resume` | `resume(id)` | 200 |
 
 **可选路由**（提供本地运行时管理或用户 Key 配置能力的 Provider 需要实现，否则前端相应面板不可用）：
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
-| `GET` / `POST` / `DELETE` | `/v1/runtime/provision[?layer=models]` | 查询 / 安装 / 卸载运行时；`DELETE` 带 `layer=models` 时仅删除 AI 模型层，保留默认基础层（`tools`、`python`） |
+| `GET` / `POST` / `DELETE` | `/v1/runtime/provision[?layer=models]` | 查询 / 安装 / 卸载运行时；`DELETE` 带 `layer=<层>` 时只删那一层，可以是 `models`、`models-moss`、`models-joint`、`screen-text`、`readings`；默认基础层（`tools`、`python`）不能单独删 |
 | `POST` | `/v1/runtime/provision/cancel` | 取消安装 |
 | `GET` / `DELETE` | `/v1/runtime/provision/unused?engine=<id>[&layers=python,models]` | 「清理未使用的」：查询 / 执行。`engine` 是宿主当前的转写引擎。列出两种：没人用的层版本（既不是当前的、也不是这个版本要的，`reason: "old-version"`），执行时默认就删；当前引擎、纠错包与媒体探测（工具层）都用不到的层（整层，`reason: "unneeded"`），只有在 `layers` 里点名（用户勾选）时才删，点名了不在列的层回 409。查询回报 `{engine, engine_available, needed, busy, items: [{layer, name, path, bytes, reason, blocked}], bytes, layer_bytes, blocked_bytes}`（`bytes` 是默认清理腾出的空间，`layer_bytes` 是可整层删的层合计）；未结束的任务可能用到的层不删（`blocked` 写明原因，旧版本在有任何未结束任务时都不删）。执行时按当时的状态重新算，回报 `{removed, kept, freed}` 及同样的头部；安装在跑时拒绝。不带 `engine` 或引擎不在本 Provider 上时只列旧版本 |
 | `GET` / `DELETE` | `/v1/runtime/cache` | 统计 / 清空缓存：未装完的层压缩包与转写引擎的编译缓存 |
 | `POST` | `/v1/tasks/cleanup` | 清理已结束任务的文件。请求体 `{"keep": [<task_id>]}` 列出要保留的任务；未结束的任务不动，字幕文档引用的任务只删中间文件，保留云同步要用的产物。回报 `{removed, freed, failed}`（`freed` 为字节数） |
-| `GET` | `/v1/settings` | 读取配置快照（**不得**回传密钥明文）；`engineKeys` 另列转写引擎自己的 Key（与 `keys` 同形，只有掩码），不交给 FineSub |
+| `GET` | `/v1/settings` | 读取配置快照（**不得**回传密钥明文）；`engineKeys` 另列转写引擎自己的 Key（与 `keys` 同形，只有掩码），不交给 FineSub；`engineOptions` 是存下的引擎选项（`{<引擎>: {<选项>: <值>}}`） |
 | `PUT` | `/v1/settings/keys` | 写入用户自持 API Key |
+| `PUT` | `/v1/settings/engine-options` | 存一个转写引擎的选项。请求体 `{"engine": "gemini-transcribe", "options": {"paid": true}}`，值为 `null` 即恢复缺省；引擎没有的选项或取值以 `invalid_request` 拒绝 |
+| `GET` / `POST` | `/v1/settings/codex-login` | 查询 / 启动、取消纠错用的 Codex 单独登录（`POST` 请求体 `{"action": "login"}`、`"logout"` 或 `"cancel"`）。GPT-6.3 Astra 听音频、看视频要用它，不影响用户自己的 `~/.codex` |
 
 ### 9.1 隔离 Worker 的 NDJSON 约定（可选实现范式）
 
