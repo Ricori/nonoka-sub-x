@@ -268,8 +268,8 @@
    "path": "finesub/llm/agent/agent_cleanup.py",
    "module": "finesub.llm.agent.agent_cleanup",
    "locked": true,
-   "sha256": "381fa4e6e880ace23f19d58f4e730fc2dc2a755b65c109112e1113eacd4ee56c",
-   "bytes": 5631,
+   "sha256": "fff00dd12d4c55e9b2bc1781680771102e118ea64fb5a94257299a335acc6e72",
+   "bytes": 5676,
    "reached_from_cli_only": false,
    "importers": [],
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
@@ -318,27 +318,13 @@
    "path": "finesub/llm/knowledge/maintain.py",
    "module": "finesub.llm.knowledge.maintain",
    "locked": true,
-   "sha256": "749d10bb46e1f740539b900b92d9d0164cada8e8679d59e406000f0f4a0be9c2",
-   "bytes": 38066,
+   "sha256": "e6a904121d22af61dc0306a8277698bd81776fd7455718883d59ce7c8e12b4ff",
+   "bytes": 39295,
    "reached_from_cli_only": false,
    "importers": [
     "finesub/llm/knowledge/__main__.py"
    ],
    "reason": "imported only by other files no package carries (finesub/llm/knowledge/__main__.py)"
-  },
-  {
-   "path": "finesub/llm/knowledge/node/candidates.py",
-   "module": "finesub.llm.knowledge.node.candidates",
-   "locked": true,
-   "sha256": "f53a8cccd1d8600c75eb08a1d4d4f0887cd8dc4aba64cc0808934bffeee05b63",
-   "bytes": 10230,
-   "reached_from_cli_only": false,
-   "importers": [
-    "finesub/llm/knowledge/maintain.py",
-    "finesub/llm/knowledge/node/repair.py",
-    "finesub/llm/knowledge/report.py"
-   ],
-   "reason": "imported only by other files no package carries (finesub/llm/knowledge/maintain.py, finesub/llm/knowledge/node/repair.py, finesub/llm/knowledge/report.py)"
   },
   {
    "path": "finesub/llm/knowledge/node/draft.py",
@@ -395,30 +381,6 @@
     "finesub/llm/knowledge/maintain.py"
    ],
    "reason": "imported only by other files no package carries (finesub/llm/knowledge/maintain.py)"
-  },
-  {
-   "path": "finesub/llm/knowledge/node/scan.py",
-   "module": "finesub.llm.knowledge.node.scan",
-   "locked": true,
-   "sha256": "e2f67bf1ff6a4fe6c53a678f9b67cbf839b51f3aec80671f5227c437c22190fb",
-   "bytes": 9938,
-   "reached_from_cli_only": false,
-   "importers": [
-    "finesub/llm/knowledge/maintain.py",
-    "finesub/llm/knowledge/node/candidates.py",
-    "finesub/llm/knowledge/node/repair.py"
-   ],
-   "reason": "imported only by other files no package carries (finesub/llm/knowledge/maintain.py, finesub/llm/knowledge/node/candidates.py, finesub/llm/knowledge/node/repair.py)"
-  },
-  {
-   "path": "finesub/llm/knowledge/report.py",
-   "module": "finesub.llm.knowledge.report",
-   "locked": true,
-   "sha256": "01315e2f0ed66e58ce3df2ce2ebaf7056f730615c5bf440a2494939572103647",
-   "bytes": 21037,
-   "reached_from_cli_only": false,
-   "importers": [],
-   "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
   },
   {
    "path": "finesub/llm/knowledge/share/__init__.py",
@@ -544,8 +506,8 @@
    "path": "finesub/llm/knowledge/share/review.py",
    "module": "finesub.llm.knowledge.share.review",
    "locked": true,
-   "sha256": "5e2d0b90294715e47c8ba05598856b86d81763d32005b9fce9f6c10c47c43dc2",
-   "bytes": 11145,
+   "sha256": "5fe950965ce188a0f0fcc8b7d51548a70d982b43374810effedaff627a9739cf",
+   "bytes": 11203,
    "reached_from_cli_only": false,
    "importers": [
     "finesub/llm/knowledge/share/cli.py"
@@ -606,8 +568,18 @@
    "path": "finesub/llm/session_contract.py",
    "module": "finesub.llm.session_contract",
    "locked": true,
-   "sha256": "6057edd86921af23e82db1ea482a6fd175576acdbc16448cfa717ee327fede0e",
-   "bytes": 4428,
+   "sha256": "9e980db635560f83a86917e25914cd630f97a13d0c22e1854ef9314ad495212a",
+   "bytes": 4591,
+   "reached_from_cli_only": false,
+   "importers": [],
+   "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
+  },
+  {
+   "path": "finesub/llm/side_tracks/__main__.py",
+   "module": "finesub.llm.side_tracks.__main__",
+   "locked": true,
+   "sha256": "4daca9302ea3a5fe32217ca7f366e23c9310dbe680d27c26042775376c1c689a",
+   "bytes": 162,
    "reached_from_cli_only": false,
    "importers": [],
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
@@ -616,8 +588,8 @@
    "path": "finesub/pipeline.py",
    "module": "finesub.pipeline",
    "locked": false,
-   "sha256": "b5226c4c57a3ca89b967233516abb8f74120d25d02b9175a9c1f024d8cd46263",
-   "bytes": 78064,
+   "sha256": "136a5be470a0b565c645104fe1fdcb50207133c4393918a1cb869ba0e34f22a9",
+   "bytes": 94314,
    "reached_from_cli_only": true,
    "importers": [],
    "reason": "FineSub's batch command line (`python -m finesub.pipeline`); Nonoka never runs it, and carried into the correction package it would pull 41 transcription modules and the model machinery with it (docs/engine-packages.md section 13 item 2)"
@@ -626,8 +598,8 @@
    "path": "finesub/quota_command.py",
    "module": "finesub.quota_command",
    "locked": true,
-   "sha256": "6bd1c24cc656b52706775cd96443644e6ffc5cafa87aa69a759fffbeea514c9f",
-   "bytes": 3648,
+   "sha256": "cd5b84f5e67313326b4ac66168b1e1a9b5953180bfe5659d193ae30cc939b647",
+   "bytes": 3654,
    "reached_from_cli_only": false,
    "importers": [],
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
@@ -636,8 +608,8 @@
    "path": "finesub/scheduler.py",
    "module": "finesub.scheduler",
    "locked": true,
-   "sha256": "ad85b49d9bd03353caee13ddd28b505f8c894138e2603175d5ed966d7fa1d0f5",
-   "bytes": 41323,
+   "sha256": "d27029dbdf8278e7904a5d05037a447780043a126301a044fa1c99a7f8f5d974",
+   "bytes": 42241,
    "reached_from_cli_only": true,
    "importers": [
     "finesub/batch_state.py",
@@ -677,6 +649,44 @@
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
   },
   {
+   "path": "finesub/speech/recognition/mlx_refine_backend.py",
+   "module": "finesub.speech.recognition.mlx_refine_backend",
+   "locked": true,
+   "sha256": "c633b5f8c1bd110dd91fb317b3250612c99a7aa87acc7bf29109fd84ec07f26a",
+   "bytes": 24781,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/speech/recognition/asr_backend.py",
+    "finesub/speech/verification/recall_decode.py"
+   ],
+   "reason": "FineSub's Apple Silicon Whisper backend: Nonoka runs local recognition on Windows + NVIDIA only (owner 2026-12-24), and every engine process pins `FINESUB_ASR_BACKEND=fw-refine`"
+  },
+  {
+   "path": "finesub/speech/recognition/mlx_seek.py",
+   "module": "finesub.speech.recognition.mlx_seek",
+   "locked": true,
+   "sha256": "8dbabf07269a87ce03a285b5e65e68ec6a1acdfc8bde75c3b34f2565ad7264a9",
+   "bytes": 4428,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/speech/recognition/mlx_refine_backend.py",
+    "finesub/speech/recognition/mlx_session.py"
+   ],
+   "reason": "FineSub's Apple Silicon Whisper backend: Nonoka runs local recognition on Windows + NVIDIA only (owner 2026-12-24), and every engine process pins `FINESUB_ASR_BACKEND=fw-refine`"
+  },
+  {
+   "path": "finesub/speech/recognition/mlx_session.py",
+   "module": "finesub.speech.recognition.mlx_session",
+   "locked": true,
+   "sha256": "9e81ba9108f031bb0d1f608e64af96b072140b8574e27aee10ca1011e771188d",
+   "bytes": 1672,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/speech/recognition/mlx_refine_backend.py"
+   ],
+   "reason": "FineSub's Apple Silicon Whisper backend: Nonoka runs local recognition on Windows + NVIDIA only (owner 2026-12-24), and every engine process pins `FINESUB_ASR_BACKEND=fw-refine`"
+  },
+  {
    "path": "finesub/subtitles/alignment.py",
    "module": "finesub.subtitles.alignment",
    "locked": true,
@@ -697,6 +707,131 @@
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"
   },
   {
+   "path": "finesub/telemetry/__init__.py",
+   "module": "finesub.telemetry",
+   "locked": true,
+   "sha256": "cb80c9d3f2bae465b653a2f9e9ef5db7e0adb187a44d0e77e996809c5ccb683c",
+   "bytes": 9644,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/llm/correction_translation.py",
+    "finesub/pipeline.py",
+    "finesub/telemetry/__init__.py",
+    "finesub/telemetry/__main__.py",
+    "finesub/telemetry/collect.py",
+    "finesub/telemetry/machine.py",
+    "finesub/telemetry/outbox.py",
+    "finesub/telemetry/record.py",
+    "finesub/telemetry/upload.py",
+    "finesub/workflows/reference_ingest.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/__main__.py",
+   "module": "finesub.telemetry.__main__",
+   "locked": true,
+   "sha256": "d2890d1a105b9e6b74f24496b4a48b3bffd16f81a1183ca0acc6af25f265363b",
+   "bytes": 4847,
+   "reached_from_cli_only": false,
+   "importers": [],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/collect.py",
+   "module": "finesub.telemetry.collect",
+   "locked": true,
+   "sha256": "8cf9b65460f2b0da8840d659319031e8b5158dc622591962dba45a05be15cbb1",
+   "bytes": 67887,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/record.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/deid.py",
+   "module": "finesub.telemetry.deid",
+   "locked": true,
+   "sha256": "70dd61e250f36104f6ad01e7335c3b565768e77e9fd722d4a1a36c138bddf9b4",
+   "bytes": 7330,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/__init__.py",
+    "finesub/telemetry/collect.py",
+    "finesub/telemetry/machine.py",
+    "finesub/telemetry/record.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/machine.py",
+   "module": "finesub.telemetry.machine",
+   "locked": true,
+   "sha256": "c7306657d194c4049419e5a8e74a42b6763e08ebdc2d72f162943fe3f34c2e0f",
+   "bytes": 6009,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/__init__.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/outbox.py",
+   "module": "finesub.telemetry.outbox",
+   "locked": true,
+   "sha256": "2c10a187231448aa7cc68459dc7900d1fa05520a43855308e09026439e835867",
+   "bytes": 2792,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/__init__.py",
+    "finesub/telemetry/__main__.py",
+    "finesub/telemetry/upload.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/record.py",
+   "module": "finesub.telemetry.record",
+   "locked": true,
+   "sha256": "2b275605242c5583fec0617e8e2bf679cf7817f967adee885b536218739cd04e",
+   "bytes": 13356,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/llm/correction_translation.py",
+    "finesub/pipeline.py",
+    "finesub/workflows/reference_ingest.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/switch.py",
+   "module": "finesub.telemetry.switch",
+   "locked": true,
+   "sha256": "005e543dbebb6128fa70d36963755adffff7d5f51c62d69ccc2f0c6f510fd044",
+   "bytes": 6242,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/__init__.py",
+    "finesub/telemetry/__main__.py",
+    "finesub/telemetry/outbox.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
+   "path": "finesub/telemetry/upload.py",
+   "module": "finesub.telemetry.upload",
+   "locked": true,
+   "sha256": "1bd6aff03b37081aefd5ce9bdcc3935b67b00cc191394a08cd916cca0dc3d904",
+   "bytes": 8400,
+   "reached_from_cli_only": true,
+   "importers": [
+    "finesub/telemetry/__init__.py",
+    "finesub/telemetry/__main__.py"
+   ],
+   "reason": "FineSub's usage telemetry: Nonoka neither collects nor sends it (owner 2026-12-24). Only the command lines' own `main` functions import it, which no package runs"
+  },
+  {
    "path": "finesub/workflows/__init__.py",
    "module": "finesub.workflows",
    "locked": true,
@@ -710,8 +845,8 @@
    "path": "finesub/workflows/reference_ingest.py",
    "module": "finesub.workflows.reference_ingest",
    "locked": true,
-   "sha256": "dd914bb2b202c0f7e44b3f07cf9644ea26d31947a4313448090799cd9f1d963c",
-   "bytes": 30003,
+   "sha256": "e9bfff1f07d48f7f03f7a3a9f867e89c6b2ab8da6451e4d177238cd2b301fa08",
+   "bytes": 32521,
    "reached_from_cli_only": false,
    "importers": [],
    "reason": "nothing in any package imports it: a FineSub command-line entry or maintenance tool Nonoka does not run"

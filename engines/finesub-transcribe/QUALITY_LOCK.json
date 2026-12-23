@@ -6,14 +6,14 @@
       "sha256": "38f20acdfce0c7008f8773bd8ec10bbb1de34a082d83f8c8cffa91401c872126"
     },
     {
-      "bytes": 3906,
+      "bytes": 4294,
       "path": "finesub/config.py",
-      "sha256": "80ec90a8d417eaecde90a782e8d2a4001121c72576772c3900e48737b1ff0496"
+      "sha256": "7f34369122b6dcb3ef8392aeba79fb1aa9e9dfe7c7984a35d6ec8b2bfc25d868"
     },
     {
-      "bytes": 918,
+      "bytes": 973,
       "path": "finesub/doc_links.py",
-      "sha256": "e318269049f6638ff50fc3b1936e5ff0e68e077c3ada9e2cdef75bd56a1b82a3"
+      "sha256": "cb00c397f8842254dd3e1ea0962171910a998e63f78ec4cda5cf399f1a056211"
     },
     {
       "bytes": 4345,
@@ -26,14 +26,24 @@
       "sha256": "f6f3fc40b50975dabb5fadc466bf1d0a543bdb296ee4291bd4f498ddb66df149"
     },
     {
-      "bytes": 6804,
+      "bytes": 8055,
       "path": "finesub/llm/correction_mode.py",
-      "sha256": "e0f868f4e8c4bc604e11514f30a18c6f2b6e3238abd3d3cfa51c91eab82d4cfd"
+      "sha256": "513dc99872e62a8a807a222dab762cb750c21a3fcaa73f631b290cf44623e642"
     },
     {
-      "bytes": 15283,
+      "bytes": 17021,
       "path": "finesub/llm/correction_request.py",
-      "sha256": "fc4690150617a9b7a75c4925bc2cd3cd782dde346b698f25f07256efa01b3e42"
+      "sha256": "0878edf63658c50765fc56759194617267943cc50e53627fd2a41d1cc7ae740b"
+    },
+    {
+      "bytes": 1308,
+      "path": "finesub/llm/glossary-manifest.json",
+      "sha256": "d830e475e22bb55cb02590cb72e1f4c4f5d89a9bad4d4354f32cad2f0cbf96d0"
+    },
+    {
+      "bytes": 16621,
+      "path": "finesub/llm/glossary_store.py",
+      "sha256": "7e7199d746a41f1bc9e704496b7f0e2276459da9d05ad397966302b7d9c736db"
     },
     {
       "bytes": 768,
@@ -41,9 +51,9 @@
       "sha256": "7452b5342bf63919bba67d05f5e33d4386cb4deccaabc84b7482c54bde9b9244"
     },
     {
-      "bytes": 38514,
+      "bytes": 38764,
       "path": "finesub/llm/knowledge/base.py",
-      "sha256": "26443b55a5e6678bc4d1bdcb891fcce92203df9d77f77b1412fb0da72cd83e64"
+      "sha256": "a17d3ccdf32dca67b1c7c3984cdf44509097ca20cf6a619b9c34f881d20a731e"
     },
     {
       "bytes": 434,
@@ -81,19 +91,19 @@
       "sha256": "8727f86ec1a3575dd4535a5176a5380ef8e7b14a463414582c243c3f6b774e3b"
     },
     {
-      "bytes": 8397,
+      "bytes": 9496,
       "path": "finesub/llm/knowledge/node/presets/style.toml",
-      "sha256": "20bdeb24f7674c0fe5a57a30715cb469c269bf57af2e6bc3ff35cf3d64bce861"
+      "sha256": "62127bd250e3ef3e32e36bed9d6caf000699c1a41f41c829b9f8aec2cc49b3b3"
     },
     {
-      "bytes": 1287,
+      "bytes": 1301,
       "path": "finesub/llm/routing/__init__.py",
-      "sha256": "25b66bc8d2b2fbe5809398c4397bb5e001f6265ee88ebdeeec5e48e6228a1c12"
+      "sha256": "5d62e246e996e41dbaa14850bbd5d87924a13b3d4cbd373357e51313208216c9"
     },
     {
-      "bytes": 22014,
+      "bytes": 22736,
       "path": "finesub/llm/routing/config.py",
-      "sha256": "5a722042baaf593cc44bc1fa08c5cd11136a52f7bfb284b1350b848e7e86c0aa"
+      "sha256": "cd1155181137ddd9521b52bab7345b15b17b6316716462227ef12f31333d7301"
     },
     {
       "bytes": 15638,
@@ -101,29 +111,29 @@
       "sha256": "a2dc3c8e27f5466163c64669085623a1a07ea572a53f173c90522b1b737e8d0c"
     },
     {
-      "bytes": 44574,
+      "bytes": 48401,
       "path": "finesub/llm/routing/model_catalog.py",
-      "sha256": "e9911bd51d8464a4a52f6a6aa93aeaedf67f04e69bbe6f11388659f51fcc9b06"
+      "sha256": "3620e40babed7680300062cf8437592f05013b633630fb65f2e4936a88f295d6"
     },
     {
-      "bytes": 12692,
+      "bytes": 17775,
       "path": "finesub/llm/routing/model_catalog.toml",
-      "sha256": "f3c7809810516d518b38b22fcdbbe609404551386c74cc71495b2aeba235dbcd"
+      "sha256": "81cc8504c4d27773a2b747fbc983aa33af737502e03ccd9a7200535436a03472"
     },
     {
-      "bytes": 76953,
+      "bytes": 83138,
       "path": "finesub/llm/routing/model_routes.py",
-      "sha256": "70355b7955dc40ee8fee574a8288f09b667fb1de938c49cb051487c28b64a4dd"
+      "sha256": "7fd0771717cd5dcfac2b8c6269d0e47f33e030616902477c43135acc5a5b2602"
     },
     {
-      "bytes": 18908,
+      "bytes": 21497,
       "path": "finesub/llm/routing/model_routes.toml",
-      "sha256": "a931e85d80bd99cfdc9bac08295e445b6970a9a8e00acbc80d36184012fbb760"
+      "sha256": "2781b52cb21ecffd6dfde046fe4a40bf0fc80e8c2e0d3b154d92eefd0c268259"
     },
     {
-      "bytes": 14206,
+      "bytes": 14255,
       "path": "finesub/llm/routing/profiles.py",
-      "sha256": "7f47d23b7ffc721994a32c3e7607d3208720d9ad1d6ddb53c34d3f9442f237c3"
+      "sha256": "923b1b4b0edc4c63bc3137e6512325848815f02587949ceb5e68260158ac65b8"
     },
     {
       "bytes": 60,
@@ -131,9 +141,9 @@
       "sha256": "14a6bb6aeb9db3f076cd688b1dff5c4bcff5ff3190f3a08f3ae359bf6a11baa2"
     },
     {
-      "bytes": 23703,
+      "bytes": 28252,
       "path": "finesub/media/ffmpeg.py",
-      "sha256": "e405b5b2342cb6c940905d395a4909f295582ca6a0ee451ed95dae42f5d0d3c1"
+      "sha256": "8f0968f01d60ca96f855b7b21a5d95d25dedc2bc4508a1b24f59cfe619b4ec17"
     },
     {
       "bytes": 19466,
@@ -141,14 +151,14 @@
       "sha256": "f4e76e050b36ba7b7f93e7e9dcb706c2c3b0f0cccdef08caaf47ad7faea62daa"
     },
     {
-      "bytes": 18307,
+      "bytes": 19171,
       "path": "finesub/paths.py",
-      "sha256": "8d02106288740ae746e53d6e949ff274a9eb3d5f905f47bc2b63e531737a4850"
+      "sha256": "656c93a8da5444562e24e239deb1ba566afb8b27928082288294843003686ff7"
     },
     {
-      "bytes": 28715,
+      "bytes": 29701,
       "path": "finesub/reporting.py",
-      "sha256": "c02a4a530fc030e4a6a19e0272ab9658cabbff368fb8068adb398d6d59c8b68d"
+      "sha256": "bbf166be9b2d153ab976ebf5d463e9fdb292b17978a358bdcab8f240432cee8d"
     },
     {
       "bytes": 12480,
@@ -156,9 +166,9 @@
       "sha256": "e5b3f669e8949a379be128d3f4e136ac97e6e7cfcb1914750231e26ab8ee94f1"
     },
     {
-      "bytes": 15453,
+      "bytes": 19207,
       "path": "finesub/settings.py",
-      "sha256": "12879c456cdc59a9e339c6cbd313a56e2b61d2ca1b9d6f0690877f3f6e22543a"
+      "sha256": "9c1050e30f3ad3ec853cb166eeebe1ab8e54668b503cd824cb1cf4cc181824a1"
     },
     {
       "bytes": 78,
@@ -166,9 +176,9 @@
       "sha256": "1bbd73bc78b0bc0e5cf6401e8a28b93866291d4209d7315debfb30ed9cdf32c8"
     },
     {
-      "bytes": 488,
+      "bytes": 412,
       "path": "finesub/speech/diarization/__init__.py",
-      "sha256": "15442d27243ad33bc1316cd5325ef9ee827b2852c82c40b367bee26d3be8655c"
+      "sha256": "21e852f9c7591f12c3cbe33292366a22248aa99fac87a15d34f45941ca421597"
     },
     {
       "bytes": 2591,
@@ -181,69 +191,39 @@
       "sha256": "353a465e63f01c58da06b5d4a359c3bab65df0f9d4d26627519eb39bf77a4a50"
     },
     {
-      "bytes": 4026,
+      "bytes": 3974,
       "path": "finesub/speech/diarization/backend.py",
-      "sha256": "e259a86ed082bc92e3291bbcf903bc08832b8626353b92d5eba3c7760938f176"
+      "sha256": "2181e24da81d2fe707f1499d015cbfe3f2a4b9c8086462a6305e6bdca02854a7"
     },
     {
-      "bytes": 8033,
+      "bytes": 7206,
+      "path": "finesub/speech/diarization/chunk_assemble.py",
+      "sha256": "989774894cc62e012b60bd49e47bfe21b1a3a2684bef3ffc009fc874c386905a"
+    },
+    {
+      "bytes": 3602,
       "path": "finesub/speech/diarization/chunking.py",
-      "sha256": "a08aa509f366b930b53744740b57e9b61be70efbba1edfa9b924ff5e8c1d8907"
+      "sha256": "6a68b0d61ddcc71a69bb6d3fe4b7aa55254f073eb4f5ffb22b621b344afd5f31"
     },
     {
-      "bytes": 6918,
-      "path": "finesub/speech/diarization/diarizen_assemble.py",
-      "sha256": "71c9aff0a7a2afd4e4943030ee7e93064bc15b3dfb4512dabd2d27ff7c02d1a4"
-    },
-    {
-      "bytes": 11139,
-      "path": "finesub/speech/diarization/diarizen_backend.py",
-      "sha256": "72fceeb31aad02d58a30de816f0e4e4a4b74782136244fc0003276a1d45ad6c2"
-    },
-    {
-      "bytes": 22579,
-      "path": "finesub/speech/diarization/diarizen_cluster.py",
-      "sha256": "5e5a7e9bdc8aacab21e21976eb64116f4a098a73203fbe021b1ebd3dd36533a7"
-    },
-    {
-      "bytes": 6330,
-      "path": "finesub/speech/diarization/diarizen_embed.py",
-      "sha256": "cfb2c059103d3b35b121cb0dee73dbb806a48c2951a97f539acc8dddec5ab06f"
-    },
-    {
-      "bytes": 2391,
-      "path": "finesub/speech/diarization/diarizen_features.py",
-      "sha256": "e04750d3501762e573802b2e748e9ab3e58757a2b603fdcc47b9d20302c9a16d"
-    },
-    {
-      "bytes": 10062,
-      "path": "finesub/speech/diarization/diarizen_runner.py",
-      "sha256": "0c019410c0915f80389e585f86c703bdf6870d597f1672d0623a697420aa30a5"
-    },
-    {
-      "bytes": 5429,
-      "path": "finesub/speech/diarization/diarizen_runtime.py",
-      "sha256": "0f8fc496d3a4e09b1fa5ca4c45a3218bbe767957906ed954682fc2a9b26b28be"
-    },
-    {
-      "bytes": 12149,
+      "bytes": 11258,
       "path": "finesub/speech/diarization/evidence.py",
-      "sha256": "73bb5c52bb322827f838bf914e117868e0b275c58dd3c47e42c1f603eff01481"
+      "sha256": "f4f1143ce5f1679fd666baa3ccd497b44d5191c135f2f862f31bd824815d6360"
     },
     {
-      "bytes": 18087,
+      "bytes": 20401,
       "path": "finesub/speech/diarization/labels.py",
-      "sha256": "b5905579843688b1ac519aaa57e55f4b3da672116cc70a7d87f1a7d053431021"
+      "sha256": "e5d59f6048e8f5b01d086c44146d24f08ab1388cbfb4eb00f8c6134bf7084afe"
     },
     {
-      "bytes": 16326,
+      "bytes": 15321,
       "path": "finesub/speech/diarization/marks.py",
-      "sha256": "0893939b80dc401f9cd9cecf755e14b0e44bde8eabdd2b6a33d4d05ef16643c8"
+      "sha256": "70ba4ae55333a0e172c2b70c97c1099a20aa59c7bb93b3efaad63cf14caf5d8d"
     },
     {
-      "bytes": 11781,
+      "bytes": 12646,
       "path": "finesub/speech/diarization/nemotron3_backend.py",
-      "sha256": "747e48d2fba87e29f4617b190fe083884a4a0812c64afbaa61eeb8760c46b4a4"
+      "sha256": "1599abbf915cf30134b828ad3567fc0f6ae3c854cd6870b771424ee31e4fc109"
     },
     {
       "bytes": 24309,
@@ -256,29 +236,34 @@
       "sha256": "72414f586d23cc8ba53edf94c0b822cc71e4d0fe3a19b9884530bf047bb36e50"
     },
     {
-      "bytes": 12132,
-      "path": "finesub/speech/diarization/runner.py",
-      "sha256": "2d9889ad6975c12e5059697f9341d8e6b66a869a0119c7fb419fc46b880cfaf9"
-    },
-    {
-      "bytes": 8127,
-      "path": "finesub/speech/diarization/samples.py",
-      "sha256": "5b215dee2db42cc8778ac5d4f10a89d0dd8b0852e28df31346613ba352449dda"
-    },
-    {
       "bytes": 8873,
       "path": "finesub/speech/diarization/segments.py",
       "sha256": "4dd61d2f5993205ac6d2cde257b5908a2821cac0a2b2ee57cfc30f9a44ec9ea4"
     },
     {
-      "bytes": 3043,
-      "path": "finesub/speech/diarization/sortformer_backend.py",
-      "sha256": "c0eb3197d344169a17a1d94d8c6cc57fe47d811c587b55fd9b21f124ff4c3c56"
+      "bytes": 6196,
+      "path": "finesub/speech/diarization/speaker_embed.py",
+      "sha256": "40f8a07a5c73326b67659c28177445e0c81c5c262cf7313dfa86b2527692af7a"
     },
     {
-      "bytes": 27152,
+      "bytes": 2391,
+      "path": "finesub/speech/diarization/speaker_fbank.py",
+      "sha256": "e04750d3501762e573802b2e748e9ab3e58757a2b603fdcc47b9d20302c9a16d"
+    },
+    {
+      "bytes": 27580,
       "path": "finesub/speech/diarization/stage.py",
-      "sha256": "da71dc152b942d5e94c575f73868c3607dde3ec19dad71ea73bb8d8353141e5e"
+      "sha256": "b39c0ee03973d20f9f3c31864462cd2d3fa921221d0cd49078b03e3377167717"
+    },
+    {
+      "bytes": 5592,
+      "path": "finesub/speech/diarization/ts_runtime.py",
+      "sha256": "e429938e2f02204f5386487311595258eac2efef5ac206b02a5900826e28ccd0"
+    },
+    {
+      "bytes": 22568,
+      "path": "finesub/speech/diarization/vbx_cluster.py",
+      "sha256": "8eaeb3f6bf3fe4d450d234d09eae5a21b46b25c660da763152d1a058a0c118de"
     },
     {
       "bytes": 1091,
@@ -311,9 +296,9 @@
       "sha256": "1e00f3239023d642477582d64383e66d35ac7bbc9756cd9c38c74162d846b255"
     },
     {
-      "bytes": 44502,
+      "bytes": 44886,
       "path": "finesub/speech/postprocessing/segmentation.py",
-      "sha256": "b363dbbd99c6e974825f87c7ea715aa22f7216403f86812fba15d1bbe51e1ed4"
+      "sha256": "74f89603d109c95774c05a0edbc778bf9a23cc99bb9e43cb03470b50987010ca"
     },
     {
       "bytes": 14796,
@@ -336,9 +321,9 @@
       "sha256": "d123ffd6d3dee639b3b5a1bcef12696d22cd20334ef5fa0a6ba8c5dd80948f34"
     },
     {
-      "bytes": 75754,
+      "bytes": 75766,
       "path": "finesub/speech/preprocessing/energy.py",
-      "sha256": "7b7919bc6b898bb2c3546e3e93c6fed86a80f6f792168c50990d85102d2990bb"
+      "sha256": "3c4fc4af49fc7af0d9cff9431b59141e78303ab64f226589248291bbb59985c1"
     },
     {
       "bytes": 377,
@@ -346,34 +331,34 @@
       "sha256": "95b18b3ee9073e32c7c7dbaa75226473673945abc3aa4ab156afdbf7e95ae5f9"
     },
     {
-      "bytes": 23042,
+      "bytes": 24478,
       "path": "finesub/speech/preprocessing/separator/accel.py",
-      "sha256": "456f8a8fe53cdc16803e8910721f2deeb2b65553c3944f83a6f59aeddafb3a7e"
+      "sha256": "21fa6b21189b9399b8e85374b57e7161094b55dc2727273e599740d8f3cb12bc"
     },
     {
-      "bytes": 8475,
+      "bytes": 8487,
       "path": "finesub/speech/preprocessing/separator/demix.py",
-      "sha256": "5d98af28d8cb9cb7fa80629249c59e72bc9df7ab508e09125104e4bc7f39e580"
+      "sha256": "ca17b5263c5297f0daf4697a1fd3325bb320365f2a1269f4bb399dd3ae5992c9"
     },
     {
-      "bytes": 702,
+      "bytes": 714,
       "path": "finesub/speech/preprocessing/separator/rates.py",
-      "sha256": "a6f887c5bbd81a14a0a3c710903e39621d4fcff512e9706e3ade4fc52c8a1fb2"
+      "sha256": "93b93fa2b9cf0805d0eca41089b7246d2d81e4772d98dec153d2fcd91544b782"
     },
     {
-      "bytes": 72015,
+      "bytes": 72125,
       "path": "finesub/speech/preprocessing/separator/separation.py",
-      "sha256": "52353efc51848c714aa026be0676a710b5f5273aa9a92c9dd59d2b88ceb7559b"
+      "sha256": "af3cfce02085c1c1c6a566a2571b4463ae45a03d5e1c7d8e273226e3a26d65be"
     },
     {
-      "bytes": 31537,
+      "bytes": 35115,
       "path": "finesub/speech/preprocessing/separator/separator_aoti.py",
-      "sha256": "31a6c63ca9d7fd3e425d08f660f6fd822a971f9d95e03c26803a6d34d2273d39"
+      "sha256": "13d880a84540d05c9a034ed7ae97f357ca16239343fd4b564b17fcc733ce1413"
     },
     {
-      "bytes": 21040,
+      "bytes": 21284,
       "path": "finesub/speech/preprocessing/silero_ghost.py",
-      "sha256": "3610a08bbfb6e56ab681847b0b9d5400a694c5aed5aa0b21d5b071ed2efb3f5d"
+      "sha256": "f1064bad4c10df2787937f0b640db58ad8b2ce64efc3989edce80a0ae4d8ba31"
     },
     {
       "bytes": 19670,
@@ -396,34 +381,34 @@
       "sha256": "4944a4724c8cca2dcd7f2a5a581dc136a659d0f92c0b921530abbb08925bd692"
     },
     {
-      "bytes": 7229,
+      "bytes": 9946,
       "path": "finesub/speech/recognition/asr_backend.py",
-      "sha256": "9d282dc7ebf704d2ce90377380d8d1d950cbd77b1d3f731757c94a846750b57a"
+      "sha256": "0f3c154f971f6add479ff1c68db4d417bb0c75905a39c52ad2af1d76488a62a6"
     },
     {
-      "bytes": 4105,
+      "bytes": 4885,
       "path": "finesub/speech/recognition/checkpoint.py",
-      "sha256": "1a671f792dd8d5ac63986dcaa9b80d72cbd28a77db920f1eeaf474cf79669a3e"
+      "sha256": "dfbe37588453fb2443a48a3e3eb892ce29ed9574d1625cf1af42c6c33440f506"
     },
     {
-      "bytes": 3776,
+      "bytes": 3788,
       "path": "finesub/speech/recognition/encoder_cache.py",
-      "sha256": "9502ef2652ad5d083e868945dccf9cd0108e2aeba53d117b0c39f3a302e6c8cc"
+      "sha256": "2c4fae2f4ae81204ab2769111c9cadd9e928da41b44952ef3944c36c0e239a6c"
     },
     {
-      "bytes": 25928,
+      "bytes": 26391,
       "path": "finesub/speech/recognition/fw_refine.py",
-      "sha256": "47cdc4d2d7ff5c3d47059733374c6962dcca68ec0a05cc0af5837e1ed87dfbd3"
+      "sha256": "71f8fbe7c5a504ff0cb567b695ddcb09d56f3173091e56441647d8224d90c7aa"
     },
     {
-      "bytes": 40209,
+      "bytes": 40509,
       "path": "finesub/speech/recognition/fw_refine_backend.py",
-      "sha256": "6abd6136af2b2e9df99a083a1d34094f9278e8bfe9c47693c484d8f124c5403b"
+      "sha256": "113d44140c99d44db6d2d7295ee823de6d6d4da812457907c0574f40ea3572ad"
     },
     {
-      "bytes": 11225,
+      "bytes": 11271,
       "path": "finesub/speech/recognition/lang_audit.py",
-      "sha256": "e8a001efd28a1f5a9a5994a9249e148f4e9e8d62e09cbb207d514f3cb5f4538a"
+      "sha256": "f39b1fee12c2688e036c8824b762157d5d2d7afe31ffd40163b35428186ff770"
     },
     {
       "bytes": 35157,
@@ -436,19 +421,19 @@
       "sha256": "57cbae3cace69871826f2f63e9751cbc7f2c46a8546fcedc3b260775bfa23802"
     },
     {
-      "bytes": 123476,
+      "bytes": 125273,
       "path": "finesub/speech/recognition/transcribe.py",
-      "sha256": "6dab77de65bf25bda440ef04f81783c6283eae1f359003bece94aa4416779d0f"
+      "sha256": "454015619069010f7d6f10a32447afd081d506822d448d8b84adb8ff25f7d205"
     },
     {
-      "bytes": 84659,
+      "bytes": 86460,
       "path": "finesub/speech/recognition/vad_asr_stage.py",
-      "sha256": "12ba76b05e9e1bb9cd54031582a3322bc74c4f882e629551652e2d4d240d4da7"
+      "sha256": "e4b49065b60e1c90479ec2877a6286dbc138bac4469621cb721af8072fb108e9"
     },
     {
-      "bytes": 24397,
+      "bytes": 24409,
       "path": "finesub/speech/recognition/word_starts.py",
-      "sha256": "cdb224507100e80291e26eba94b9354387e16f8c1c2d604d02d30199f4195f51"
+      "sha256": "ffda02aac8be9e1be3ff4ee2590bca3b4784e435f7c20cd0b10bf2d42a25e9e0"
     },
     {
       "bytes": 73,
@@ -456,14 +441,14 @@
       "sha256": "c967487723650914383d1e30270095336c0f52be7215666edf48f8a27f8cb4b1"
     },
     {
-      "bytes": 18039,
+      "bytes": 21054,
       "path": "finesub/speech/runtime/cuda_libs.py",
-      "sha256": "79af0c7a715b8c3a0e53c68556175869ae0a0519426cb6959575377e2e122d41"
+      "sha256": "27c942b459942be632b20076744b7cd7d933f788de153b84414c7bb0e73d3f8c"
     },
     {
-      "bytes": 73345,
+      "bytes": 74290,
       "path": "finesub/speech/runtime/device.py",
-      "sha256": "81f080b1eb4932a37181654e3697718bc23f6d54c61cafd1d0f2ce4b53b0104d"
+      "sha256": "58995ea7e3b77acb2efbcc7e3d2da7208b5208b46c53169ee224ef5fc6ad6234"
     },
     {
       "bytes": 2575,
@@ -486,14 +471,14 @@
       "sha256": "5943e4b41cb64d34ca265bf582a6bf3969ce3737346d80dc09d2df62a4cdba9a"
     },
     {
-      "bytes": 7860,
+      "bytes": 8469,
       "path": "finesub/speech/runtime/resource_usage.py",
-      "sha256": "674d6488522904d48a56c6f673958f7c681792e74b21a5ec9d8039cd3cb2d7e2"
+      "sha256": "5176268dc708bf0541121485c9d8336e0b403ca09ef0bad2236a6b94957ca28a"
     },
     {
-      "bytes": 30049,
+      "bytes": 30203,
       "path": "finesub/speech/runtime/resources.py",
-      "sha256": "72a59ddf2e24af3bd9ddfb054cab24153d5f61f2ce5c6f412ac55d60baeda846"
+      "sha256": "59d22b697ca7e462f51c53c57c4139a1d69e44b235f3d8342ecfd9b9c9eabac5"
     },
     {
       "bytes": 6583,
@@ -501,14 +486,14 @@
       "sha256": "6da760334cf71f04fe705d5f49c9835b9b4429e5f850b5d37fb37c38f64e560f"
     },
     {
-      "bytes": 4419,
+      "bytes": 4666,
       "path": "finesub/speech/runtime/support_levels.py",
-      "sha256": "1196acf9cc4e2e0cbcb549d809fb8a69a3eeec619c083ba1ef5a4f0ed83c8a25"
+      "sha256": "a3c6e4a0d0703e18291c54dda0f9ac8e20e0cd6d1cf7a47bf41b7c8a3f69c2c8"
     },
     {
-      "bytes": 3713,
+      "bytes": 3725,
       "path": "finesub/speech/runtime/thread_budget.py",
-      "sha256": "ba75307bbba7b26cce46c3b0d9e0692235d536f9189663415cc8941f82182b44"
+      "sha256": "37aa8d8554e2d1015589f2d8d11d3d4d066557edb04832ca3af484f3340224e6"
     },
     {
       "bytes": 84,
@@ -516,24 +501,24 @@
       "sha256": "97cd9b82801fce5273233cb57a76eff3171b24f4ba9ff5000c55adae876a16b0"
     },
     {
-      "bytes": 11447,
+      "bytes": 11459,
       "path": "finesub/speech/verification/qwen_decode.py",
-      "sha256": "0ac84dbeef795abea4b7bf0ccbb3bf900880eaa93d31133e0b296309221d07da"
+      "sha256": "e317f5d1cfda6c0b41e2b849402bc8a8690dc30720a0513510b095b85697b0cf"
     },
     {
-      "bytes": 45718,
+      "bytes": 45766,
       "path": "finesub/speech/verification/qwen_referee.py",
-      "sha256": "3af9c6cf6d39094a8b77c9286a3deb2532fe829dd9640feb6844564ce264b2cf"
+      "sha256": "c55bbc7c48a35e7f0ab81f879d3a14b348ccd86a457dd98155e571a8fdc2aed6"
     },
     {
-      "bytes": 29507,
+      "bytes": 32376,
       "path": "finesub/speech/verification/recall_decode.py",
-      "sha256": "ee919c8d570efa6ddb11c5bd6d0a5c39f9e8c811eaa4eafaa89379e3fc9d2bec"
+      "sha256": "06d81fde7929e273e92cfd17ea28d5f85fff76361c84fbfa7b1626f9c8f020ff"
     },
     {
-      "bytes": 6680,
+      "bytes": 6699,
       "path": "finesub/speech/verification/separator_wipe.py",
-      "sha256": "238fcdd608358221e4cf34fa2b744c92b3ad4d16c6745d13975202a9f354fe3a"
+      "sha256": "6d00c233c61c3884261030fb43f294a072a5e318cbcc8643e7bb55e5a9a31376"
     },
     {
       "bytes": 74,
@@ -541,9 +526,9 @@
       "sha256": "a3d6e7b2dc0e9ea13347535efb8eeafaef37826cff512bf9d7dcc6bca6c83455"
     },
     {
-      "bytes": 8178,
+      "bytes": 9587,
       "path": "finesub/subtitles/line_groups.py",
-      "sha256": "ea1bc30e0a2820fff00d58b99104588c4e4d8ef93cb17649c6e1792764388979"
+      "sha256": "4865a946d0d4283b9df9b16195de48f287c52a9d858c97ccc50e1754258cbad0"
     },
     {
       "bytes": 1287,
@@ -556,19 +541,19 @@
       "sha256": "38da123fea4f909de058c2f326108b4cf8d5c0eb7a2a423c9a143b64302c8b60"
     },
     {
-      "bytes": 17950,
+      "bytes": 23644,
       "path": "finesub/subtitles/postprocess.py",
-      "sha256": "44008b576d903154e97c8ec02c762448610ea38e9e137cc4019be7b0c1f07809"
+      "sha256": "30a00874c271cbd075612158f2016f81a348ac3cf2f48bd80fffc13fd51a0dee"
     },
     {
-      "bytes": 10259,
+      "bytes": 10848,
       "path": "finesub/subtitles/rendering.py",
-      "sha256": "c38f8ba03e6c7e16ee8815846292734b8e746243c9a7c2035de6f79ae84581ac"
+      "sha256": "8ed6d48f728704502130029a38f08ee6d3f96aed7f53bf7d2b216ebaae0db9c7"
     },
     {
-      "bytes": 13241,
+      "bytes": 16698,
       "path": "finesub/subtitles/stable_rows.py",
-      "sha256": "160d4db760a976c42f875e803d84e7a7cefca2e44c9d0f04caaf14b2704f1f81"
+      "sha256": "32851457594f11f131a5b3c0d2e08f5721b2111f18a0d5e250bdb4fd7ec91e4d"
     },
     {
       "bytes": 5443,
@@ -576,15 +561,15 @@
       "sha256": "5f0b00aef3970e64171f3498774efc77703b2c28686f02a543c5f8033bf66a4a"
     },
     {
-      "bytes": 30319,
+      "bytes": 30524,
       "path": "finesub/text.py",
-      "sha256": "f28179c0e426cff87ecb11b39050be1fa576ac5bb07593c29e044bad8e71e5e8"
+      "sha256": "708eb85555d0b7bc29ae184045a809bb3479dbef6ccf27fcbc9479d2e5f052d9"
     }
   ],
   "root": "engines/finesub-transcribe/src",
   "rule": "Every file below root except the unlocked paths must match this list byte for byte, and no file may be added or removed. Each entry is the pre-split vendor lock's entry for the same path. Updating this file is a separate engine change the owner approves (docs/transcription-engines-plan.md section 0).",
   "schema": 1,
-  "split_from": "docs/engine-packages/vendor-quality-lock.json",
+  "split_from": "tests/engine-packages/vendor-quality-lock.json",
   "unlocked": [
     "finesub/speech/joint/",
     "finesub/stages.py",
