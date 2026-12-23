@@ -825,22 +825,89 @@ def chat_complete(
     # behaves like serial about keys, and the occasional overlap -- one lane
     # rotating on a rate-limit while its siblings are still on the old key --
     # is accepted rather than designed out. What keeps it occasional is the
-    # sticky-retry rule already in this loop: a 429 is retried in place on the
+    # sticky-retry rule in `run_keyed`: a 429 is retried in place on the
     # same key, and only a key that spends its whole retry budget on quota
     # errors is abandoned. See docs/llm_harness_routing.md.
-    env_name = tier_name
-
-    last_exc: Optional[Exception] = None
     thinking_cfg = _thinking_config(model_name, thinking_budget, thinking_level)
-    api_attempts: List[Dict[str, Any]] = []
-    call_counts: Dict[Tuple[str, str], int] = {}
-    consecutive_timeouts = 0
     timeouts = api_timeouts(max_tokens)
     # No runtime-side reasoning injection for non-reasoning models: what a reply opens with is the
     # prompt templates' business.
     base_messages = messages if seed is None else _with_seed_line(messages, seed)
 
-    reach = _HostAttempts(urlsplit(custom_base_url or gemini_api_base(env_map)).hostname or "", api_attempts,
+    def send(key_entry: Any, attempt: KeyedAttempt) -> Dict[str, Any]:
+        return _generate_hedged(
+            custom_kind=custom_kind,
+            custom_base_url=custom_base_url,
+            api_key=key_entry.key,
+            key_id=key_entry.key_id,
+            model_name=model_name,
+            messages=base_messages,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            thinking_level=thinking_level,
+            thinking_cfg=thinking_cfg,
+            native_search_tool=native_search_tool,
+            search_request=search_request,
+            env_map=env_map,
+            timeouts=timeouts,
+            note_backup=attempt.note_backup,
+            record=attempt.record,
+            # A seeded re-ask's opening is never re-sent with its seed:
+            # the next turn rebuilds it without one, so nothing would
+            # read what a breakpoint there writes.
+            followup_expected=followup_expected and seed is None,
+        )
+
+    return run_keyed(
+        send,
+        key_entries=key_entries,
+        provider_tier=tier_name,
+        model_name=model_name,
+        host=urlsplit(custom_base_url or gemini_api_base(env_map)).hostname or "",
+        retries=retries,
+        rate_limiter=rate_limiter,
+        estimated_input_tokens=estimated_input_tokens,
+        pin_first_key=pin_first_key,
+    )
+
+
+@dataclass(frozen=True)
+class KeyedAttempt:
+    """What `run_keyed` hands a ``send`` for one HTTP attempt besides the key: ``record`` files a finished
+    request into the call's attempt rows (`_record_api_attempt`), ``note_backup`` books a hedged backup request
+    with the rate limiter."""
+
+    record: Callable[[Any], None]
+    note_backup: Callable[[], Any]
+
+
+def run_keyed(
+    send: Callable[[Any, KeyedAttempt], Dict[str, Any]],
+    *,
+    key_entries: List[Any],
+    provider_tier: str,
+    model_name: str,
+    host: str,
+    retries: int,
+    rate_limiter: Optional[Any],
+    estimated_input_tokens: int,
+    pin_first_key: bool = False,
+) -> Dict[str, Any]:
+    """One API call over a tier's keys: ``send(key_entry, attempt)`` makes one HTTP request and returns its body.
+
+    Everything that is not the request itself is here, for every API dialect (text generation through
+    `chat_complete`, Decisions through `decide_call`): the per-key daily lock and combo cooldown, the rate
+    limiter's reservation, sticky retries with backoff, the daily strike gate, the host breaker
+    (`_HostAttempts`), rotating to the next key on a quota error, and the attempt rows and ``_harness_*`` meta
+    on the response or the exception.
+    """
+    env_name = provider_tier
+    last_exc: Optional[Exception] = None
+    api_attempts: List[Dict[str, Any]] = []
+    call_counts: Dict[Tuple[str, str], int] = {}
+    consecutive_timeouts = 0
+
+    reach = _HostAttempts(host, api_attempts,
                           lambda: _release_unanswered_probe(rate_limiter, _rl_endpoint, key_id, combo_phase))
 
     # Per-key daily tracking: build a ModelEndpoint for the rate limiter.
@@ -859,7 +926,6 @@ def chat_complete(
     cooldown_retry_at: Optional[datetime] = None
 
     for key_entry in key_entries:
-        key = key_entry.key
         key_label = key_entry.label
         key_id = key_entry.key_id
 
@@ -878,24 +944,9 @@ def chat_complete(
             combo_phase = rate_limiter.combo_cooldown_phase(
                 _rl_endpoint, key_id=key_id
             )
-            # A *pinned* call does not let a cooldown move it. Only the daily
-            # lock does -- which is exactly the rule `_first_key_for_tier` uses
-            # to pick the upload key, and the two must agree or the call reads
-            # a file that lives in another key's project. Letting a cooldown
-            # move only the call gives 403, forget-and-re-upload, the same
-            # cooldown, the same 403: a loop that eats the window's whole retry
-            # budget. A cooldown is also the wrong reason to abandon a file --
-            # it is a soft "this combo is sore, back off for minutes", while
-            # the daily lock means the key cannot serve at all today.
-            #
-            # The PROBE claim goes the same way, and that costs something: N
-            # concurrent pinned windows can each fire their own probe, which is
-            # what `claim_combo_probe` exists to prevent. Bounded by
-            # `--parallel-windows` and only in that phase -- cheaper than the
-            # 403 loop, which is unbounded within a window's budget. The
-            # cooldown still shapes `effective_sticky_retries` below; it just
-            # does not move the key.
-            if combo_phase is ComboCooldownPhase.SKIP and not pin_first_key:
+            # A file pin fixes the key, not the model. Skip the candidate
+            # rather than rotating to a key that cannot read the file (403).
+            if combo_phase is ComboCooldownPhase.SKIP:
                 skipped_cooldown += 1
                 retry_at = rate_limiter.combo_cooldown_retry_at(
                     _rl_endpoint, key_id=key_id
@@ -904,6 +955,8 @@ def chat_complete(
                     cooldown_retry_at is None or retry_at < cooldown_retry_at
                 ):
                     cooldown_retry_at = retry_at
+                if pin_first_key:
+                    break
                 continue
             # PROBE spends one zero-retry call to test whether the combo came
             # back. Reading the phase is a pure read, so under
@@ -912,12 +965,13 @@ def chat_complete(
             # like SKIP: someone else is already asking the question.
             if (
                 combo_phase is ComboCooldownPhase.PROBE
-                and not pin_first_key
                 and not rate_limiter.claim_combo_probe(
                     _rl_endpoint, key_id=key_id
                 )
             ):
                 skipped_probing += 1
+                if pin_first_key:
+                    break
                 continue
             effective_retries = rate_limiter.effective_sticky_retries(
                 _rl_endpoint, key_id=key_id, default_retries=retries
@@ -949,24 +1003,7 @@ def chat_complete(
             # add independent evidence of exhaustion.
             departed_wall = time.time()
             try:
-                response = _generate_hedged(
-                    custom_kind=custom_kind,
-                    custom_base_url=custom_base_url,
-                    api_key=key,
-                    key_id=key_id,
-                    model_name=model_name,
-                    messages=base_messages,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    thinking_level=thinking_level,
-                    thinking_cfg=thinking_cfg,
-                    native_search_tool=native_search_tool,
-                    search_request=search_request,
-                    env_map=env_map,
-                    timeouts=timeouts,
-                    note_backup=lambda: _reserve_backup(
-                        rate_limiter, _rl_endpoint, key_id, estimated_input_tokens
-                    ),
+                response = send(key_entry, KeyedAttempt(
                     record=lambda request: _record_api_attempt(
                         api_attempts,
                         call_counts,
@@ -975,11 +1012,10 @@ def chat_complete(
                         api_key_label=key_label,
                         request=request,
                     ),
-                    # A seeded re-ask's opening is never re-sent with its seed:
-                    # the next turn rebuilds it without one, so nothing would
-                    # read what a breakpoint there writes.
-                    followup_expected=followup_expected and seed is None,
-                )
+                    note_backup=lambda: _reserve_backup(
+                        rate_limiter, _rl_endpoint, key_id, estimated_input_tokens
+                    ),
+                ))
                 _note_combo_answered(rate_limiter, _rl_endpoint, key_id)
                 response = _attach_harness_meta(response, api_key_label=key_label)
                 response["_harness_key_id"] = key_id
@@ -1045,7 +1081,14 @@ def chat_complete(
                 exponential = _BACKOFF_BASE_SECONDS * (2**attempt)
                 provider_hint = parse_retry_after_seconds(exc)
                 sleep_seconds = min(max(exponential, provider_hint), _BACKOFF_CAP_SECONDS) + 1
+                started = time.monotonic()
                 time.sleep(sleep_seconds)
+                current_reporter().debug("llm api backoff", {
+                    "model": model_name, "tier": env_name, "key": key_label,
+                    "code": _status_code_from_exception(exc), "retry": attempt + 1,
+                    "provider_hint": provider_hint, "planned": sleep_seconds,
+                    "seconds": round(time.monotonic() - started, 3),
+                })
 
         if _rl_endpoint is not None:
             from .rate_limit import ComboCooldownPhase
@@ -1087,6 +1130,85 @@ def chat_complete(
         )
     _attach_attempts_to_exception(last_exc, api_attempts)
     raise last_exc
+
+
+def decide_call(
+    call: Any,
+    *,
+    kind: str,
+    provider_tier: str,
+    model: str,
+    url: str = "",
+    key_env: str = "",
+    auth_header: str = "bearer",
+    retries: int = 3,
+    rate_limiter: Optional[Any] = None,
+    estimated_input_tokens: int = 0,
+) -> Dict[str, Any]:
+    """One Decisions request (`provider_transports.decide`) through `run_keyed`, as `chat_complete` is for text.
+
+    The keys are the tier's pool for Gemini (`GEMINI_FREE` / `GEMINI_PAID`, the same as generation's) and
+    ``key_env`` for a declared endpoint; Gemini's URL is under `gemini_api_base`. The body returned carries the
+    `provider_transports.DecisionAnswers` under ``decision`` and its input tokens under ``usage``.
+    """
+    from . import provider_transports as pt
+
+    env_map = _read_dotenv()
+    gemini = kind == pt.DECISION_GEMINI
+    target = gemini_api_base(env_map).rstrip("/") + pt.GEMINI_DECISIONS_PATH if gemini else url
+    key_entries = _get_key_entries(provider_tier if gemini else key_env, env_map)
+    if not key_entries:
+        raise api_keys.ProviderUnavailableError(f"Provider {provider_tier} is disabled or has no selected API key.")
+
+    def send(key_entry: Any, attempt: KeyedAttempt) -> Dict[str, Any]:
+        started, started_wall = time.monotonic(), datetime.now().astimezone()
+        error: Optional[BaseException] = None
+        try:
+            answers = pt.decide(kind=kind, url=target, api_key=key_entry.key, model=model, call=call,
+                                auth_header=auth_header)
+        except Exception as exc:
+            error = exc
+            raise
+        finally:
+            attempt.record(_PlainRequest(started, started_wall, error))
+        return {"decision": answers, "usage": {"input_tokens": answers.input_tokens}}
+
+    return run_keyed(
+        send,
+        key_entries=key_entries,
+        provider_tier=provider_tier,
+        model_name=model,
+        host=urlsplit(target).hostname or "",
+        retries=retries,
+        rate_limiter=rate_limiter,
+        estimated_input_tokens=estimated_input_tokens,
+    )
+
+
+@dataclass(frozen=True)
+class _PlainRequest:
+    """A request that was not streamed, in the shape `_record_api_attempt` reads off a `HedgedRequest`."""
+
+    started: float
+    started_wall: datetime
+    error: Optional[BaseException]
+    backup: bool = False
+    backup_sent_after: Optional[float] = None
+
+    @property
+    def progress(self) -> Any:
+        return _PlainProgress(self.started, self.started_wall)
+
+
+@dataclass(frozen=True)
+class _PlainProgress:
+    started: float
+    started_wall: datetime
+    header_at: Optional[float] = None
+    output_chars: int = 0
+
+    def record(self) -> Dict[str, Any]:
+        return {}
 
 
 def _release_unanswered_probe(

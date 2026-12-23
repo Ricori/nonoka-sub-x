@@ -311,8 +311,15 @@ def _refuse_network() -> None:
     def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("network refused by the quality gate replay")
 
-    socket.socket.connect = refuse  # type: ignore[method-assign]
-    socket.socket.connect_ex = refuse  # type: ignore[method-assign]
+    # The task's knowledge process listens on a named pipe on Windows and a Unix socket elsewhere: not the network.
+    local = getattr(socket, "AF_UNIX", None)
+    for name in ("connect", "connect_ex"):
+        original = getattr(socket.socket, name)
+
+        def connect(self: socket.socket, *args: Any, _original: Any = original) -> Any:
+            return _original(self, *args) if local is not None and self.family == local else refuse()
+
+        setattr(socket.socket, name, connect)
     socket.create_connection = refuse  # type: ignore[assignment]
 
 

@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List
 
+from finesub.reporting import current_reporter
+
 from ...chunking import SubtitleWindow
 from ...client import (
     GeminiPromptBlockedError,
@@ -33,7 +35,7 @@ from ...client import (
     is_prompt_blocked,
     validation_retry_sampling_kwargs,
 )
-from ...content_filter import run_injection_ladder, split_rendered_search_block
+from ...content_filter import ContentFilterExhaustedError, run_injection_ladder, split_rendered_search_block
 from ...exchange_log import ExchangeBlock, ExchangeLogger
 from ...exchange_metadata import (
     correction_input_components,
@@ -67,10 +69,13 @@ from ...routing.config import (
     injection_block_token_limit,
 )
 from ...session_checkpoint import session_input_hash
+from ...token_books import call_trace, error_fields
 from ...web_search import SearchRequest, render_search_results, search_results_metadata
 from .attempts import correction_role_for_profile, window_task_kwargs
+from .commit import window_prompt_version
 from .context import CorrectionRun, RequestTurnProduct
 from .metadata import _output_limit_check
+from ...validation_codes import CodedError, coded, from_exception
 #: Checkpoint session of the request turn.
 REQUEST_SESSION = "request"
 REQUEST_TURN_FORMAT_RETRIES = 2
@@ -84,12 +89,12 @@ def request_tags(search: bool) -> tuple[str, ...]:
     return SEARCH_REQUEST_TAGS if search else ENTRY_REQUEST_TAGS
 
 
-def shape_parse_error(search: bool) -> str:
+def shape_parse_error(search: bool) -> CodedError:
     """What a reply that is neither shape failed on, recorded as that call's
     ``parse_error`` so the artifact says why it was redone."""
 
     tags = " / ".join(f"<{tag}>" for tag in request_tags(search))
-    return f"neither <translated> nor {tags} at top level"
+    return coded("reply_shape", f"neither <translated> nor {tags} at top level")
 
 
 def _extract_window_notes(
@@ -165,12 +170,12 @@ def reply_shape_errors(run: CorrectionRun, text: str) -> List[str]:
         )
         return [] if ok else [shape_parse_error(search)]
     if delivered_directly(text):
-        return ["本任务必须先在请求回复里选定翻译风格（<style_selection>），不能直接交付终稿"]
+        return [coded("style_pick_skipped", "本任务必须先在请求回复里选定翻译风格（<style_selection>），不能直接交付终稿")]
     errors: List[str] = []
     try:
         catalog.choose(find_top_level_tag_blocks(text, STYLE_SELECTION_TAG))
     except StyleContractError as exc:
-        errors.append(str(exc))
+        errors.append(from_exception("style_pick", exc))
     if not run.window_requests:
         stray = [
             tag
@@ -178,11 +183,12 @@ def reply_shape_errors(run: CorrectionRun, text: str) -> List[str]:
             if find_top_level_tag_blocks(text, tag)
         ]
         if stray:
-            errors.append(
+            errors.append(coded(
+                "stray_request",
                 "本窗口只选风格，没有可请求的输入："
                 + " / ".join(f"<{tag}>" for tag in stray)
-                + " 不能出现"
-            )
+                + " 不能出现",
+            ))
     return errors
 
 
@@ -349,8 +355,7 @@ def run_window_request_turn(
                         payload={
                             "chunk_id": window.chunk_id,
                             "task_flow": "batched",
-                            "error_type": type(exc).__name__,
-                            "error": str(exc),
+                            **error_fields(exc),
                             "api_attempts": list(getattr(exc, "_harness_api_attempts", []) or []),
                             "execution_attempts": list(
                                 getattr(exc, "_harness_execution_attempts", []) or []
@@ -358,10 +363,12 @@ def run_window_request_turn(
                             "route_decision": dict(getattr(exc, "_harness_route_decision", {}) or {}),
                         },
                     )
-                if run.style_catalog is not None:
-                    # The pick cannot be skipped: no request turn, no style.
-                    raise
-                return RequestTurnProduct(carried_entries_text=carried_entries_text)
+                if run.style_catalog is None:
+                    return RequestTurnProduct(carried_entries_text=carried_entries_text)
+                if not (run.accept_flawed and isinstance(exc, ContentFilterExhaustedError)):
+                    raise  # The pick cannot be skipped: no request turn, no style.
+                return RequestTurnProduct(carried_entries_text=carried_entries_text,
+                                          style_fill_block=_unpicked_style(run, window, str(exc)))
             shape_errors = reply_shape_errors(run, result.content)
             if not shape_errors or attempt >= REQUEST_TURN_FORMAT_RETRIES:
                 break
@@ -403,20 +410,18 @@ def run_window_request_turn(
             )
             attempt += 1
         messages = compose(result.variant)
-        if shape_errors and run.style_catalog is not None:
+        if shape_errors and run.style_catalog is not None and not run.accept_flawed:
             # The forced pick's end state (auto-style-gaps plan 「已裁定」 8):
             # the retries are spent and the reply still has not picked
             # validly. Parsing on would accept a direct delivery, or a request
             # with no style, as if no pick had been asked for.
-            raise RuntimeError(
-                f"Window {window.chunk_id} request turn: no valid style pick after "
-                f"{attempt + 1} attempt(s): {'; '.join(shape_errors)}"
-            )
+            raise RuntimeError(f"Window {window.chunk_id} request turn: no valid style pick after "
+                               f"{attempt + 1} attempt(s): {'; '.join(shape_errors)}")
 
     delivered = delivered_directly(result.content)
     parsed = (
         {"pairs": [], "requested": [], "keep": [], "parse_error": ""}
-        if delivered
+        if delivered or not run.window_requests  # a turn only for the pick has nothing to ask for
         else _parse_requests(
             result.content,
             remaining_new=remaining_new,
@@ -428,8 +433,10 @@ def run_window_request_turn(
     # (auto-style plan §4), already validated by the shape check above; the
     # picked rules ride in the fill, before anything is translated.
     style_choice: StyleChoice | None = None
-    style_fill_block = ""
-    if run.style_catalog is not None:
+    style_fill_block: str | None = None
+    if run.style_catalog is not None and shape_errors:
+        style_fill_block = _unpicked_style(run, window, "; ".join(shape_errors))
+    elif run.style_catalog is not None:
         style_choice = run.style_catalog.choose(
             find_top_level_tag_blocks(result.content, STYLE_SELECTION_TAG)
         )
@@ -486,6 +493,7 @@ def run_window_request_turn(
             delivered=result,
             carried_entries_text=carried_entries_text,
             style_choice=style_choice,
+            style_fill_block=style_fill_block,
         )
     search_text = ""
     if queries and run.search_client is not None:
@@ -525,6 +533,16 @@ def run_window_request_turn(
         style_choice=style_choice,
         style_fill_block=style_fill_block,
     )
+
+
+def _unpicked_style(run: CorrectionRun, window: SubtitleWindow, why: str) -> str:
+    """The style of a window going on without a pick (`--accept-flawed`): as when the task chose none. Not recorded
+    as the task's choice, so another window, or a later run, may still pick."""
+
+    current_reporter().warning(
+        "correction-flawed", f"窗口 {window.chunk_id} 的请求轮重试用尽仍没有选出风格（{why}），按 --accept-flawed 继续",
+        impact="这一窗按没有选风格处理")
+    return render_style_block(run.knowledge_root, (), rev=run.style_catalog.rev, correct_only=run.profile.correct_only)
 
 
 def _record_turn(
@@ -616,8 +634,7 @@ def _record_turn(
                 "fallback_used": result.fallback_used,
                 "usage": extract_token_distribution(result.raw_response),
                 "api_attempts": list(result.api_attempts),
-                "execution_attempts": list(result.execution_attempts),
-                "route_decision": dict(result.route_decision),
+                **call_trace(result, prompt_version=window_prompt_version(window)),
                 "input_components": input_components,
                 "finish_reason": finish_reason,
                 "output_limited": output_limited,

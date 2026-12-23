@@ -28,6 +28,7 @@ package's directory in the task (`native_dir`) besides the correction block.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -62,6 +63,11 @@ INPUT_TRANSCRIPT = "transcript"
 #: lines under: FineSub reads the backend and model of `-diar-rows.json` from
 #: it (`stages._LINE_LABEL_RECORD`, the key the joint-ASR stage wrote).
 LINE_LABEL_RECORD = "joint_asr"
+
+#: The file beside `transcript.json` that the transcription's metadata names
+#: under this key: what its lines have no field for (`read_transcript`).
+VOICES = "voices"
+VOICES_VERSION = 1
 
 #: The targets that need a configured LLM.
 LLM_TARGETS = ("translated-srt", "final-srt")
@@ -149,7 +155,30 @@ def read_transcript(path: str | Path) -> dict[str, Any]:
         for word in line.get("words") or ():
             word["start"], word["end"] = float(word["start"]), float(word["end"])
     document["duration"] = float(document["duration"])
+    document[VOICES] = _read_voices(Path(path), document)
     return document
+
+
+def _read_voices(path: Path, document: Mapping[str, Any]) -> dict[str, Any]:
+    """The file of marks and voiceprints the transcription left beside this transcript, `{}` when there is none.
+
+    `nonoka_x.transcription.joint.attach_voices` writes it: `marks` by line
+    index (a joined cue's pieces, how sure a line's speaker is) and
+    `comparison`, how alike the labels sound. Its `key` says which lines it was
+    made for; one made for other lines -- a transcript replaced since -- is not
+    read.
+    """
+
+    name = (document.get("metadata") or {}).get(VOICES)
+    if not isinstance(name, str) or Path(name).name != name:
+        return {}
+    try:
+        found = json.loads((path.parent / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    rows = [[line["start"], line["end"], str(line.get("speaker") or "")] for line in document.get("lines") or ()]
+    key = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return found if isinstance(found, dict) and (found.get("version"), found.get("key")) == (VOICES_VERSION, key) else {}
 
 
 def stable_from_transcript(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -164,7 +193,9 @@ def stable_from_transcript(document: Mapping[str, Any]) -> dict[str, Any]:
       `speaker_source="line-labels"`; and `lang`, the document's language;
     - `metadata.asr_align` says what language the source is and how long;
     - `metadata.joint_asr` names the engine and model that labelled the lines,
-      which `-diar-rows.json` then records as its backend.
+      which `-diar-rows.json` then records as its backend;
+    - what the transcription marked on a line (`_read_voices`) under FineSub's
+      names, as its own joint-ASR stage left them there.
 
     Line ids are not carried: FineSub numbers a stable's lines itself.
     """
@@ -172,14 +203,16 @@ def stable_from_transcript(document: Mapping[str, Any]) -> dict[str, Any]:
     from finesub.subtitles.line_groups import in_order
 
     language = document["language"]
+    marks = (document.get(VOICES) or {}).get("marks") or {}
     segments = []
-    for line in document.get("lines") or ():
+    for index, line in enumerate(document.get("lines") or ()):
         segment: dict[str, Any] = {"start": line["start"], "end": line["end"], "text": line["text"]}
         if line.get("words"):
             segment["words"] = [{"word": word["text"], "start": word["start"], "end": word["end"]} for word in line["words"]]
         if line.get("speaker") is not None:
             segment["line_speaker"] = line["speaker"]
         segment["lang"] = language
+        segment.update(marks.get(str(index)) or {})
         segments.append(segment)
     engine = document["engine"]
     model = document.get("model") or engine
@@ -194,6 +227,25 @@ def stable_from_transcript(document: Mapping[str, Any]) -> dict[str, Any]:
             LINE_LABEL_RECORD: {"backend": engine, "model": model},
         },
     }
+
+
+def attach_voices(document: Mapping[str, Any], stable: Path) -> None:
+    """Leave the transcription's voice comparison beside its stable, where the speaker judge's `voices.ensure`
+    looks for it (`speech/joint/voices.attached`): the rows in the stable's order. Written once, as the stable is."""
+
+    from finesub.speech.joint.voices import attached_path
+    from finesub.subtitles.line_groups import in_order
+
+    comparison = (document.get(VOICES) or {}).get("comparison")
+    lines = document.get("lines") or ()
+    if not comparison or len(comparison.get("rows") or ()) != len(lines):
+        return
+    order = [item["index"] for item in in_order([
+        {"start": line["start"], "line_speaker": line.get("speaker"), "index": index}
+        for index, line in enumerate(lines)])]
+    write_stable({"labels": [lines[index].get("speaker") or "" for index in order],
+                  "comparison": {**comparison, "rows": [comparison["rows"][index] for index in order]}},
+                 attached_path(stable))
 
 
 def write_stable(payload: Mapping[str, Any], path: Path) -> Path:
@@ -329,7 +381,7 @@ class FineSubCorrection:
             output.parent.mkdir(parents=True, exist_ok=True)
             _prepare_run(
                 str(job["source"]),
-                _pipeline_options(stage=job["target"], **_post_stable_keywords(job, self._options(job), output)),
+                _pipeline_options(stage=job["target"], **_post_stable_keywords(job, self._options(job), output, log=self._log)),
                 scope="pipeline",
                 speaker_source="acoustic",
                 judge_audio="vocal",
@@ -359,9 +411,9 @@ class FineSubCorrection:
                     _label_rows_from_timeline(paths, level)
             else:
                 paths = default_pipeline_paths(job["source"], output)
-                write_stable(
-                    stable_from_transcript(read_transcript(transcription["transcript_json"])), Path(paths.stable_json)
-                )
+                document = read_transcript(transcription["transcript_json"])
+                write_stable(stable_from_transcript(document), Path(paths.stable_json))
+                attach_voices(document, Path(paths.stable_json))
                 self._log("纠错输入：由 transcript.json 转成的 stable，说话人来自各行标签")
 
             stage = job["target"]
@@ -374,7 +426,7 @@ class FineSubCorrection:
                 speaker_source=speaker_source,
                 judge_audio=judge_audio,
                 stage=stage,
-                **_post_stable_keywords(job, options, output),
+                **_post_stable_keywords(job, options, output, log=self._log),
             )
         artifacts = {name: path for name, path in _artifacts(paths, job).items() if path.is_file()}
         metadata = {
@@ -407,11 +459,40 @@ def _stable_is_empty(path: Path) -> bool:
     return isinstance(segments, list) and not segments
 
 
-def _post_stable_keywords(job: Mapping[str, Any], options: Mapping[str, Any], output: Path) -> dict[str, Any]:
+def side_track_file(options: Mapping[str, Any], directory: Path, *, log: Callable[[str], None]) -> Path | None:
+    """The task's side tracks as FineSub takes them, None without any (`side_tracks`)."""
+
+    given = options.get("side_tracks")
+    if not given:
+        return None
+    from .side_tracks import write_side_tracks
+
+    return write_side_tracks(given, directory, log=log)
+
+
+def extras(options: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings `run_post_stable` and `CorrectionRequest` take under one name; left out where the request says
+    nothing, so the engine resolves them (the style's tier line before its own default, say)."""
+
+    from .side_tracks import FILLER_TIERS
+
+    found: dict[str, Any] = {}
+    if options.get("filler_tier"):
+        found["filler_tier"] = FILLER_TIERS[str(options["filler_tier"])]
+    if options.get("chat_condense"):
+        found["chat_condense"] = str(options["chat_condense"])
+    if options.get("accept_flawed") is not None:
+        found["accept_flawed"] = bool(options["accept_flawed"])
+    return found
+
+
+def _post_stable_keywords(job: Mapping[str, Any], options: Mapping[str, Any], output: Path, *,
+                          log: Callable[[str], None]) -> dict[str, Any]:
     """The keywords this job gives FineSub's stages after the stable (besides the speakers and the stage)."""
 
     knowledge = job.get("knowledge") or {}
     subjects = list(knowledge.get("knowledge_subjects") or ())
+    side_track = side_track_file(options, native_dir(job), log=log) if job["target"] in LLM_TARGETS else None
     return {
         "output_path": output,
         # Unset switches stay None: the engine resolves them through the
@@ -431,10 +512,14 @@ def _post_stable_keywords(job: Mapping[str, Any], options: Mapping[str, Any], ou
         # The editor builds its own speaker tracks from the speaker labels,
         # so the engine's per-speaker exports stay off.
         "speaker_tracks": "off",
+        # And its own ASS export (`exportAss.ts`), with the user's styles.
+        "ass": False,
         "diarize": diarization_level(job),
         # Passed only when there is something to pin, so a run without
         # subjects calls the engine with exactly upstream's arguments.
         **({"knowledge_subjects": subjects} if subjects else {}),
+        **({"side_track": side_track} if side_track else {}),
+        **extras(options),
     }
 
 
@@ -593,6 +678,10 @@ def run_source_text(
     extra: dict[str, Any] = {} if knowledge_root is None else {"knowledge_root": knowledge_root}
     if knowledge_subjects:
         extra["knowledge_subjects"] = tuple(knowledge_subjects)
+    side_track = side_track_file(options, output.parent, log=on_notice or (lambda _notice: None))
+    if side_track is not None:
+        extra["side_track"] = side_track
+    extra.update(extras(options))
     outcome = run_correction_task(CorrectionRequest(
         stable_json=stable_json,
         output_path=output,

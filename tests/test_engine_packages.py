@@ -168,7 +168,7 @@ class PackageLayoutTests(unittest.TestCase):
     def test_every_file_of_the_vendored_lock_has_a_home_or_a_reason(self) -> None:
         vendor = {entry["path"]: entry for entry in
                   json.loads((LISTS / "vendor-quality-lock.json").read_text(encoding="utf-8"))["files"]}
-        self.assertEqual(len(vendor), 616)
+        self.assertEqual(len(vendor), 665)
         carried = {entry["path"] for package in PACKAGES.values() for entry in
                    json.loads((ENGINES / package / "QUALITY_LOCK.json").read_text(encoding="utf-8"))["files"]}
         not_carried = {entry["path"]: entry for entry in
@@ -232,6 +232,47 @@ class IsolationTests(unittest.TestCase):
                         self.assertNotIn("nonoka_x", tops)
                         self.assertEqual(sorted(tops & (others - own)), [])
 
+    def test_no_package_can_collect_or_send_usage_statistics(self) -> None:
+        """FineSub's usage telemetry (on by default since 0.8.0) is neither carried nor reachable.
+
+        The one import of it left in a carried file is in the correction module's own command line, which
+        nothing here runs; the switch is set besides, whatever the parent process had."""
+
+        for key, package in PACKAGES.items():
+            root = ENGINES / package
+            carried = [name for name in _files(root / "src") if name.startswith("finesub/telemetry")]
+            self.assertEqual(carried, [], package)
+            importers = set()
+            for name, path in _files(root / "src").items():
+                if not name.startswith("finesub/") or path.suffix != ".py":
+                    continue
+                for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if not isinstance(function, (ast.Module, ast.FunctionDef)):
+                        continue
+                    body = function.body if isinstance(function, ast.Module) else list(ast.walk(function))
+                    for node in body:
+                        names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                                 else [f"{node.module}.{alias.name}" for alias in node.names]
+                                 if isinstance(node, ast.ImportFrom) and node.module else [])
+                        if any(item.startswith("finesub.telemetry") for item in names):
+                            importers.add((name, getattr(function, "name", "<module>")))
+            allowed = {("finesub/llm/correction_translation.py", "_main"),
+                       ("finesub/llm/correction_translation.py", "_report_usage")}
+            self.assertLessEqual(importers, allowed, package)
+
+    def test_the_statistics_switch_is_off_whatever_was_inherited(self) -> None:
+        for key, package in PACKAGES.items():
+            entry = _manifest(package)["entry"]
+            done = _package_python(
+                package,
+                "import importlib, os, sys\n"
+                "os.environ['FINESUB_NO_TELEMETRY'] = '0'\n"
+                "importlib.import_module(sys.argv[1] + '.bridge').drop_inherited()\n"
+                "print(os.environ['FINESUB_NO_TELEMETRY'])\n",
+                entry,
+            )
+            self.assertEqual(done.stdout.strip(), "1", (package, done.stderr))
+
     def test_in_its_own_process_a_package_reaches_no_other(self) -> None:
         probes = {
             "finesub-transcribe": ["finesub_correct", "finesub_knowledge_host", "finesub_knowledge.server",
@@ -281,9 +322,9 @@ class CompatibilityPackageTests(unittest.TestCase):
                     self.assertNotIn("nonoka_x", _imported_tops(path))
 
     def test_the_counts_the_lists_promise(self) -> None:
-        """WP-P0's lists: 32 names for the correction package, 14 for the knowledge package (modules imported whole count once)."""
+        """WP-P0's lists: 31 names for the correction package, 14 for the knowledge package (modules imported whole count once)."""
 
-        for key, count in (("correct", 32), ("knowledge", 14)):
+        for key, count in (("correct", 31), ("knowledge", 14)):
             self.assertEqual(len(_listing(key)["bootstrap_surface_used"]) + sum(
                 1 for name in _listing(key)["bootstrap_imports"] if ":" not in name), count)
 

@@ -81,14 +81,14 @@ from .materials import (
     build_knowledge_materials,
     plan_knowledge_chunks,
 )
-from ..length_tier import TIER_HELD, tier_line_gate
+from ..style_tiers import TIER_HELD, tier_line_gate
 from ..prompt_compose import PROMPT_VERSION, load_prompt_template
 from ..prompts import (
     build_knowledge_proposal_repair_messages,
     build_knowledge_update_messages,
 )
 from ..token_budget import default_token_counter, TokenCounter
-from ..token_books import append_call_error, call_trace
+from ..token_books import append_call_error, call_trace, error_fields
 
 
 CHUNK_LEDGER_FILENAME = "knowledge-update-chunks.jsonl"
@@ -128,8 +128,7 @@ def _record_call_error(
         task_id=task_id,
         payload={
             **where,
-            "error_type": type(exc).__name__,
-            "error": str(exc),
+            **error_fields(exc),
             "api_attempts": list(attempts.get("api_attempts") or []),
             "execution_attempts": list(attempts.get("execution_attempts") or []),
             "route_decision": dict(attempts.get("route_decision") or {}),
@@ -243,7 +242,7 @@ MAX_REPAIR_ENTRIES = 6
 #: rejection and says otherwise, and so does "<field> missing or unchanged", which mostly means missing.
 _ALREADY_THERE = ("already present", "duplicated in batch", "entry already exists", "no change", "intro unchanged")
 #: The skips this task's own gate makes on changes it may not make at all, not ones to re-decide: a tier line
-#: without the user's task summary (`length_tier.tier_line_gate`), a line only people write
+#: without the user's task summary (`style_tiers.tier_line_gate`), a line only people write
 #: (`node.proposals.hidden_label_gate`). A tier line moved or put outside 档案 goes back to the model.
 _HELD = (TIER_HELD, HIDDEN_LABEL_HELD)
 
@@ -477,7 +476,8 @@ def repair_knowledge_proposals(
                 kind="knowledge_proposal_repair_response",
                 task_id=task_id,
                 payload={"call": f"{session}-attempt{attempt}", "model": result.model,
-                         "usage": extract_token_distribution(result.raw_response), **call_trace(result)},
+                         "usage": extract_token_distribution(result.raw_response),
+                         **call_trace(result, prompt_version=PROMPT_VERSION)},
             )
         if exchange_logger is not None:
             # Before validation on purpose: the round that fails to validate is
@@ -597,7 +597,7 @@ def _chunk_input_hash(
     without it here the second run is skipped as already-applied and B never
     receives a single proposal (review 2026-09-02). This is the knowledge
     task's identity only — correction windows still do not invalidate on a
-    style change (`docs/llm_harness_behavior.md`, 「纠错窗口中途 resume」).
+    style change (`docs/llm_harness_behavior/resume-and-invalidation.md`「失效键白名单与故意排除项」).
     """
 
     payload: dict[str, Any] = {
@@ -911,7 +911,7 @@ def _run_knowledge_update(
     #: whatever the window hints scored.
     subject_names: Sequence[str] = (),
     #: ``task_summary`` is the user's own words (`--task-summary`), not a line the caller made up: only then may
-    #: the update change a style's `[字幕长度]` (`length_tier.tier_line_gate`).
+    #: the update change a style's tier lines, `[字幕长度]` and `[语气词]` (`style_tiers.tier_line_gate`).
     user_summary: bool = False,
     parse_retries: int | None = None,  # re-asks for an answer that does not read (`_parse_retries`)
     correct_only: bool | None = None,  # the stage is the name check alone; None: as the task recorded it
@@ -1129,7 +1129,7 @@ def _run_knowledge_update(
             style_subject_id, style_marks_section = _style_marks_target(
                 knowledge_root, writable_style_keys if refined else [], working_rev
             )
-            # owner 2026-11-05: a style's [字幕长度] changes only when the user's task summary asks for it;
+            # owner 2026-11-05: a style's tier lines ([字幕长度], [语气词]) change only when the user's task summary asks;
             # owner 2026-11-07: [任务] only people write
             line_gate = _style_line_gate(user_summary)
             messages = build_knowledge_update_messages(
@@ -1146,6 +1146,7 @@ def _run_knowledge_update(
                 window_range=_chunk_window_range(chunk),
                 style_marks_section=style_marks_section,
                 heard=any(window.heard for window in chunk.windows),
+                side_track=any(window.side_track for window in chunk.windows),
             )
             prompt_tokens = counter.count_texts(
                 str(message.get("content", "")) for message in messages
@@ -1292,8 +1293,7 @@ def _run_knowledge_update(
                         "fallback_used": result.fallback_used,
                         "usage": extract_token_distribution(result.raw_response),
                         "api_attempts": list(result.api_attempts),
-                        "execution_attempts": list(result.execution_attempts),
-                        "route_decision": dict(result.route_decision),
+                        **call_trace(result, prompt_version=PROMPT_VERSION),
                         "input_components": input_components,
                         "finish_reason": finish_reason,
                         "parse_error": parse_error,
@@ -1622,13 +1622,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--execute",
         action="store_true",
-        help="Call the configured LLM to generate proposals. Default only writes/prints prompts.",
+        help=(
+            "Call the configured LLM to generate proposals (spends quota); they are "
+            "shown and retained, not written, unless --apply is also given. Default "
+            "only writes/prints prompts."
+        ),
     )
     parser.add_argument(
-        "--no-apply",
-        dest="apply",
-        action="store_false",
-        help="With --execute: generate and retain proposals without applying them.",
+        "--apply",
+        action="store_true",
+        help="With --execute: write the proposals into the knowledge base.",
     )
     parser.add_argument(
         "--no-resume",
@@ -1656,7 +1659,8 @@ def main() -> int:
 
     install_runtime_routing(args)
     task_id = args.task_id or Path(args.final_srt).stem
-    if args.execute and args.apply:
+    apply = args.execute and args.apply
+    if apply:
         # like a correction run: a person's pending rendered/ edits go in before this task writes the base
         from finesub_knowledge.client import harvest_rendered_edits_at_run_start
 
@@ -1675,7 +1679,7 @@ def main() -> int:
             knowledge_root=args.knowledge_root,
             test_profile=args.test_profile,
             execute=args.execute,
-            apply=args.execute and args.apply,
+            apply=apply,
             prompt_dir=args.prompt_dir,
             resume=args.resume,
         )
@@ -1687,11 +1691,12 @@ def main() -> int:
             json.dumps(
                 {
                     "mode": report["mode"],
+                    # Without --apply the proposals are what the user ran it for; applied, the report says what changed.
                     "chunks": [
                         {
                             key: value
                             for key, value in chunk.items()
-                            if key != "proposal_text"
+                            if key != "proposal_text" or not apply
                         }
                         for chunk in report["chunks"]
                     ],
@@ -1702,6 +1707,8 @@ def main() -> int:
                 indent=2,
             )
         )
+        if not apply:
+            print("proposals not applied; add --apply to write them into the knowledge base", file=sys.stderr)
     return 0
 
 

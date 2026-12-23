@@ -251,6 +251,34 @@ render_style_block = _remote(f"{_STYLE}:render_style_block")
 resolve_style_keys = _remote(f"{_STYLE}:resolve_style_keys")
 style_vote_facts = _remote(f"{_STYLE}:style_vote_facts")
 
+_GLOSSARY = "finesub.llm.glossary_store"
+
+
+class _GlossaryStore:
+    """`finesub.llm.glossary_store` as the engine files use it: what reads an installed game glossary runs in the
+    knowledge process (the lists are kept inside the knowledge base's directory), the rest is the module's own."""
+
+    load = staticmethod(_remote(f"{_GLOSSARY}:load"))
+    load_selection = staticmethod(_remote(f"{_GLOSSARY}:load_selection"))
+    resolve = staticmethod(_remote(f"{_GLOSSARY}:resolve"))
+    selection = staticmethod(_remote(f"{_GLOSSARY}:selection"))
+    with_index = staticmethod(_remote(f"{_GLOSSARY}:with_index"))
+
+    @property
+    def QUALIFIER(self) -> str:  # noqa: N802 - the module's own name
+        from finesub.llm import glossary_store as module
+
+        return module.QUALIFIER
+
+    @staticmethod
+    def split_requests(names: Any) -> Any:
+        from finesub.llm import glossary_store as module
+
+        return module.split_requests(names)
+
+
+glossary_store = _GlossaryStore()
+
 render_subject_block = _remote("finesub.llm.knowledge.subjects:render_subject_block")
 resolve_subject_keys = _remote("finesub.llm.knowledge.subjects:resolve_subject_keys")
 

@@ -21,7 +21,9 @@ correction step -- one stage of this one.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
+import dataclasses
 import glob
 import inspect
 import json
@@ -34,7 +36,7 @@ from types import SimpleNamespace
 from typing import Any, Mapping, NamedTuple, Optional, Sequence
 
 from . import settings
-from .reporting import current_reporter
+from .reporting import current_reporter, tally_warning
 from .speech.postprocessing import stabilization as asr_stabilize
 from .speech.runtime.resources import AUTO_GPU_TIER
 from .run_metadata import (
@@ -45,6 +47,7 @@ from .run_metadata import (
 )
 from .subtitles import rendering as to_srt
 from .speech.recognition.asr_backend import DEFAULT_MODEL
+from .speech.recognition.checkpoint import path_for_output as asr_partial_path
 from .speech.recognition.segments import DEFAULT_GAP_SEC
 
 
@@ -123,7 +126,7 @@ def default_diarize(stage: str, profile: Any) -> str:
     """`--diarize` for a run that leaves it unset (owner 2026-10-17): a run that reaches the LLM stage at
     `quality` (`DEFAULT_JUDGE_DIFFICULTIES`) gets the text speaker judge whatever the correction's modality --
     hearing the audio judged no better than reading and sometimes worse (owner 2026-11-15,
-    docs/llm_design_notes.md「说话人裁判默认纯文本的决策记录」) -- and every other run `off`, so a run that stops at
+    docs/ledgers/llm_design_notes.md「说话人裁判默认纯文本的决策记录」) -- and every other run `off`, so a run that stops at
     raw-srt downloads no model and its SRT is unchanged. There is no
     one-speaker step down to `acoustics`: the acoustic layer splits one voice into several tracks (one
     streamer with game audio came out as three), and the judge is what can hear it is one."""
@@ -185,7 +188,7 @@ _VIDEO_EXTENSIONS = frozenset({
 #: file with full shard and separator width bounds the live state to that file
 #: while keeping the same number of models resident.
 #:
-#: Reverses an earlier file-level design; docs/wt-parallelism.md records that
+#: Reverses an earlier file-level design; docs/experiments/wt-parallelism.md records that
 #: trade, and the intra-file sharding it refers to has since been removed too
 #: (ASR is single-worker).
 ASR_WORKERS = 1
@@ -212,7 +215,9 @@ def resolve_llm_media_for_source(
     unset, so keeping a downloaded video never shows it to a text or audio
     switch. When the source is audio-only, ``--llm-media video`` downgrades to
     audio with a notice, except a ``downloaded`` one: a URL fetched as audio
-    under a video switch fails instead (docs/manual/tuning.md「输入与下载」).
+    under a video switch raises (docs/manual/guide/tuning.md「输入下载与运行环境」) -- the single
+    run and a batch's download stage both call this right after the download,
+    before separation and ASR.
     Only meaningful once an LLM stage actually runs, so earlier stages are
     left untouched. Returns ``(llm_media, llm_video, notice)``; an empty
     notice means silence.
@@ -221,7 +226,13 @@ def resolve_llm_media_for_source(
         return llm_media, llm_video, ""
     if llm_media != "video":
         return llm_media, llm_video, ""
-    if source_path.suffix.lower() in _VIDEO_EXTENSIONS:
+    has_picture = source_path.suffix.lower() in _VIDEO_EXTENSIONS
+    if has_picture and downloaded:
+        # yt-dlp keeps an audio-only download in the container it came in, which can be `.webm`.
+        from .media.ffmpeg import media_has_video_stream
+
+        has_picture = media_has_video_stream(source_path)
+    if has_picture:
         return llm_media, llm_video or source_path, ""
     if llm_video:
         # Audio-only ASR source, but the caller supplied the video separately
@@ -230,7 +241,10 @@ def resolve_llm_media_for_source(
         # not about the ASR input's suffix.
         return llm_media, llm_video, ""
     if downloaded:
-        return llm_media, llm_video, ""
+        raise ValueError(
+            f"The URL was downloaded as audio only ({source_path.name}), but --llm-media video needs the picture: "
+            "drop --no-download-video, or give the video with --llm-video."
+        )
     return (
         "audio",
         llm_video,
@@ -348,6 +362,22 @@ def _stage_clock() -> _StageClock:
     return _StageClock(time.perf_counter(), time.process_time())
 
 
+def _stage_peaks() -> dict[str, float]:
+    """The memory peaks the stage that just ran on this thread measured, in GiB
+    (`resource_usage.take_stage_peaks`). Read only when that module is already
+    loaded: importing it pulls in torch, and a stage that loaded none measured none."""
+
+    module = sys.modules.get("finesub.speech.runtime.resource_usage")
+    if module is None:
+        return {}
+    peaks = module.take_stage_peaks()
+    gib = float(1 << 30)
+    return {
+        key.replace("_bytes", "_gib"): round(value / gib, 2)
+        for key, value in peaks.items()
+    }
+
+
 def _record_stage_time(
     paths: "PipelinePaths",
     stage_timing: dict[str, Any],
@@ -376,20 +406,15 @@ def _record_stage_time(
     now = _stage_clock()
     elapsed = now.wall - started.wall if ran else None
     cpu = now.cpu - started.cpu if ran else None
+    record = stage_record(status=status, elapsed_sec=elapsed, cpu_sec=cpu)
+    if ran:
+        record.update(_stage_peaks())
     update_run_metadata(
         paths.metadata_json,
         {
             "timing": {
                 "stages": {
-                    name: _stage_record_for_current_run(
-                        stage_timing,
-                        name,
-                        stage_record(
-                            status=status,
-                            elapsed_sec=elapsed,
-                            cpu_sec=cpu,
-                        ),
-                    )
+                    name: _stage_record_for_current_run(stage_timing, name, record)
                 }
             }
         },
@@ -479,6 +504,25 @@ def _refuse_judge_without_split(paths: PipelinePaths, profile: Any, speaker_judg
                  paths.stable_json)
 
 
+def refuse_unservable_llm(
+    paths: PipelinePaths,
+    profile: Any,
+    *,
+    stage: str,
+    resume: bool = True,
+    task_artifact_dir: str | Path | None = None,
+    speaker_judge: str = "off",
+) -> None:
+    """Refuse, before anything is transcribed, a run whose LLM calls no bound model can serve
+    (`correction_translation.refuse_unservable`). ``profile`` carries the media the source really gets
+    (`resolve_llm_media_for_source`). Asked by `run_pipeline` and, for an item whose ASR half stops at raw-srt,
+    by the runner that builds it."""
+    from finesub.llm.correction_translation import refuse_unservable
+
+    refuse_unservable(profile, paths.final_srt, Path(task_artifact_dir or paths.task_artifact_dir).expanduser(),
+                      resume=resume, final=stage != "translated-srt", speaker_judge=speaker_judge)
+
+
 def _correction_request(
     paths: PipelinePaths,
     source_path: Path,
@@ -525,6 +569,9 @@ def _correction_request(
         )
     )
     _refuse_judge_without_split(paths, request.profile, request.speaker_judge, resume=request.resume)
+    if not request.test_profile:
+        refuse_unservable_llm(paths, request.profile, stage=stage, resume=request.resume,
+                              speaker_judge=request.speaker_judge)
     return request
 
 
@@ -533,6 +580,7 @@ def _run_speaker_export_stage(
     *,
     speaker_tracks: str,
     empty_cues: bool,
+    lanes: bool,
     announce: Callable[..., None],
 ) -> None:
     """The lossless exports: one SRT per speaker, and/or one ASS holding all.
@@ -585,7 +633,8 @@ def _run_speaker_export_stage(
     destination.mkdir(parents=True, exist_ok=True)
     for stale in (*destination.glob(f"{destination.name}-*.srt"), destination / f"{destination.name}.ass"):
         stale.unlink(missing_ok=True)
-    groups = speaker_export.group_by_speaker(subtitles, speakers)
+    labels = layer.track_labels()
+    groups = speaker_export.group_by_speaker(subtitles, speakers, labels, lanes=lanes)
     missing = speaker_export.check_completeness(subtitles, groups)
     if missing:
         print(  # product output
@@ -596,13 +645,14 @@ def _run_speaker_export_stage(
 
     written = []
     if speaker_tracks in ("srt", "both"):
-        for name, text in speaker_export.render_speaker_srts(subtitles, speakers, empty_cues=empty_cues).items():
+        for name, text in speaker_export.render_speaker_srts(subtitles, speakers, labels, empty_cues=empty_cues,
+                                                                     lanes=lanes).items():
             target = destination / f"{destination.name}-{name}.srt"
             target.write_text(text, encoding="utf-8")
             written.append(target.name)
     if speaker_tracks in ("ass", "both"):
         target = destination / f"{destination.name}.ass"
-        target.write_text(speaker_export.render_ass(subtitles, speakers), encoding="utf-8")
+        target.write_text(speaker_export.render_ass(subtitles, speakers, labels, lanes=lanes), encoding="utf-8")
         written.append(target.name)
     current_reporter().debug(
         "speaker tracks", {"directory": str(destination), "files": len(written)}
@@ -657,6 +707,7 @@ def _warn_on_backend_mismatch(diar_json, requested, diarization) -> None:
                                                                  "resolved": resolved})
         return
     print(f"Warning: {note}", file=sys.stderr)  # product output
+    tally_warning("diarization-cached-backend")
 
 
 def _recall_repair(paths: PipelinePaths, *, squeeze: str, gap: str, qwen_verify: str, device: str | None,
@@ -682,9 +733,15 @@ def _recall_repair(paths: PipelinePaths, *, squeeze: str, gap: str, qwen_verify:
         whisper = resolve_asr_device(device or "cuda", gpu_allowed=bool(get_resource_profile(gpu_tier).gpu))
         return whisper, tail_verify_device(whisper)
 
+    def backend() -> str:
+        from .speech.recognition.asr_backend import resolve_backend
+
+        return resolve_backend(device, gpu_tier=gpu_tier)
+
     vocal = paths.resolve_vocal_audio()
     return recall_repair(audio_path=vocal if vocal.exists() else None, squeeze=squeeze, gap=gap,
-                         row_fill=row_fill, qwen_verify=qwen_verify, devices=devices, vad_prefix=paths.vad_json)
+                         row_fill=row_fill, qwen_verify=qwen_verify, devices=devices, vad_prefix=paths.vad_json,
+                         backend=backend)
 
 
 def _diarization_device(device: str | None, gpu_tier: str) -> str:
@@ -694,7 +751,7 @@ def _diarization_device(device: str | None, gpu_tier: str) -> str:
     once for the default (2026-09-25, 8 threads): Nemotron-3 + vbx RTF 0.20 on CPU (10 min of
     hina-04) against 0.009 on CUDA (all 59 min), and on another file the CPU chain differed from
     NeMo on the GPU by 0.19% of frames. Said on stderr, because an hour of audio then costs about
-    twelve minutes. (DiariZen, research only: RTF 0.86.)
+    twelve minutes. (DiariZen, removed 2026-12-13: RTF 0.86.)
     """
     from .speech.runtime.device import device_type, is_gpu_device, resolve_device
     from .speech.runtime.resources import get_resource_profile
@@ -734,18 +791,91 @@ def warn_if_the_judge_cannot_run(diarize: str, stage: str) -> None:
                                impact="标签这次没经过裁判")
 
 
+_RAW_SRT_FIXES = ("overlaps_fixed", "duration_extended", "flash_extended", "min_display_extended", "trimmed_lines")
+
+
+def _stamp(path: Path) -> int | None:
+    """`path`'s modification time, None when it is missing: compared before and after a stage, whether the stage
+    wrote it."""
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
+def _write_ass_beside(srt: Path, speakers: Callable[[], Sequence[str | None] | None], *, before: int | None,
+                      lanes: bool) -> None:
+    """The ASS of a delivered SRT (`subtitles.ass`), each cue styled by its speaker (`speakers()`: one label per
+    cue, None for a task without them). Written again only when this run wrote the SRT (its `_stamp` differs from
+    `before`, taken ahead of the stage); otherwise kept while it exists, so neither a hand-edited ASS nor one
+    rendered before a hand edit of the SRT is touched. Deleting it renders it again, and so does a finished task's
+    `spk` column changed (`refresh_annotated_speakers` moves it to a dated copy). An ASS this replaces is kept as
+    a dated copy when it differs (`ass.write_ass`). With `lanes` the small unnamed tracks share 「其他」 styles
+    (`subtitles.speaker_styles`)."""
+    from .subtitles import ass
+    from .subtitles.model import parse_srt
+
+    if not srt.exists() or (ass.ass_path(srt).exists() and _stamp(srt) == before):
+        return
+    labels = speakers()
+    cues = len(parse_srt(srt.read_text(encoding="utf-8")))
+    if labels is not None and len(labels) != cues:
+        print(  # product output
+            f"Warning: {ass.ass_path(srt).name} is written without speaker colours: {len(labels)} speaker cells "
+            f"for {cues} subtitles", file=sys.stderr)
+        labels = None
+    ass.write_ass(srt, labels, lanes=lanes)
+
+
+def _write_raw_ass(paths: PipelinePaths, *, word: bool, empty_cues: bool, before: int | None, lanes: bool) -> None:
+    """`-raw.srt`'s ASS, its colours from the stable lines it is written from (`_raw_cue_speakers`)."""
+    _write_ass_beside(paths.raw_srt, lambda: _raw_cue_speakers(paths, word=word, empty_cues=empty_cues), before=before,
+                      lanes=lanes)
+
+
+def _write_final_ass(paths: PipelinePaths, *, before: int | None, lanes: bool) -> None:
+    """The final SRT's ASS, its colours from the `-annotated.csv` `spk` column (`final_cue_speakers`)."""
+    from finesub.llm.correction_translation import final_cue_speakers
+
+    _write_ass_beside(paths.final_srt, lambda: final_cue_speakers(paths.final_srt), before=before, lanes=lanes)
+
+
+def _raw_cue_speakers(paths: PipelinePaths, *, word: bool, empty_cues: bool) -> list[str | None] | None:
+    """Each `-raw.srt` cue's main speaker as the `spk` column shows it (`s3`, a person's name; the product's track
+    numbering), from the line it is written from; None when no line has one, or when the lines cannot be read
+    (the ASS is then written without colours: the subtitles are the product, not this)."""
+    from .speech.diarization.labels import cell_lead, relabel_cell, speaker_cell, speaker_of
+    from .speech.diarization.product import read_product
+    from .subtitles.rendering import rendered_cues
+
+    try:
+        labels = read_product(paths.stable_json).track_labels()
+        leads = [cell_lead(relabel_cell(speaker_cell([speaker_of(cue[4])]), labels))
+                 for cue in rendered_cues(paths.stable_json, word=word, empty_cues=empty_cues, warn=False)]
+    except Exception as exc:  # noqa: BLE001 - a colour is never worth a run
+        print(f"Warning: {paths.raw_srt.with_suffix('.ass').name} is written without speaker colours: "  # product output
+              f"its lines' speakers could not be read ({exc})", file=sys.stderr)
+        return None
+    return leads if any(leads) else None
+
+
 def _write_raw_srt(paths: PipelinePaths, *, word: bool, postprocess_profile: int, empty_cues: bool) -> None:
     """`-raw.srt` from the stable's lines as the task chose them (`subtitles.stable_rows`), skipped when it
     exists; the other version is rebuilt from the stable whenever wanted (owner 2026-10-14: one raw SRT)."""
     from .subtitles.model import warn_on_invalid_srt
     from .subtitles.postprocess import (
         TIMELINE_POSTPROCESS_PROFILES,
+        TimelineParams,
         postprocess_srt_file,
+        warn_squeezed_tail,
     )
 
     stable_audio_end = asr_stabilize.recorded_audio_end(paths.stable_json)
+    fixed: Counter | None = None  # what the timeline passes changed, when this run writes the raw SRT
 
     def _create_raw_srt(temporary: Path) -> Path:
+        nonlocal fixed
+        fixed = Counter(dict.fromkeys((*_RAW_SRT_FIXES, "squeezed_cues"), 0))  # every key: the write merges
         # Every write below lands in `temporary`, and there are up to three
         # of them. Validating each would report one finding once per pass,
         # against a `.part` path the reader cannot open -- so the passes
@@ -760,12 +890,19 @@ def _write_raw_srt(paths: PipelinePaths, *, word: bool, postprocess_profile: int
             empty_cues=empty_cues,
         )
         if postprocess_profile in (0, 1):
-            # Timeline half of the final profile; the ASR text stays as is.
+            # Timeline half of the final profile; the ASR text stays as is. Word timing is what `--word` is for:
+            # no word is held up to the minimum display over the next speaker's words.
+            timeline = None
+            if word:
+                timeline = dataclasses.replace(TimelineParams.from_config(), min_display_seconds=0.0)
             for timeline_profile in TIMELINE_POSTPROCESS_PROFILES:
-                postprocess_srt_file(
+                report = postprocess_srt_file(
                     produced, profile=timeline_profile, validate=False,
-                    audio_end=stable_audio_end, keys=keys,
+                    audio_end=stable_audio_end, keys=keys, timeline=timeline,
                 )
+                warn_squeezed_tail(report, where=paths.raw_srt)
+                fixed.update({name: getattr(report, name) for name in _RAW_SRT_FIXES})
+                fixed["squeezed_cues"] += len(report.squeezed_cues)
         # Raw text is before layout: only lines far over the budget are
         # worth a mention, as one banded summary (see the validator).
         warn_on_invalid_srt(
@@ -779,6 +916,10 @@ def _write_raw_srt(paths: PipelinePaths, *, word: bool, postprocess_profile: int
         "raw SRT export",
         _create_raw_srt,
     )
+    if fixed is not None:
+        # Counts only (usage telemetry reads them), once the file is in place: a fact of the task's raw SRT, kept
+        # while a resume reuses it and replaced when it is rebuilt (zeros under a profile without the timeline).
+        update_run_metadata(paths.metadata_json, {"raw_srt_postprocess": dict(fixed)})
 
 
 #: `run_post_stable`'s `speaker_source`: the acoustic timeline (`-diar.json`, made by `run_transcription`), or
@@ -893,6 +1034,7 @@ def _run_diarization_stage(
         # Documented degradation, not a crash: `Warning:` to stderr is the
         # repository's convention for "the run continues without this".
         print(f"Warning: speaker diarization skipped: {error}", file=sys.stderr)  # product output
+        tally_warning("diarization-skipped")
         if judge_of(diarize) != "off":
             print(  # product output
                 f"Warning: no speaker labels, so the LLM speaker judge ({diarize}) will not run either",
@@ -1055,6 +1197,25 @@ def _run_vocal_stage(
             )
 
 
+def _download_input(source_arg: str, *, output_path: str | Path | None, llm_video: str | Path | None,
+                    download_video_source: bool, extra_info: str, stage: str, asr_context: str,
+                    ) -> tuple[Path, PipelinePaths, str, dict[str, Any]]:
+    """A URL source fetched (`prepare_url_input`): its local path, its pipeline paths, ``extra_info`` with what the
+    page said composed in, and the download's stage record. Wall only, no CPU: a download is network wait by
+    construction, so a wall:CPU ratio here would be a large number that means nothing."""
+
+    download_t0 = time.perf_counter()
+    source_path, paths, source_extra_info = prepare_url_input(
+        source_arg, output_path=output_path, llm_video=llm_video, download_video_source=download_video_source)
+    extra_info = compose_url_extra_info(source_arg, source_extra_info, extra_info, stage=stage, asr_context=asr_context)
+    return source_path, paths, extra_info, stage_record(status="executed", elapsed_sec=time.perf_counter() - download_t0)
+
+
+def _needs_aligned(stage: str, paths: PipelinePaths) -> bool:
+    return stage == "aligned" or (PIPELINE_STAGE_ORDER[stage] >= PIPELINE_STAGE_ORDER["stable"]
+                                  and not paths.stable_json.exists())
+
+
 #: The stages each half stops at: `run_transcription` up to the stable, `run_post_stable` after it.
 TRANSCRIPTION_STAGES = ("vocal", "aligned", "stable")
 POST_STABLE_STAGES = ("raw-srt", "translated-srt", "final-srt")
@@ -1071,6 +1232,8 @@ def run_pipeline(
     # `auto` = ask the card. A tier names what CLASS of card this is, not a
     # cap on what the pipeline may use; `resolve_gpu_tier` owns the answer.
     gpu_tier: str = AUTO_GPU_TIER,
+    # None = `[run] accept_flawed`, then off: stop where the retries ran out, instead of going on with the flaw.
+    accept_flawed: bool | None = None,
     separator_sample_rate: int | None = None,
     # None = follow `[separator] enabled`, then the stage's default (on).
     # `--no-separate` is for input that is already a clean vocal track: the
@@ -1096,6 +1259,10 @@ def run_pipeline(
     speaker_tracks: str = "off",
     # None = `[postprocess] empty_cues`, then off: a line with no text is left out of the rendered SRTs.
     empty_cues: bool | None = None,
+    # None = `[postprocess] ass`, then on: an ASS beside `-raw.srt` and the final SRT (`_write_ass_beside`).
+    ass: bool | None = None,
+    # None = `[postprocess] small_track_lanes`, then on: the subtitle files put small unnamed tracks on 「其他」 lanes.
+    small_track_lanes: bool | None = None,
     split_length_scale: float | None = None,
     asr_decode_batch: int | str | None = None,
     asr_context: str | None = None,
@@ -1116,18 +1283,21 @@ def run_pipeline(
     llm_video: str | Path | None = None,
     extra_info: str = "",
     extra_style: str = "",
-    #: Named style entries for the LLM correction (`--style`). `None` falls
-    #: through to `[llm] style` in the config; the backend resolver decides,
-    #: not argparse (README_DEV.md 开发原则's option-default chain).
+    #: Named style entries for the LLM correction (`--style`). `None` falls through to `[llm] style` in the
+    #: config; the backend resolver decides, not argparse (README_DEV.md 开发原则's option-default chain).
     style: str | None = None,
     #: none / read / update — see `knowledge/style.py`. `None` reads
     #: `[llm] style_mode`, then defaults to `read`.
     style_mode: str | None = None,
+    filler_tier: str | None = None,  # `--filler-tier`; None: the style's `[语气词]`, `[llm] filler_tier`, 标准
     #: Knowledge subjects the task names (`llm/knowledge/subjects.py`).
     knowledge_subjects: str | Sequence[str] | None = None,
     download_video_source: bool = True,
     knowledge: str | None = None,
     refined_srt: str | Path | None = None,
+    #: A side-track file (`finesub.llm.side_tracks`), per source like `refined_srt`.
+    side_track: str | Path | None = None,
+    chat_condense: str | None = None,
     knowledge_root: str | Path | None = None,
     task_artifact_dir: str | Path | None = None,
     task_id: str = "",
@@ -1271,6 +1441,8 @@ def _prepare_run(
     settings.VAD_SILERO_ASSIST.resolve(run.vad_silero_assist)
     settings.SPLIT_LENGTH_SCALE.resolve(run.split_length_scale)
     run.empty_cues = settings.EMPTY_CUES.resolve(run.empty_cues)
+    run.ass = settings.ASS.resolve(run.ass)
+    run.small_track_lanes = settings.SMALL_TRACK_LANES.resolve(run.small_track_lanes)
     # `None` is "not chosen" -- a front end sends it so that a bare `cpu` tier
     # can be told apart from an explicit `cuda` -- and it means the code
     # default. Normalised here, once, so no stage ever sees None and reads it
@@ -1297,26 +1469,10 @@ def _prepare_run(
     source_arg = str(input_path)
     input_is_url = _is_media_url(source_arg)
     if input_is_url:
-        # Wall only, no CPU: a download is network wait by construction, so a
-        # wall:CPU ratio here would be a large number that means nothing.
-        download_t0 = time.perf_counter()
-        source_path, paths, source_extra_info = prepare_url_input(
-            source_arg,
-            output_path=run.output_path,
-            llm_video=run.llm_video,
-            download_video_source=run.download_video_source,
-        )
-        run.extra_info = compose_url_extra_info(
-            source_arg,
-            source_extra_info,
-            run.extra_info,
-            stage=stage,
-            asr_context=run.asr_context,
-        )
-        run.stage_timing["download"] = stage_record(
-            status="executed",
-            elapsed_sec=time.perf_counter() - download_t0,
-        )
+        source_path, paths, run.extra_info, run.stage_timing["download"] = _download_input(
+            source_arg, output_path=run.output_path, llm_video=run.llm_video,
+            download_video_source=run.download_video_source, extra_info=run.extra_info, stage=stage,
+            asr_context=run.asr_context)
     else:
         source_path = Path(input_path).expanduser().resolve()
         if not source_path.exists():
@@ -1361,8 +1517,10 @@ def _prepare_run(
                   run.llm_output_scale),
             llm_video=run.llm_video, fast=run.llm_fast, parallel_windows=switches.parallel_windows,
             extra_info=run.extra_info, extra_style=run.extra_style, style=run.style, style_mode=run.style_mode,
+            filler_tier=run.filler_tier,
             knowledge=run.knowledge, knowledge_root=run.knowledge_root, refined_srt=run.refined_srt,
             knowledge_subjects=run.knowledge_subjects,
+            side_track=Path(run.side_track) if run.side_track else None, chat_condense=run.chat_condense,
             switch_sources=switches.sources,
             task_id=run.task_id, task_summary=run.task_summary, postprocess_profile=run.postprocess_profile,
             max_retries_per_window=run.max_retries_per_window,
@@ -1370,6 +1528,7 @@ def _prepare_run(
             speaker_judge=judge_of(run.diarize), proofread=run.llm_proofread,
             inline_proofread=run.llm_proofread_inline, resume=run.resume,
             test_profile=run.test_profile, split_length_scale=run.split_length_scale, judge_audio=judge_audio,
+            accept_flawed=run.accept_flawed,
         )
 
     from .media.ffmpeg import describe_ffmpeg
@@ -1431,10 +1590,7 @@ def _run_transcription_stages(run: _Run) -> None:
     labels, each skipped when its product is on disk."""
     paths, stage, target_order = run.paths, run.stage, run.target_order
     stage_timing, announce = run.stage_timing, run.announce
-    aligned_required = stage == "aligned" or (
-        target_order >= PIPELINE_STAGE_ORDER["stable"]
-        and not paths.stable_json.exists()
-    )
+    aligned_required = _needs_aligned(stage, paths)
     if stage in ("vocal", "aligned") or not paths.stable_json.exists():
         # Refused here, once, before separation -- the heaviest stage -- rather
         # than by the first resolver that happens to see the string: `--device
@@ -1445,6 +1601,10 @@ def _run_transcription_stages(run: _Run) -> None:
         from .speech.runtime.device import validate_device_token
 
         validate_device_token(run.device)
+    if aligned_required and not paths.aligned_json.exists():
+        from .speech.recognition import asr_backend
+
+        asr_backend.resolve_model_name(run.model_name, asr_backend.resolve_backend(run.device, gpu_tier=run.gpu_tier))
     _run_vocal_stage(
         paths,
         stage=stage,
@@ -1501,6 +1661,7 @@ def _run_transcription_stages(run: _Run) -> None:
                 run_metadata_path=paths.metadata_json,
                 vad_prefix_path=paths.vad_json,
                 separated_from=run.source_path if run.separate else None,
+                checkpoint_path=asr_partial_path(paths.aligned_json),  # not `temporary`'s: new each run
             ),
         )
         _record_stage_time(
@@ -1560,43 +1721,42 @@ def _run_post_stable_stages(run: _Run) -> None:
     paths, target_order = run.paths, run.target_order
     stage_timing, announce = run.stage_timing, run.announce
     if target_order >= PIPELINE_STAGE_ORDER["raw-srt"]:
-        raw_srt_existed = paths.raw_srt.exists()
-        announce("raw-srt", "reused" if raw_srt_existed else "running")
+        raw_srt_stamp = _stamp(paths.raw_srt)
+        announce("raw-srt", "reused" if raw_srt_stamp is not None else "running")
         raw_srt_t0 = _stage_clock()
         _write_raw_srt(paths, word=run.word, postprocess_profile=run.postprocess_profile, empty_cues=run.empty_cues)
-        _run_speaker_export_stage(
-            paths, speaker_tracks=run.speaker_tracks, empty_cues=run.empty_cues, announce=announce
-        )
-        _record_stage_time(
-            paths,
-            stage_timing,
-            "raw_srt",
-            raw_srt_t0,
-            status="reused" if raw_srt_existed else "executed",
-        )
+        if run.ass:
+            _write_raw_ass(paths, word=run.word, empty_cues=run.empty_cues, before=raw_srt_stamp,
+                           lanes=run.small_track_lanes)
+        _run_speaker_export_stage(paths, speaker_tracks=run.speaker_tracks, empty_cues=run.empty_cues,
+                                  lanes=run.small_track_lanes, announce=announce)
+        _record_stage_time(paths, stage_timing, "raw_srt", raw_srt_t0,
+                           status="reused" if raw_srt_stamp is not None else "executed")
     if target_order >= PIPELINE_STAGE_ORDER["translated-srt"]:
         llm_existed = paths.translated_srt.exists() or paths.final_srt.exists()
         # One call covers what the progress list shows as two stages, and which
         # of them actually runs depends on what is already on disk -- targeting
         # final-srt from nothing produces it in a single correction pass, with
         # no translated-srt in between.
-        final_done = paths.final_srt.exists()
-        translated_done = final_done or paths.translated_srt.exists()
+        final_stamp = _stamp(paths.final_srt)
+        translated_done = final_stamp is not None or paths.translated_srt.exists()
         wants_final = target_order >= PIPELINE_STAGE_ORDER["final-srt"]
         announce("translated-srt", "reused" if translated_done else "running")
         if wants_final and translated_done:
             # Nothing but the post-processing tail is left, and that is what
             # the call below will do -- so this one is announced up front.
-            announce("final-srt", "reused" if final_done else "running")
+            announce("final-srt", "reused" if final_stamp is not None else "running")
         llm_t0 = _stage_clock()
         from finesub.llm.correction_translation import run_correction_task
 
         # The task skips what is on disk itself (and still owes the knowledge
         # update for an output an earlier run left behind).
         run_correction_task(run.llm_request)
+        if run.ass and wants_final:
+            _write_final_ass(paths, before=final_stamp, lanes=run.small_track_lanes)
         if judge_of(run.diarize) != "off":
             _run_speaker_export_stage(paths, speaker_tracks=run.speaker_tracks, empty_cues=run.empty_cues,
-                                      announce=announce)
+                                      lanes=run.small_track_lanes, announce=announce)
         if wants_final and not translated_done:
             # The single correction pass above produced the final SRT itself,
             # post-processing included. This marks the transition; there is no

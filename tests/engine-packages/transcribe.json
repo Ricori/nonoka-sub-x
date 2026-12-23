@@ -6,40 +6,52 @@
  "generated_by": "scripts/engine_packages.py",
  "entries": [
   {
+   "symbol": "finesub.llm.glossary_store:<module>",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:269, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:275"
+  },
+  {
+   "symbol": "finesub.llm.glossary_store:QUALIFIER",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:271"
+  },
+  {
+   "symbol": "finesub.llm.glossary_store:split_requests",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:277"
+  },
+  {
    "symbol": "finesub.llm.knowledge.base:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:278, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:297"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:306, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:325"
   },
   {
    "symbol": "finesub.llm.knowledge.base:KnowledgeRun",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:283"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:311"
   },
   {
    "symbol": "finesub.llm.knowledge.base:_KNOWLEDGE_RUN",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:283, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:289, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:304"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:311, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:317, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:332"
   },
   {
    "symbol": "finesub.llm.knowledge.base:active_knowledge_run",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:188, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:282, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:300"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_knowledge/client.py:188, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:310, engines/finesub-transcribe/adapter/finesub_knowledge/client.py:328"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:GEMINI_KIND",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:594"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:608"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:LOCAL_AGENT_KIND",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:610"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:624"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:default_model_catalog",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:578"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:592"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:load_model_catalog",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:594, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:610"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:608, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:624"
   },
   {
    "symbol": "finesub.llm.routing.model_routes:load_model_routes",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:622"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:636"
   },
   {
    "symbol": "finesub.reporting:current_reporter",
@@ -47,7 +59,7 @@
   },
   {
    "symbol": "finesub.reporting:quieted_libraries",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:650"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:684"
   },
   {
    "symbol": "finesub.reporting:reporter_delivers",
@@ -55,7 +67,15 @@
   },
   {
    "symbol": "finesub.reporting:reporting_to",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:650"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:684"
+  },
+  {
+   "symbol": "finesub.speech.preprocessing.separator.accel:<module>",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:647"
+  },
+  {
+   "symbol": "finesub.speech.preprocessing.separator.accel:_axis_aware_attention",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:649, engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:666"
   },
   {
    "symbol": "finesub.speech.runtime.resources:gpu_tier_cli_choices",
@@ -63,28 +83,28 @@
   },
   {
    "symbol": "finesub.stages:run_transcription",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:651"
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/engine.py:685"
   }
  ],
  "optional": [
   {
    "symbol": "finesub.api_http:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:726",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:740",
    "present": false
   },
   {
    "symbol": "finesub.api_http:DIRECT",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:747, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:748",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:761, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:762",
    "present": false
   },
   {
    "symbol": "finesub.api_http:configured_proxy",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:729, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:751",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:743, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:765",
    "present": false
   },
   {
    "symbol": "finesub.config:clear_config_cache",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:644",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:658",
    "present": true
   },
   {
@@ -94,62 +114,62 @@
   },
   {
    "symbol": "finesub.llm.llm_runtime:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:820",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:860",
    "present": false
   },
   {
    "symbol": "finesub.llm.llm_runtime:_thinking_config",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:823, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:833",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:863, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:873",
    "present": false
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:789",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:829",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:789",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:829",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:BACKEND_PROVIDER_TIERS",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:799",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:839",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:ExecutionTarget",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:806",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:846",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:ModelRouteConfigError",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:802",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:842",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:_wire_unclaimed_catalog_target",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:794, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:817",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:834, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:857",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:default_model_routes",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:646",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:660",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:install_runtime_preferred",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:852",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:892",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:parse_llm_model_args",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:852",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:892",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:target_search_tool",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:811",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:851",
    "present": true
   },
   {
@@ -189,40 +209,40 @@
   },
   {
    "symbol": "finesub_bootstrap.download_routes:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:763",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:777",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.download_routes:RouteDecision",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:772",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:786",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.download_routes:resolve_region",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:767, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:776",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:781, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:790",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:<module>",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:707",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:721",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_environment_proxies",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:719",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:733",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_windows_proxy",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:718",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:732",
    "present": true
   }
  ],
  "counts": {
   "files": 159,
-  "py": 147,
-  "data": 12,
-  "locked": 116
+  "py": 144,
+  "data": 15,
+  "locked": 113
  },
  "files": [
   {
@@ -242,7 +262,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "80ec90a8d417eaecde90a782e8d2a4001121c72576772c3900e48737b1ff0496",
+   "sha256": "7f34369122b6dcb3ef8392aeba79fb1aa9e9dfe7c7984a35d6ec8b2bfc25d868",
    "locked": true
   },
   {
@@ -251,7 +271,7 @@
    "why": [
     "static"
    ],
-   "sha256": "e318269049f6638ff50fc3b1936e5ff0e68e077c3ada9e2cdef75bd56a1b82a3",
+   "sha256": "cb00c397f8842254dd3e1ea0962171910a998e63f78ec4cda5cf399f1a056211",
    "locked": true
   },
   {
@@ -279,7 +299,7 @@
    "why": [
     "static"
    ],
-   "sha256": "e0f868f4e8c4bc604e11514f30a18c6f2b6e3238abd3d3cfa51c91eab82d4cfd",
+   "sha256": "513dc99872e62a8a807a222dab762cb750c21a3fcaa73f631b290cf44623e642",
    "locked": true
   },
   {
@@ -288,7 +308,27 @@
    "why": [
     "static"
    ],
-   "sha256": "fc4690150617a9b7a75c4925bc2cd3cd782dde346b698f25f07256efa01b3e42",
+   "sha256": "0878edf63658c50765fc56759194617267943cc50e53627fd2a41d1cc7ae740b",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/glossary-manifest.json",
+   "read_by": [
+    "finesub/llm/glossary_store.py:179"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "d830e475e22bb55cb02590cb72e1f4c4f5d89a9bad4d4354f32cad2f0cbf96d0",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/glossary_store.py",
+   "module": "finesub.llm.glossary_store",
+   "why": [
+    "static"
+   ],
+   "sha256": "7e7199d746a41f1bc9e704496b7f0e2276459da9d05ad397966302b7d9c736db",
    "locked": true
   },
   {
@@ -306,7 +346,7 @@
    "why": [
     "static"
    ],
-   "sha256": "26443b55a5e6678bc4d1bdcb891fcce92203df9d77f77b1412fb0da72cd83e64",
+   "sha256": "a17d3ccdf32dca67b1c7c3984cdf44509097ca20cf6a619b9c34f881d20a731e",
    "locked": true
   },
   {
@@ -388,7 +428,7 @@
    "why": [
     "data"
    ],
-   "sha256": "20bdeb24f7674c0fe5a57a30715cb469c269bf57af2e6bc3ff35cf3d64bce861",
+   "sha256": "62127bd250e3ef3e32e36bed9d6caf000699c1a41f41c829b9f8aec2cc49b3b3",
    "locked": true
   },
   {
@@ -397,7 +437,7 @@
    "why": [
     "static"
    ],
-   "sha256": "25b66bc8d2b2fbe5809398c4397bb5e001f6265ee88ebdeeec5e48e6228a1c12",
+   "sha256": "5d62e246e996e41dbaa14850bbd5d87924a13b3d4cbd373357e51313208216c9",
    "locked": true
   },
   {
@@ -406,7 +446,7 @@
    "why": [
     "static"
    ],
-   "sha256": "5a722042baaf593cc44bc1fa08c5cd11136a52f7bfb284b1350b848e7e86c0aa",
+   "sha256": "cd1155181137ddd9521b52bab7345b15b17b6316716462227ef12f31333d7301",
    "locked": true
   },
   {
@@ -424,18 +464,18 @@
    "why": [
     "static"
    ],
-   "sha256": "e9911bd51d8464a4a52f6a6aa93aeaedf67f04e69bbe6f11388659f51fcc9b06",
+   "sha256": "3620e40babed7680300062cf8437592f05013b633630fb65f2e4936a88f295d6",
    "locked": true
   },
   {
    "path": "finesub/llm/routing/model_catalog.toml",
    "read_by": [
-    "finesub/llm/routing/model_catalog.py:514"
+    "finesub/llm/routing/model_catalog.py:545"
    ],
    "why": [
     "data"
    ],
-   "sha256": "f3c7809810516d518b38b22fcdbbe609404551386c74cc71495b2aeba235dbcd",
+   "sha256": "81cc8504c4d27773a2b747fbc983aa33af737502e03ccd9a7200535436a03472",
    "locked": true
   },
   {
@@ -444,18 +484,18 @@
    "why": [
     "static"
    ],
-   "sha256": "70355b7955dc40ee8fee574a8288f09b667fb1de938c49cb051487c28b64a4dd",
+   "sha256": "7fd0771717cd5dcfac2b8c6269d0e47f33e030616902477c43135acc5a5b2602",
    "locked": true
   },
   {
    "path": "finesub/llm/routing/model_routes.toml",
    "read_by": [
-    "finesub/llm/routing/model_routes.py:948"
+    "finesub/llm/routing/model_routes.py:976"
    ],
    "why": [
     "data"
    ],
-   "sha256": "a931e85d80bd99cfdc9bac08295e445b6970a9a8e00acbc80d36184012fbb760",
+   "sha256": "2781b52cb21ecffd6dfde046fe4a40bf0fc80e8c2e0d3b154d92eefd0c268259",
    "locked": true
   },
   {
@@ -464,7 +504,7 @@
    "why": [
     "static"
    ],
-   "sha256": "7f47d23b7ffc721994a32c3e7607d3208720d9ad1d6ddb53c34d3f9442f237c3",
+   "sha256": "923b1b4b0edc4c63bc3137e6512325848815f02587949ceb5e68260158ac65b8",
    "locked": true
   },
   {
@@ -482,7 +522,7 @@
    "why": [
     "static"
    ],
-   "sha256": "e405b5b2342cb6c940905d395a4909f295582ca6a0ee451ed95dae42f5d0d3c1",
+   "sha256": "8f0968f01d60ca96f855b7b21a5d95d25dedc2bc4508a1b24f59cfe619b4ec17",
    "locked": true
   },
   {
@@ -501,7 +541,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "8d02106288740ae746e53d6e949ff274a9eb3d5f905f47bc2b63e531737a4850",
+   "sha256": "656c93a8da5444562e24e239deb1ba566afb8b27928082288294843003686ff7",
    "locked": true
   },
   {
@@ -511,7 +551,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "c02a4a530fc030e4a6a19e0272ab9658cabbff368fb8068adb398d6d59c8b68d",
+   "sha256": "bbf166be9b2d153ab976ebf5d463e9fdb292b17978a358bdcab8f240432cee8d",
    "locked": true
   },
   {
@@ -531,7 +571,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "12879c456cdc59a9e339c6cbd313a56e2b61d2ca1b9d6f0690877f3f6e22543a",
+   "sha256": "9c1050e30f3ad3ec853cb166eeebe1ab8e54668b503cd824cb1cf4cc181824a1",
    "locked": true
   },
   {
@@ -551,7 +591,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "15442d27243ad33bc1316cd5325ef9ee827b2852c82c40b367bee26d3be8655c",
+   "sha256": "21e852f9c7591f12c3cbe33292366a22248aa99fac87a15d34f45941ca421597",
    "locked": true
   },
   {
@@ -578,7 +618,16 @@
    "why": [
     "static"
    ],
-   "sha256": "e259a86ed082bc92e3291bbcf903bc08832b8626353b92d5eba3c7760938f176",
+   "sha256": "2181e24da81d2fe707f1499d015cbfe3f2a4b9c8086462a6305e6bdca02854a7",
+   "locked": true
+  },
+  {
+   "path": "finesub/speech/diarization/chunk_assemble.py",
+   "module": "finesub.speech.diarization.chunk_assemble",
+   "why": [
+    "static"
+   ],
+   "sha256": "989774894cc62e012b60bd49e47bfe21b1a3a2684bef3ffc009fc874c386905a",
    "locked": true
   },
   {
@@ -587,70 +636,7 @@
    "why": [
     "static"
    ],
-   "sha256": "a08aa509f366b930b53744740b57e9b61be70efbba1edfa9b924ff5e8c1d8907",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_assemble.py",
-   "module": "finesub.speech.diarization.diarizen_assemble",
-   "why": [
-    "static"
-   ],
-   "sha256": "71c9aff0a7a2afd4e4943030ee7e93064bc15b3dfb4512dabd2d27ff7c02d1a4",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_backend.py",
-   "module": "finesub.speech.diarization.diarizen_backend",
-   "why": [
-    "static"
-   ],
-   "sha256": "72fceeb31aad02d58a30de816f0e4e4a4b74782136244fc0003276a1d45ad6c2",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_cluster.py",
-   "module": "finesub.speech.diarization.diarizen_cluster",
-   "why": [
-    "static"
-   ],
-   "sha256": "5e5a7e9bdc8aacab21e21976eb64116f4a098a73203fbe021b1ebd3dd36533a7",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_embed.py",
-   "module": "finesub.speech.diarization.diarizen_embed",
-   "why": [
-    "static"
-   ],
-   "sha256": "cfb2c059103d3b35b121cb0dee73dbb806a48c2951a97f539acc8dddec5ab06f",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_features.py",
-   "module": "finesub.speech.diarization.diarizen_features",
-   "why": [
-    "static"
-   ],
-   "sha256": "e04750d3501762e573802b2e748e9ab3e58757a2b603fdcc47b9d20302c9a16d",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_runner.py",
-   "module": "finesub.speech.diarization.diarizen_runner",
-   "why": [
-    "static"
-   ],
-   "sha256": "0c019410c0915f80389e585f86c703bdf6870d597f1672d0623a697420aa30a5",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/diarizen_runtime.py",
-   "module": "finesub.speech.diarization.diarizen_runtime",
-   "why": [
-    "static"
-   ],
-   "sha256": "0f8fc496d3a4e09b1fa5ca4c45a3218bbe767957906ed954682fc2a9b26b28be",
+   "sha256": "6a68b0d61ddcc71a69bb6d3fe4b7aa55254f073eb4f5ffb22b621b344afd5f31",
    "locked": true
   },
   {
@@ -660,7 +646,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "73bb5c52bb322827f838bf914e117868e0b275c58dd3c47e42c1f603eff01481",
+   "sha256": "f4f1143ce5f1679fd666baa3ccd497b44d5191c135f2f862f31bd824815d6360",
    "locked": true
   },
   {
@@ -669,7 +655,7 @@
    "why": [
     "static"
    ],
-   "sha256": "b5905579843688b1ac519aaa57e55f4b3da672116cc70a7d87f1a7d053431021",
+   "sha256": "e5d59f6048e8f5b01d086c44146d24f08ab1388cbfb4eb00f8c6134bf7084afe",
    "locked": true
   },
   {
@@ -678,7 +664,7 @@
    "why": [
     "static"
    ],
-   "sha256": "0893939b80dc401f9cd9cecf755e14b0e44bde8eabdd2b6a33d4d05ef16643c8",
+   "sha256": "70ba4ae55333a0e172c2b70c97c1099a20aa59c7bb93b3efaad63cf14caf5d8d",
    "locked": true
   },
   {
@@ -687,7 +673,7 @@
    "why": [
     "static"
    ],
-   "sha256": "747e48d2fba87e29f4617b190fe083884a4a0812c64afbaa61eeb8760c46b4a4",
+   "sha256": "1599abbf915cf30134b828ad3567fc0f6ae3c854cd6870b771424ee31e4fc109",
    "locked": true
   },
   {
@@ -709,24 +695,6 @@
    "locked": true
   },
   {
-   "path": "finesub/speech/diarization/runner.py",
-   "module": "finesub.speech.diarization.runner",
-   "why": [
-    "static"
-   ],
-   "sha256": "2d9889ad6975c12e5059697f9341d8e6b66a869a0119c7fb419fc46b880cfaf9",
-   "locked": true
-  },
-  {
-   "path": "finesub/speech/diarization/samples.py",
-   "module": "finesub.speech.diarization.samples",
-   "why": [
-    "static"
-   ],
-   "sha256": "5b215dee2db42cc8778ac5d4f10a89d0dd8b0852e28df31346613ba352449dda",
-   "locked": true
-  },
-  {
    "path": "finesub/speech/diarization/segments.py",
    "module": "finesub.speech.diarization.segments",
    "why": [
@@ -736,12 +704,21 @@
    "locked": true
   },
   {
-   "path": "finesub/speech/diarization/sortformer_backend.py",
-   "module": "finesub.speech.diarization.sortformer_backend",
+   "path": "finesub/speech/diarization/speaker_embed.py",
+   "module": "finesub.speech.diarization.speaker_embed",
    "why": [
     "static"
    ],
-   "sha256": "c0eb3197d344169a17a1d94d8c6cc57fe47d811c587b55fd9b21f124ff4c3c56",
+   "sha256": "40f8a07a5c73326b67659c28177445e0c81c5c262cf7313dfa86b2527692af7a",
+   "locked": true
+  },
+  {
+   "path": "finesub/speech/diarization/speaker_fbank.py",
+   "module": "finesub.speech.diarization.speaker_fbank",
+   "why": [
+    "static"
+   ],
+   "sha256": "e04750d3501762e573802b2e748e9ab3e58757a2b603fdcc47b9d20302c9a16d",
    "locked": true
   },
   {
@@ -750,7 +727,25 @@
    "why": [
     "static"
    ],
-   "sha256": "da71dc152b942d5e94c575f73868c3607dde3ec19dad71ea73bb8d8353141e5e",
+   "sha256": "b39c0ee03973d20f9f3c31864462cd2d3fa921221d0cd49078b03e3377167717",
+   "locked": true
+  },
+  {
+   "path": "finesub/speech/diarization/ts_runtime.py",
+   "module": "finesub.speech.diarization.ts_runtime",
+   "why": [
+    "static"
+   ],
+   "sha256": "e429938e2f02204f5386487311595258eac2efef5ac206b02a5900826e28ccd0",
+   "locked": true
+  },
+  {
+   "path": "finesub/speech/diarization/vbx_cluster.py",
+   "module": "finesub.speech.diarization.vbx_cluster",
+   "why": [
+    "static"
+   ],
+   "sha256": "8eaeb3f6bf3fe4d450d234d09eae5a21b46b25c660da763152d1a058a0c118de",
    "locked": true
   },
   {
@@ -815,7 +810,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "b363dbbd99c6e974825f87c7ea715aa22f7216403f86812fba15d1bbe51e1ed4",
+   "sha256": "74f89603d109c95774c05a0edbc778bf9a23cc99bb9e43cb03470b50987010ca",
    "locked": true
   },
   {
@@ -862,7 +857,7 @@
    "why": [
     "static"
    ],
-   "sha256": "7b7919bc6b898bb2c3546e3e93c6fed86a80f6f792168c50990d85102d2990bb",
+   "sha256": "3c4fc4af49fc7af0d9cff9431b59141e78303ab64f226589248291bbb59985c1",
    "locked": true
   },
   {
@@ -880,7 +875,7 @@
    "why": [
     "static"
    ],
-   "sha256": "456f8a8fe53cdc16803e8910721f2deeb2b65553c3944f83a6f59aeddafb3a7e",
+   "sha256": "21fa6b21189b9399b8e85374b57e7161094b55dc2727273e599740d8f3cb12bc",
    "locked": true
   },
   {
@@ -889,7 +884,7 @@
    "why": [
     "static"
    ],
-   "sha256": "5d98af28d8cb9cb7fa80629249c59e72bc9df7ab508e09125104e4bc7f39e580",
+   "sha256": "ca17b5263c5297f0daf4697a1fd3325bb320365f2a1269f4bb399dd3ae5992c9",
    "locked": true
   },
   {
@@ -898,7 +893,7 @@
    "why": [
     "static"
    ],
-   "sha256": "a6f887c5bbd81a14a0a3c710903e39621d4fcff512e9706e3ade4fc52c8a1fb2",
+   "sha256": "93b93fa2b9cf0805d0eca41089b7246d2d81e4772d98dec153d2fcd91544b782",
    "locked": true
   },
   {
@@ -907,7 +902,7 @@
    "why": [
     "static"
    ],
-   "sha256": "52353efc51848c714aa026be0676a710b5f5273aa9a92c9dd59d2b88ceb7559b",
+   "sha256": "af3cfce02085c1c1c6a566a2571b4463ae45a03d5e1c7d8e273226e3a26d65be",
    "locked": true
   },
   {
@@ -916,7 +911,7 @@
    "why": [
     "static"
    ],
-   "sha256": "31a6c63ca9d7fd3e425d08f660f6fd822a971f9d95e03c26803a6d34d2273d39",
+   "sha256": "13d880a84540d05c9a034ed7ae97f357ca16239343fd4b564b17fcc733ce1413",
    "locked": true
   },
   {
@@ -925,7 +920,7 @@
    "why": [
     "static"
    ],
-   "sha256": "3610a08bbfb6e56ab681847b0b9d5400a694c5aed5aa0b21d5b071ed2efb3f5d",
+   "sha256": "f1064bad4c10df2787937f0b640db58ad8b2ce64efc3989edce80a0ae4d8ba31",
    "locked": true
   },
   {
@@ -972,7 +967,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "9d282dc7ebf704d2ce90377380d8d1d950cbd77b1d3f731757c94a846750b57a",
+   "sha256": "0f3c154f971f6add479ff1c68db4d417bb0c75905a39c52ad2af1d76488a62a6",
    "locked": true
   },
   {
@@ -981,7 +976,7 @@
    "why": [
     "static"
    ],
-   "sha256": "1a671f792dd8d5ac63986dcaa9b80d72cbd28a77db920f1eeaf474cf79669a3e",
+   "sha256": "dfbe37588453fb2443a48a3e3eb892ce29ed9574d1625cf1af42c6c33440f506",
    "locked": true
   },
   {
@@ -990,7 +985,7 @@
    "why": [
     "static"
    ],
-   "sha256": "9502ef2652ad5d083e868945dccf9cd0108e2aeba53d117b0c39f3a302e6c8cc",
+   "sha256": "2c4fae2f4ae81204ab2769111c9cadd9e928da41b44952ef3944c36c0e239a6c",
    "locked": true
   },
   {
@@ -999,7 +994,7 @@
    "why": [
     "static"
    ],
-   "sha256": "47cdc4d2d7ff5c3d47059733374c6962dcca68ec0a05cc0af5837e1ed87dfbd3",
+   "sha256": "71f8fbe7c5a504ff0cb567b695ddcb09d56f3173091e56441647d8224d90c7aa",
    "locked": true
   },
   {
@@ -1008,7 +1003,7 @@
    "why": [
     "static"
    ],
-   "sha256": "6abd6136af2b2e9df99a083a1d34094f9278e8bfe9c47693c484d8f124c5403b",
+   "sha256": "113d44140c99d44db6d2d7295ee823de6d6d4da812457907c0574f40ea3572ad",
    "locked": true
   },
   {
@@ -1017,7 +1012,7 @@
    "why": [
     "static"
    ],
-   "sha256": "e8a001efd28a1f5a9a5994a9249e148f4e9e8d62e09cbb207d514f3cb5f4538a",
+   "sha256": "f39b1fee12c2688e036c8824b762157d5d2d7afe31ffd40163b35428186ff770",
    "locked": true
   },
   {
@@ -1045,7 +1040,7 @@
    "why": [
     "static"
    ],
-   "sha256": "6dab77de65bf25bda440ef04f81783c6283eae1f359003bece94aa4416779d0f",
+   "sha256": "454015619069010f7d6f10a32447afd081d506822d448d8b84adb8ff25f7d205",
    "locked": true
   },
   {
@@ -1054,7 +1049,7 @@
    "why": [
     "static"
    ],
-   "sha256": "12ba76b05e9e1bb9cd54031582a3322bc74c4f882e629551652e2d4d240d4da7",
+   "sha256": "e4b49065b60e1c90479ec2877a6286dbc138bac4469621cb721af8072fb108e9",
    "locked": true
   },
   {
@@ -1063,7 +1058,7 @@
    "why": [
     "static"
    ],
-   "sha256": "cdb224507100e80291e26eba94b9354387e16f8c1c2d604d02d30199f4195f51",
+   "sha256": "ffda02aac8be9e1be3ff4ee2590bca3b4784e435f7c20cd0b10bf2d42a25e9e0",
    "locked": true
   },
   {
@@ -1082,7 +1077,7 @@
    "why": [
     "static"
    ],
-   "sha256": "79af0c7a715b8c3a0e53c68556175869ae0a0519426cb6959575377e2e122d41",
+   "sha256": "27c942b459942be632b20076744b7cd7d933f788de153b84414c7bb0e73d3f8c",
    "locked": true
   },
   {
@@ -1091,7 +1086,7 @@
    "why": [
     "static"
    ],
-   "sha256": "81f080b1eb4932a37181654e3697718bc23f6d54c61cafd1d0f2ce4b53b0104d",
+   "sha256": "58995ea7e3b77acb2efbcc7e3d2da7208b5208b46c53169ee224ef5fc6ad6234",
    "locked": true
   },
   {
@@ -1136,7 +1131,7 @@
    "why": [
     "static"
    ],
-   "sha256": "674d6488522904d48a56c6f673958f7c681792e74b21a5ec9d8039cd3cb2d7e2",
+   "sha256": "5176268dc708bf0541121485c9d8336e0b403ca09ef0bad2236a6b94957ca28a",
    "locked": true
   },
   {
@@ -1146,7 +1141,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "72a59ddf2e24af3bd9ddfb054cab24153d5f61f2ce5c6f412ac55d60baeda846",
+   "sha256": "59d22b697ca7e462f51c53c57c4139a1d69e44b235f3d8342ecfd9b9c9eabac5",
    "locked": true
   },
   {
@@ -1164,7 +1159,7 @@
    "why": [
     "static"
    ],
-   "sha256": "1196acf9cc4e2e0cbcb549d809fb8a69a3eeec619c083ba1ef5a4f0ed83c8a25",
+   "sha256": "a3c6e4a0d0703e18291c54dda0f9ac8e20e0cd6d1cf7a47bf41b7c8a3f69c2c8",
    "locked": true
   },
   {
@@ -1173,7 +1168,7 @@
    "why": [
     "static"
    ],
-   "sha256": "ba75307bbba7b26cce46c3b0d9e0692235d536f9189663415cc8941f82182b44",
+   "sha256": "37aa8d8554e2d1015589f2d8d11d3d4d066557edb04832ca3af484f3340224e6",
    "locked": true
   },
   {
@@ -1191,7 +1186,7 @@
    "why": [
     "static"
    ],
-   "sha256": "0ac84dbeef795abea4b7bf0ccbb3bf900880eaa93d31133e0b296309221d07da",
+   "sha256": "e317f5d1cfda6c0b41e2b849402bc8a8690dc30720a0513510b095b85697b0cf",
    "locked": true
   },
   {
@@ -1200,7 +1195,7 @@
    "why": [
     "static"
    ],
-   "sha256": "3af9c6cf6d39094a8b77c9286a3deb2532fe829dd9640feb6844564ce264b2cf",
+   "sha256": "c55bbc7c48a35e7f0ab81f879d3a14b348ccd86a457dd98155e571a8fdc2aed6",
    "locked": true
   },
   {
@@ -1209,7 +1204,7 @@
    "why": [
     "static"
    ],
-   "sha256": "ee919c8d570efa6ddb11c5bd6d0a5c39f9e8c811eaa4eafaa89379e3fc9d2bec",
+   "sha256": "06d81fde7929e273e92cfd17ea28d5f85fff76361c84fbfa7b1626f9c8f020ff",
    "locked": true
   },
   {
@@ -1218,7 +1213,7 @@
    "why": [
     "static"
    ],
-   "sha256": "238fcdd608358221e4cf34fa2b744c92b3ad4d16c6745d13975202a9f354fe3a",
+   "sha256": "6d00c233c61c3884261030fb43f294a072a5e318cbcc8643e7bb55e5a9a31376",
    "locked": true
   },
   {
@@ -1228,7 +1223,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "b5f19a06f0cc4bd6e0253132d4bd96ea6ce87e3473ea6b26d23486e7e70defb1",
+   "sha256": "2b79d3c2c8ee646a8012feb06eb675c0a9002824d54031c3951e7193a398dc77",
    "locked": false
   },
   {
@@ -1248,7 +1243,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "ea1bc30e0a2820fff00d58b99104588c4e4d8ef93cb17649c6e1792764388979",
+   "sha256": "4865a946d0d4283b9df9b16195de48f287c52a9d858c97ccc50e1754258cbad0",
    "locked": true
   },
   {
@@ -1277,7 +1272,7 @@
    "why": [
     "static"
    ],
-   "sha256": "44008b576d903154e97c8ec02c762448610ea38e9e137cc4019be7b0c1f07809",
+   "sha256": "30a00874c271cbd075612158f2016f81a348ac3cf2f48bd80fffc13fd51a0dee",
    "locked": true
   },
   {
@@ -1287,7 +1282,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "c38f8ba03e6c7e16ee8815846292734b8e746243c9a7c2035de6f79ae84581ac",
+   "sha256": "8ed6d48f728704502130029a38f08ee6d3f96aed7f53bf7d2b216ebaae0db9c7",
    "locked": true
   },
   {
@@ -1297,7 +1292,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "160d4db760a976c42f875e803d84e7a7cefca2e44c9d0f04caaf14b2704f1f81",
+   "sha256": "32851457594f11f131a5b3c0d2e08f5721b2111f18a0d5e250bdb4fd7ec91e4d",
    "locked": true
   },
   {
@@ -1317,7 +1312,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "f28179c0e426cff87ecb11b39050be1fa576ac5bb07593c29e044bad8e71e5e8",
+   "sha256": "708eb85555d0b7bc29ae184045a809bb3479dbef6ccf27fcbc9479d2e5f052d9",
    "locked": true
   },
   {
@@ -1332,12 +1327,21 @@
    "locked": false
   },
   {
+   "path": "finesub_bootstrap/addons.py",
+   "module": "finesub_bootstrap.addons",
+   "why": [
+    "bootstrap-whole"
+   ],
+   "sha256": "feb711bc8dd6ca469aa6d7b8645f0574c0d8fe5681c6bd0c7c254857467a0a4f",
+   "locked": false
+  },
+  {
    "path": "finesub_bootstrap/agy_records.py",
    "module": "finesub_bootstrap.agy_records",
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "8388886e0f089e3b2a41a1bc095c470f92c965a733dbe07cd69950cb1719703b",
+   "sha256": "c39dc8fbcfd0dda2f64fbde8659ac31ef4ce0d619ac9091065f108d184cced30",
    "locked": false
   },
   {
@@ -1346,7 +1350,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "65cfd21ac567cf7b02307f7f6ffe5a86b6d176a752dafe5a0dbc486f71545aea",
+   "sha256": "6fbfec8d1eb98b7623ccdef0bc79fe2a3eb23af3ffe3a15cf4a422b94f344270",
    "locked": false
   },
   {
@@ -1355,7 +1359,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "b8ad118c485eb91d207b88c07c21273d01c77888ac68e6a2bc5167be6f09168d",
+   "sha256": "4889e8cb2929b58d5b54b256ba14d2e731e83ff57ad3f0f8dca1d0d7fba7c5be",
    "locked": false
   },
   {
@@ -1364,7 +1368,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "092e4c8a12c200a989d33989159012050aa172a74cc3f059df1885eadbb8c9c4",
+   "sha256": "9851c807b41c438eae4700602c2a436ea4e5a93e07e4f6afc2a9b226cd60ae47",
    "locked": false
   },
   {
@@ -1419,7 +1423,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "7c043e75973c85013536c2366d49a0fb6e6f9b3f7fb282dfcb4fcae967b20321",
+   "sha256": "2279c5a0572711a91d13bb9ea823aa2f6a1fbb4580d223cfe676ea72d9522dc5",
    "locked": false
   },
   {
@@ -1521,7 +1525,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "140301c03786811d57795a601bb758cb7cbeb7d59b941c345836f4d0d3a652e8",
+   "sha256": "dc68fdd14110e3268397e18f5cfadb2bd3f913f1325835da7f863120a3ff0519",
    "locked": false
   },
   {
@@ -1531,7 +1535,7 @@
     "static",
     "bootstrap-whole"
    ],
-   "sha256": "3f0283be26473fb448167775e8155771b28c89385ac973ec7111ca148e789267",
+   "sha256": "2bed6f4fe65825f0808475bd15abbc158980ca66e398af0a04202a3408ce8263",
    "locked": false
   },
   {
@@ -1561,7 +1565,7 @@
     "static",
     "bootstrap-whole"
    ],
-   "sha256": "a91b0d1918131df6e19ef219559366f6f43d58fcbbe2290615e47ff4d0cc9258",
+   "sha256": "aed3585360632605e4b506eaa5ac04ac38e95f54be7656da7accfcbfb9b19833",
    "locked": false
   },
   {
@@ -1570,7 +1574,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "d0ba74fcf1c04acef02e5fa0edb5a6ce0e9cb19ff95bda35728c68dbde1e1043",
+   "sha256": "adaa62159e562945fb45b1f08bb3f571535cff23db8b9fa811a74e4d870af71e",
    "locked": false
   },
   {
@@ -1580,7 +1584,7 @@
     "static",
     "bootstrap-whole"
    ],
-   "sha256": "150247d3841b970beb31e6eeb50beb17cecf97930661025e4d64651787a2ce8c",
+   "sha256": "c12e6470aed72f2c1b3fc820f3bfdf882f18354b1e67f1c47df9cc7395ba6523",
    "locked": false
   },
   {
@@ -1599,7 +1603,23 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "cd0c0bfb113a144a7be02b806b6d03e05aed51e15a51f4dbcd9ea47923b708d1",
+   "sha256": "f6dd3bbd7ed551f8bca0b45d7bc05d828d2006f6cf7471bbb7dba9b1c4f9eb4e",
+   "locked": false
+  },
+  {
+   "path": "finesub_bootstrap/pylock.win-py312.kb-phonetic.cn.toml",
+   "why": [
+    "bootstrap-whole"
+   ],
+   "sha256": "83833bf19be5b75edd9d6c71e6c24d4052325b78ad135dbe04532806fdb4261e",
+   "locked": false
+  },
+  {
+   "path": "finesub_bootstrap/pylock.win-py312.kb-phonetic.toml",
+   "why": [
+    "bootstrap-whole"
+   ],
+   "sha256": "4cabb7bcc9a71bed586f8c905779e176e248eadbe4979df7c1856734f253416c",
    "locked": false
   },
   {
@@ -1607,7 +1627,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "e967ae25efa91006489090317f0a18fddc347e2c8166de81ad5131a5c0da733f",
+   "sha256": "d8ce4e7503e5fbf2f043f1ec319b985e8c7baf725639e44479e326b072ba9a80",
    "locked": false
   },
   {
@@ -1616,7 +1636,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "746eae559e43f47b351b9e0cddf7192c1a61096384ed626a7e120875440191bf",
+   "sha256": "df79e4f6afda66bf14c82e61447a2adeb48d0e888f05767954ae53618bf9d082",
    "locked": false
   },
   {
@@ -1651,7 +1671,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "811a534e031ef541ee25f146cc759e75657553f773d0103d1d0c3a3bf4062e7c",
+   "sha256": "b90204da1b78351dbc7e9bdb8eb0227081c5744744de0b74e8501d79a23ead60",
    "locked": false
   },
   {
@@ -1669,7 +1689,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "5b2cf2c708311f1e671478956138a2700c9177d1fc5a727bca8b93022d421ef2",
+   "sha256": "dc68065e243356a9aeb88a87c8f990314ddca1e6c3f7e75233dc60780a6b740d",
    "locked": false
   },
   {
@@ -1698,7 +1718,7 @@
    "why": [
     "bootstrap-whole"
    ],
-   "sha256": "a1681244a1377aecee68adf9739e326956e12a4767c0c62a67b1a1ae7fabcbc5",
+   "sha256": "0f403821173d697f8efc9bf51ffee70d82e70cf49dfbb3fb78899e20974e7722",
    "locked": false
   },
   {
@@ -1714,33 +1734,51 @@
  "missed_by_static": [],
  "not_taken": [
   {
+   "from": "finesub.speech.recognition.asr_backend:<module>",
+   "to": "finesub.speech.recognition.mlx_refine_backend",
+   "why": "`BACKENDS` names the backend as a string, \"imported by the contract test only\""
+  },
+  {
+   "from": "finesub.speech.recognition.asr_backend:build_pool",
+   "to": "finesub.speech.recognition.mlx_refine_backend",
+   "why": "`build_pool`: only when the resolved backend is `mlx-refine`"
+  },
+  {
+   "from": "finesub.speech.verification.recall_decode:_load_whisper",
+   "to": "finesub.speech.recognition.mlx_refine_backend",
+   "why": "`_load_whisper`: only when the resolved backend is `mlx-refine`"
+  },
+  {
    "from": "finesub.stages:<module>",
    "to": "finesub.stages:run_pipeline",
-   "why": "stages.py:1155-1159: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"
+   "why": "stages.py:1336-1340: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"
   },
   {
    "from": "finesub.stages:_prepare_run",
    "to": "finesub.stages:_validate_llm_configuration",
-   "why": "stages.py:1270: only when stage > raw-srt; run_transcription stops at stable (stages.py:1168)"
+   "why": "stages.py:1457: only when stage > raw-srt; run_transcription stops at stable (stages.py:1220)"
   },
   {
    "from": "finesub.stages:_prepare_run",
    "to": "finesub.stages:_correction_request",
-   "why": "stages.py:1336: only when stage >= translated-srt"
+   "why": "stages.py:1513: only when stage >= translated-srt"
   },
   {
    "from": "finesub.stages:_finish_run",
    "to": "finesub.llm.task_report",
-   "why": "stages.py:1612: only when the target is >= translated-srt"
+   "why": "stages.py:1792: only when the target is >= translated-srt"
   }
  ],
  "compat_modules": [],
  "bootstrap_imports": {
   "finesub_bootstrap.download_routes:resolve_region": [
-   "finesub/speech/preprocessing/separator/separation.py:306"
+   "finesub/speech/preprocessing/separator/separation.py:307"
   ],
   "finesub_bootstrap.fsops:RECORD_REPLACE": [
    "finesub/media/source.py:10"
+  ],
+  "finesub_bootstrap.fsops:remove_tree": [
+   "finesub/speech/preprocessing/separator/separator_aoti.py:34"
   ],
   "finesub_bootstrap.fsops:replace_path": [
    "finesub/media/source.py:10"
@@ -1750,22 +1788,21 @@
    "finesub/media/source.py:10"
   ],
   "finesub_bootstrap.hf_verify:VerificationMismatch": [
-   "finesub/speech/diarization/diarizen_backend.py:116",
-   "finesub/speech/diarization/nemotron3_backend.py:113",
+   "finesub/speech/diarization/nemotron3_backend.py:138",
    "finesub/speech/runtime/hf_weights.py:84"
   ],
   "finesub_bootstrap.model_caches:SEPARATOR_CHECKPOINT": [
-   "finesub/paths.py:369",
+   "finesub/paths.py:391",
    "finesub/speech/preprocessing/separator/separation.py:26"
   ],
-  "finesub_bootstrap.model_caches:WHISPER_JA_REPO_ID": [
+  "finesub_bootstrap.model_caches:WHISPER_MLX_REPO_ID": [
    "finesub/speech/recognition/vad_asr_stage.py:1066"
   ],
   "finesub_bootstrap.model_caches:WHISPER_REPO_ID": [
    "finesub/speech/recognition/vad_asr_stage.py:1066"
   ],
   "finesub_bootstrap.model_caches:existing_separator_dir": [
-   "finesub/paths.py:369"
+   "finesub/paths.py:391"
   ],
   "finesub_bootstrap.model_ensure:ensure_hf_model": [
    "finesub/speech/runtime/hf_weights.py:88"
@@ -1774,22 +1811,21 @@
    "finesub/speech/runtime/hf_weights.py:73"
   ],
   "finesub_bootstrap.model_ensure:pinned_snapshot_dir": [
-   "finesub/speech/diarization/diarizen_backend.py:53",
-   "finesub/speech/diarization/nemotron3_backend.py:79",
+   "finesub/speech/diarization/nemotron3_backend.py:104",
    "finesub/speech/runtime/hf_weights.py:128"
   ],
   "finesub_bootstrap.model_ensure:pinned_snapshot_loadable": [
    "finesub/speech/runtime/hf_weights.py:109"
   ],
   "finesub_bootstrap.model_fetch": [
-   "finesub/speech/preprocessing/separator/separation.py:305"
+   "finesub/speech/preprocessing/separator/separation.py:306"
   ],
   "finesub_bootstrap.model_manifest:entry_for": [
-   "finesub/speech/preprocessing/separator/separation.py:307"
+   "finesub/speech/preprocessing/separator/separation.py:308"
   ],
   "finesub_bootstrap.paths:default_data_root": [
    "finesub/paths.py:54",
-   "finesub/speech/preprocessing/separator/separation.py:308"
+   "finesub/speech/preprocessing/separator/separation.py:309"
   ],
   "finesub_bootstrap.paths:load_app_paths": [
    "finesub/paths.py:54"
@@ -1802,7 +1838,7 @@
   ],
   "finesub_bootstrap.processes:no_window": [
    "finesub/media/ffmpeg.py:10",
-   "finesub/speech/preprocessing/separator/separator_aoti.py:33"
+   "finesub/speech/preprocessing/separator/separator_aoti.py:35"
   ],
   "finesub_bootstrap.token_counter": [
    "finesub/paths.py:9"
@@ -1811,11 +1847,12 @@
  "bootstrap_surface_used": [
   "finesub_bootstrap.download_routes:resolve_region",
   "finesub_bootstrap.fsops:RECORD_REPLACE",
+  "finesub_bootstrap.fsops:remove_tree",
   "finesub_bootstrap.fsops:replace_path",
   "finesub_bootstrap.fsops:write_atomic",
   "finesub_bootstrap.hf_verify:VerificationMismatch",
   "finesub_bootstrap.model_caches:SEPARATOR_CHECKPOINT",
-  "finesub_bootstrap.model_caches:WHISPER_JA_REPO_ID",
+  "finesub_bootstrap.model_caches:WHISPER_MLX_REPO_ID",
   "finesub_bootstrap.model_caches:WHISPER_REPO_ID",
   "finesub_bootstrap.model_caches:existing_separator_dir",
   "finesub_bootstrap.model_ensure:ensure_hf_model",

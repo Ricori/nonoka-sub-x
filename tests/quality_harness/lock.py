@@ -89,8 +89,8 @@ def compute(package: str) -> dict[str, Any]:
         for relative in iter_files(root)
         if not is_unlocked(relative)
     ]
-    unlocked = [path for path in (*UNLOCKED_FILES, *UNLOCKED_DIRS)
-                if (root / path).exists()]
+    # Every unlocked directory, there or not: a package without it must not gain a locked file below it either.
+    unlocked = [*(path for path in UNLOCKED_FILES if (root / path).exists()), *UNLOCKED_DIRS]
     return {
         "schema": 1,
         "root": f"engines/{package}/src",

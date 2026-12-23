@@ -77,7 +77,7 @@ def parse_args() -> argparse.Namespace:
             "entry, currently 1 everywhere, i.e. off). Above 1 the aligner "
             "prefetches the next single-window groups in one batched decode; "
             "it is an opt-in because on the default model the end-to-end gain "
-            "missed its floor (docs/bench-baselines.md 二十二)."
+            "missed its floor (docs/experiments/bench-baselines.md 二十二)."
         ),
     )
     parser.add_argument("--language", default=None, help="Language override.")
@@ -622,7 +622,7 @@ def audio_coverage(
     removed 2026-08-30): it could only fire when the whole file was under 1%
     speech, which is a failure the user already sees as a nearly empty subtitle
     file -- and the pipeline exposes no VAD knob to act on the warning with.
-    The reasoning and the measurements are in `docs/bench-baselines.md` 17.12.
+    The reasoning and the measurements are in `docs/experiments/bench-baselines.md` 17.12.
     """
 
     total = max(0.0, float(audio_duration))
@@ -1052,8 +1052,8 @@ def ensure_asr_weights(model_name: str) -> hf_weights.HfLoad:
     library fetched them mid-stage, and a mirror having a bad afternoon failed
     the run instead of costing it a retry.
 
-    Only for the models the manifest describes -- the managed default and the
-    listed alternatives. A run with `--model something-else` must not pay a
+    Only for the model the manifest describes -- the managed default. A run
+    with `--model something-else` (`large-v3`, a finetune, a local directory) must not pay a
     download of weights it will never load, so an unlisted model keeps the old
     lazy path; so does a model that is not a repository id at all, which is why
     this maps names rather than handing one through.
@@ -1063,17 +1063,14 @@ def ensure_asr_weights(model_name: str) -> hf_weights.HfLoad:
     """
 
     try:
-        from finesub_bootstrap.model_caches import (
-            WHISPER_JA_REPO_ID,
-            WHISPER_REPO_ID,
-        )
+        from finesub_bootstrap.model_caches import WHISPER_MLX_REPO_ID, WHISPER_REPO_ID
 
         # Both spellings of the default resolve to the same manifest entry:
         # `large-v3-turbo` is the faster-whisper alias for that repository.
         manifest_ids = {
             asr_align.DEFAULT_MODEL: "whisper",
             WHISPER_REPO_ID: "whisper",
-            WHISPER_JA_REPO_ID: "whisper-ja",
+            WHISPER_MLX_REPO_ID: "whisper-mlx",
         }
         manifest_id = manifest_ids.get(model_name)
     except Exception:  # noqa: BLE001 - the loader reports for real
@@ -1372,21 +1369,21 @@ def _warm_asr_model_pool(
     never receives it to close.
     """
 
+    from . import asr_backend
+    backend = align_meta.get("backend", "fw-refine")
     try:
-        from .fw_refine_backend import FwRefineModelPool
+        model_pool = asr_backend.build_pool(
+            backend, model_name, device=device, size=1,
+            refine_sec=asr_align.REFINE_SEC, load=asr_load,
+        )
     except Exception as exc:
         # The message has to say what happened, not what usually happens:
         # this used to answer a failed native load with "install [asr]",
         # which on Windows + AMD is the one instruction that breaks the
         # install it is given to.
+        if backend != "fw-refine":
+            raise
         raise RuntimeError(missing_asr_backend_message(exc)) from exc
-    model_pool = FwRefineModelPool(
-        model_name,
-        device=device,
-        size=1,
-        refine_sec=asr_align.REFINE_SEC,
-        load=asr_load,
-    )
     t0 = time.perf_counter()
     try:
         model_pool.warm()
@@ -1397,8 +1394,33 @@ def _warm_asr_model_pool(
     # Provenance, NOT a compatibility key: it says how this run decoded
     # (flash attention is on by default from Ampere on), and a resume under
     # another setting continues the task's own artefacts.
-    align_meta["fw_refine"]["ct2_flash_attention"] = model_pool.flash_attention
+    if backend == "fw-refine":
+        align_meta["fw_refine"]["ct2_flash_attention"] = model_pool.flash_attention
     return model_pool
+
+
+def _record_backend_stats(metadata, backend, model):
+    metadata["backend_history"] = getattr(model, "asr_backend_history", [backend])
+    if len(metadata["backend_history"]) > 1:
+        metadata["backend_note"] = "Task decoded using: " + " -> ".join(metadata["backend_history"])
+    if backend == "mlx-refine":
+        metadata["mlx_refine"].update(model.provenance())
+    elif (eligible := getattr(model, "refine_eligible_count", None)) is not None:
+        metadata["fw_refine"]["refine_eligible_windows"] = eligible
+        metadata["fw_refine"]["refine_fallback_rate"] = model.refine_fallback_count / eligible if eligible else None
+    metadata["recovery"]["refine_teacher_force_windows"] = getattr(model, "refine_fallback_count", 0)
+
+
+def _backend_metadata(*, backend, model, device, language, gap_sec):
+    metadata = asr_align.asr_align_metadata(model=model, device=device, language=language, gap_sec=gap_sec)
+    metadata["backend"] = backend
+    metadata["mlx_refine" if backend == "mlx-refine" else "fw_refine"] = {
+        "detect_disfluencies": asr_align.FW_REFINE_DETECT_DISFLUENCIES,
+        "collect_path_signals": asr_align.FW_REFINE_COLLECT_PATH_SIGNALS,
+        "collect_boundary_signals": asr_align.FW_REFINE_COLLECT_BOUNDARY_SIGNALS,
+        "event_field": "alignment_events",
+    }
+    return metadata
 
 
 def run_vad_asr(
@@ -1427,10 +1449,14 @@ def run_vad_asr(
     run_metadata_path: str | Path | None = None,
     vad_prefix_path: str | Path | None = None,
     separated_from: str | Path | None = None,
+    checkpoint_path: str | Path | None = None,  # None = beside output_path; a temporary output passes its final one
 ) -> Path:
     # Before anything else: an out-of-range knob must not surface after the
     # GPU work is already done.
     split_params = resolve_split_params(split_length_scale)
+    from . import asr_backend
+    backend = asr_backend.resolve_backend(device, gpu_tier=gpu_tier)
+    effective_model = asr_backend.resolve_model_name(model_name, backend)
     # One tier resolution for the whole stage: it is what `--device` reaches
     # (a CPU run must not be told its card is idle), and two resolutions can
     # answer differently mid-run.
@@ -1460,6 +1486,7 @@ def run_vad_asr(
         if vad_prefix_path is not None
         else None
     )
+    checkpoint_path = Path(checkpoint_path or checkpoint_store.path_for_output(output))
     # Only the readers take the decoded path; checkpoint keys and output naming
     # stay on the input the caller named, so a rerun still resumes.
     audio_source, temporary_audio = ensure_decodable_input(input_path, output.parent)
@@ -1468,7 +1495,7 @@ def run_vad_asr(
         # a *failed* run leaves behind, and a stage that dies never reaches its
         # own tidying.
         record_scratch_file(run_metadata_path, temporary_audio)
-    asr_load = ensure_asr_weights(model_name)
+    asr_load = ensure_asr_weights(effective_model)
     stage_completed = False
     device_for_usage = None
     memory_sampler = None
@@ -1487,7 +1514,8 @@ def run_vad_asr(
         # `None` is "not chosen", i.e. the code default -- never the resolved
         # device below, which is "cpu" after a CT2-only fallback too.
         requested_device = str(device or "cuda")
-        device = resolve_asr_device(requested_device, gpu_allowed=bool(resource_profile.gpu))
+        device = ("mlx" if backend == "mlx-refine" else
+                  resolve_asr_device(requested_device, gpu_allowed=bool(resource_profile.gpu)))
         note_accelerated_stage("ASR", device)
         device_for_usage = device
         # After `resolve_device`, so an explicit `--device cpu` and a CPU
@@ -1496,19 +1524,12 @@ def run_vad_asr(
         warn_if_vram_is_short(resource_profile, stage="VAD-ASR", device=device)
         asr_align.reset_peak_gpu_memory_stats_for_run(device_for_usage)
         memory_sampler = start_stage_memory_sampling()
-        align_meta = asr_align.asr_align_metadata(
-            model=model_name,
+        align_meta = _backend_metadata(
+            backend=backend, model=effective_model,
             device=device,
             language=language,
             gap_sec=gap_sec,
         )
-        align_meta["backend"] = "fw-refine"
-        align_meta["fw_refine"] = {
-            "detect_disfluencies": asr_align.FW_REFINE_DETECT_DISFLUENCIES,
-            "collect_path_signals": asr_align.FW_REFINE_COLLECT_PATH_SIGNALS,
-            "collect_boundary_signals": asr_align.FW_REFINE_COLLECT_BOUNDARY_SIGNALS,
-            "event_field": "alignment_events",
-        }
         # Provenance, NOT a compatibility key: changing the batch size must
         # not expire a partial. Resuming with a different one is a legitimate
         # thing to do and loses no data (bench-baselines 10.4).
@@ -1604,6 +1625,7 @@ def run_vad_asr(
                 align_meta=align_meta,
                 vad_timeline=build_vad_timeline([], vad_meta),
             )
+            checkpoint_store.clear(checkpoint_path)  # one an interrupted run on other audio left
             current_reporter().warning(
                 "no-speech",
                 "VAD found no speech in this audio; the subtitles will be empty.",
@@ -1639,7 +1661,7 @@ def run_vad_asr(
         # "the user forced the wrong language" is a real, reachable failure.
         #
         # Not on by default, deliberately. It costs a referee load plus a
-        # handful of clips (16.9s measured, docs/bench-baselines.md 15.7) on a
+        # handful of clips (16.9s measured, docs/experiments/bench-baselines.md 15.7) on a
         # run with nothing wrong with it, and the rate of the failure it
         # catches is exactly what the blindness prevented us from measuring.
         # Same shape as P1's deferred auto-fallback: ship the check, leave the
@@ -1767,7 +1789,7 @@ def run_vad_asr(
                         gap_sec=gap_sec,
                         language=language,
                         audio_loader=_make_audio_loader(),
-                        checkpoint_path=checkpoint_store.path_for_output(output),
+                        checkpoint_path=checkpoint_path,
                         checkpoint_key=checkpoint_key,
                         lang_redecode=lang_redecoder,
                         decode_batch=decode_batch,
@@ -1781,6 +1803,7 @@ def run_vad_asr(
                     lang_redecoder.run_audit()
         timing["asr_align_sec"] = time.perf_counter() - t0
         align_meta["recovery"] = dict(recovery_stats)
+        _record_backend_stats(align_meta, backend, model)
         # Every group, not just the ones that fell short: a missing subtitle
         # inside a group whose coverage was fine is precisely the case with
         # nothing else left to look at. ⚠ This measures the DECODE stage --
@@ -1852,7 +1875,7 @@ def run_vad_asr(
                 # already have run *inside* it for a language-vote redecode.
                 # `into=` adds the two up; a separate table merged with
                 # `dict.update` would have thrown the inline run's numbers away
-                # (docs/bench-baselines.md -> P8/A4).
+                # (docs/experiments/bench-baselines.md -> P8/A4).
                 with phase_timing.collect(into=asr_phases):
                     try:
                         verified = contained_verification(
@@ -1895,6 +1918,7 @@ def run_vad_asr(
             vad_timeline=build_vad_timeline(segments, vad_meta),
             audio_duration=audio_duration,
         )
+        checkpoint_store.clear(checkpoint_path)  # only now: the audit and the referee above can still be interrupted
         reporter = current_reporter()
         reporter.summary("aligned", _recovery_summary(recovery_stats, segments))
         # Timing is written to the metadata sidecar either way; on screen it is

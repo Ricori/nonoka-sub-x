@@ -10,6 +10,7 @@ into the run's SRT/CSV outputs. The per-window work lives next door.
 from __future__ import annotations
 
 import dataclasses
+import functools
 from dataclasses import dataclass
 import threading
 from .progress import WindowProgress
@@ -28,10 +29,13 @@ from finesub.media.clips import (
     extract_window_video_clip,
     probe_audio_duration,
 )
+from finesub.subtitles import line_groups
+from finesub.subtitles.replaced import keep_replaced, read_bytes, set_aside
 from finesub.subtitles.postprocess import (
     DEFAULT_POSTPROCESS_PROFILE,
     TIMELINE_POSTPROCESS_PROFILES,
     postprocess_srt_file,
+    warn_squeezed_tail,
 )
 from finesub_bootstrap.artifacts import ARTIFACT_DIR_SUFFIX
 
@@ -43,6 +47,7 @@ from ...routing.capabilities import (
 from ...chunking import (
     SubtitleSegment,
     SubtitleWindow,
+    audio_seconds_cap,
     load_product_segments,
     load_segments_from_stable_json,
     planned_segments,
@@ -76,6 +81,7 @@ from ...routing.config import (
 from ...content_filter import load_content_filter_blacklist
 from ...exchange_log import ExchangeLogger
 from ...grouping import Grouping
+from ...prompt_constants import Thresholds
 from finesub_knowledge.client import render_style_block
 from ...knowledge.base import (
     DEFAULT_KNOWLEDGE_ROOT,
@@ -88,7 +94,8 @@ from finesub_knowledge.client import (
     load_index_texts,
 )
 from ...output_protocol import (
-    KIND_SUB,
+    SUBTITLE_KINDS,
+    subtitle_rows,
     TranslatedCsvSegment,
     render_corrected_segments_as_srt,
     render_annotated_csv,
@@ -102,6 +109,7 @@ from ...session_checkpoint import SessionCheckpointStore
 from ...task_report import write_task_report
 from ...game_glossary import GlossaryPick
 from ...token_budget import TokenCounter, default_token_counter
+from ...side_tracks.tracks import SideTracks
 from ...token_truncate import cap_tokens
 from ...web_search import WebSearchClient
 from ...window_speakers import task_speakers
@@ -239,11 +247,16 @@ def _speaker_cells(stable_json: Any) -> Callable[[Sequence[str]], str | None] | 
     reads `s7<s3`: left the tracks it now has, right today's acoustic cell unchanged (empty for a line the
     acoustic layer never saw). A line with a source today's lines no longer have (a second half the judge, run
     again, did not cut) gets None: its cell is the caller's to keep.
+
+    Tracks read as the product numbers them (`Product.track_labels`: from `s1`, the main tracks then the small ones,
+    each by first appearance, `s3-Ema` where the cloud judge named the track), the same as the per-speaker files; cells are rendered on the raw ids first,
+    since the rendering compares them.
     """
 
     try:
         from finesub.speech.diarization.assign import AssignmentParameters
-        from finesub.speech.diarization.labels import SegmentSpeaker, judged_cell, speaker_cell, speaker_of
+        from finesub.speech.diarization.labels import (SegmentSpeaker, judged_cell, relabel_cell, speaker_cell,
+                                                       speaker_of)
         from finesub.speech.diarization.product import read_product
 
         payload = json.loads(Path(stable_json).read_text(encoding="utf-8"))
@@ -281,14 +294,16 @@ def _speaker_cells(stable_json: Any) -> Callable[[Sequence[str]], str | None] | 
         return speaker_cell([chosen[key] for key in keys], [seconds[key] for key in keys],
                             review_margin=review_margin)
 
+    labels = layer.track_labels()
+
     def cell(source_ids: Sequence[str]) -> str | None:
         if any(key not in known for key in source_ids):
             return None
         acoustic = rendered(speakers, [key for key in source_ids if key in speakers])
         if not any(key in judged for key in source_ids):
-            return acoustic
+            return relabel_cell(acoustic, labels)
         now = {**speakers, **judged}
-        return judged_cell(rendered(now, [key for key in source_ids if key in now]), acoustic)
+        return relabel_cell(judged_cell(rendered(now, [key for key in source_ids if key in now]), acoustic), labels)
 
     return cell
 
@@ -298,6 +313,8 @@ def refresh_annotated_speakers(*, stable_json: str | Path, output_path: str | Pa
 
     For the speaker judge run after the correction had finished: only that column of only that
     file changes -- the correction's rows stay, the SRTs are not touched, nothing is re-corrected.
+    When the column changed, the final ASS (its colours read it) is moved to a dated copy
+    (`replaced.set_aside`: it may hold hand edits), so the pipeline renders it again.
     False when there is no CSV to rewrite (or no labels)."""
 
     out = Path(output_path).expanduser().resolve()
@@ -315,11 +332,15 @@ def refresh_annotated_speakers(*, stable_json: str | Path, output_path: str | Pa
             kept.append(",".join(source_ids))
         return found
 
-    _write_text_atomic(path, respeak_annotated_csv(path.read_text(encoding="utf-8"), counted))
+    before = path.read_text(encoding="utf-8")
+    after = respeak_annotated_csv(before, counted)
+    _write_text_atomic(path, after)
+    if after != before:  # the ASS's colours read this column: set aside, so the pipeline renders it again
+        set_aside(out.with_suffix(".ass"))
     if kept:
         current_reporter().warning(
             "speaker-judge-rows", f"{path.name} 有 {len(kept)} 行引用的行如今已不在（裁判重跑后没再拆开）："
-            + "; ".join(kept[:5]), impact="这些行的 spk 列原样保留")
+            + "; ".join(kept[:5]), impact="这些行的 spk 列原样保留，轨号是上次的编法，可能与其余行对不上")
     return True
 
 
@@ -361,12 +382,15 @@ def _report_correction_summary(run: CorrectionRun) -> None:
         if redone else 0)
     unmerged = sorted(run.unmerged_windows)
     metrics["可并几乎没并"] = f"{len(unmerged)} 窗（{', '.join(unmerged)}）" if unmerged else 0
+    if run.flawed_windows:
+        metrics["照收的失败窗"] = f"{len(run.flawed_windows)} 窗，{sum(run.flawed_windows.values())} 条没纠错"
     if run.inline_proofread:
         labels = {"applied": "用上补丁", "no_change": "没要改", "fallback": "回落底稿", "skipped": "没问"}
         metrics["窗内校对"] = "，".join(f"{labels.get(status, status)} {count} 窗"
                                       for status, count in sorted(run.proofread_windows.items())) or 0
     current_reporter().summary("translated-srt", metrics)
     _warn_older_prompt_windows(run)
+    _warn_replayed_flawed(run)
     _record_speaker_book(run)
 
 
@@ -420,13 +444,25 @@ def _warn_older_prompt_windows(run: CorrectionRun) -> None:
     )
 
 
+def _warn_replayed_flawed(run: CorrectionRun) -> None:
+    """One warning per run for the windows kept from an earlier run that accepted them flawed: nothing is asked for
+    them, so nothing else would say that the subtitles still have them (`CorrectionRun.note_replay`)."""
+
+    if run.replayed_flawed:
+        current_reporter().warning(
+            "correction-flawed-kept",
+            f"沿用了以前按 --accept-flawed 照收的 {len(run.replayed_flawed)} 个纠错窗（{'、'.join(sorted(run.replayed_flawed))}）",
+            impact=f"其中 {sum(run.replayed_flawed.values())} 条没有纠错，照用识别原文；这次没有重问",
+            action="删掉译后字幕、不带 --accept-flawed 再跑（配置里开着就写 --no-accept-flawed），只重问这些窗")
+
+
 @dataclass(frozen=True)
 class _RefitEnvelope:
     """What a reused window has to fit today, and how to say it did not.
 
     A reused boundary plan is identity, not a promise that each pending leaf
     still fits the current profile. Both the predicate and the diagnostic live
-    here because they name the same four limits, and a diagnostic that lists
+    here because they name the same five limits, and a diagnostic that lists
     limits the predicate did not use is worse than none.
     """
 
@@ -434,6 +470,7 @@ class _RefitEnvelope:
     output_csv_limit: int
     quality_csv_limit: int
     source: str
+    audio_seconds_limit: int = 0
 
     @classmethod
     def of(
@@ -455,6 +492,7 @@ class _RefitEnvelope:
                 max_window_subtitle_tokens, limits
             ),
             source=correction_planning_envelope_description(profile),
+            audio_seconds_limit=audio_seconds_cap(profile, limits),
         )
 
     def failures(self, win: SubtitleWindow) -> List[str]:
@@ -466,8 +504,11 @@ class _RefitEnvelope:
             failures.append("raw_output_envelope")
         if budget.subtitle_input_tokens > self.output_csv_limit:
             failures.append("output_envelope")
-        if 0 < self.quality_csv_limit < budget.subtitle_input_tokens:
+        # the subtitles plus the side tracks at 1/3, as the planner weighed them
+        if 0 < self.quality_csv_limit < budget.guard_tokens:
             failures.append("quality_cap")
+        if 0 < self.audio_seconds_limit < win.clip_end - win.clip_start:
+            failures.append("audio_envelope")
         return failures
 
     def error(
@@ -481,7 +522,10 @@ class _RefitEnvelope:
             f"input_limit={self.limits.prompt_input_limit}, "
             f"output_csv_limit={self.output_csv_limit}, "
             f"quality_csv_limit={self.quality_csv_limit}, "
-            f"culprit={','.join(failures)}, envelope_source={self.source}"
+            f"clip_seconds={win.clip_end - win.clip_start:.0f}, "
+            f"audio_seconds_limit={self.audio_seconds_limit}, "
+            f"culprit={','.join(failures)}, envelope_source={self.source}; "
+            f"delete {WINDOW_PLAN_FILENAME} to plan the windows afresh"
         )
 
 
@@ -516,6 +560,7 @@ def resolve_correction_plan(
     max_window_subtitle_tokens: int | None = None,
     windows_override: List[SubtitleWindow] | None = None,
     persist: bool = True,
+    side_tracks: SideTracks | None = None,
 ) -> CorrectionPlan:
     """The task's correction windows: the saved plan when its fingerprint
     still matches, else a fresh plan written back; a fast decision's window
@@ -527,7 +572,8 @@ def resolve_correction_plan(
     would then replay windows from a plan that was lost. ``persist=False``
     is a finished task's late judge: it takes the saved plan's boundaries
     whatever its fingerprint (they are the windows the correction ran on),
-    else plans afresh, and writes nothing.
+    else plans afresh, and writes nothing. ``side_tracks``: the task's when it
+    uses them; not part of the saved plan, which owns only the boundaries.
     """
 
     segments = load_segments_from_stable_json(stable_json)
@@ -564,6 +610,7 @@ def resolve_correction_plan(
                 audio_duration=audio_duration,
                 profile=profile,
                 context_tokens=WINDOW_PLANNING_CONTEXT_RESERVE_TOKENS,
+                side_tracks=side_tracks,
             )
             if restored is not None:
                 return CorrectionPlan(restored, task_fingerprint, reused=True)
@@ -577,6 +624,7 @@ def resolve_correction_plan(
         report_sink=report,
         max_window_subtitle_tokens=max_window_subtitle_tokens,
         limits=planning_limits,
+        side_tracks=side_tracks,
     )
     if plan_path is not None and persist:
         _write_text_atomic(
@@ -598,6 +646,22 @@ def resolve_correction_plan(
     return CorrectionPlan(windows, task_fingerprint, report=report)
 
 
+def _write_missing_raw_srt(raw_srt_path: Path, stable_json: str | Path, *, postprocess_profile: int | None,
+                           audio_end: float | None) -> None:
+    """`-raw.srt` for a correction run on its own, the timeline-only half of the final profile applied. Written
+    only when missing, like a stage: in the pipeline the raw-srt stage wrote it first (`--word`, `--empty-cues`,
+    the diarized rows' splits), and its ASS was rendered from that one."""
+    if raw_srt_path.exists():
+        return
+    raw_segments = load_segments_from_stable_json(stable_json)
+    _write_text_atomic(raw_srt_path, render_segments_as_srt(raw_segments))
+    if postprocess_profile is None or postprocess_profile in (0, 1):
+        # Keep raw ASR text untouched; `validate=False` -- two passes, one file.
+        for timeline_profile in TIMELINE_POSTPROCESS_PROFILES:
+            postprocess_srt_file(raw_srt_path, profile=timeline_profile, validate=False, audio_end=audio_end,
+                                 keys=segment_keys(raw_segments))
+
+
 # The run opens the scope (`correction_translation.run_correction_task`), so
 # that research and the knowledge update share the windows' sessions. This is
 # for the callers that enter here directly -- a replay, a test -- and is
@@ -615,6 +679,7 @@ def execute_correction_windows(
     test_profile: bool = False,
     max_retries_per_window: int | None = None,
     max_replacements_per_window: int | None = None,
+    accept_flawed: bool | None = None,
     search_client: WebSearchClient | None = None,
     max_search_queries_per_window: int = MAX_WINDOW_SEARCH_QUERIES,
     postprocess_profile: int | None = DEFAULT_POSTPROCESS_PROFILE,
@@ -638,9 +703,11 @@ def execute_correction_windows(
     proofread: bool = False,
     proofread_title: str = "",
     length_scale: float | None = None,
+    filler_tier: str | None = None,
     glossaries: GlossaryPick | None = None,
     single_judged: bool = False,
     inline_proofread: bool = False,
+    media_lines_hidden: Callable[[], bool] | None = None,
 ) -> Path:
     """Execute the correction windows.
 
@@ -650,9 +717,8 @@ def execute_correction_windows(
     ``grouping``: grouped windows are on the product lines already). Such a caller states the ratio as
     ``length_scale``, written into the windows resolved here; without it they keep the ratio they carry
     (``windows_override``'s own, else none, which fails as soon as a window is rendered). Given with ``plan``
-    it is an error.
-    ``knowledge_root`` feeds the request turn's knowledge-index exposure and
-    entry requests.
+    it is an error. ``filler_tier`` likewise (none renders `保留`). ``knowledge_root`` feeds the request turn's
+    knowledge-index exposure and entry requests.
 
     ``video_path``: ``correction_media=video`` reads a low-res video+audio
     ``.mp4`` clip of the window; ``audio`` reads the ``.aac``.
@@ -666,37 +732,29 @@ def execute_correction_windows(
 
     ``single_judged``: the windows also name who speaks, on the acoustic labels, and write the sidecar (`speaker_book`);
     ``inline_proofread``: each passing window is proofread in its own conversation before commit (`attempts`).
+
+    ``media_lines_hidden``: asked as the final products are written whether the task's style hides the background
+    media's lines (`side_tracks`); pass 2's products, which pass 3 reads whole, keep them.
     """
 
-    if plan is not None and length_scale is not None:
-        # the plan's windows carry the ratio the run wrote into them; a second one here would be silently dropped
-        raise ValueError("length_scale is for a caller that hands no plan: the plan's windows carry the ratio")
+    if plan is not None and (length_scale is not None or filler_tier is not None):
+        # the plan's windows carry the ratio and tier the run wrote into them; a second one here would be dropped
+        raise ValueError("length_scale and filler_tier are for a caller that hands no plan: its windows carry them")
     # The lines the windows hold (`chunking.product_windows`); the raw SRT stays what the ASR wrote.
     segments, layer = load_product_segments(stable_json, verdicts=not single_judged)
-    context_pack = (context_pack or ContextPack()).with_source_order(
-        [segment.id for segment in segments]
-    )
+    context_pack = (context_pack or ContextPack()).with_source_order(layer.reading_order())
     out = Path(output_path).expanduser().resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     raw_srt_path = out.with_name(f"{out.stem}-raw.srt")
-    raw_segments = load_segments_from_stable_json(stable_json)
-    _write_text_atomic(raw_srt_path, render_segments_as_srt(raw_segments))
     # Probed above its old spot: the timeline pass bounds its cue-end pad by it.
     audio_duration = probe_audio_duration(audio_path) if audio_path else None
-    if postprocess_profile is None or postprocess_profile in (0, 1):
-        # Keep raw ASR text untouched while applying the same timeline-only
-        # policy as the final profile; `validate=False` -- two passes, one file.
-        for timeline_profile in TIMELINE_POSTPROCESS_PROFILES:
-            postprocess_srt_file(
-                raw_srt_path, profile=timeline_profile,
-                validate=False, audio_end=audio_duration, keys=segment_keys(raw_segments),
-            )
+    _write_missing_raw_srt(raw_srt_path, stable_json, postprocess_profile=postprocess_profile, audio_end=audio_duration)
 
     token_counter = token_counter or default_token_counter()
     # Group planning envelope (plan v2 D13): min limits over the correction
     # cell's bound group; DEFAULT_LIMITS for whole-Gemini groups.
     planning_limits = correction_planning_limits(profile)
-    if plan is None:
+    if plan is None:  # unreached in production (callers pass a plan); windows planned here carry no side tracks
         plan = resolve_correction_plan(
             stable_json=stable_json,
             task_artifact_dir=task_artifact_dir,
@@ -709,9 +767,9 @@ def execute_correction_windows(
             max_window_subtitle_tokens=max_window_subtitle_tokens,
             windows_override=windows_override,
         )
-        if length_scale is not None:
-            plan = dataclasses.replace(plan, windows=[dataclasses.replace(window, length_scale=length_scale)
-                                                      for window in plan.windows])
+        if length_scale is not None or filler_tier is not None:
+            plan = dataclasses.replace(plan, windows=[dataclasses.replace(window, length_scale=length_scale or window.length_scale,
+                                                      filler_tier=filler_tier or window.filler_tier) for window in plan.windows])
         if grouping is None:  # grouped windows were grouped on the product lines already
             # a caller that hands no plan gets the judge's rows: the windows hold the lines the correction reads
             plan = dataclasses.replace(plan, windows=product_windows(plan.windows, segments, layer))
@@ -827,7 +885,7 @@ def execute_correction_windows(
             video_prefetcher = WindowClipPrefetcher(
                 video_path,
                 clip_base_dir,
-                extract_fn=extract_window_video_clip,
+                extract_fn=functools.partial(extract_window_video_clip, audio_path=audio_path),
                 upload_fn=_tracked_upload,
                 clip_suffix=CLIP_VIDEO_SUFFIX,
                 max_workers=prefetch_workers,
@@ -929,10 +987,11 @@ def execute_correction_windows(
         global_last_id=global_last_id,
         audio_duration=audio_duration,
     )
+    accept_flawed = settings.ACCEPT_FLAWED.resolve(accept_flawed)
     ledger = ResumeLedger(
         enabled=bool(resume and window_cache_path is not None),
         path=window_cache_path,
-        task_fingerprint=task_fingerprint,
+        task_fingerprint=task_fingerprint, accept_flawed=accept_flawed,
     )
     plan_reused = plan.reused
     if ledger.enabled and (plan.reused or plan.fast):
@@ -1033,28 +1092,22 @@ def execute_correction_windows(
         max_replacements_per_window=settings.MAX_REPLACEMENTS_PER_WINDOW.resolve(
             max_replacements_per_window
         ),
-        max_search_queries_per_window=max_search_queries_per_window,
+        max_search_queries_per_window=max_search_queries_per_window, accept_flawed=accept_flawed,
         parallel_window_limit=parallel_window_limit,
-        task_artifact_dir=task_artifact_dir,
-        task_id=task_id,
+        task_artifact_dir=task_artifact_dir, task_id=task_id,
         external_injection=external_injection,
         style_catalog=style_catalog if style_pick else None,
         window_requests=flow.window_requests,
         request_channel=flow.request_channel,
         agent_fetches=flow.agent_fetches,
         transfer_cap=transfer_cap,
-        client=client,
-        search_client=search_client,
-        token_counter=token_counter,
+        client=client, search_client=search_client, token_counter=token_counter,
         exchange_logger=exchange_logger,
         session_checkpoint_store=session_checkpoint_store,
         planning_limits=planning_limits,
         content_filter_blacklist=content_filter_blacklist,
         knowledge_index_texts=knowledge_index_texts,
-        media=media,
-        geometry=geometry,
-        ledger=ledger,
-        carried=carried,
+        media=media, geometry=geometry, ledger=ledger, carried=carried,
         task_fingerprint=task_fingerprint,
         knowledge_version=knowledge_version,
         request_turn_cache=request_turn_cache,
@@ -1097,16 +1150,17 @@ def execute_correction_windows(
         )
 
     speakers = _speaker_cells(stable_json)
+    hide_media = media_lines_hidden is not None and media_lines_hidden()
     passed = _write_products(rendered, out, PASS2_SUFFIX if proofread else "", speakers, segments,
                              postprocess_profile=postprocess_profile, audio_end=audio_duration,
-                             simplified=profile.correct_only)
+                             simplified=profile.correct_only, hide_media=hide_media and not proofread)
     final = passed
     if proofread:
         final = _write_products(
-            _proofread_rows(run, rendered, passed, windows, segments, title=proofread_title,
+            _proofread_rows(run, rendered, passed, windows, segments, grouping=grouping, title=proofread_title,
                             extra_style=extra_style, artifact_dir=artifact_home),
             out, "", speakers, segments, postprocess_profile=postprocess_profile, audio_end=audio_duration,
-            simplified=profile.correct_only)
+            simplified=profile.correct_only, hide_media=hide_media)
     result_path = final.result
     final_text = result_path.read_text(encoding="utf-8")
     if task_artifact_dir:
@@ -1173,24 +1227,26 @@ class _Products:
 
 def product_keys(rendered: Sequence[TranslatedCsvSegment],
                  lines: Sequence[SubtitleSegment]) -> List[str | None] | None:
-    """The group key of each product row (one cue each): its first source line's (a merged line's
-    is its first source's; a line the model inserted has none). None when no row has one."""
+    """The group key of each product row (one cue each): its source lines' (`line_groups.joined_key`: a line merged
+    across an interjection's lane among them, else the first's; a line the model inserted has none). None when no
+    row has one."""
     key_by_id = {line.id: line.group_key for line in lines}
-    keys = [key_by_id.get(row.source_ids[0]) if row.kind == KIND_SUB and row.source_ids else None
-            for row in rendered]
+    keys = [line_groups.joined_key([key_by_id.get(key) for key in row.source_ids])
+            if row.kind in SUBTITLE_KINDS and row.source_ids else None for row in rendered]
     return keys if any(key is not None for key in keys) else None
 
 
 def _write_products(rendered: Sequence[TranslatedCsvSegment], out: Path, suffix: str, speakers: Any,
                     lines: Sequence[SubtitleSegment], *, postprocess_profile: int | None,
-                    audio_end: float | None, simplified: bool) -> _Products:
+                    audio_end: float | None, simplified: bool, hide_media: bool = False) -> _Products:
     """Write a set of products for `rendered`: `<stem><suffix>-translated.srt`, `-corrected.srt`,
     `-annotated.csv` and `<stem><suffix>.srt` (pass 2's are `-pass2-*` when pass 3 follows). `lines` are the
     product lines the rows name (their group keys).
 
     A row with an empty translation (a correct-only task's line that is only filler, its `polished` cell left
     empty, `CorrectionVariant.correct_only`) is in the corrected SRT and the annotated CSV, not in the subtitle:
-    the translated SRT and the result skip it.
+    the translated SRT and the result skip it. So does a `media` row when ``hide_media`` (the final products of
+    a task whose style hides the background media's lines; `side_tracks.tracks.media_lines_hidden`).
 
     `simplified` (a correct-only task) passes both text columns through opencc t2s: the prompt asks for
     simplified forms, but a model copies a traditional form it was handed (a name the prepare task wrote)."""
@@ -1198,9 +1254,13 @@ def _write_products(rendered: Sequence[TranslatedCsvSegment], out: Path, suffix:
     if simplified and (t2s := t2s_converter()) is not None:
         rendered = [dataclasses.replace(row, corrected_text=t2s.convert(row.corrected_text),
                                         translation=t2s.convert(row.translation)) for row in rendered]
-    shown = [row for row in rendered if row.translation.strip()]
+    shown = subtitle_rows(rendered, hide_media=hide_media)
     translated, corrected = render_translated_segments_as_srt(shown), render_corrected_segments_as_srt(rendered)
     translated_path, corrected_path = out.with_name(f"{stem}-translated.srt"), out.with_name(f"{stem}-corrected.srt")
+    result = translated_path if postprocess_profile is None else out.with_name(f"{stem}{out.suffix}")
+    # The delivered subtitle exists already only when a resumed run finishes a pass 3 that stopped: it held
+    # pass 2's subtitles, or the user's edit of them. Only the latter is kept (`keep_replaced`).
+    previous = read_bytes(result) if suffix != PASS2_SUFFIX else None
     _write_text_atomic(translated_path, translated)
     _write_text_atomic(corrected_path, corrected)
     # Full annotated CSV retains the model's type/conf/note (and inserts), which
@@ -1208,11 +1268,14 @@ def _write_products(rendered: Sequence[TranslatedCsvSegment], out: Path, suffix:
     annotated_path = out.with_name(f"{stem}-annotated.csv")
     _write_text_atomic(annotated_path, render_annotated_csv(rendered, speakers))
     report = None
-    result = translated_path
     if postprocess_profile is not None:
-        result = out.with_name(f"{stem}{out.suffix}")
         report = postprocess_srt_file(translated_path, output_path=result, profile=postprocess_profile,
                                       audio_end=audio_end, keys=product_keys(shown, lines))
+        if suffix != PASS2_SUFFIX:  # pass 2's products are read by pass 3; the final ones are delivered
+            warn_squeezed_tail(report, where=result)
+    if previous is not None:
+        passed = result.with_name(f"{out.stem}{PASS2_SUFFIX}{result.name[len(out.stem):]}")
+        keep_replaced(result, previous, ours=[read_bytes(passed)])
     return _Products(translated_path, corrected_path, result, translated, corrected,
                      report.to_dict() if report is not None else None)
 
@@ -1228,25 +1291,31 @@ def _settled_style_block(run: CorrectionRun) -> str:
 
 
 def _proofread_rows(run: CorrectionRun, rendered: Sequence[TranslatedCsvSegment], passed: _Products,
-                    windows: Sequence[SubtitleWindow], segments: Sequence[Any], *, title: str,
-                    extra_style: str, artifact_dir: Path) -> List[TranslatedCsvSegment]:
+                    windows: Sequence[SubtitleWindow], segments: Sequence[Any], *, grouping: Grouping | None,
+                    title: str, extra_style: str, artifact_dir: Path) -> List[TranslatedCsvSegment]:
     """Pass 3 over pass 2's rows: what a viewer sees of them (pass 2's result SRT: each cue's seconds on
     screen), cut by this run's windows, each told the knowledge entries its correction was shown. Pass 3 is
     optional: anything that stops it warns and leaves pass 2's rows (`proofread` artifact and record `failed`).
-    A row with an empty translation (no cue, `_write_products`) is not read and stays as it was."""
+    A row with an empty translation (no cue, `_write_products`) is not read and stays as it was. After pass 1
+    (`grouping`), the breaks worth a second look are marked (`proofread.marks`), and rows may come back joined."""
     from ....subtitles.model import parse_srt
+    from ..proofread.marks import Limits, break_marks
     from ..proofread.prompt import style_text, windows_of
-    from ..proofread.run import FAILED, ProofreadInputs, lines_of, mark_failed, run_proofread
+    from ..proofread.run import FAILED, ProofreadInputs, lines_of, mark_failed, run_proofread, side_track_text
 
-    shown = [row for row in rendered if row.translation.strip()]
+    shown = subtitle_rows(rendered)
     try:
         cues = parse_srt(passed.result.read_text(encoding="utf-8"))
-        lines = lines_of(shown, [cue.end - cue.start for cue in cues], {segment.id: segment.text for segment in segments})
+        limits = Limits.of(Thresholds.at(windows[0].length_scale)) if grouping is not None and windows else None
         cut = windows_of([row.source_ids for row in shown], windows)
+        marks = break_marks(shown, grouping.carries_on, limits, {window.rows[0] for window in cut}) if limits else None
+        lines = lines_of(shown, [cue.end - cue.start for cue in cues], {segment.id: segment.text for segment in segments},
+                         marks)
         result = run_proofread(
-            shown, lines, cut, resume=run.resume, retries=run.max_retries_per_window,
+            shown, lines, cut, limits=limits, resume=run.resume, retries=run.max_retries_per_window,
             inputs=ProofreadInputs(title, run.context_pack, style_text(_settled_style_block(run), extra_style),
-                                   _window_terms(run, [window.chunk_id for window in cut])),
+                                   _window_terms(run, [window.chunk_id for window in cut]),
+                                   side_track_text(windows)),
             client=run.client, profile=run.profile, artifact_dir=artifact_dir, task_id=run.task_id,
             parallel=1 if run.profile.continuity == "serial" else run.parallel_window_limit,
             warn=lambda message: current_reporter().warning(
@@ -1268,7 +1337,8 @@ def _proofread_rows(run: CorrectionRun, rendered: Sequence[TranslatedCsvSegment]
         "stopped": result.stopped, "changes": result.changes, "usage": result.usage,
         **({"older_prompt": result.older_prompt} if result.older_prompt else {})})
     read = iter(result.segments)
-    return [next(read) if row.translation.strip() else row for row in rendered]
+    after = [next(read) if row.translation.strip() else row for row in rendered]
+    return [row for row in after if row is not None]
 
 
 def _warn_older_prompt_answers(older: Mapping[str, int], artifact_dir: Path) -> None:

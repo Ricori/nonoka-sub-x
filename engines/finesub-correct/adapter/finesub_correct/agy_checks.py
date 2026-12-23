@@ -17,7 +17,7 @@ _INSTALLED_ATTRIBUTE = "_nonoka_agy_check_policy"
 #: The engine process can live for days, and not every file agy reads hooks from is known here.
 CHECK_LIFETIME_SECONDS = 600
 
-#: (project root, project id) -> what the passed check rested on, and when it ran.
+#: (project root, agent document) -> what the passed check rested on, and when it ran.
 _PASSED: dict[tuple[str, str], tuple[Any, float]] = {}
 
 
@@ -27,6 +27,12 @@ def _stat(path: Path) -> tuple[int, int] | None:
     except OSError:
         return None
     return status.st_mtime_ns, status.st_size
+
+
+def agy_config_dir() -> Path:
+    """Where agy keeps the user's settings, global hooks and plugins."""
+
+    return Path.home() / ".gemini" / "config"
 
 
 def _basis(driver: Any, paths: Mapping[str, Path]) -> Any:
@@ -39,7 +45,7 @@ def _basis(driver: Any, paths: Mapping[str, Path]) -> Any:
         own = tuple(hashlib.sha256(paths[name].read_bytes()).digest() for name in ("hooks", "guard", "agent"))
     except OSError:
         return None
-    config = driver.agy_project_records_dir().parent
+    config = agy_config_dir()
     settings = [config / "config.json", config / "hooks.json", *sorted(config.glob("plugins/**/hooks.json"))]
     return own, command, executable, tuple((str(path), _stat(path)) for path in settings)
 
@@ -59,12 +65,10 @@ def install_agy_check_policy() -> None:
 
     @functools.wraps(check_project)
     def _check_project(
-        self: Any, project_root: Path, project_id: str, paths: Mapping[str, Path], *, tool: bool = False
+        self: Any, project_root: Path, paths: Mapping[str, Path], *, tool: bool = False
     ) -> None:
-        # Without its record the project is gone; `_ensure_project` then registers it at once.
-        self._verify_project_record(project_id)
         root = str(project_root.resolve())
-        key = (root, project_id)
+        key = (root, str(paths["agent"]))
         basis = _basis(self, paths)
         passed = _PASSED.get(key)
         if basis is not None and passed is not None and passed[0] == basis:
@@ -73,7 +77,7 @@ def install_agy_check_policy() -> None:
                 return
         _PASSED.pop(key, None)
         started = time.monotonic()
-        check_project(self, project_root, project_id, paths, tool=tool)
+        check_project(self, project_root, paths, tool=tool)
         # A project whose agent document agy dropped passes with a warning: look again each time.
         if basis is not None and root not in self._dropped_agent_projects:
             _PASSED[key] = (basis, started)

@@ -19,12 +19,14 @@ The request parser, the entry caps and the delivery parser live in
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 
-from .. import glossary_store
+from finesub.reporting import current_reporter
+
+from finesub_knowledge.client import glossary_store
 from ..client import GeminiPromptBlockedError, RoleClient, sum_token_distributions
 from ..content_filter import (
     load_content_filter_blacklist,
@@ -56,6 +58,7 @@ from ..prepare_prompts import (
 )
 from ..prompts import ContextPack, r1_request_cap
 from ..research import (
+    ResearchReplyError,
     ResearchRound1Result,
     _call_and_parse,
     _dump_research_input,
@@ -104,6 +107,8 @@ class PrepareReply:
     #: `--style auto`: the delivery's pick, already held to the forced-pick
     #: contract by the parser (None when the task was not asked to pick).
     style_choice: StyleChoice | None = None
+    #: taken without the pick it was asked for (`_without_pick`)
+    unpicked: bool = False
 
     @property
     def delivered(self) -> bool:
@@ -392,6 +397,10 @@ def run_prepare_task(
     speakers: bool = False,
     # A long file's later chunk: what the chunks before settled (`general_context.carry_text`).
     earlier_chunks: str = "",
+    # The media tracks' items in this transcript's stretch (`research.research_side_tracks`), "" for none.
+    side_tracks: str = "",
+    # `--accept-flawed`: a delivery whose only fault is its style pick is taken without one.
+    accept_flawed: bool = False,
 ) -> Dict[str, Any]:
     """Run the preparation task; return the research-context payload."""
 
@@ -408,7 +417,7 @@ def run_prepare_task(
         exchange_logger = ExchangeLogger.for_task_artifact_dir(task_artifact_dir)
     if checkpoint_store is None:
         checkpoint_store = SessionCheckpointStore(task_artifact_dir, enabled=resume)
-    knowledge_indexes = glossary_store.with_index(load_index_texts(knowledge_root), knowledge_root) if knowledge_enabled else {}
+    knowledge_indexes = _knowledge_indexes(knowledge_root, enabled=knowledge_enabled, correct_only=profile.correct_only)
     entries_available = index_texts_present(knowledge_indexes)
     local_search = profile.external_injection
     collect_task_feedback = prepare_collects_feedback(
@@ -433,7 +442,7 @@ def run_prepare_task(
     downstream_can_request = window_requests(profile, knowledge_readable=entries_available)
     # Who names what survives into the windows: a pruning keep only where a
     # window can ask back; otherwise the harness transfers the whole selection
-    # (docs/llm_harness_behavior.md). Agentic injected nothing, on any vector,
+    # (docs/llm_harness_behavior/switches-and-task-graph.md「窗口能力授权」). Agentic injected nothing, on any vector,
     # so its own keep is the only way anything reaches the windows.
     # ⚠ `and entries_available`: with the base off (or empty) there is nothing
     # to keep, and honouring an unsolicited `<keep_entries>` would read entry
@@ -460,29 +469,21 @@ def run_prepare_task(
     )
     blacklist = load_content_filter_blacklist(task_artifact_dir)
 
-    def _parser(allow_requests: bool):
-        return lambda text: parse_prepare_reply(
-            text,
-            allow_requests=allow_requests,
-            expect_queries=local_search,
-            expect_entries=entries_available,
-            collect_task_feedback=collect_task_feedback,
-            count_tokens=token_counter.count_text,
-            style_catalog=style_catalog,
-        )
+    parse = partial(parse_prepare_reply, expect_queries=local_search, expect_entries=entries_available,
+                    collect_task_feedback=collect_task_feedback, count_tokens=token_counter.count_text)
 
     # This chunk's t1 and t2 are one session: a model the filter blocked to exhaustion stays off for both.
     avoided: set[str] = set()
     ladder = partial(run_injection_ladder, blocked_exception=GeminiPromptBlockedError, blacklist=blacklist,
                      task_artifact_dir=task_artifact_dir, task_id=task_id, avoided=avoided)
 
-    def _call(messages, *, turn: str, allow_requests: bool, kind: str):
+    def _parsed(messages, *, turn: str, allow_requests: bool, kind: str):
         check_research_input_limit(messages, round_name=f"prepare {turn}", counter=token_counter)
         return _call_and_parse(
             client,
             messages,
             output_scale=profile.output_scale,
-            parser=_parser(allow_requests),
+            parser=partial(parse, allow_requests=allow_requests, style_catalog=style_catalog),
             round_name=f"prepare {turn}",
             task_artifact_dir=task_artifact_dir,
             task_id=task_id,
@@ -509,6 +510,14 @@ def run_prepare_task(
             avoid_models=avoided,
         )
 
+    def _call(messages, **turn: Any) -> PrepareReply:
+        try:
+            return _parsed(messages, **turn)
+        except ResearchReplyError as exc:
+            if not accept_flawed or style_catalog is None:
+                raise
+            return _without_pick(exc, partial(parse, allow_requests=False), task_artifact_dir, task_id, chunk_label)
+
     def _first_turn(extracts_text: str) -> tuple[list, PrepareReply]:
         messages = build_prepare_task_messages(
             transcript=transcript,
@@ -529,6 +538,7 @@ def run_prepare_task(
             extra_style=extra_style,
             speakers=speakers,
             earlier_chunks=earlier_chunks,
+            side_tracks=side_tracks,
         )
         if task_artifact_dir:
             _dump_research_input(
@@ -551,10 +561,10 @@ def run_prepare_task(
                     "style_catalog": catalog_text,
                     "extra_style": extra_style,
                     "earlier_chunks": earlier_chunks,
+                    "side_tracks": side_tracks,
                 },
             )
-        reply = _call(messages, turn="t1", allow_requests=can_request, kind=REQUEST_TURN_KIND)
-        return messages, reply
+        return messages, _call(messages, turn="t1", allow_requests=can_request, kind=REQUEST_TURN_KIND)
 
     first_block = split_rendered_search_block(note_url_extracts)
     first_outcome = ladder(block=first_block, call=_first_turn, stage="prepare_task",
@@ -655,9 +665,38 @@ def run_prepare_task(
         request_cap=request_cap,
         knowledge_root=knowledge_root,
         knowledge_enabled=knowledge_enabled,
+        correct_only=profile.correct_only,
         token_report=token_report,
         extra_info=extra_info,
     )
+
+
+def _without_pick(exc: ResearchReplyError, parse: Callable[[str], PrepareReply], task_artifact_dir: str | Path | None,
+                  task_id: str, chunk_label: str) -> PrepareReply:
+    """`--accept-flawed`: the last reply of a turn that never parsed, where a missing or invalid style pick was all
+    that was wrong with it; else ``exc`` again."""
+
+    try:
+        reply = parse(exc.content)
+    except ValueError:
+        raise exc from None
+    current_reporter().warning(
+        "research-flawed", f"准备任务{f'分块 {chunk_label}' if chunk_label else ''}重试用尽仍没有选出风格，"
+        "按 --accept-flawed 不带风格选择继续", impact="背景资料照用；这一次按没有选风格处理")
+    if task_artifact_dir:
+        append_task_artifact(task_artifact_dir, kind="research_flawed", task_id=task_id,
+                             payload={"chunk": chunk_label, "reasons": ["style_pick"], "error": str(exc)})
+    return replace(reply, unpicked=True)
+
+
+def _knowledge_indexes(knowledge_root: str | Path, *, enabled: bool, correct_only: bool) -> Dict[str, str]:
+    """The preparation task's knowledge indexes; the installed game glossaries' only for a task that translates
+    (a correct-only task gets no game glossary, owner 2026-12-07)."""
+
+    if not enabled:
+        return {}
+    indexes = load_index_texts(knowledge_root)
+    return indexes if correct_only else glossary_store.with_index(indexes, knowledge_root)
 
 
 def _payload(
@@ -678,6 +717,7 @@ def _payload(
     request_cap: int,
     knowledge_root: str | Path,
     knowledge_enabled: bool,
+    correct_only: bool,
     token_report: Mapping[str, Any],
     extra_info: str = "",
 ) -> Dict[str, Any]:
@@ -689,10 +729,10 @@ def _payload(
     """
 
     entry_details = fill["entry_details"]
-    # The game glossaries the windows get, pinned by hash for a resume.
+    # The game glossaries the windows get, pinned by hash for a resume; none for a correct-only task.
     glossary_selection = glossary_store.selection(
         knowledge_root, extra_info, [*requests.requested_entries, *requests.keep_entries, *reply.keep_entries_raw],
-    ) if knowledge_enabled else []
+    ) if knowledge_enabled and not correct_only else []
     if emits_keep:
         keep_found, _missing = load_entry_texts(knowledge_root, list(reply.keep_entries_raw))
         # A task may only keep what it could actually read. Batched: whatever
@@ -746,4 +786,5 @@ def _payload(
         # a resume and every window read the same pick (auto-style plan §5).
         **({"style_selection": style_choice.to_dict()} if style_choice is not None else {}),
         **({"glossary_selection": glossary_selection} if glossary_selection else {}),
+        **({"flawed": {"reasons": ["style_pick"]}} if reply.unpicked else {}),
     }

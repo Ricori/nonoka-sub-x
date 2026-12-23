@@ -8,6 +8,9 @@ from __future__ import annotations
 
 LOCAL = "local"
 MAI2 = "mai2"
+GEMINI_TRANSCRIBE = "gemini-transcribe"
+QWEN = "qwen-asr"
+#: Upstream dropped it in 0.8.0; tasks Nonoka made with it stay readable.
 GEMINI_35T = "gemini-35t"
 MOSS_PRO = "moss-pro"
 MOSS_LOCAL = "moss-local"

@@ -201,6 +201,8 @@ class CorrectionRequest:
     max_retries_per_window: int | None = None
     #: None = `[llm] max_replacements_per_window`, then the registry default.
     max_replacements_per_window: int | None = None
+    #: `--accept-flawed`: go on with what the retries left instead of stopping. None = `[run] accept_flawed`, then off.
+    accept_flawed: bool | None = None
     #: None = stop at the translated SRT; an int = that final postprocess.
     postprocess_profile: int | None = DEFAULT_POSTPROCESS_PROFILE
     #: None = `[chunking] max_window_subtitle_tokens`, then the planning cap.
@@ -209,12 +211,22 @@ class CorrectionRequest:
     #: length tier, then `[segmentation] length_scale`, then 1.0 (`length_tier.task_length_scale`, after the
     #: style is settled); a resumed task keeps the ratio it recorded.
     split_length_scale: float | None = None
+    #: The task's filler tier (`--filler-tier`, `filler_tier.TIERS`). None = the style's `[语气词]`, then
+    #: `[llm] filler_tier`, then 标准 (`filler_tier.task_filler_tier`, after the style is settled); a resumed task
+    #: keeps the tier it recorded, a correct-only task has none.
+    filler_tier: str | None = None
     #: The LLM speaker judge (`stages/speaker_judge`): `off`, or the modality it judges in -- `text` /
     #: `audio` (pipeline: `--diarize judge-text` / `judge-audio`). Needs speaker labels on the stable.
     speaker_judge: str = "off"
     #: The separated vocals the judge listens to; None = beside the stable by the pipeline's rule,
     #: else `audio_path` with a warning.
     vocal_audio: Path | None = None
+    #: A side-track file (`side_tracks`, `--side-track`): put beside the stable as the task's own when the task
+    #: runs, read as it is by a plan. None = whatever the task already has there.
+    side_track: Path | None = None
+    #: How the side tracks' chat is condensed before the windows are cut (`side_tracks.condense.MODES`). None =
+    #: `[llm] chat_condense`, then `auto`; a resumed task keeps the route its record says (`side_tracks.condense.run`).
+    chat_condense: str | None = None
     #: Pass 3, the proofreading of the finished subtitles (`stages/proofread`): `auto` runs it at the quality
     #: difficulty, `on` at every difficulty, `off` never -- whichever way the task runs (`stages/three_pass`).
     proofread: str = "auto"
@@ -270,6 +282,16 @@ def resolved_request(request: CorrectionRequest) -> CorrectionRequest:
         raise CorrectionRequestError(
             f"unknown inline proofread mode {request.inline_proofread!r}; use {'|'.join(PROOFREAD_MODES)}"
         )
+    from .side_tracks.condense import MODES as CHAT_CONDENSE_MODES
+
+    try:
+        chat_condense = settings.CHAT_CONDENSE.resolve(request.chat_condense)
+    except ValueError as exc:
+        raise CorrectionRequestError(str(exc)) from exc
+    if chat_condense not in CHAT_CONDENSE_MODES:
+        raise CorrectionRequestError(
+            f"unknown chat condensation {chat_condense!r}; use {'|'.join(CHAT_CONDENSE_MODES)}"
+        )
     profile = request.profile
     knowledge = CODE_DEFAULTS["knowledge"] if request.knowledge is None else request.knowledge
     if knowledge == "collect":
@@ -320,6 +342,10 @@ def resolved_request(request: CorrectionRequest) -> CorrectionRequest:
             settings.SPLIT_LENGTH_SCALE.check(
                 request.split_length_scale, origin=" (explicit value: a command-line flag, a manifest row or a caller)"
             )
+        if request.filler_tier is not None:
+            from .filler_tier import checked
+
+            checked(request.filler_tier, origin=" (explicit value: a command-line flag, a manifest row or a caller)")
     except ValueError as exc:
         raise CorrectionRequestError(str(exc)) from exc
     return replace(
@@ -329,4 +355,6 @@ def resolved_request(request: CorrectionRequest) -> CorrectionRequest:
         max_window_subtitle_tokens=window_cap,
         max_retries_per_window=retries,
         max_replacements_per_window=replacements,
+        accept_flawed=settings.ACCEPT_FLAWED.resolve(request.accept_flawed),
+        chat_condense=chat_condense,
     )

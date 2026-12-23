@@ -449,7 +449,7 @@ STORE_NAMES = frozenset({
     "load_preinjected_entries", "match_index_keywords", "match_terms", "worktree_blocks_knowledge_write",
     "harvest_rendered_edits_at_run_start", "load_style_catalog", "load_style_entries", "record_style_injected",
     "render_style_block", "resolve_style_keys", "style_vote_facts", "render_subject_block",
-    "resolve_subject_keys", "KnowledgeRepo", "pinned_generation_rev", "repin_generation_rev",
+    "resolve_subject_keys", "glossary_store", "KnowledgeRepo", "pinned_generation_rev", "repin_generation_rev",
 })
 #: The access-point files of WP-P0 (engine-packages.md 11.1), relative to `finesub/`; FineSub 0.7.2 added the
 #: name check, which runs beside the knowledge update in the correction process.
@@ -461,6 +461,8 @@ ACCESS_POINT_FILES = (
     "llm/stages/plan.py", "llm/stages/speaker_judge/roster.py", "llm/prompt_artifacts.py",
     "llm/length_tier.py", "llm/kb_phonetic_hints.py", "llm/client.py", "llm/agent/agent_mcp_server.py",
     "llm/knowledge/name_check_step.py",
+    # FineSub 0.8.0 and 0.9.0: the filler tiers of a style, the side tracks, the game glossaries.
+    "llm/style_tiers.py", "llm/side_tracks/tracks.py",
 )
 
 
@@ -484,10 +486,23 @@ def test_access_points_take_store_functions_from_the_client():
                 continue
             if module == "finesub_knowledge.client":
                 moved += 1
-            elif "knowledge" in module or inside_knowledge and module.startswith("."):
+            elif "knowledge" in module or name == "glossary_store" or inside_knowledge and module.startswith("."):
                 wrong.append(f"{relative}:{line} {name} from {module}")
     assert wrong == []
-    assert moved == 69  # 65 at WP-K; 0.7.2: entry_signals_enabled, the name check
+    # 65 at WP-K; 0.7.2: entry_signals_enabled, the name check; 0.9.0: the game glossaries (6), the side tracks
+    assert moved == 76
+
+
+def test_the_knowledge_package_loads_no_file_that_needs_the_client():
+    """Its process has the server half only; a file both halves carry asks for the client inside a function."""
+
+    source = ROOT / "engines" / "finesub-knowledge" / "src"
+    wrong = [
+        str(path.relative_to(source)) for path in source.rglob("*.py")
+        for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("finesub_knowledge")
+    ]
+    assert wrong == []
 
 
 def test_the_package_does_not_import_the_core():

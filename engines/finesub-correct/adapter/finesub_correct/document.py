@@ -155,7 +155,8 @@ def speaker_id(value: Any) -> str:
     The editor files a line under one speaker, so only the lead is kept: the
     first of a `+` list (FineSub orders it by coverage), the judge's track of a
     moved line (`s7<s3` -- left is the verdict), without the review marks
-    (`s3?`, `s3?(s5)`, `s4*`). A name a person wrote is kept as it is.
+    (`s3?`, `s3~`, `s3?(s5)`, `s4*`). A name a person wrote, or the judge's
+    beside a number (`s3-Ema`), is kept as it is.
     """
 
     if isinstance(value, Mapping):
@@ -178,7 +179,7 @@ def speaker_id(value: Any) -> str:
             return ""
     lead = str(value or "").strip().split("+", 1)[0]
     lead = lead.split("<", 1)[0].split("(", 1)[0].strip()
-    return lead.rstrip("?*").strip()
+    return lead.rstrip("?~*").strip()
 
 
 def parse_annotated(text: str) -> list[dict[str, Any]]:
@@ -232,12 +233,24 @@ def product_rows(stable_json: str | Path) -> list[dict[str, Any]]:
 
     `-stable.json` with its `-diar-rows.json` (labels, acoustic row splits)
     and what a speaker judge changed: the lines the ids in `annotated.csv`
-    count, `<id>b` and `<id>i` too.
+    count, `<id>b` and `<id>i` too. Each line's `spk` is its main speaker under
+    the number the `spk` column shows (`Product.track_labels`: from `s1`, the
+    main speakers first, `s2-<name>` where the judge named the track), not the
+    acoustic layer's own track number, so the two never mix in one document.
     """
 
+    from finesub.speech.diarization.labels import relabel_cell
     from finesub.speech.diarization.product import read_product
 
-    return [dict(row) for row in read_product(Path(stable_json)).rows()]
+    product = read_product(Path(stable_json))
+    labels = product.track_labels()
+    rows: list[dict[str, Any]] = []
+    for line in product.lines:
+        judged = product.judged.get(line.id)
+        speaker = line.row.get("speaker") if judged is None else judged.to_dict()
+        lead = speaker_id(speaker) if isinstance(speaker, Mapping) else ""
+        rows.append({**line.row, "spk": relabel_cell(lead, labels)})
+    return rows
 
 
 def _load_stable(path: Path) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
@@ -280,7 +293,7 @@ def _load_stable(path: Path) -> tuple[list[dict[str, Any]], dict[str, dict[str, 
                 or value.get("low_confidence")
                 or str(value.get("confidence_label") or "").lower() == "low"
             ),
-            "spk": speaker_id(value.get("speaker")) if isinstance(value.get("speaker"), Mapping) else "",
+            "spk": str(value.get("spk") or ""),
         }
         normalized.append(segment)
         by_id[source_id] = segment

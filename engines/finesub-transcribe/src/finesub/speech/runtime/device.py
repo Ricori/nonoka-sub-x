@@ -58,22 +58,23 @@ from ...doc_links import REPO_INSTALL_DOC
 from ...reporting import current_reporter, reporter_delivers
 
 # Spelled as product lines because that is what a user can actually check on
-# their own machine. sm_75 is the oldest consumer architecture in the cu128
-# wheel's kernel list; sm_70 covers the datacenter TITAN V / V100. Keep in sync
+# their own machine. sm_75 (Turing: GTX 16 / RTX 20) is the oldest architecture
+# in both the cu130 torch wheel's kernel list and the patched CTranslate2's;
+# CUDA 13 compiles nothing older, so Volta (TITAN V / V100) is out. Keep in sync
 # with README.md's hardware table.
 SUPPORTED_GPU_HINT = "GTX 1650/1660 or RTX 20/30/40/50 series and newer"
 
 #: The oldest architecture the patched CTranslate2 wheel ships kernels for,
 #: from its build flags (see `_ct2_architecture_unusable_reason`).
 #:
-#: ⚠ **Do not read this as "the same floor as torch".** The torch side is
-#: derived from the installed wheel's arch list and moves with the pin, this one
-#: is fixed until a new CT2 wheel is built, and 7.0 (Volta) is precisely the gap
-#: where the two can disagree -- which is the whole reason the ASR stage asks a
-#: second question rather than reusing `cuda_usable`. One `SUPPORTED_GPU_HINT`
-#: still serves both messages because no *consumer* card sits at 7.0, so the
-#: same sentence stays true for either floor.
-CT2_MIN_COMPUTE_CAPABILITY = (7, 0)
+#: ⚠ **Do not read this as "the same floor as torch".** The two happen to agree
+#: at 7.5 on CUDA 13, but the torch side is derived from the installed wheel's
+#: arch list and moves with the pin, while this one is fixed until a new CT2
+#: wheel is built -- the CUDA 12 builds disagreed at 7.0 (Volta), and a rebuild
+#: of either can open the gap again. That is the whole reason the ASR stage asks
+#: a second question rather than reusing `cuda_usable`. One `SUPPORTED_GPU_HINT`
+#: serves both messages.
+CT2_MIN_COMPUTE_CAPABILITY = (7, 5)
 
 #: The AMD architectures the patched CTranslate2 HIP wheel is built for.
 #:
@@ -102,6 +103,24 @@ _VISIBLE_DEVICE_VARIABLES = (
     "ROCR_VISIBLE_DEVICES",
     "GPU_DEVICE_ORDINAL",
 )
+
+
+def is_apple_silicon() -> bool:
+    import platform
+    return sys.platform == "darwin" and platform.machine() in {"arm64", "aarch64"}
+
+
+def cpu_by_design() -> bool:
+    """Whether torch and CTranslate2 stay on the CPU here by design, not as a fallback.
+
+    True on Apple Silicon: its GPU is reached only by the MLX ASR backend
+    (`docs/mlx-refine.md`); no torch stage and no CT2 build runs on it. A CPU
+    placement there is the plan, so "falling back to CPU" would send the user
+    after a fault that does not exist. Every fallback warning that a GPU tier
+    can reach asks this first.
+    """
+
+    return is_apple_silicon()
 
 
 def is_rocm() -> bool:
@@ -197,14 +216,14 @@ def xpu_unusable_reason() -> Optional[str]:
         return (
             f"this PyTorch has no Intel GPU support compiled in "
             f"({torch.__version__}); install it from the XPU index, see "
-            f"docs/manual/repo-install.md"
+            f"docs/manual/guide/source-install.md"
         )
     if _xpu_device_count() > 0:
         return None
     return (
         "the Intel GPU driver gives torch.xpu no device (no Intel GPU present, "
         "or its driver is too old for this PyTorch build); see "
-        "docs/manual/repo-install.md"
+        "docs/manual/guide/source-install.md"
     )
 
 
@@ -221,7 +240,7 @@ class Accelerator:
     ``vendor`` is ``"nvidia"``, ``"amd"``, ``"intel"``, ``"apple"`` or ``""``
     (none). A description, never a placement decision: `cuda_usable`,
     `xpu_usable` and `gpu_device` decide placement. Apple's GPU is reported so
-    a run can say what it saw, but no stage uses MPS yet.
+    a run can report it; local ASR uses MLX while torch stages remain on CPU.
 
     ⚠ ``gpu_family`` used to be called ``cuda_family``. The rename is the
     point: Intel is a GPU family that nothing reaches through ``torch.cuda``,
@@ -357,7 +376,7 @@ def _build_has_kernels_for(capability: tuple[int, int]) -> bool:
     Only the *lower* bound of the build's arch list is treated as disqualifying,
     and membership is never required. Two traps drive that:
 
-    - Requiring an exact ``sm_XY`` match would be plainly wrong. The cu128 list
+    - Requiring an exact ``sm_XY`` match would be plainly wrong. The cu130 list
       has no ``sm_89``, yet every RTX 40-series card runs on it, because a cubin
       is binary-compatible with later minor revisions of the same major version.
       Pushing those to CPU would be a far worse bug than the one this guard is
@@ -402,7 +421,7 @@ def cuda_unusable_reason() -> Optional[str]:
                 # branch exists for: an Intel card whose torch is the XPU build.
                 return (
                     "this PyTorch is the Intel GPU (XPU) build and carries no "
-                    "CUDA support; see docs/manual/repo-install.md"
+                    "CUDA support; see docs/manual/guide/source-install.md"
                 )
             # The one failure that looks exactly like "no card" but is not: a
             # torch installed from PyPI instead of the vendor index. It has no
@@ -413,7 +432,7 @@ def cuda_unusable_reason() -> Optional[str]:
             return (
                 f"this PyTorch has no GPU support compiled in "
                 f"({torch.__version__}); install it from the index for your "
-                f"card, see docs/manual/repo-install.md"
+                f"card, see docs/manual/guide/source-install.md"
             )
         return "it is unavailable"
     if is_rocm():
@@ -428,7 +447,7 @@ def cuda_unusable_reason() -> Optional[str]:
             return f"the AMD device could not be queried ({exc})"
         return (
             f"{name} ({arch}) is not among the AMD architectures this ROCm build of "
-            f"PyTorch has kernels for ({', '.join(entries)}); see docs/manual/resources.md"
+            f"PyTorch has kernels for ({', '.join(entries)}); see docs/manual/guide/resources.md"
         )
     try:
         capability = torch.cuda.get_device_capability()
@@ -580,7 +599,7 @@ def moss_local_unusable_reason(gpu_tier: Optional[str], device: Optional[str],
     if reason is None:
         return None
     return (f"--asr {backend} needs {MOSS_LOCAL_GPU_HINT}, but {reason}; use --asr local (Whisper) or a cloud "
-            "backend (docs/manual/asr-backend-choice.md)")
+            "backend (docs/manual/guide/asr-backends.md)")
 
 
 def multiprocessor_count() -> int:
@@ -636,10 +655,10 @@ def resolve_asr_device(requested_device: str, *, gpu_allowed: bool = True) -> st
         _warn_ct2_has_no_intel_backend()
         return "cpu"
     if not normalized.startswith("cuda"):
-        return device
+        return normalized
     if normalized != "cuda":
         raise ValueError(_device_index_refusal(device))
-    if not gpu_allowed:
+    if not gpu_allowed or cpu_by_design():
         return "cpu"
     if xpu_usable() and not cuda_usable():
         # `"cuda"` is the historical spelling of "the accelerator", so this is
@@ -702,11 +721,11 @@ def ct2_cuda_unusable_reason() -> Optional[str]:
     if is_rocm():
         return (
             "this CTranslate2 build reports no GPU device (an AMD card needs the "
-            "ROCm/HIP build of the patched wheel); see docs/manual/ct2-wheel.md"
+            "ROCm/HIP build of the patched wheel); see docs/manual/guide/source-install.md"
         )
     return (
         "this CTranslate2 build reports no CUDA device (a CPU-only wheel, or a "
-        "driver it cannot see); see docs/manual/ct2-wheel.md"
+        "driver it cannot see); see docs/manual/guide/source-install.md"
     )
 
 
@@ -716,7 +735,7 @@ def _ct2_architecture_unusable_reason() -> Optional[str]:
     A hard-coded floor, unlike `_build_has_kernels_for`'s derived one, because
     CTranslate2 exposes no equivalent of `torch.cuda.get_arch_list()`: the
     number comes from the wheel's own build flags
-    (`CUDA_ARCH_LIST="7.0;7.5;8.0;8.6;8.9;9.0+PTX"`, recorded in
+    (`CUDA_ARCH_LIST="7.5;8.0;8.6;8.9;9.0+PTX"`, recorded in
     `tools/wt_refine_port/ct2-patches/README.md`) and moves only when a new
     wheel is built. Bump it there and here together.
 
@@ -1137,7 +1156,7 @@ def peak_gpu_memory_bytes(device: Optional[str] = None) -> Optional[int]:
 def resolve_device(requested_device: str, *, context: str = "VAD-ASR") -> str:
     """Honour an accelerator request only when this machine can actually run it.
 
-    Three answers, one per request shape (see `docs/manual/resources.md`):
+    Three answers, one per request shape (see `docs/manual/guide/resources.md`):
 
     * ``"cuda"`` is the historical token for "use the accelerator". On a
       machine whose accelerator is Intel it resolves to ``"xpu"`` silently --
@@ -1146,7 +1165,7 @@ def resolve_device(requested_device: str, *, context: str = "VAD-ASR") -> str:
       warning: nothing went wrong, nothing was downgraded.
     * ``"xpu"`` is the explicit Intel request: honoured when it works, and
       answered with a warning plus the CPU when it does not.
-    * ``"cpu"`` (and any other string) is honoured as given.
+    * ``"cpu"`` (and any other string) is honoured, trimmed and lower-cased.
 
     ⚠ An empty request here is a *request* not yet made, so it means
     ``"cuda"`` (as in `resolve_asr_device`) -- the opposite of the placement
@@ -1182,14 +1201,16 @@ def resolve_device(requested_device: str, *, context: str = "VAD-ASR") -> str:
         )
         return "cpu"
     if not normalized.startswith("cuda"):
-        return device
+        return normalized
     if normalized != "cuda":
         raise ValueError(_device_index_refusal(device))
     if cuda_usable():
-        return device
+        return normalized
     if xpu_usable():
         # The accelerator the user asked for is there, under another token.
         return "xpu"
+    if cpu_by_design():
+        return "cpu"
     reason = cuda_unusable_reason()
     current_reporter().warning(
         "cpu-fallback",
@@ -1433,7 +1454,7 @@ def gpu_runtime_version() -> Optional[str]:
 
 
 def gpu_runtime_tag() -> str:
-    """``cuda12.8``/``cudanone`` on NVIDIA, ``hip6.4.x`` on AMD, ``xpu2025.0.2`` on Intel."""
+    """``cuda13.0``/``cudanone`` on NVIDIA, ``hip6.4.x`` on AMD, ``xpu2025.0.2`` on Intel."""
 
     if is_rocm():
         return f"hip{torch.version.hip}"
@@ -1494,7 +1515,7 @@ def installed_gpu_vendors() -> frozenset[str]:
     Asked only when torch says there is nothing, so it cannot go through torch.
     Stdlib and read-only on both platforms: ``EnumDisplayDevicesW`` on Windows
     and PCI class 0x03 devices under ``/sys`` on Linux. macOS returns nothing --
-    no stage runs on an Apple GPU, so there is nothing to report.
+    MLX placement reports Apple support separately from torch device families.
 
     ⚠ **Windows asks the display API, not the driver registry.** The registry's
     display class keeps a subkey per adapter ever installed: this machine still
@@ -1590,7 +1611,7 @@ def warn_if_an_installed_card_is_unused() -> None:
         # environment variable, not the wheel. Reinstalling torch would be the
         # wrong next step for CUDA users and for XPU users alike.
         action = (
-            "确认显卡驱动已安装且不过旧；若是有意屏蔽，检查 CUDA_VISIBLE_DEVICES / "
+            "确认显卡驱动已安装且不过旧（N 卡要 580 或更新）；若是有意屏蔽，检查 CUDA_VISIBLE_DEVICES / "
             "HIP_VISIBLE_DEVICES / ZE_AFFINITY_MASK 之类的环境变量"
         )
         if "Intel" in vendors:
@@ -1617,7 +1638,7 @@ def warn_if_an_installed_card_is_unused() -> None:
         )
     else:
         action = (
-            "确认显卡驱动已安装且不过旧；若是有意屏蔽，检查 CUDA_VISIBLE_DEVICES / "
+            "确认显卡驱动已安装且不过旧（N 卡要 580 或更新）；若是有意屏蔽，检查 CUDA_VISIBLE_DEVICES / "
             "HIP_VISIBLE_DEVICES / ZE_AFFINITY_MASK 之类的环境变量"
         )
     reporter = current_reporter()

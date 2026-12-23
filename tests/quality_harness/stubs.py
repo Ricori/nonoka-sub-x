@@ -304,6 +304,8 @@ def _device() -> types.ModuleType:
         # FineSub 0.7.1 asks for the accelerator family first (Intel support):
         # the fake card is a CUDA one.
         "gpu_device": recorder("gpu_device", lambda _v: "cuda" if FAKE_CARD["present"] else ""),
+        # FineSub 0.9.0: whether the MLX backend is the one to ask for; the machine under test is a CUDA one.
+        "is_apple_silicon": lambda: False,
         "gpu_device_present": recorder("gpu_device_present", lambda _v: FAKE_CARD["present"]),
         "total_vram_gib": recorder("total_vram_gib", lambda _v: FAKE_CARD["total_vram_gib"]),
         "free_vram_gib": recorder("free_vram_gib", lambda _v: FAKE_CARD["free_vram_gib"]),
@@ -432,5 +434,9 @@ def install(stable_fixture: Path) -> None:
         _wrap("finesub.speech.diarization.export", name, f"speaker_export.{name}")
     _wrap("finesub.llm.routing.model_routes", "install_runtime_preferred",
           "model_routes.install_runtime_preferred")
+    # FineSub 0.8.0 asks what the correction task asks first (does a bound model take this run's media?) before the
+    # transcription too. The task's own check is replaced with it below, so this one is recorded and not answered.
+    _wrap("finesub.llm.correction_translation", "refuse_unservable",
+          "correction_translation.refuse_unservable", lambda *_args: None)
     _wrap("finesub.llm.correction_translation", "run_correction_task",
           "correction_translation.run_correction_task", _correct)

@@ -67,7 +67,7 @@ def _missing_gemm_backend(exc: RuntimeError, device: str) -> RuntimeError:
     return RuntimeError(
         f"the patched CTranslate2 build has no matrix backend for device "
         f"'{device}' ({exc}). Reinstall the published wheel -- "
-        f"docs/manual/ct2-wheel.md has the command and the self-check; "
+        f"docs/manual/guide/source-install.md has the command and the self-check; "
         f"tools/wt_refine_port/ct2-patches/README.md has the build flags if "
         f"you build your own."
     )
@@ -148,6 +148,7 @@ class _Playback:
 
 
 class RefinedWhisperModel(WhisperModel):
+    backend_name = "fw-refine"
     """WhisperModel that reuses decoder attention for word timing.
 
     The exact one-pass contract (one temperature and one returned hypothesis)
@@ -230,6 +231,8 @@ class RefinedWhisperModel(WhisperModel):
         # word groups with the decoder trace, so a desync there is recoverable
         # by re-running through faster-whisper's own teacher-force alignment.
         self._force_teacher_force = False
+        self.refine_fallback_count = 0
+        self.refine_eligible_count = 0
         self._playback: _Playback | None = None
 
     def encode(self, features: np.ndarray):
@@ -454,6 +457,8 @@ class RefinedWhisperModel(WhisperModel):
         append_punctuations: str,
         last_speech_timestamp: float,
     ):
+        if not self._force_teacher_force:
+            self.refine_eligible_count += 1
         # Two siblings, not one span: `asr.refine` is the Python pass that
         # reuses the decoder trace, and the fallback below is faster-whisper's
         # own cross-attention alignment -- the cost of *not* being able to
@@ -463,6 +468,8 @@ class RefinedWhisperModel(WhisperModel):
             aligned = self._align_pending_segments(segments, tokenizer, num_frames)
         self._pending_refine_trace = None
         if aligned is None:
+            if not self._force_teacher_force:
+                self.refine_fallback_count += 1
             with phase_timing.phase("asr.refine_teacher_force"):
                 return super().add_word_timestamps(
                     segments,

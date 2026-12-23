@@ -1,7 +1,7 @@
 """How alike a cloud task's speaker labels sound: each `line_speaker` label's voiceprint, compared pairwise.
 
 The speaker judge shows the close pairs as a hint, in its backend's tiers (`TIERS`), and its file-wide merges pass
-a gate on them (`docs/llm_harness_behavior.md`「说话人裁判」). Made the first time the judge needs it, not by the joint stage: a run that
+a gate on them (`docs/llm_harness_behavior/speaker-judge-cloud.md`「云端整份合并」). Made the first time the judge needs it, not by the joint stage: a run that
 stops at the raw subtitles never reads it, and a task resumed from before it existed gets it too. Written beside the
 stable as `<stem>-joint-voices.json`, keyed on the rows and their labels (`identity`); made again only when gone,
 unreadable or made for other rows or another assignment of labels. It holds the tiers it was made with, so a
@@ -17,8 +17,10 @@ seconds, in the stable's row order; None for a row with no label or too short to
 a piece of a track the judge cut, a track it opened -- has a voiceprint of its own without decoding the audio again
 (`piece`): the rows' prints weighted as `relink.centroids` weighs them. A label's print is its rows' (`compare`).
 
-Local change 0014: Nonoka computes no voiceprints, so `ensure` never decodes audio; it reads a stored comparison or
-writes one without cosines. The vector math is plain Python (the correction package has no numpy).
+Local change 0014: this package computes no voiceprints (it has no numpy or torch), so `ensure` never decodes audio.
+Nonoka's transcription compares the labels where the source is decoded (`nonoka_x.transcription.voices`), and the
+adapter leaves its comparison beside the stable (`attached_path`): `ensure` adds the tiers and the key. Without one it
+writes a comparison without cosines. The vector math is plain Python.
 """
 
 from __future__ import annotations
@@ -30,21 +32,31 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from . import GEMINI_35T, MAI2, MOSS_DIAR_ALIGNER, MOSS_LOCAL, MOSS_PRO, SCRIBE
+from . import GEMINI_35T, GEMINI_TRANSCRIBE, MAI2, MOSS_DIAR_ALIGNER, MOSS_LOCAL, MOSS_PRO, QWEN, SCRIBE
 from .model import UNKNOWN_SPEAKER
 from .relink import MERGE_OVERLAP, MIN_LABEL, WEIGHT_CAP
 
 VOICES_SUFFIX = "-joint-voices.json"
+#: What the transcription compared, as the adapter leaves it: `{"labels": [each row's label], "comparison": {...}}`.
+ATTACHED_SUFFIX = "-attached-voices.json"
 VERSION = 3
 #: Decimals a stored voiceprint keeps
 DIGITS = 4
 #: The judge's tiers per backend, (高 from, 中 from or None: no 中): a pair at or above 高 is shown as 高, at or
 #: above 中 as 中; lower pairs are not shown. Set per backend by how often its labels' merges joined two people on
 #: real seams -- about 10% at most for 高, 35% for 中 (owner 2026-11-21, `docs/joint-asr.md`「设计取舍」). The MOSS
-#: backends merge 0.9 and above before the judge (`relink.MERGE_THETA`); MOSS Pro's and the forced decode's
-#: (`moss-diarization-aligner`, local MOSS's labels on another backend's lines) are set as local MOSS's, unmeasured.
-TIERS = {MOSS_LOCAL: (0.75, None), MOSS_PRO: (0.75, None), MOSS_DIAR_ALIGNER: (0.75, None), MAI2: (0.90, 0.75),
-         GEMINI_35T: (0.95, 0.75), SCRIBE: (0.80, None)}
+#: backends and Qwen merge 0.9 and above before the judge (`relink.MERGE_THETA`): what their 高 shows at 0.9 and
+#: above are the pairs that merge leaves (they talk over each other). MOSS Pro's are set as local MOSS's, unmeasured.
+#: The forced decode's (`moss-diarization-aligner`) and Qwen's were measured on their own seams
+#: (2026-12-05): the forced decode's merges were all right from 0.80 up (117), 0.70-0.80 joined two people 7 times
+#: in 16; Qwen's 0.75-0.9 joined two people 15 times in 50. Gemini Transcribe 1 merges its windows' labels from 0.92
+#: (`gemini_transcribe.MERGE_THETA`): its tiers were measured offline (2026-12-15) on the pairs a judge would be shown
+#: after that merge (`compare`, 540 s windows, two people judged by the reference's speakers): 0.85 and above 12% two
+#: people (49 pairs), 0.75 and above 28% (99), 0.70 and above 37%.
+TIERS = {MOSS_LOCAL: (0.75, None), MOSS_PRO: (0.75, None), MOSS_DIAR_ALIGNER: (0.80, None), MAI2: (0.90, 0.75),
+         GEMINI_TRANSCRIBE: (0.85, 0.75), SCRIBE: (0.80, None), QWEN: (0.90, 0.75),
+         # upstream dropped the backend; Nonoka's tasks made by it before 0.9.8 keep the tiers they had
+         GEMINI_35T: (0.95, 0.75)}
 #: Below this the merge gate refuses a pair whose labels both have a voiceprint (offline 2026-11-16: one person's
 #: labels compared 0.66-0.99, so the floor sits under that, where a short label's print is still believed).
 FLOOR = 0.5
@@ -53,6 +65,25 @@ FLOOR = 0.5
 def voices_path(stable_json: str | Path) -> Path:
     stable = Path(stable_json)
     return stable.with_name(f"{stable.name.removesuffix('.json').removesuffix('-stable')}{VOICES_SUFFIX}")
+
+
+def attached_path(stable_json: str | Path) -> Path:
+    path = voices_path(stable_json)
+    return path.with_name(path.name.removesuffix(VOICES_SUFFIX) + ATTACHED_SUFFIX)
+
+
+def attached(stable_json: str | Path, segments: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The transcription's comparison (`compare`'s shape), when it was made for these rows' labels, else None."""
+    try:
+        payload = json.loads(attached_path(stable_json).read_text(encoding="utf-8"))
+        found = payload["comparison"]
+        made_for = [str(label or "") for label in payload["labels"]]
+        whole = {name: found[name] for name in ("labels", "pairs", "rows")}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if made_for != [str(segment.get("line_speaker") or "") for segment in segments] or len(whole["rows"]) != len(segments):
+        return None
+    return whole
 
 
 def compare(lines: Sequence[Mapping[str, Any]], pcm=None, embed: Any = None) -> dict[str, Any]:
@@ -168,10 +199,10 @@ def read(stable_json: str | Path, segments: Sequence[Mapping[str, Any]]) -> dict
 
 def ensure(stable_json: str | Path, audio: str | Path | None, *, warn: Callable[[str], None],
            voiceprints: Any = None) -> dict[str, Any]:
-    """The comparison for this stable: the stored one, else written without cosines (`unavailable`): Nonoka computes
-    no voiceprints, so the judge gets no voice hints and its merges no voice gate; the overlap shares still rule out
-    two labels that talk at once. Written so that a resumed task reads what it first read. No warning: this is how
-    every Nonoka task runs, not a failure."""
+    """The comparison for this stable: the stored one, else the transcription's (`attached`), else written without
+    cosines (`unavailable`): the judge gets no voice hints then and its merges no voice gate; the overlap shares still
+    rule out two labels that talk at once. Written so that a resumed task reads what it first read. No warning: a
+    transcription without the voiceprint model said so in its own log."""
     from ...subtitles.stable_rows import read_rows
 
     segments = read_rows(stable_json)
@@ -181,7 +212,7 @@ def ensure(stable_json: str | Path, audio: str | Path | None, *, warn: Callable[
     backend = recorded_backend(json.loads(Path(stable_json).read_text(encoding="utf-8")))
     high, mid = TIERS.get(backend or "", TIERS[MAI2])
     payload = {"version": VERSION, "key": identity(segments), "tiers": {"high": high, "mid": mid},
-               "unavailable": "Nonoka 不算声纹", **compare(segments)}
+               **(attached(stable_json, segments) or {"unavailable": "这次转写没有比较声纹", **compare(segments)})}
     voices_path(stable_json).write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     return payload
 

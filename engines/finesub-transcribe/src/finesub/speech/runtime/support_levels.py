@@ -1,6 +1,6 @@
 """Which platform + GPU combinations have been accepted, and the notice when not.
 
-Three levels (user-facing table: ``docs/manual/resources.md``):
+Three levels (user-facing table: ``docs/manual/guide/resources.md``):
 
 - **official** -- verified on the maintainer's machine;
 - **community** -- a contributor sent an acceptance record the maintainer read;
@@ -18,7 +18,8 @@ Only GPU placements are announced. CPU paths off Windows are also unverified,
 but "which stage ran on an accelerator nobody checked" is the question the
 notice answers; the CPU label lives in the documentation.
 
-The gate is `device.is_gpu_device`, not a ``cuda`` prefix: after Intel, an
+Torch placements use `device.is_gpu_device`; MLX has an explicit Apple notice
+path without introducing a torch device family. After Intel, an
 ``xpu`` placement is just as much an accelerator placement -- and on that
 hardware it is the unverified one that most needs saying -- while a ``cpu`` one
 still needs no notice.
@@ -43,7 +44,7 @@ EXPERIMENTAL = "experimental"
 _OFFICIAL: frozenset[tuple[str, str]] = frozenset({("windows", "nvidia"), ("wsl", "nvidia")})
 
 #: Pairs with a community acceptance record. Empty until one is received; the
-#: record (with the versions it was taken on) goes in docs/bench-baselines.md.
+#: record (with the versions it was taken on) goes in docs/experiments/bench-baselines.md.
 _COMMUNITY: frozenset[tuple[str, str]] = frozenset()
 
 FEEDBACK_URL = "https://github.com/caca2331/finesub/issues"
@@ -85,10 +86,13 @@ def note_accelerated_stage(stage: str, device: Optional[str]) -> Optional[str]:
 
     from .device import accelerator, is_gpu_device
 
-    if not is_gpu_device(device):
+    if device != "mlx" and not is_gpu_device(device):
         return device
     gpu = accelerator()
-    if not gpu.gpu_family:
+    if device == "mlx":
+        from .device import Accelerator
+        gpu = Accelerator("apple", "Apple Silicon (MLX)")
+    if device != "mlx" and not gpu.gpu_family:
         return device
     family = platform_family()
     level = support_level(gpu.vendor, family)

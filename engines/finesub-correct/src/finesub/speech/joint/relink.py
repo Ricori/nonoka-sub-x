@@ -1,7 +1,7 @@
 """The constants the speaker judge takes from FineSub's `speech/joint/relink.py` (local change 0014).
 
 `speech/diarization/judgments.py` (locked) reads `MERGE_OVERLAP` from here for its merge gate; `voices.py` reads all
-three. Copied from FineSub 0.7.2; the voiceprint code itself moved to Nonoka (`transcription/enhance/relink.py`).
+three. Copied from FineSub 0.9.0; the voiceprint code itself moved to Nonoka (`transcription/enhance/relink.py`).
 """
 
 from __future__ import annotations

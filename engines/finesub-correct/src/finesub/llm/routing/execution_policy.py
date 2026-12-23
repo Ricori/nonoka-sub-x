@@ -19,6 +19,8 @@ from ..agent.local_agent import (
     DshLocalAgentDriver,
     CodeBuddyDriverConfig,
     CodeBuddyLocalAgentDriver,
+    OpenCodeDriverConfig,
+    OpenCodeLocalAgentDriver,
     local_agent_execution_profiles,
 )
 from .model_routes import default_model_routes
@@ -35,6 +37,7 @@ LOCAL_CLAUDE_TIER = "LOCAL_CLAUDE"
 LOCAL_AGY_TIER = "LOCAL_AGY"
 LOCAL_DSH_TIER = "LOCAL_DSH"
 LOCAL_CODEBUDDY_TIER = "LOCAL_CODEBUDDY"
+LOCAL_OPENCODE_TIER = "LOCAL_OPENCODE"
 
 
 @dataclass(frozen=True)
@@ -147,6 +150,19 @@ class ExecutionSettings:
             exit_on_accept=self.exit_on_accept_for(rebuilds_usage=False),
         )
 
+    def opencode_driver_config(self, *, model: str) -> OpenCodeDriverConfig:
+        """OpenCode's config. Ended on accept, the submitting request's own
+        usage is lost: OpenCode reports it once the tool reply is in."""
+
+        return OpenCodeDriverConfig(
+            model=model,
+            timeout_seconds=self.local_agent_timeout_seconds,
+            allow_unisolated_user_config=self.local_agent_allow_unisolated_user_config,
+            max_parallel=self.local_agent_max_parallel,
+            keep_episodes=self.local_agent_keep_episodes,
+            exit_on_accept=self.exit_on_accept_for(rebuilds_usage=False),
+        )
+
     def driver_config_for(self, *, provider_tier: str, model: str):
         """The driver config a local-agent fact's provider tier calls for."""
 
@@ -159,6 +175,8 @@ class ExecutionSettings:
             return self.agy_driver_config(model=model)
         if tier == LOCAL_DSH_TIER:
             return self.dsh_driver_config(model=model)
+        if tier == LOCAL_OPENCODE_TIER:
+            return self.opencode_driver_config(model=model)
         return self.codex_driver_config(model=model)
 
 
@@ -248,6 +266,7 @@ def driver_for_provider_tier(
         LOCAL_AGY_TIER: AgyLocalAgentDriver,
         LOCAL_DSH_TIER: DshLocalAgentDriver,
         LOCAL_CODEBUDDY_TIER: CodeBuddyLocalAgentDriver,
+        LOCAL_OPENCODE_TIER: OpenCodeLocalAgentDriver,
     }
     tier = normalized_tier(provider_tier)
     if tier not in drivers:
@@ -315,8 +334,8 @@ def load_execution_settings() -> ExecutionSettings:
     (`lease_ttl_for`), so raising it raises how long we hold the task too and
     nothing has to be kept in sync by hand. It is *not* how long a
     conversational run waits for somebody to join: that is a fixed hang guard,
-    and the answer to "I will be back in three hours" is the two-step run in
-    docs/manual/agent.md, not a bigger number here.
+    and the answer to "I will be back in three hours" is a two-step run
+    (first `--stage raw-srt`, then `--stage final-srt`), not a bigger number here.
     """
 
     config = settings.read()

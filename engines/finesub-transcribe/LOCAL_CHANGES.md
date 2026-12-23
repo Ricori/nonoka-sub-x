@@ -1,15 +1,17 @@
 # FineSub 本地改动
 
-FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）改过的地方都记在这里：改了什么、为什么、何时可以去掉。WP-P1 之前 FineSub 整个在 `third_party/finesub/src`；之后分在三个引擎包的 `src/` 里（见 0013），三个包各带一份本文件，内容相同，下面的路径都相对包目录。
+FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.9.0`，`c9aa3b2`）改过的地方都记在这里：改了什么、为什么、何时可以去掉。WP-P1 之前 FineSub 整个在 `third_party/finesub/src`；之后分在三个引擎包的 `src/` 里（见 0013），三个包各带一份本文件，内容相同，下面的路径都相对包目录。
 
 规则（见 `docs/transcription-engines-plan.md` 第 0 节与第 3 节）：
 
-- 上锁文件（每个包的 `QUALITY_LOCK.json` 列出的全部文件）不许改。下面 0001–0008 是质量锁建立之前就已在 vendor 里的改动，落在上锁文件里的部分已经包含在锁的哈希里；0002 全部、0004 与 0006 里 `stages.py` 的部分落在解锁的地方。
+- 上锁文件（每个包的 `QUALITY_LOCK.json` 列出的全部文件）不许改。下面 0001–0008（0005 已去掉）是质量锁建立之前就已在 vendor 里的改动，落在上锁文件里的部分已经包含在锁的哈希里；0002 全部、0004 与 0006 里 `stages.py` 的部分落在解锁的地方。
 - 第 0 节解锁的地方（`finesub/stages.py`、`finesub_bootstrap/`；分包前还有 `finesub/pipeline.py`、`finesub/speech/joint/`）可以按工作包修改，改了就在本文件追加一节。
 - 升级上游时，用 `python scripts/finesub_align.py diff --ref <tag>` 查看关键算法路径上上游改了什么、和这里的哪些改动重叠；升级本身要用户单独批准，并通过 `scripts/quality_gate.py`。
 - 某条改动被上游收走或不再需要时，删掉对应一节。
 
 编号沿用原补丁栈的编号，测试和代码注释里的「local change 000N」指的就是这里的对应一节。
+
+**同步 0.9.0（2026-12-24，从 0.7.3 跨过 0.8.0）**：上游没改过的文件直接取新版，改过的逐个三方合并，各节里写了这次怎么处理。两节去掉了：0005（agy 项目兼容，上游改用 agy 自带的 CLI Project，`_check_project` 自己核对）和 0015（`$unchecked_search_clause` 漏填，上游已修）；适配层的 `agy_hooks.py` 也一并删掉，上游修了 [caca2331/finesub#23](https://github.com/caca2331/finesub/issues/23)。另有两块上游的新东西不带（用户 2026-12-24 定）：匿名使用统计 `finesub/telemetry/`（不进任何包，每个包进程都设 `FINESUB_NO_TELEMETRY=1`，`tests/test_engine_packages.py`）和 Apple 芯片的 MLX 识别后端（本机识别只在 Windows + NVIDIA 上跑，每个包进程都设 `FINESUB_ASR_BACKEND=fw-refine`）。
 
 ## 0001 Qwen 复核的收尾入口
 
@@ -31,6 +33,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 **何时可以去掉**：三部分分别移除，都移除后删掉本节。**下载工具**：上游清单收录这三项工具。**移除托管 Git**：上游移除托管 Git。**固定 FFmpeg**：不再需要自托管 FFmpeg
 
 **同步 0.7.2 / 0.7.3（2026-12-06）**：0.7.3 只把 FFmpeg 从 BtbN 删掉的 `n9.0-latest` 改成 `n9.1-latest`（上游新装时 404）。这里钉的是另一个仓库的月末 autobuild，链接 2026-12-06 仍能下载，所以不跟；`model_caches.py` 上游只改了联合 ASR 两个模型常量的注释，这里本来没有那两个常量，也不跟。`pylock*.toml` 上游为联合 ASR 加了 `nagisa`、`dynet38`，FineSub 在 Nonoka 里不跑联合 ASR，不跟，运行时不变
+
+**同步 0.9.0（2026-12-24）**：运行时锁换成上游的 CUDA 13 版（torch 2.11.0+cu130、`ct2-4.8.1+finesub0.8.0`，要 NVIDIA 驱动 580 或更新），两份 `pylock*.toml` 与上游逐字节相同，`nagisa`、`dynet38`、`onnx` 也随之进来：Nonoka 自己的转写引擎在同一个 Python 环境层里跑，断行和分句要用。上游新的 `ResolvableAsset`（按名字模式在安装时现查 FFmpeg）留在代码里但用不到，这里的 FFmpeg 仍是固定的 autobuild。模型清单与上游相同（去掉 `diarizen*`、`wespeaker`、`whisper-ja`，新增 `qwen-aligner`、`sentence-boundary`、`fireredvad-aed` 等），后三个装在 Nonoka 的可选层 `models-joint` 里。`kb-phonetic` 附加包（日语读音库）的锁照带，内容装在 Nonoka 的可选层 `readings` 里，不走上游的附加包安装器
 
 **文件**：
 - `src/finesub_bootstrap/environment.py`
@@ -68,17 +72,6 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 - `src/finesub/llm/knowledge/update.py`
 - `src/finesub/stages.py`
 
-## 0005 agy 兼容
-
-原补丁：`0005-agy-compatibility.patch`（影响模块 `src/finesub/llm/agent`）
-
-**改了什么、为什么**：agy 1.3 起，`--project` 指向一个它已不认识的 id（`~/.gemini/config/projects` 下的记录没了）时会静默改开 `default-cli-project`，退出码仍为 0、仍列出 cwd 的 hooks。引擎的 `/hooks` 项目检查因此一直通过，缓存的 `finesub-project.json` 永不失效，每次工具调用都死在 `_grant_permissions`。本补丁让 `_check_project` 从本次日志读出 agy 实际打开的项目（`Conversation using project ID:`），不一致即视为不可用，交给既有的快速路径重新注册；刚注册完仍不一致则直接失败。agy 1.4 的 `/hooks` 日志不再输出这一行，所以检查还要求缓存 id 在 `~/.gemini/config/projects` 下有记录，缺失同样重新注册；记录目录整个不存在时不做判断。守卫编码部分上游 0.7.0 已移植；agy 1.5.7 把读文件工具 `view_file` 改名为 `read_file`，上游 0.7.1 已跟，与本补丁无关
-
-**何时可以去掉**：上游自行核对实际打开的项目，或 agy 对未知 `--project` 改为报错
-
-**文件**：
-- `src/finesub/llm/agent/local_agent.py`
-
 ## 0006 续跑路径的延迟导入
 
 原补丁：`0006-lazy-asr-import-in-stages.patch`（影响模块 `src/finesub`）
@@ -86,6 +79,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 **改了什么、为什么**：桌面端从云端交付的 `stable.json` 续跑时，人声与识别阶段都不会启动，启动环境也只装了 `[harness]`。上游 0.7.0 已把这些 import 从模块顶层移走，但 `run_pipeline` 和 `_run_vocal_stage` 的函数体开头仍无条件 import 识别与分离（要 numpy、torch），`marks.row_marks` 也在判断证据可用之前就 import numpy。本补丁把这三处挪到真正要用的分支里；需要识别的运行导入同样的模块，算出来的东西不变；云端共用无妨
 
 **何时可以去掉**：上游的续跑路径不再依赖 numpy、torch
+
+**同步 0.9.0（2026-12-24）**：照旧，合并时没有冲突
 
 **文件**：
 - `src/finesub/speech/diarization/marks.py`
@@ -144,6 +139,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 **同步 0.7.2（2026-12-06）**：上游对 `stages.py` 的改动全部属于联合 ASR（`moss-diarization-aligner` 的 `--asr-rows`/`--asr-transcript`/`--asr-overlap-cue`、`PipelinePaths.moss_diar_json`、去掉 `asr_speaker_merge`），按本节不跟；`stages.py` 一字未改
 
+**同步 0.9.0（2026-12-24）**：不属于联合 ASR 的改动都搬进拆开后的结构：语气词档位（`filler_tier`，开工时锁进任务记录）、旁轨（`side_track`、`chat_condense`）、带缺陷继续（`accept_flawed`）、只导出一次的 `.ass`（`ass`，Nonoka 传 `False`，由编辑器导出）、说话人编号改成主要说话人在前、裁判的整份合并与 `speaker_margin` 等行标。联合 ASR 的部分（`asr_fallback`、`asr_song_rescue`、`asr_split_length_scale` 等参数，`_run_joint_aligned` 的新分支）按本节不跟，对应的功能在 `nonoka_x.transcription` 里。`pipeline.py` 不进任何包，直接取上游原件，本节列的它的改动只对历史版本有效
+
 **文件**：
 - `src/finesub/pipeline.py`
 - `src/finesub/stages.py`
@@ -170,6 +167,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 **同步 0.7.2（2026-12-06）**：上游 `speech/joint/` 的改动（新后端 `moss-diarization-aligner`、本地 MOSS 10 分钟分段与补转、日语 `nagisa` 断行、MOSS 用分句模型、Whisper 修切点、长音频切在停顿处、分段之间不再按重叠对人、Scribe 超长源分段、MOSS Pro 402 报错、`voices.py` 声纹比较）按本节不跟。说话人裁判要读的那一小块见 0014。之后（2026-12-07）其中一部分搬进了 `nonoka_x.transcription`：切在停顿处的 `cuts.py`（启动器里没有 Silero，云端引擎照旧切在原来的固定点上）、分段之间不再按重叠对人、35t 的分窗与尾段不重读、Scribe 超长源分段、MOSS Pro 402 报错、中文 MOSS 行在逗号后断开，以及本地 MOSS 与声纹合并的 0.7.2 修正（10 分钟分段、补转、补读点、门槛 0.9、补回不足 5 秒记 `unknown`）；MAI2 同时换成 MAI-Transcribe-2.5、加了 Vercel 线路。`nagisa` 断行、分句模型、强制对齐与 Whisper 修切点、`moss-diarization-aligner`、`voices.py` 仍不跟。逐项见各引擎模块的 docstring
 
+**同步 0.9.0（2026-12-24）**：`nonoka_x.transcription` 与上游 0.9.0 的 `speech/joint/` 功能对齐，上面还没跟的几样（`nagisa` 断行、分句模型、强制对齐、Whisper 修切点、`moss-diarization-aligner`、声纹比较）连同新的一起搬了过来：Gemini Transcribe 1 取代 3.5、阿里云 Qwen-Audio 3.1、写错语言时重问或换一家（`wrongscript`、`fallback`、`langfix`）、补回漏掉的歌（`singing`、`dfsmn`）、补回被打星号的词（`masks`、`mask_fill`、`fish`）、重叠字幕合并。需要 numpy、torch 或模型的修补在 Python 环境层的子进程里跑（`engines/child.py`），没装就跳过并写进任务日志。上游 `test/test_speech_joint_*.py` 随之搬成 `tests/test_joint_*.py`；`tests/fixtures/transcription/` 用未改动的 0.9.0 重新录制，回放逐项一致
+
 **文件**：
 - `src/finesub/speech/joint/`（已删除，迁到 `src/nonoka_x/transcription/`）
 
@@ -195,6 +194,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 **同步 0.7.2（2026-12-06）**：`base.py` 用 `KnowledgeRun`（钉住的版本、是否只纠错、是否标未核）换掉了 `_GENERATION_PINS`。协议随之改版（`PROTOCOL_VERSION` 2）：每次调用带上 `KnowledgeRun` 的三项，知识库进程按它绑定；`pinned_generation_rev` 收 `correct_only`、`trust_marks`；新增远程名 `entry_signals_enabled`（`attempts.py`、`correction/run.py`、`client.py` 用它替掉 `knowledge_signals_enabled`），`reads_correct_only`、`reads_trust_marks` 只读本进程的上下文，照原样从 `base` 取。新的中文定名核查（`name_check.py`、`name_check_step.py`）和知识更新一样在纠错进程里编排（`scripts/engine_packages.py` 的 `CLIENT_SIDE_KNOWLEDGE`），`name_check_step.py` 里的 `knowledge_root_path`、`KnowledgeRepo`、`knowledge_write_lock` 三处和 `update.py` 命令行入口新加的 `harvest_rendered_edits_at_run_start` 改从客户端取。改走协议的名字从 65 个变成 69 个（`tests/test_knowledge_protocol.py`）
 
+**同步 0.9.0（2026-12-24）**：`PROTOCOL_VERSION` 3，改走协议的名字 76 个。新增的访问点是游戏专名列表（`glossary_store`，上面 0.7.1 那条「纠错进程直接读」不再成立：现在 Nonoka 能装专名列表了，读取都经知识库进程）、风格写的语气词档位（`style_tiers.py`，函数内 import，因为知识库进程也加载这个模块，那边没有客户端）、旁轨里作品轨读的风格（`side_tracks/tracks.py`）、纠错开头读的风格块与知识库版本（`correction/run.py`）；`length_tier.py` 上游不再读知识库，恢复成上游原件。风格迁移（`style_migrations/`）、只读报告、游戏专名列表的下载与读取都由知识库包的 `manage` 操作提供，不用命令行
+
 **文件**：
 - `src/finesub/stages.py`
 - `src/finesub/llm/agent/agent_mcp_server.py`
@@ -202,10 +203,12 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 - `src/finesub/llm/correction_translation.py`
 - `src/finesub/llm/kb_phonetic_hints.py`
 - `src/finesub/llm/knowledge/entries.py`
+- `src/finesub/llm/knowledge/name_check_step.py`
 - `src/finesub/llm/knowledge/update.py`
-- `src/finesub/llm/length_tier.py`
 - `src/finesub/llm/prompt_artifacts.py`
 - `src/finesub/llm/research.py`
+- `src/finesub/llm/side_tracks/tracks.py`
+- `src/finesub/llm/style_tiers.py`
 - `src/finesub/llm/stages/correction/attempts.py`
 - `src/finesub/llm/stages/correction/context.py`
 - `src/finesub/llm/stages/correction/parallel.py`
@@ -250,6 +253,8 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 **同步 0.7.2 / 0.7.3（2026-12-06）**：锁按「0.7.3 加上本文件各节改动」重写，616 个文件（上游删了 7 个提示词模板，加了 41 个文件；`llm/knowledge/verify.py` 被中文定名核查用到，从 `not-carried.json` 移进纠错包；`maintain.py` 记 0.7.3 的哈希）。
 
+**同步 0.9.0（2026-12-24）**：锁按「0.9.0 加上本文件各节改动」重写，665 个文件，其中 50 个不进任何包（新增的是 `telemetry/`、MLX 后端与只有上游命令行用的模块，理由逐个记在 `not-carried.json`）。
+
 **测试**：`tests/test_finesub_quality_lock.py`（三个包各自的锁，每条等于分包前的锁）；`tests/test_engine_packages.py`（每个包恰好是它的清单；分包前 550 个上锁文件都有去处或理由；两个包都带的文件逐字节相同；兼容包的名字不多不少、不 import torch/numpy/`nonoka_x`、位置取自启动上下文；删掉任一个包或两个都删时其余照常）；闸门的调用等价、环境、LLM 回放、知识库与 `--real` 与分包前一致。
 
 **怎么还原**：从 git 历史取回 WP-P1 之前的 `third_party/finesub/`（`git show <WP-P1 之前的提交>:third_party/finesub/...`），三个包的 `src/` 的并集去掉两个兼容包就是它减去 `not-carried.json` 列的那些文件。
@@ -265,22 +270,17 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.7.3`，`889cb7e`）�
 
 同步 0.7.2（2026-12-06）；不是原补丁栈里的补丁
 
-**改了什么、为什么**：0.7.2 的说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关，还从 `speech/joint/model.py` 取 `UNKNOWN_SPEAKER`。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹，读不到已有的比较时写一份不带余弦的（`unavailable`，不打告警：Nonoka 的任务都这样）；向量运算改成纯 Python；`relink` 的三个常量照抄。于是裁判不给声音相近的提示，合并只凭台词、不经声纹把关；两条轨同时说话的比例照算，仍能挡掉同时说话的两条轨，这正是上游「声纹不可用」时的行为。整个目录与 `stages.py` 一样不上锁（`tests/test_finesub_quality_lock.py`、`tests/quality_harness/lock.py`）
+**改了什么、为什么**：说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`lines.py` 只有合并字幕的上限 `CUE_CHARS`，`relink.py` 只有三个常量，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹；向量运算改成纯 Python；`relink` 的常量从薄壳取。
 
-**何时可以去掉**：Nonoka 的转写引擎自己写出 `-joint-voices.json`（那时 `ensure` 只读），或上游把声纹比较移出 `speech/joint/`
+声纹比较由转写那一侧算好（`nonoka_x.transcription.voices`，在能解码音频的 Python 环境层里），作为结果的私有附件交过来，适配器按行标识核对后放在 stable 旁边（`voices.attached_path`），`ensure` 只加上档位和校验键（`tests/test_voice_hand_over.py`）。没有附件时（没装 Python 环境层，或旧任务）写一份不带余弦的比较：裁判不给声音相近的提示，合并只凭台词，两条轨同时说话的比例照算，仍能挡掉同时说话的两条轨，这正是上游「声纹不可用」时的行为。
 
-**文件**：
-- `src/finesub/speech/joint/__init__.py`（新增，纠错包）
-- `src/finesub/speech/joint/model.py`（新增，纠错包）
-- `src/finesub/speech/joint/voices.py`（新增，纠错包）
+整个目录与 `stages.py` 一样不上锁（`tests/test_finesub_quality_lock.py`、`tests/quality_harness/lock.py`）
 
-## 0015 请求轮回填时补上 `$unchecked_search_clause`
+**何时可以去掉**：上游把声纹比较移出 `speech/joint/`
 
-同步 0.7.2（2026-12-06）；上游的 bug，不是原补丁栈里的补丁
-
-**改了什么、为什么**：0.7.2 给 `fragment_entry_details_input_v1.md` 加了占位符 `$unchecked_search_clause`，`prompt_compose.py` 渲染窗口时会填，`request_prompts.py` 渲染请求轮回填（模型 request 了词条之后的那一轮）时漏了。模板用 `safe_substitute`，于是字面量 `$unchecked_search_clause` 原样发给了模型（门禁的知识库用例 K1b、K2 里能看到）。按 `prompt_compose.py` 那条注释（请求轮在查询规则里已说过未核的名字要先搜），这里补上空串
-
-**何时可以去掉**：上游自己修了这一处
-
-**文件**：
-- `src/finesub/llm/request_prompts.py`
+**文件**（都是新增，只在纠错包）：
+- `src/finesub/speech/joint/__init__.py`
+- `src/finesub/speech/joint/lines.py`
+- `src/finesub/speech/joint/model.py`
+- `src/finesub/speech/joint/relink.py`
+- `src/finesub/speech/joint/voices.py`

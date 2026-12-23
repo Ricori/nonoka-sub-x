@@ -42,17 +42,5 @@
    "where": "node/schema.py SQLite connection"
   }
  },
- "points": [
-  {
-   "caller": "finesub.llm.glossary_store:directory",
-   "file": "finesub/llm/glossary_store.py",
-   "callee": "finesub.llm.knowledge.base:knowledge_root_path",
-   "primitives": [
-    "finesub.llm.knowledge.base:knowledge_root_path"
-   ],
-   "lines": [
-    215
-   ]
-  }
- ]
+ "points": []
 }

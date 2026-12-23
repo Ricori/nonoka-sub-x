@@ -44,6 +44,11 @@ from .protocol import PROTOCOL_VERSION, Peer, ProtocolError, bind_peer, registra
 
 #: What a client may call by name: `module:qualname`.
 ALLOWED = frozenset({
+    "finesub.llm.glossary_store:load",
+    "finesub.llm.glossary_store:load_selection",
+    "finesub.llm.glossary_store:resolve",
+    "finesub.llm.glossary_store:selection",
+    "finesub.llm.glossary_store:with_index",
     "finesub.llm.knowledge.base:_repo",
     "finesub.llm.knowledge.base:kb_index_block_text",
     "finesub.llm.knowledge.base:knowledge_root_path",

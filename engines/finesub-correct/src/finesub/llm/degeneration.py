@@ -1,13 +1,15 @@
 """Signs that a model's answer degenerated, read from the answer and the window it answered -- no further call.
 
 An answer can pass validation and still be a bad draw: the same pass 2 input, answered three times, merged 3, 0
-and 32 of the window's lines read 可并 (`docs/llm_design_notes.md`「模型回答退化的判据与重试的决策记录」).
+and 32 of the window's lines read 可并 (`docs/ledgers/llm_design_notes.md`「模型回答退化的判据与重试的决策记录」).
 
 - `zero_thinking` (a correction window, the speaker judge, pass 3's proofread): a call asked to think reported
   no thinking at all (`thinking_of`).
 - `unmerged` (pass 2): the window's lines read 可并 were left apart (`Pass2Signals.unmerged`).
+- `media_suspect` (the speaker judge reading side tracks): a unit's `次要·媒体` rows break the media rule's own
+  premise (`media_check`, owner 2026-11-12); a run stops asking again for it once its fuse closes (`side_tracks.media_check.Fuse`).
 
-A passing answer with either sign is held and the window asked once more in a fresh session; the two signs share
+A passing answer with any of them is held and the window asked once more in a fresh session; the signs share
 that one retry, and the window keeps one of the two answers (`pick_after_retry`; owner 2026-10-17, 2026-11-21).
 """
 
@@ -18,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Sequence
 
 from .chunking import Seam, SubtitleWindow
 from .output_protocol import TranslatedCsvSegment
+from .routing.model_catalog import Capability
 
 #: `unmerged` needs this many seams read 可并 and at most this percent of them merged ...
 UNMERGED_MIN_SEAMS = 20
@@ -26,7 +29,7 @@ UNMERGED_MAX_PERCENT = 10
 #: A tight seam is one a normal answer merges most: at most `TIGHT_MAX_GAP` s of pause and the two lines together
 #: at most `TIGHT_MAX_SPAN` s. A model that merges little when fine (Gemini 4 Hydrogen: 4%-15% of all seams)
 #: still merges 17%-19% of the tight ones; a degenerate draw merges almost none. Readings and the plateau the
-#: numbers sit on: `docs/llm_design_notes.md`「模型回答退化的判据与重试的决策记录」.
+#: numbers sit on: `docs/ledgers/llm_design_notes.md`「模型回答退化的判据与重试的决策记录」.
 UNMERGED_MIN_TIGHT = 8
 UNMERGED_MAX_TIGHT_PERCENT = 10
 TIGHT_MAX_GAP = 0.3
@@ -127,16 +130,16 @@ class Thinking:
 
 
 def reports_thinking(backend: str, usage: Any, attempt: Mapping[str, Any] | None = None) -> bool:
-    """Whether a call's usage says how much it thought, so that 0 means none.
+    """Whether a call's usage says how much it thought, so that 0 means it skipped what it should have done.
 
     - Gemini's API: always (`thoughtsTokenCount`, left out when 0).
     - A local agent: what its driver stamped on the answering attempt (`thinking_reported`,
       `LocalAgentDriver.reports_thinking`): Codex does, agy does for its Gemini models and not for others, Claude
-      Code does, CodeBuddy and dsh do not. An attempt without the stamp (a conversational session) does not. A
-      Claude model never, for the reason below, whichever CLI ran it.
-    - Anthropic: never. Its thinking is adaptive -- at an effort level the model decides whether to think, and a
-      reply that did not is its call, which the same model asked the same way would make again -- so its count
-      (`provider_transports` reads it into the usage for the books) does not trigger the zero-thinking retry.
+      Code does, CodeBuddy and dsh do not. An attempt without the stamp (a conversational session) does not.
+      A Claude model never, whichever CLI ran it: at an effort level its thinking is adaptive, so a 0 is its call,
+      which asking again does not change.
+    - Anthropic: never, for the same reason: its count (`provider_transports` reads it into the usage for the books)
+      does not trigger the zero-thinking retry.
     - Any other API: when its usage carries a reasoning count (`completion_tokens_details.reasoning_tokens`).
     """
 
@@ -156,7 +159,10 @@ def reports_thinking(backend: str, usage: Any, attempt: Mapping[str, Any] | None
 
 
 def thinking_of(result: Any) -> Thinking:
-    """How much the call behind ``result`` (an `LLMCallResult`) thought, and what it was asked to."""
+    """How much the call behind ``result`` (an `LLMCallResult`) thought, and what it was asked to.
+
+    A model of the high tier is not held to it (owner 2026-12-22): its 0 reads as unknown. GPT-6.3 Astra thinks about
+    100 tokens over a whole window at `medium`, so a 0 is close to its usual, not a lapse."""
 
     from .client import extract_token_distribution
 
@@ -175,40 +181,51 @@ def thinking_of(result: Any) -> Thinking:
     if not reports_thinking(str(getattr(result, "backend", "") or ""), usage, attempt):
         return Thinking(None, level, budget)
     turn = (attempt.get("usage") or {}).get("turn_reasoning_output_tokens")
-    if isinstance(turn, int) and not isinstance(turn, bool):
-        return Thinking(turn, level, budget)  # this turn's own, beside a resumed conversation's running total
-    return Thinking(int(tokens["thinking_tokens"]), level, budget)
+    # A turn's own count, beside a resumed conversation's running total.
+    own = isinstance(turn, int) and not isinstance(turn, bool)
+    thought = turn if own else int(tokens["thinking_tokens"])
+    if not thought and getattr(result, "capability", None) == Capability.HIGH:
+        return Thinking(None, level, budget)
+    return Thinking(thought, level, budget)
 
 
 @dataclass(frozen=True)
 class Draw:
-    """One answer's degeneration state: how much its call thought, its pass 2 signals (pass 2 only), and
-    whether a repair round's patch put it together (a patch is a few rows, so not thinking is no sign there)."""
+    """One answer's degeneration state: how much its call thought, its pass 2 signals (pass 2 only), whether a
+    repair round's patch put it together (a patch is a few rows, so not thinking is no sign there), and, for the
+    speaker judge, whether its media check triggered (``media``) with how many lines broke it (``violations``,
+    `side_tracks.media_check.WindowCheck`)."""
 
     thinking: Thinking
     pass2: Pass2Signals | None = None
     patched: bool = False
+    media: bool = False
+    violations: int = 0
 
     def held_for(self) -> List[str]:
         """Why a passing answer is held for the one retry: none, or its signs."""
 
         return [*(["zero_thinking"] if self.thinking.skipped and not self.patched else []),
-                *(["unmerged"] if self.pass2 is not None and self.pass2.unmerged else [])]
+                *(["unmerged"] if self.pass2 is not None and self.pass2.unmerged else []),
+                *(["media_suspect"] if self.media else [])]
 
     def to_metadata(self) -> Dict[str, Any]:
         return {"thinking": self.thinking.to_metadata(),
                 **({"degeneration": self.pass2.to_metadata()} if self.pass2 is not None else {}),
-                **({"patched": True} if self.patched else {})}
+                **({"patched": True} if self.patched else {}),
+                **({"media_violations": self.violations} if self.media else {})}
 
 
 def pick_after_retry(original: Draw, retry: Draw, retry_passed: bool) -> str:
     """Which answer a window keeps after asking again because the first was held (`Draw.held_for`): ``retry``
     or ``original``.
 
-    A retry that failed validation (or was cut off) loses. Otherwise the one with fewer signs wins, the original
-    on a tie. The retry's signs are its own, except that against an original held for not thinking, a retry not
-    known to have thought counts as not thinking either: keeping the original when the retry cannot be judged.
-    Elsewhere a missing count is a gap in the books, not a call that skipped thinking."""
+    A retry that failed validation (or was cut off) loses. Otherwise the one with fewer signs wins; on a tie the
+    one with fewer media `violations` (the speaker judge's), else the original. Fewer violations leans to the
+    answer with fewer `media` lines, on purpose: towards `sub`, the safe side. The retry's signs are its own,
+    except that against an original held for not thinking, a retry not known to have thought counts as not
+    thinking either: keeping the original when the retry cannot be judged. Elsewhere a missing count is a gap in
+    the books, not a call that skipped thinking."""
 
     if not retry_passed:
         return "original"
@@ -216,7 +233,9 @@ def pick_after_retry(original: Draw, retry: Draw, retry_passed: bool) -> str:
     signs = retry.held_for()
     if "zero_thinking" in held and "zero_thinking" not in signs and not retry.thinking.fine and not retry.patched:
         signs.append("zero_thinking")
-    return "retry" if len(signs) < len(held) else "original"
+    if len(signs) != len(held):
+        return "retry" if len(signs) < len(held) else "original"
+    return "retry" if retry.violations < original.violations else "original"
 
 
 def redo_record(original: Draw, retry: Draw | None, chosen: str, *, error: str = "") -> Dict[str, Any]:

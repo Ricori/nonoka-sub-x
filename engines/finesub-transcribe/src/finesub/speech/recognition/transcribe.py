@@ -1182,7 +1182,7 @@ def _is_known_phrase_stack_only(
     decodes are wasted GPU that at best converts the squeeze form into a
     stretched one and re-rolls the healthy remainder (400-window audit: the
     only pure-phrase-anomaly windows were real speech plus a 0-0.02s phrase
-    tail, docs/wt-refine-validation.md)."""
+    tail, docs/experiments/wt-refine-validation.md)."""
 
     if not issues or not all(
         issue.startswith("collapse_word_stack") for issue in issues
@@ -1290,7 +1290,7 @@ class DecodePrefetch:
     of the group is then a different slice of audio, and one 97 s group came
     back with 24 of its segments changed. The pre-registered gate prices
     per-window numeric noise, not that cascade, so long groups stay on the
-    sequential path (docs/bench-baselines.md 二十二).
+    sequential path (docs/experiments/bench-baselines.md 二十二).
 
     Misses are by design, not failures: a group whose plan changed (a rescued
     tail handed back and re-grouped), a rescue re-decode with other options,
@@ -1300,7 +1300,7 @@ class DecodePrefetch:
 
     Output is not byte-identical to the sequential decode (fp16 reduction
     order differs with the batch), which is why the knob is off by default and
-    the acceptance is the pre-registered one in `docs/bench-baselines.md` 第十.
+    the acceptance is the pre-registered one in `docs/experiments/bench-baselines.md` 第十.
     """
 
     def __init__(self, model, batch_size: int, decode_fn=None) -> None:
@@ -2762,6 +2762,22 @@ def _next_interval_start(
     return successor_start
 
 
+def _resume_backend_history(model, resumed, current: str) -> List[str]:
+    """The backends that decoded this task, in order: provenance only, never part of the resume key.
+
+    A partial written before backends were recorded can only be fw-refine's, the one backend there was.
+    """
+
+    history = list((resumed or {}).get("backend_history") or (["fw-refine"] if resumed is not None else []))
+    if history[-1:] != [current]:
+        history.append(current)
+    if hasattr(model, "__dict__"):
+        model.asr_backend_history = history
+    if len(history) > 1:
+        _note("ASR backend provenance: " + " -> ".join(history))
+    return history
+
+
 def align_segments(
     intervals: List[Dict[str, object]],
     audio: Optional[np.ndarray],
@@ -2792,13 +2808,16 @@ def align_segments(
     # Group boundaries are the natural checkpoint: `out`, `remaining`,
     # `prev_tail_segments` and `auto_language_history` are the complete state
     # there. Written once `checkpoint_store.WRITE_INTERVAL_SECONDS` have passed
-    # rather than after every group, and not after the last one (cleared below).
+    # rather than after every group, and not after the last one. Left in place at the end: the caller clears it
+    # once what it feeds is published (`checkpoint_store.clear`).
     checkpoint = Path(checkpoint_path) if checkpoint_path is not None else None
     fingerprint: Dict[str, object] = {}
+    backend_history = [getattr(model, "backend_name", "fw-refine")]
     if checkpoint is not None:
         fingerprint = dict(checkpoint_key or {})
         fingerprint["intervals"] = checkpoint_store.intervals_digest(intervals)
         resumed = checkpoint_store.load(checkpoint, fingerprint)
+        backend_history = _resume_backend_history(model, resumed, backend_history[0])
         if resumed is not None:
             out = list(resumed.get("segments") or [])
             processed_intervals = int(resumed["processed_intervals"])
@@ -3026,6 +3045,7 @@ def align_segments(
                 checkpoint,
                 {
                     "version": checkpoint_store.SCHEMA_VERSION,
+                    "backend_history": backend_history,
                     "fingerprint": fingerprint,
                     "processed_intervals": processed_intervals,
                     "group_idx": group_idx,
@@ -3045,8 +3065,6 @@ def align_segments(
     if prefetch is not None:
         prefetch.close()
     _stats_local.prefetch = None
-    if checkpoint is not None:
-        checkpoint_store.clear(checkpoint)
     return out
 
 
@@ -3114,11 +3132,13 @@ def main() -> int:
         # The same CT2 backend the stage uses, so the same oracle: torch is
         # not what decodes here (docs/gpu-profiles.md). This CLI has no
         # `--gpu-tier`, so there is no policy layer to fold in.
-        device = resolve_asr_device(args.device or DEFAULT_DEVICE)
+        backend = asr_backend.resolve_backend(args.device)
+        effective_model = asr_backend.resolve_model_name(args.model, backend)
+        device = "mlx" if backend == "mlx-refine" else resolve_asr_device(args.device or DEFAULT_DEVICE)
         device_for_usage = device
         reset_peak_gpu_memory_stats_for_run(device_for_usage)
         align_meta = asr_align_metadata(
-            model=args.model,
+            model=effective_model,
             device=device,
             language=args.language,
             gap_sec=args.gap,
@@ -3134,20 +3154,13 @@ def main() -> int:
                 json.dumps(payload, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            checkpoint_store.clear(checkpoint_store.path_for_output(output_path))
             print(f"Wrote {output_path}")
             return 0
 
         audio_path = Path(args.audio).expanduser().resolve()
         if not audio_path.exists():
             print("Audio file not found. Provide --audio.", file=sys.stderr)
-            return 1
-
-        try:
-            from .fw_refine_backend import RefinedWhisperModel
-        except Exception as exc:
-            # Same reason as the stage's wrapper, and worse here: this path
-            # printed a fixed sentence and dropped the cause entirely.
-            print(missing_asr_backend_message(exc), file=sys.stderr)
             return 1
 
         t0 = time.perf_counter()
@@ -3169,16 +3182,25 @@ def main() -> int:
                 json.dumps(payload, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            checkpoint_store.clear(checkpoint_store.path_for_output(output_path))
             print(f"Wrote {output_path}")
             return 0
 
         t0 = time.perf_counter()
-        model = RefinedWhisperModel(
-            args.model,
-            device=device,
-            compute_type="float16" if device.startswith("cuda") else "float32",
-            refine_sec=REFINE_SEC,
-        )
+        from .vad_asr_stage import ensure_asr_weights
+
+        load = ensure_asr_weights(effective_model)
+        try:  # only the backend's import: a failed model load is not an install problem
+            pool = asr_backend.build_pool(backend, effective_model, device=device, size=1,
+                                          refine_sec=REFINE_SEC, load=load)
+        except Exception as exc:
+            if backend != "fw-refine":
+                raise
+            print(missing_asr_backend_message(exc), file=sys.stderr)
+            return 1
+        scope.callback(pool.close)
+        model = scope.enter_context(pool.lease())
+        align_meta["backend"] = backend
         t_model = time.perf_counter() - t0
         t0 = time.perf_counter()
         aligned_segments = align_segments(
@@ -3208,6 +3230,11 @@ def main() -> int:
             energy_track=None,
         )
         align_meta["word_start_correction"] = correction_stats
+        align_meta["backend_history"] = getattr(model, "asr_backend_history", [backend])
+        if len(align_meta["backend_history"]) > 1:
+            align_meta["backend_note"] = "Task decoded using: " + " -> ".join(align_meta["backend_history"])
+        if backend == "mlx-refine":
+            align_meta["mlx_refine"] = model.provenance()
 
         segments = segment_ops.drop_empty_segments(aligned_segments)
         output_segments = [round_floats(seg) for seg in segments]
@@ -3221,6 +3248,7 @@ def main() -> int:
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+        checkpoint_store.clear(checkpoint_store.path_for_output(output_path))
         print(f"Wrote {output_path}")
         print("Timing:")
         print(f"  prepare_audio_sec: {t_prepare:.3f}")

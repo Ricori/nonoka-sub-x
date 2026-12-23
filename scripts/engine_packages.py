@@ -237,6 +237,17 @@ USES = {package: adapter_uses(package) for package in PACKAGES}
 ENTRIES: dict[str, list[tuple[str, str]]] = {package: USES[package][0] for package in PACKAGES}
 OPTIONAL: dict[str, list[tuple[str, str]]] = {package: USES[package][1] for package in PACKAGES}
 
+#: The Apple Silicon Whisper backend. `bridge.py` pins `FINESUB_ASR_BACKEND` to `fw-refine` in every engine process, so
+#: neither branch that imports it is entered, and its files are in no package (owner 2026-12-24: Windows + NVIDIA only).
+MLX_NOT_TAKEN = [
+    ("finesub.speech.recognition.asr_backend:<module>", "finesub.speech.recognition.mlx_refine_backend",
+     "`BACKENDS` names the backend as a string, \"imported by the contract test only\""),
+    ("finesub.speech.recognition.asr_backend:build_pool", "finesub.speech.recognition.mlx_refine_backend",
+     "`build_pool`: only when the resolved backend is `mlx-refine`"),
+    ("finesub.speech.verification.recall_decode:_load_whisper", "finesub.speech.recognition.mlx_refine_backend",
+     "`_load_whisper`: only when the resolved backend is `mlx-refine`"),
+]
+
 #: Edges the static graph has but the package's runs never take: (from node,
 #: to node or `module` prefix, why, with the guarding line). Only `stages.py`,
 #: which holds both halves behind `stage`/`scope` guards, needs any. Every
@@ -244,31 +255,33 @@ OPTIONAL: dict[str, list[tuple[str, str]]] = {package: USES[package][1] for pack
 #: none of them is taken.
 NOT_TAKEN: dict[str, list[tuple[str, str, str]]] = {
     "transcribe": [
+        *MLX_NOT_TAKEN,
         ("finesub.stages:<module>", "finesub.stages:run_pipeline",
-         "stages.py:1155-1159: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"),
+         "stages.py:1336-1340: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"),
         ("finesub.stages:_prepare_run", "finesub.stages:_validate_llm_configuration",
-         "stages.py:1270: only when stage > raw-srt; run_transcription stops at stable (stages.py:1168)"),
+         "stages.py:1457: only when stage > raw-srt; run_transcription stops at stable (stages.py:1220)"),
         ("finesub.stages:_prepare_run", "finesub.stages:_correction_request",
-         "stages.py:1336: only when stage >= translated-srt"),
+         "stages.py:1513: only when stage >= translated-srt"),
         ("finesub.stages:_finish_run", "finesub.llm.task_report",
-         "stages.py:1612: only when the target is >= translated-srt"),
+         "stages.py:1792: only when the target is >= translated-srt"),
     ],
     "correct": [
+        *MLX_NOT_TAKEN,
         ("finesub.stages:<module>", "finesub.stages:run_pipeline",
-         "stages.py:1155-1159: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"),
+         "stages.py:1336-1340: `_PIPELINE_DEFAULTS` reads `inspect.signature(run_pipeline)`, it does not call it"),
         ("finesub.stages:_run_diarization_stage", "finesub.speech.diarization.stage:run_diarization",
-         "stages.py:862: only when `-diar.json` is missing; the correction adapter enters it only when it is on disk "
-         "(src/nonoka_x/correction/finesub.py:274)"),
+         "stages.py:997: only when `-diar.json` is missing; the correction adapter enters it only when it is on disk "
+         "(engines/finesub-correct/adapter/finesub_correct/engine.py:410)"),
         ("finesub.stages:_run_diarization_stage", "finesub.stages:_diarization_device",
-         "stages.py:868: an argument of the same `run_diarization` call"),
+         "stages.py:1018: an argument of the same `run_diarization` call"),
         ("finesub.speech.recognition.asr_backend:<module>", "finesub.speech.recognition.fw_refine_backend",
-         "speech/recognition/asr_backend.py:89-92: `BACKENDS` names the backend as a string, \"imported by the "
+         "speech/recognition/asr_backend.py:142-145: `BACKENDS` names the backend as a string, \"imported by the "
          "contract test only\"; nothing in the pipeline resolves it"),
         *[
             (f"finesub.speech.diarization.{backend}:<module>", f"finesub.speech.diarization.{backend}:{field}",
              f"speech/diarization/{backend}.py `BACKEND = Backend(ensure=..., activity=...)`: the two callables "
-             "are called only in `stage.run_diarization` (stage.py:259, :276), which correction never enters")
-            for backend in ("diarizen_backend", "nemotron3_backend", "sortformer_backend")
+             "are called only in `stage.run_diarization` (stage.py:265, :296), which correction never enters")
+            for backend in ("nemotron3_backend",)
             for field in ("ensure", "activity")
         ],
     ],
@@ -282,16 +295,16 @@ CLI_ENTRIES = [("finesub.pipeline:<main>", "python -m finesub.pipeline")]
 # Non-`.py` files and the modules that read them (with the reading line).
 DATA_READERS: list[tuple[str, list[tuple[str, str]]]] = [
     ("finesub/llm/prompt_templates/", [
-        ("finesub.llm.prompt_tables", "finesub/llm/prompt_tables.py:16"),
-        ("finesub.llm.prompt_compose", "finesub/llm/prompt_compose.py:130"),
+        ("finesub.llm.prompt_tables", "finesub/llm/prompt_tables.py:26"),
+        ("finesub.llm.prompt_compose", "finesub/llm/prompt_compose.py:185"),
         ("finesub.llm.example_builder", "finesub/llm/example_builder.py:53"),
         ("finesub.llm.agent.channels", "finesub/llm/agent/channels.py:50"),
         ("finesub.llm.agent.local_agent", "finesub/llm/agent/local_agent.py:249"),
     ]),
-    ("finesub/llm/routing/model_catalog.toml", [("finesub.llm.routing.model_catalog", "finesub/llm/routing/model_catalog.py:514")]),
-    ("finesub/llm/routing/model_routes.toml", [("finesub.llm.routing.model_routes", "finesub/llm/routing/model_routes.py:948")]),
+    ("finesub/llm/routing/model_catalog.toml", [("finesub.llm.routing.model_catalog", "finesub/llm/routing/model_catalog.py:545")]),
+    ("finesub/llm/routing/model_routes.toml", [("finesub.llm.routing.model_routes", "finesub/llm/routing/model_routes.py:976")]),
     ("finesub/llm/knowledge/node/presets/", [("finesub.llm.knowledge.node.presets", "finesub/llm/knowledge/node/presets.py:549")]),
-    ("finesub/llm/glossary-manifest.json", [("finesub.llm.glossary_store", "finesub/llm/glossary_store.py:155")]),
+    ("finesub/llm/glossary-manifest.json", [("finesub.llm.glossary_store", "finesub/llm/glossary_store.py:179")]),
 ]
 
 # Runtime import records: (name, interpreter, what runs, package it evidences).

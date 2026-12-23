@@ -32,6 +32,7 @@ from .client import (
     validation_retry_sampling_kwargs,
 )
 from .exchange_metadata import infer_session_name, llm_exchange_metadata, research_input_components
+from .token_books import call_trace, error_fields
 from .routing.config import (
     ANALYSIS_NOTES_MAX_TOKENS,
     DEFAULT_LIMITS,
@@ -53,6 +54,7 @@ from finesub import settings
 from finesub_bootstrap.fsops import write_atomic
 from finesub.media.clips import probe_audio_duration
 from finesub.reporting import current_reporter
+from finesub.subtitles import line_groups
 from .chunking import (
     SubtitleSegment,
     SubtitleWindow,
@@ -83,6 +85,7 @@ from .output_tags import (
 from .routing.profiles import DEFAULT_PROFILE, TranslationProfile
 from .prompt_compose import PROMPT_VERSION
 from . import general_context
+from .content_filter import ContentFilterExhaustedError
 from .general_context import (
     NAME_FIELD_KEYS,
     NAME_TABLE_KEY,
@@ -94,6 +97,7 @@ from .general_context import (
 from .prompts import ContextPack
 from .session_checkpoint import SessionCheckpointStore, session_input_hash
 from .token_budget import HeuristicTokenCounter, default_token_counter, TokenCounter
+from .side_tracks.tracks import SideTracks, digest as side_tracks_digest, guard_tokens, render_tracks
 from .token_truncate import cap_tokens
 from .web_search import (
     EXTRA_INFO_URL_EXTRACT_LIMIT,
@@ -167,7 +171,7 @@ def parse_round1_output(
     """Parse a request turn, requiring only the blocks this vector asked for.
 
     ``expect_queries`` / ``expect_entries`` mirror the prompt's own halves
-    (docs/llm_harness_behavior.md) -- a block the prompt never described must not be demanded
+    (docs/llm_harness_behavior/switches-and-task-graph.md「准备任务与请求通道」) -- a block the prompt never described must not be demanded
     back, or every ``retrieval=none`` run would burn its parse retries.
     """
 
@@ -472,6 +476,14 @@ def _mark_unverified_sources(parsed: Any, execution_attempts: Any) -> Any:
     return dataclass_replace(parsed, general_context=general)
 
 
+class ResearchReplyError(RuntimeError):
+    """Every try's reply failed to parse; ``content`` is the last one."""
+
+    def __init__(self, message: str, content: str = "") -> None:
+        super().__init__(message)
+        self.content = content
+
+
 def _call_and_parse(
     client: RoleClient,
     messages: List[Dict[str, Any]],
@@ -621,8 +633,7 @@ def _call_and_parse(
                     task_id=task_id,
                     payload={
                         "attempt": attempt,
-                        "error_type": type(exc).__name__,
-                        "error": str(exc),
+                        **error_fields(exc),
                         "api_attempts": list(
                             getattr(exc, "_harness_api_attempts", []) or []
                         ),
@@ -710,8 +721,7 @@ def _call_and_parse(
                     "finish_reason": finish_reason,
                     "parse_error": parse_error,
                     "api_attempts": list(result.api_attempts),
-                    "execution_attempts": list(result.execution_attempts),
-                    "route_decision": dict(result.route_decision),
+                    **call_trace(result, prompt_version=PROMPT_VERSION),
                     "response_content": result.content,
                 },
             )
@@ -767,9 +777,10 @@ def _call_and_parse(
             # always transient file readiness (upload probe should prevent it,
             # but keep a backstop) — give the backend time before retrying.
             time.sleep(min(30.0, 10.0 * (attempt + 1)))
-    raise RuntimeError(
+    raise ResearchReplyError(
         f"Research {round_name} output could not be parsed after "
-        f"{max_parse_retries + 1} attempts: {last_error}"
+        f"{max_parse_retries + 1} attempts: {last_error}",
+        result.content or "",
     )
 
 
@@ -931,6 +942,7 @@ def planning_metadata(
     max_window_subtitle_tokens: int | None = None,
     limits: ModelLimits | None = None,
     test_profile: bool = False,
+    side_tracks_hash: str = "",
     execution_identity_override: Mapping[str, Any] | None = None,
 ) -> dict:
     """Provenance for a persisted research context.
@@ -943,6 +955,10 @@ def planning_metadata(
     indices, so the hash of an unread base would match a run that did read it.
     Keeping the switch beside the hash keeps "not read" and "read an empty
     base" distinguishable in task reports.
+
+    ``side_tracks_hash`` is what the task read of the media tracks
+    (`research_side_tracks_hash`), "" for none: audit-only, so tracks added or
+    changed after the task ran are told about, not a reason to run it again.
     """
 
     from .routing.execution_policy import execution_identity
@@ -986,6 +1002,7 @@ def planning_metadata(
         # their artifacts in either direction. (Absent here until 2026-08-12,
         # which let a --test-profile context be reused by a real run.)
         "test_profile": bool(test_profile),
+        "side_tracks_hash": side_tracks_hash,
         "execution_identity": dict(
             execution_identity_override or execution_identity()
         ),
@@ -1033,6 +1050,8 @@ RESEARCH_REUSE_AUDIT_ONLY = (
     "profile_id",
     "planning_profile_id",
     "output_scale",
+    # The media tracks it read: the notes stay usable without them, and the windows read the tracks themselves.
+    "side_tracks_hash",
     # plan_geometry_metadata's payload
     "context_reserve_tokens",
     "geometry_profile_id",
@@ -1066,11 +1085,61 @@ def research_transcript_cap(profile: TranslationProfile) -> int:
     return planning_limits_for("research", profile.difficulty).research_transcript_max_tokens
 
 
+#: How far before the material's first line and past its last the preparation task still reads a media track: a
+#: title or a line the streamer answers can sit just outside the run.
+SIDE_TRACK_MARGIN_SECONDS = 60.0
+
+
+def side_track_stretches(
+    segments: Sequence[SubtitleSegment], windows: Sequence[SubtitleWindow]
+) -> dict[str, tuple[float, float]]:
+    """The stretch of the timeline each research window owns, ``[from, to)``: from its first newly rendered line's
+    start to the next such window's, the first reaching back and the last on past the run by
+    `SIDE_TRACK_MARGIN_SECONDS`. The stretches do not overlap, so a media item (placed by its start) goes to one
+    window and one chunk. Windows that render no line of their own are absent."""
+
+    printed: set[str] = set()
+    starts: list[tuple[str, float]] = []
+    for window in windows:
+        new = [segment for segment in window.segments if segment.id not in printed]
+        printed.update(segment.id for segment in window.segments)
+        if new:
+            starts.append((window.chunk_id, new[0].start))
+    if not starts:
+        return {}
+    bounds = [start for _id, start in starts]
+    bounds[0] = min(bounds[0], segments[0].start) - SIDE_TRACK_MARGIN_SECONDS
+    bounds.append(line_groups.run_end(segments) + SIDE_TRACK_MARGIN_SECONDS)
+    return {window_id: (bounds[index], bounds[index + 1]) for index, (window_id, _start) in enumerate(starts)}
+
+
+def research_side_tracks(tracks: SideTracks | None, start: float, end: float) -> str:
+    """The media tracks' items whose start is in ``[start, end)`` as the preparation task reads them, timed on the
+    task's timeline; tracks with none there are left out, and "" when no track has one. Chat tracks are never
+    given: their names are few, their risk of injection high, and every correction window already sees them."""
+
+    media = tracks.media_only() if tracks is not None else None
+    if media is None:
+        return ""
+    held = tuple(dataclass_replace(track, items=tuple(item for item in track.items if start <= item.start < end))
+                 for track in media.tracks)
+    held = tuple(track for track in held if track.items)
+    return render_tracks(dataclass_replace(media, tracks=held), 0.0) if held else ""
+
+
+def research_side_tracks_hash(tracks: SideTracks | None) -> str:
+    """The fingerprint of what the preparation task reads of ``tracks`` (their media tracks), "" for nothing."""
+
+    media = tracks.media_only() if tracks is not None else None
+    return side_tracks_digest(media) if media is not None else ""
+
+
 def plan_research_chunks(
     windows: Sequence[SubtitleWindow],
     *,
     count_tokens: Callable[[str], int],
     max_tokens: int,
+    side_track_tokens: Mapping[str, int] | None = None,
 ) -> list[list[SubtitleWindow]]:
     """Split the research windows into transcript chunks of whole windows.
 
@@ -1078,10 +1147,13 @@ def plan_research_chunks(
     would push the chunk's rendered transcript past ``max_tokens``; a window
     is never split (its note ranges must stay meaningful), so a single window
     larger than the cap becomes its own chunk. ``max_tokens <= 0`` disables
-    chunking."""
+    chunking. ``side_track_tokens`` (by window id) is what a window's share of
+    the media tracks weighs against the cap: a third of its tokens, as the
+    correction windows weigh theirs."""
 
     if max_tokens <= 0 or not windows:
         return [list(windows)]
+    side_track_tokens = side_track_tokens or {}
     chunks: list[list[SubtitleWindow]] = []
     current: list[SubtitleWindow] = []
     current_tokens = 0
@@ -1093,7 +1165,7 @@ def plan_research_chunks(
             if segment.id not in printed
         ]
         printed.update(segment.id for segment in window.segments)
-        window_tokens = count_tokens("\n".join(lines))
+        window_tokens = count_tokens("\n".join(lines)) + side_track_tokens.get(window.chunk_id, 0)
         if current and current_tokens + window_tokens > max_tokens:
             chunks.append(current)
             current = []
@@ -1222,6 +1294,45 @@ def _warn_name_disputes(records: Sequence[Mapping[str, Any]]) -> None:
         )
 
 
+def warn_flawed_kept(where: str) -> None:
+    """A background an earlier run accepted flawed is used again: nothing is asked, so nothing else would say so."""
+
+    current_reporter().warning(
+        "research-flawed-kept", f"沿用了以前按 --accept-flawed 照收的{where}",
+        impact="那次准备任务失败或没有选出风格，这次没有重做", action="删掉译后字幕、不带 --accept-flawed 再跑（配置里开着就写 --no-accept-flawed）就会重做")
+
+
+def _prepared(runner: Callable[..., Dict[str, Any]], *, accept_flawed: bool, **kwargs: Any) -> Dict[str, Any]:
+    """The preparation task's payload. Under ``accept_flawed`` one whose reply never parsed, or that the content
+    filter blocked, leaves the user's notes alone as the background, marked ``flawed``: it is reused only while the
+    run accepts such results, else prepared again. A call that failed (network, quota) stops the task either way."""
+
+    if not accept_flawed:
+        return runner(**kwargs)
+    try:
+        return runner(**kwargs, accept_flawed=True)
+    except (ResearchReplyError, ContentFilterExhaustedError) as exc:
+        from finesub_knowledge.client import glossary_store
+        from .stages.plan import fast_context_pack
+
+        reason = "content_filter" if isinstance(exc, ContentFilterExhaustedError) else "unparsed_reply"
+        chunk = str(kwargs.get("chunk_label") or "")
+        where = f"准备任务分块 {chunk}" if chunk else "准备任务"
+        current_reporter().warning(
+            "research-flawed", f"{where}重试用尽仍没有可用的回答（{exc}），按 --accept-flawed 继续",
+            impact=("这一段的" if chunk else "整个任务的") + "纠错窗口没有素材背景和逐窗提示，只有你给的说明",
+            action="不带 --accept-flawed 再续跑（配置里开着就写 --no-accept-flawed）会重做准备任务；已经纠错完的窗不会跟着重做")
+        if kwargs["task_artifact_dir"]:
+            append_task_artifact(kwargs["task_artifact_dir"], kind="research_flawed", task_id=kwargs["task_id"],
+                                 payload={"chunk": chunk, "reasons": [reason], "error": str(exc)})
+        profile, notes = kwargs["profile"], kwargs["extra_info"]
+        glossaries = (glossary_store.selection(kwargs["knowledge_root"], notes, ())
+                      if kwargs["knowledge_enabled"] and not profile.correct_only else [])
+        return {"context_pack": fast_context_pack(notes).to_dict(), "keep_entries": [], "rounds": {},
+                "injected_entries": [], "task_update_feedback": "", "flawed": {"reasons": [reason]},
+                **({"glossary_selection": glossaries} if glossaries else {})}
+
+
 def _run_chunked_research(
     chunk_plan: Sequence[Sequence[SubtitleWindow]],
     *,
@@ -1241,6 +1352,8 @@ def _run_chunked_research(
     transcript_cap: int,
     research_runner: Callable[..., Dict[str, Any]],
     research_runner_kwargs: Mapping[str, Any] | None = None,
+    chunk_side_tracks: Sequence[str] = (),
+    accept_flawed: bool = False,
 ) -> Dict[str, Any]:
     """Run research per chunk and assemble one payload (plan W7 / P8).
 
@@ -1257,6 +1370,12 @@ def _run_chunked_research(
     before it settled (`general_context.carry_text`), so a long file is named once, not once per chunk; its
     disagreements are collected for the user. The per-artifact-dir writers are shared single instances -- the
     exchange logger, the checkpoint store, the search client.
+
+    ``chunk_side_tracks`` is each chunk's share of the media tracks (`research_side_tracks`), not part of its
+    input hash: tracks added or changed later do not redo a finished chunk, as they do not redo the whole stage, as long
+    as the chunk boundaries stay put (`plan_research_chunks` counts the tracks' tokens, so new tracks can move them).
+
+    ``accept_flawed``: a chunk that failed keeps an empty background and casts no style vote (`_prepared`).
     """
 
     # `--style auto` on an over-long material (auto-style-gaps plan B, owner
@@ -1337,7 +1456,9 @@ def _run_chunked_research(
                     # The prompt version is no longer in the hash, so a chunk in a shape this code cannot
                     # read is redone here rather than failing the stage on every resume.
                     payload = None
-            if payload is not None and auto_style and not isinstance(
+            if payload is not None and payload.get("flawed") and not accept_flawed:
+                payload = None
+            if payload is not None and auto_style and not payload.get("flawed") and not isinstance(
                 payload.get("style_selection"), Mapping
             ):
                 # A chunk finished before it carried a vote (or under a run
@@ -1346,8 +1467,11 @@ def _run_chunked_research(
                 # (README_DEV 复用的依据是任务身份).
                 payload = None
         replayed = payload is not None
+        if payload is not None and payload.get("flawed"):
+            warn_flawed_kept(f"准备任务分块 {chunk_id}")
         if payload is None:
-            payload = research_runner(
+            payload = _prepared(
+                research_runner, accept_flawed=accept_flawed,
                 **chunk_runner_kwargs,
                 transcript=chunk_transcript,
                 extra_info=extra_info,
@@ -1367,6 +1491,8 @@ def _run_chunked_research(
                 exchange_logger=shared_exchange_logger,
                 checkpoint_store=shared_checkpoint_store,
                 earlier_chunks=carried,
+                **({"side_tracks": chunk_side_tracks[index]}
+                   if index < len(chunk_side_tracks) and chunk_side_tracks[index] else {}),
             )
             payload["chunk_input_hash"] = chunk_input_hash
             payload["chunk_id"] = chunk_id
@@ -1436,14 +1562,12 @@ def _run_chunked_research(
 
         # Each chunk's pick already passed that chunk's own delivery check
         # (the forced-pick contract), so there is no invalid name to handle.
-        style_choice = tally_style_votes(
-            [
-                (outcome["record"]["chunk_id"], StyleChoice.from_dict(outcome["payload"]["style_selection"]))
-                for outcome in outcomes
-            ],
-            style_catalog,
-            style_vote_facts(knowledge_root, style_catalog),
-        )
+        votes = [
+            (outcome["record"]["chunk_id"], StyleChoice.from_dict(outcome["payload"]["style_selection"]))
+            for outcome in outcomes if outcome["payload"].get("style_selection")  # none from a flawed chunk
+        ]
+        if votes:
+            style_choice = tally_style_votes(votes, style_catalog, style_vote_facts(knowledge_root, style_catalog))
     if task_artifact_dir:
         append_task_artifact(
             task_artifact_dir,
@@ -1454,8 +1578,10 @@ def _run_chunked_research(
                 "chunks": chunk_records,
             },
         )
+    flawed = [outcome["record"]["chunk_id"] for outcome in outcomes if outcome["payload"].get("flawed")]
     return {
         "context_pack": merged_pack.to_dict(),
+        **({"flawed": {"chunks": flawed}} if flawed else {}),
         "keep_entries": list(dict.fromkeys(keep_union))[:keep_cap],
         "rounds": dict(rounds_meta),
         # `--style auto` on chunked material: the tallied votes, persisted in
@@ -1492,6 +1618,10 @@ def run_research_stage(
     # Extra inputs of the preparation task (`--style auto`'s catalog and the
     # user's own style requirements).
     runner_kwargs: Mapping[str, Any] | None = None,
+    # The task's side tracks when it uses them: the windows are planned as the correction plans them.
+    side_tracks: SideTracks | None = None,
+    # `--accept-flawed`: a preparation that failed leaves an empty background (`_prepared`).
+    accept_flawed: bool = False,
 ) -> ContextPack:
     """Plan the correction windows, run the preparation task, persist the
     research context JSON next to the output, and return the ContextPack.
@@ -1517,6 +1647,7 @@ def run_research_stage(
         report_sink=plan_report,
         max_window_subtitle_tokens=max_window_subtitle_tokens,
         limits=planning_limits,
+        side_tracks=side_tracks,
     )
     if task_artifact_dir and plan_report.get("replan_attempts"):
         append_task_artifact(
@@ -1529,9 +1660,22 @@ def run_research_stage(
     # Ultra-long material splits into transcript chunks of whole windows, each
     # running the whole preparation task (plan W7 / P8).
     transcript_cap = research_transcript_cap(profile)
+    # The preparation task reads the media tracks, each window's stretch weighing a third of its tokens against the
+    # chunk cap (plan side-track phase 2).
+    stretches = side_track_stretches(segments, windows) if side_tracks is not None else {}
+    window_side_tokens = {
+        window_id: guard_tokens(0, token_counter.count_text(text))
+        for window_id, (start, end) in stretches.items()
+        if transcript_cap > 0 and (text := research_side_tracks(side_tracks, start, end))
+    }
     chunk_plan = plan_research_chunks(
-        windows, count_tokens=token_counter.count_text, max_tokens=transcript_cap
+        windows, count_tokens=token_counter.count_text, max_tokens=transcript_cap,
+        side_track_tokens=window_side_tokens,
     )
+
+    def _chunk_side_tracks(chunk_windows: Sequence[SubtitleWindow]) -> str:
+        spans = [stretches[window.chunk_id] for window in chunk_windows if window.chunk_id in stretches]
+        return research_side_tracks(side_tracks, spans[0][0], spans[-1][1]) if spans else ""
     # The preparation task (docs/llm_harness_research.md, 「准备任务」) runs
     # as one logical conversation; local import: stages imports this module.
     from .stages.prepare_task import run_prepare_task
@@ -1539,8 +1683,11 @@ def run_research_stage(
     research_runner = run_prepare_task
     research_runner_kwargs: Dict[str, Any] = dict(runner_kwargs or {})
     if len(chunk_plan) <= 1:
-        research_payload = research_runner(
+        whole_side_tracks = _chunk_side_tracks(windows)
+        research_payload = _prepared(
+            research_runner, accept_flawed=accept_flawed,
             **research_runner_kwargs,
+            **({"side_tracks": whole_side_tracks} if whole_side_tracks else {}),
             transcript=render_research_transcript(segments, windows),
             extra_info=extra_info,
             knowledge_root=knowledge_root,
@@ -1574,6 +1721,7 @@ def run_research_stage(
             transcript_cap=transcript_cap,
             research_runner=research_runner,
             research_runner_kwargs=research_runner_kwargs,
+            chunk_side_tracks=[_chunk_side_tracks(chunk) for chunk in chunk_plan], accept_flawed=accept_flawed,
         )
     # The model names the research windows, while the harness owns their exact
     # source-id coverage. Persist both so later correction geometry changes do
@@ -1606,6 +1754,7 @@ def run_research_stage(
         max_window_subtitle_tokens=max_window_subtitle_tokens,
         limits=planning_limits,
         test_profile=test_profile,
+        side_tracks_hash=research_side_tracks_hash(side_tracks),
         execution_identity_override=getattr(
             stage_client, "execution_identity", None
         ),

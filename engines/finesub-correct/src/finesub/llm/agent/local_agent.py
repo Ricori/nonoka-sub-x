@@ -18,8 +18,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import signal
 import subprocess
+import sys
 import tempfile
 import textwrap
 import threading
@@ -29,12 +31,12 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 import uuid
 
 from finesub import jsonl, paths
-from finesub.reporting import current_reporter
+from finesub.reporting import current_reporter, reporter_delivers
 from finesub_bootstrap.fsops import is_directory_link, remove_tree, write_atomic
 from finesub_bootstrap.locks import LockUnavailable, holding_activity, holding_lock
 from finesub_bootstrap.processes import no_window
-from . import codex_connection, codex_login, delivery
-from .channels import ChannelLimits, part_list, text_units, write_document_parts
+from . import codex_connection, codex_login, codex_media_turn, delivery
+from .channels import SPILL_DIRNAME, ChannelLimits, part_list, text_units, write_document_parts
 from .agent_paths import (
     AgentEpisodeLocation,
     evidence_locator,
@@ -293,6 +295,23 @@ AGENT_TASK_PROMPT_STDIN_ONLY = (
     "optional stateless repair context are in the appended <stdin> JSON, which "
     "is your only input. "
 ) + _AGENT_TASK_PROMPT_TAIL
+#: Codex with audio (`codex_media_turn`): the attachments follow the JSON as
+#: input of their own, each after a line with the name its message gives it.
+_AGENT_TASK_PROMPT_CODEX_HEARS = (
+    "You are a FineSub multimodal execution backend. The exact chat messages "
+    "and optional stateless repair context are in the appended <stdin> JSON. "
+    "The audio attachments those messages name follow the JSON, each after a "
+    "line with its filename; you hear them directly, there is no file to open. "
+)
+AGENT_TASK_PROMPT_CODEX_MEDIA = _AGENT_TASK_PROMPT_CODEX_HEARS + _AGENT_TASK_PROMPT_TAIL
+#: The same with a video: Codex takes none, so what follows is its sound.
+AGENT_TASK_PROMPT_CODEX_VIDEO = (
+    _AGENT_TASK_PROMPT_CODEX_HEARS
+    + "An .mp4 attachment is a video: what follows the JSON is its whole sound, "
+    "and its pictures come only from the tool video_read, on the same clock. "
+    "Before you answer, use it where the picture can settle something the "
+    "messages ask for. "
+) + _AGENT_TASK_PROMPT_TAIL
 AGENT_TASK_PROMPT_TOOL_SESSION = (
     "You are a FineSub task-runtime worker. The exact worker bootstrap is in "
     "the appended <stdin> JSON. Use only the entitled tools from the MCP "
@@ -357,8 +376,7 @@ AGENT_TASK_PROMPT_CONTINUATION = (
 #: `agent_continuation_sentence`: its "your own replies ... still stand" read,
 #: in a cold read, as "the answer that failed still counts".
 AGENT_TASK_PROMPT_TOOL_SESSION_CONTINUATION = (
-    AGENT_USER_RULES_NOTICE
-    + " You are a FineSub task-runtime worker. This turn continues the "
+    "You are a FineSub task-runtime worker. This turn continues the "
     "conversation you are already in, and the appended <stdin> JSON holds only "
     "the message that is new since your last reply. Your task is the same one "
     "and is still assigned to you. Use only the "
@@ -428,7 +446,7 @@ def agy_first_step_media(
 AGY_TASK_PARTS_DIR = ("input", "task")
 
 
-def agy_pieces_note(note: str, pieces: Sequence[tuple[str, float, float]]) -> str:
+def media_pieces_note(note: str, pieces: Sequence[tuple[str, float, float]]) -> str:
     """The text block after a media attachment cut into several pieces: the
     template ``note`` filled with each piece's file name and its (start, end)
     in seconds of the whole."""
@@ -539,8 +557,16 @@ def agy_capsule_prompt(
     return prompt + "\nThe task files, in order:\n" + listing
 
 
-AGY_PROJECT_PROTOCOL_VERSION = "agy-project-hooks-v1"
-AGY_PROJECT_STATE_NAME = "finesub-project.json"
+#: The hook policy a controlled project carries. A "controlled project" is a
+#: directory whose `.agents/` holds the hook, guard and agent document; agy
+#: loads them from its cwd, so every call -- the `/hooks` check and the model
+#: turn alike -- runs with that directory as its cwd. Nothing is registered
+#: with agy: from 1.5.20 (measured 2026-11-30) an unbound call loads the cwd's
+#: hooks, agent documents and `.agents/mcp_config.json` under agy's built-in
+#: `default-cli-project`, and the hook really runs. `--new-project` wrote a
+#: record per registration that the Antigravity app lists in its sidebar
+#: (v1: registered project, grants in its record; v2: cwd, `--settings`).
+AGY_PROJECT_PROTOCOL_VERSION = "agy-project-hooks-v2"
 AGY_HOOK_NAME = "finesub-view-boundary"
 #: agy's file-reading tool and its path argument, as the PreToolUse hook sees
 #: them. agy 1.5.7 renamed `view_file` (`AbsolutePath`, paged by
@@ -552,32 +578,62 @@ AGY_HOOK_NAME = "finesub-view-boundary"
 AGY_READ_TOOL = "read_file"
 AGY_READ_PATH_ARG = "Path"
 AGY_GUARD_FILENAME = "guard_read_file.py"
-AGY_HOOK_COMMAND = f"python scripts/{AGY_GUARD_FILENAME}"
+#: The guard runs on the interpreter of the process that writes the hook, by
+#: absolute path: agy runs hook commands through the shell with the PATH of its
+#: own environment, where a bare `python` may be missing (an installed FineSub's
+#: runtime is not on PATH) or another Python -- and from agy 1.5.25 a hook that
+#: cannot start is let through, taking the read boundary with it. agy passes
+#: the command to cmd.exe exactly as written since 1.5.8, quotes included; a
+#: double-quoted path with a space, `(`, `&` and non-ASCII still started the
+#: guard on 1.5.25 (explore/agy_foreign_hooks, 2026-12-07). `sh -c` expands
+#: `$` and backquotes inside double quotes, so POSIX gets `shlex.quote`.
+AGY_GUARD_PYTHON = sys.executable or "python"
+AGY_HOOK_COMMAND = (
+    f'"{AGY_GUARD_PYTHON}"' if os.name == "nt" else shlex.quote(AGY_GUARD_PYTHON)
+) + f" scripts/{AGY_GUARD_FILENAME}"
 AGY_AGENT_NAME = "finesub-media"
-_AGY_PROJECT_ID_RE = re.compile(
-    r"created project .*?\(id=([0-9a-fA-F-]{36})\)", re.IGNORECASE
-)
-# The project agy actually opened for the run. Since 1.3 an unknown
-# `--project` id falls back to `default-cli-project` with exit status 0, so
-# this line is the only sign that the id FineSub kept is gone.
-_AGY_CONVERSATION_PROJECT_RE = re.compile(r"Conversation using project ID: (\S+)")
 
-AGY_HOOKS_DOCUMENT = {
-    AGY_HOOK_NAME: {
-        "PreToolUse": [
-            {
-                "matcher": "*",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": AGY_HOOK_COMMAND,
-                        "timeout": 10,
-                    }
-                ],
-            }
-        ]
+
+def _agy_hooks_document(command: str) -> dict[str, Any]:
+    return {
+        AGY_HOOK_NAME: {
+            "PreToolUse": [
+                {
+                    "matcher": "*",
+                    "hooks": [{"type": "command", "command": command, "timeout": 10}],
+                }
+            ]
+        }
     }
-}
+
+
+#: What every controlled project's `.agents/hooks.json` holds. The execution
+#: identity records `_agy_hooks_document` with `<python>` in place of the
+#: interpreter: where this machine keeps Python is not the call's contract.
+AGY_HOOKS_DOCUMENT = _agy_hooks_document(AGY_HOOK_COMMAND)
+
+
+def _agy_fail_closed(script: str) -> str:
+    """A guard whose every failure answers deny.
+
+    From agy 1.5.25 a PreToolUse hook that crashes, times out or prints
+    something other than a decision is let through (changelog; a crashing
+    guard read a file outside its project, 2026-12-07). So the body runs
+    inside `try`, and any exception -- a malformed payload included -- still
+    prints a deny and exits 0. `from __future__` has to stay first."""
+
+    future = "from __future__ import annotations\n"
+    body = script.removeprefix(future)
+    return (
+        future
+        + "\nimport json\nimport sys\n\ntry:\n"
+        + textwrap.indent(body, "    ", lambda line: bool(line.strip()))
+        + "except BaseException as exc:  # agy lets a crashed hook through\n"
+        + "    json.dump({\"decision\": \"deny\", \"reason\": \"FineSub guard failed (\" + type(exc).__name__"
+        + " + \"); denying.\"}, sys.stdout)\n"
+    )
+
+
 AGY_GUARD_SCRIPT = """from __future__ import annotations
 
 import json
@@ -613,6 +669,7 @@ json.dump({"decision": decision, "reason": reason}, sys.stdout)
 """.replace("__AGY_READ_TOOL__", AGY_READ_TOOL).replace(
     "__AGY_READ_PATH_ARG__", AGY_READ_PATH_ARG
 )
+AGY_GUARD_SCRIPT = _agy_fail_closed(AGY_GUARD_SCRIPT)
 # agy takes `--effort low|medium|high` for every model it lists, and its Claude
 # models refuse to start without one (verified 2026-10-03, agy 1.2.16):
 #
@@ -658,15 +715,17 @@ AGY_NATIVE_AGENT_NAME = "finesub-native"
 #: fetch is auto-denied and takes the whole turn with it. Wildcard rather than
 #: a domain list for the reason the native guard inspects no arguments: once
 #: searching is allowed at all, which page to open is the model's to choose,
-#: and a list would silently break research on every site not on it. Written
-#: into the project's OWN record, never the user's global settings.
+#: and a list would silently break research on every site not on it. Passed
+#: per call (`_permission_settings`), never written to any settings file.
 AGY_NATIVE_PERMISSION_RULES: tuple[str, ...] = ("read_url(*)",)
 #: Every project's `read_file`. Since agy 1.2.13 its own check also refuses
-#: reads outside the workspace (project and cwd) that the hook allowed, the
-#: system temp directory excepted, with the same turn-ending auto-deny. The
-#: capsule domain sits in temp only when run from a checkout; the managed
-#: domain and explicit roots do not, and the tool path's assignment roots are
-#: outside its project and cwd. The guards remain the read boundary.
+#: reads outside the workspace (the cwd, which is the project) that the hook
+#: allowed, the system temp directory excepted, with the same turn-ending
+#: auto-deny (re-measured on 1.5.20: denied without the grant, read with it).
+#: The capsule domain sits in temp only when run from a checkout; the managed
+#: domain and explicit roots do not, the native project's capsules sit above
+#: its cwd, and the tool path's assignment roots are outside its project. The
+#: guards remain the read boundary.
 AGY_READ_PERMISSION_RULES: tuple[str, ...] = ("read_file(*)",)
 
 # A **second project**, rooted one level below the runtime domain. The two modes
@@ -680,23 +739,6 @@ AGY_READ_PERMISSION_RULES: tuple[str, ...] = ("read_file(*)",)
 # the guard below walks up three levels instead of two, so its read boundary is
 # still the domain where the capsules live.
 AGY_NATIVE_PROJECT_DIRNAME = ".finesub-native"
-
-AGY_NATIVE_HOOKS_DOCUMENT = {
-    AGY_HOOK_NAME: {
-        "PreToolUse": [
-            {
-                "matcher": "*",
-                "hooks": [
-                    {
-                        "type": "command",
-                        "command": AGY_HOOK_COMMAND,
-                        "timeout": 10,
-                    }
-                ],
-            }
-        ]
-    }
-}
 
 # Same deny-by-default shape as the media guard, with exactly two more tool
 # names entitled and no argument inspection for them: a query is not a path, and
@@ -748,6 +790,7 @@ json.dump({"decision": decision, "reason": reason}, sys.stdout)
 ).replace("__AGY_READ_TOOL__", AGY_READ_TOOL).replace(
     "__AGY_READ_PATH_ARG__", AGY_READ_PATH_ARG
 )
+AGY_NATIVE_GUARD_SCRIPT = _agy_fail_closed(AGY_NATIVE_GUARD_SCRIPT)
 
 AGY_NATIVE_AGENT_DOCUMENT = """---
 name: __AGY_NATIVE_AGENT_NAME__
@@ -778,8 +821,8 @@ requested result and nothing else.
 # --- tool protocol (2026-08-21) ---------------------------------------------
 #
 # A third project kind, one per worker slot (docs/llm_agent_tool_protocol.md
-# §6): the slot<->project binding and the project record's permission
-# grants are registered once and kept; the harness server's identity is
+# §6): the slot names the project directory, and the permission grants go
+# with every call (`--settings`); the harness server's identity is
 # rewritten into the project's `.agents/mcp_config.json` before every CLI
 # invocation, because the assignment changes per call. The guard entitles
 # exactly one native tool -- `call_mcp_tool` aimed at the `finesub` server --
@@ -907,6 +950,28 @@ def nearest_file(roots, raw_path):
     return None if tie else best
 
 
+# When the copied path is a spill part's and no single file ends the same way -- the model mangled the
+# `mcp-<hex>` directory itself, so only the file name matches, and every spill has a `part-01.md` -- the denial
+# lists this call's spills instead: one line each, its parts as a range when there are several (`part_list`).
+def spill_parts(roots):
+    found, seen = [], 0
+    for root in roots:
+        for folder, _dirs, files in os.walk(root):
+            seen += len(files)
+            if seen > 5000:
+                return found
+            if os.path.normcase(os.path.basename(os.path.dirname(folder))) != "__SPILL_DIRNAME__":
+                continue
+            parts = sorted((name for name in files if name.startswith("part-") and name.endswith(".md")),
+                           key=lambda name: (len(name), name))  # part-99.md before part-100.md
+            if len(parts) == 1:
+                found.append(os.path.join(folder, parts[0]))
+            elif parts:
+                found.append(os.path.join(folder, parts[0]) + " to " + parts[-1]
+                             + " (" + str(len(parts)) + " files, numbered in order)")
+    return found
+
+
 decision = "deny"
 reason = "__AGY_TOOL_DENY_REASON__"
 if name == "__AGY_MCP_CALL_TOOL__" and args.get("ServerName") == "__AGY_MCP_SERVER_NAME__":
@@ -935,12 +1000,16 @@ __AGY_TOOL_RETRIEVAL_BRANCH__elif name == "__AGY_READ_TOOL__":
             reason = "Path is a file of this call's assignment."
     if decision == "deny" and roots and isinstance(raw_path, str) and raw_path:
         hint = nearest_file(roots, raw_path)
+        parts = [] if hint or "__SPILL_DIRNAME__" not in tail_parts(raw_path) else spill_parts(roots)
         if hint:
             reason = ("No file of this call at " + raw_path + ". The one whose path ends the same way is "
                       + hint + " -- pass that path exactly as written here.")
+        elif parts:
+            reason = ("No file of this call at " + raw_path + ". This call's spilled parts are: "
+                      + "; ".join(parts[:40]) + " -- pass a part's path exactly as written here.")
 
 json.dump({"decision": decision, "reason": reason}, sys.stdout)
-'''.replace("__AGY_MCP_CALL_TOOL__", AGY_MCP_CALL_TOOL).replace(
+'''.replace("__SPILL_DIRNAME__", SPILL_DIRNAME).replace("__AGY_MCP_CALL_TOOL__", AGY_MCP_CALL_TOOL).replace(
     "__AGY_MCP_SERVER_NAME__", MCP_SERVER_NAME
 ).replace("__AGY_READ_TOOL__", AGY_READ_TOOL).replace(
     "__AGY_READ_PATH_ARG__", AGY_READ_PATH_ARG
@@ -969,6 +1038,8 @@ AGY_TOOL_NATIVE_GUARD_SCRIPT = AGY_TOOL_GUARD_TEMPLATE.replace(
     "FineSub denies every native tool except calls on the finesub MCP server, "
     f"the retrieval tools and {AGY_READ_TOOL} on the task's own files.",
 )
+AGY_TOOL_GUARD_SCRIPT = _agy_fail_closed(AGY_TOOL_GUARD_SCRIPT)
+AGY_TOOL_NATIVE_GUARD_SCRIPT = _agy_fail_closed(AGY_TOOL_NATIVE_GUARD_SCRIPT)
 
 AGY_TOOL_AGENT_DOCUMENT = """---
 name: __AGY_TOOL_AGENT_NAME__
@@ -1018,11 +1089,8 @@ file and never write files.
     "__AGY_READ_TOOL__", AGY_READ_TOOL
 )
 # Where a tool agent document's fixed part ends and this call's protocol
-# begins. `_hook_digest` stops here: the frontmatter and the fixed text carry
-# the security semantics (the tool list, `inheritMcp`, the execution policy)
-# and must re-register the project when they change; the protocol agy re-reads
-# on every invocation (probe 2026-10-16), and counting it would register a new
-# project -- and leave one more record behind -- every time it changes.
+# begins; agy re-reads the whole document on every invocation (probe
+# 2026-10-16), so the protocol may change per call.
 AGY_AGENT_PROTOCOL_MARKER = "\n<!-- finesub: this call's protocol follows -->\n"
 
 
@@ -1043,7 +1111,7 @@ def agy_tool_agent_document(base: str, protocol: str) -> str:
 # under `tools` is accepted but fails the executor ("not found in registry",
 # exit 3, no reply), and any `mcpServers` key makes agy drop the whole
 # document and silently run its default agent -- which every tool session did
-# from 2026-08-21 to 2026-10-06. `_ensure_project` now fails closed on that
+# from 2026-08-21 to 2026-10-06. `_prepare_project` now fails closed on that
 # fallback (`_verify_agent_resolved`).
 
 
@@ -1056,9 +1124,9 @@ class LocalAgentUnavailableError(LocalAgentError):
 
 
 class AgyAgentUnverifiableError(LocalAgentUnavailableError):
-    """agy left no log to judge the agent document by. Unlike a project agy
-    no longer opens, registering again cannot fix this, so the project-setup
-    fast path re-raises it instead of registering a fresh project per call."""
+    """agy left no log to judge the agent document by: the document may or
+    may not have resolved, which `_check_project` reports apart from a
+    document agy demonstrably ignored."""
 
 
 class LocalAgentProviderError(LocalAgentUnavailableError):
@@ -1370,9 +1438,10 @@ class CodeBuddyDriverConfig(AgentDriverConfig):
 @dataclass(frozen=True)
 class AgyDriverConfig(AgentDriverConfig):
     command: tuple[str, ...] = ("agy",)
-    # 1.5.7 renamed the read tool the guards entitle (`AGY_READ_TOOL`); an
-    # older agy only has `view_file`, which they now deny.
-    min_version: str = "1.5.7"
+    # 1.5.20 is the first measured to load the cwd's hook without a
+    # registered project (`AGY_PROJECT_PROTOCOL_VERSION`); 1.5.7 renamed the
+    # read tool the guards entitle (`AGY_READ_TOOL`).
+    min_version: str = "1.5.20"
     project_setup_timeout_seconds: int = 45
     # Owner-observed idle window (2026-08-14), matching the vendor analysis'
     # 180-300s server-side release.
@@ -1647,6 +1716,33 @@ class DshDriverConfig(AgentDriverConfig):
 
 
 @dataclass(frozen=True)
+class OpenCodeDriverConfig(AgentDriverConfig):
+    """OpenCode on its own provider's free models.
+
+    Everything a call needs rides one per-run config (`OPENCODE_CONFIG`) and
+    a home of its own (`XDG_*`), so the user's configuration, sessions and
+    login are neither read nor written. Without the login only the free
+    models of OpenCode's own provider answer: this driver cannot spend money.
+    """
+
+    command: tuple[str, ...] = ("opencode",)
+    # Every behaviour in `OpenCodeLocalAgentDriver`'s docstring was measured
+    # on this release (2026-12-22).
+    min_version: str = "2.3.2"
+    # A call's home, session store included, goes when the call ends: there
+    # is no conversation to resume.
+    conversation_ttl_seconds: float = 0.0
+    # `tool_output` in the per-run config, stock 2,000 lines / 51,200 bytes.
+    # Raised, a 900 KB reply and a 180 KB `isError` one reached the model
+    # whole, and so did an 810,000-character first message on stdin (read off
+    # the request bodies at a fake endpoint, 2026-12-22): the reply limits
+    # stay unknown (0).
+    tool_output_max_lines: int = 1_000_000
+    tool_output_max_bytes: int = 20_000_000
+    mcp_opening: str = "inline"
+
+
+@dataclass(frozen=True)
 class AgentCapsule:
     episode_id: str
     root: Path
@@ -1823,8 +1919,8 @@ CODEX_HARNESS_HOME_DIRNAME = ".codex-home"
 #:
 #: The rest hand the model a tool or pull outside context in, and a worker
 #: needs none of them: it reads its task from stdin or MCP (a shell command is
-#: already a violation) and only agy takes media. The list is my-agent-dispatch's
-#: `none` level (Codex 0.157.1-0.160.0) less `code_mode_host`, `code_mode` and
+#: already a violation), and media reaches it through `codex_media_turn`.
+#: The list is my-agent-dispatch's `none` level (Codex 0.157.1-0.160.0) less `code_mode_host`, `code_mode` and
 #: `code_mode_only`: without code mode's host the model has no tool at all
 #: (docs/llm_local_agent_agy.md), and code mode's own tools go through the model
 #: catalog instead (`_codex_model_catalog`). `plugins` and `remote_plugin` also
@@ -1834,7 +1930,7 @@ CODEX_HARNESS_HOME_DIRNAME = ".codex-home"
 #: a request twice when the call has no tool at all (capsule, `env_key`
 #: native): ~3.5k more input tokens. Off, a tool-less request is back to one
 #: copy and a tool session keeps the same tools and size (capture 2026-11-20,
-#: 0.171.0). Back on once Codex fixes it (docs/llm_followups.md).
+#: 0.171.0). Back on once Codex fixes it (docs/ledgers/llm_followups.md).
 _TOOL_COMES_BACK = "模型的工具里会多出它"
 CODEX_DISABLED_FEATURES = {
     "apps": "账号上连好的 apps（codex_apps）会回到模型的工具里",
@@ -1843,7 +1939,7 @@ CODEX_DISABLED_FEATURES = {
         for name in (
             "shell_tool", "unified_exec", "view_image", "browser_use",
             "browser_use_external", "computer_use", "image_generation", "multi_agent",
-            "multi_agent_v2", "skill_search", "skill_mcp_dependency_install", "sleep_tool",
+            "multi_agent_v2", "skill_mcp_dependency_install", "sleep_tool",
             "tool_suggest", "goals", "workspace_dependencies",
             "default_mode_request_user_input",
         )
@@ -1856,8 +1952,12 @@ CODEX_DISABLED_FEATURES = {
 }
 #: Sections of Codex's own request text a worker has no use for (captured on
 #: 0.160.0 by my-agent-dispatch, 2026-11-14): the permissions, collaboration
-#: mode, apps and skills developer messages, the multi-agent role and
-#: `request_user_input`. They hold under `--ignore-user-config`.
+#: mode, apps and skills developer messages, the multi-agent role,
+#: `request_user_input` and `<environment_context>`. They hold under
+#: `--ignore-user-config`. The last one names each call's own capsule as its
+#: cwd ahead of FineSub's messages, so two windows' inputs part there and the
+#: rules they share miss the cross-window cache; a search round takes its date
+#: from FineSub's own prompt (`prompt_compose.search_date_note`).
 CODEX_INSTRUCTION_OVERRIDES = (
     "include_permissions_instructions=false",
     "include_collaboration_mode_instructions=false",
@@ -1866,14 +1966,10 @@ CODEX_INSTRUCTION_OVERRIDES = (
     "skills.bundled.enabled=false",
     "agents.enabled=false",
     "tools.experimental_request_user_input.enabled=false",
-)
-#: A call not entitled to search also drops the search tool and
-#: `<environment_context>`. A native round keeps the latter: FineSub's own
-#: prompt carries no date, and that block is the round's only one.
-CODEX_NON_NATIVE_OVERRIDES = (
-    'web_search="disabled"',
     "include_environment_context=false",
 )
+#: A call not entitled to search also drops the search tool.
+CODEX_NON_NATIVE_OVERRIDES = ('web_search="disabled"',)
 #: FineSub's tools as direct calls, not from inside code mode's JS `exec`
 #: (`CodexDriverConfig.channel`). Wiring of FineSub's own, so it is not in
 #: `_ALLOWED_CONFIG_OVERRIDE_KEYS`: a configured override could empty it.
@@ -1899,7 +1995,7 @@ _CODEX_HOME_READ_ENTRIES = re.compile(
 #: (`arg0`, `arg0-windows`), `.sandbox` the sandbox's log (seen on 0.171.0).
 _CODEX_HOME_OWN_ENTRIES = re.compile(
     r"[^/]*\.sqlite[^/]*|\.tmp|tmp|\.sandbox|log|sessions|models_cache\.json|installation_id"
-    r"|thread-writer-locks|skills/\.system|auth\.json|auth\.lock"
+    r"|thread-writer-locks|skills/\.system|auth\.json(\.lock)?|auth\.lock|\.sandbox_migration"
 )
 #: Unfamiliar home entries already reported in this process.
 _REPORTED_CODEX_HOME_ENTRIES: set[str] = set()
@@ -2030,7 +2126,7 @@ def _warn_codex_login_fallback(state: "codex_login.LoginStatus | None") -> None:
             else "这套 FineSub 没有数据目录（FINESUB_CHECKOUT_DATA=0），没有地方放它自己的登录"
         )
         reason = f"Codex 这次从你自己的 Codex home 跑，你的全局 AGENTS.md 会进 FineSub 的调用；{fix}"
-    current_reporter().warning(code, f"{reason}（docs/manual/agent.md）")
+    current_reporter().warning(code, f"{reason}（docs/manual/guide/agent.md）")
 
 
 def _codex_login_home() -> Path:
@@ -2104,9 +2200,6 @@ def _checked_codex_home(root: Path, *, allow_repository: bool = False) -> Path:
 _WARNED_MISSING_CODEX_FEATURES: set[str] = set()
 #: (driver, warning code) pairs `_check_delivery` already warned about.
 _WARNED_DELIVERY: set[tuple[str, str]] = set()
-#: Dev switch: a Codex fork child keeps its rollout (it is `--ephemeral`
-#: otherwise), so `delivery` judges its replies at `model` level.
-CODEX_FORK_ROLLOUT_ENV = "FINESUB_CODEX_FORK_ROLLOUT"
 
 
 def _codex_feature_names(listing: str) -> frozenset[str]:
@@ -2224,8 +2317,9 @@ def _reject_repository_or_reparse_root(root: Path, *, allow_repository: bool = F
 
 CAPSULE_SUBDIRS = ("input", "contract", "staging", "output", "events")
 # A repair round's own wording of what to return, when the caller has one
-# (`LocalAgentDriver.run(repair_instruction=...)`); absent, the stock wording asks
-# for the complete output again.
+# (`LocalAgentDriver.run(repair_instruction=...)`), which lists the round's errors
+# itself; absent, the errors go alone and the stock wording asks for the complete
+# output again.
 REPAIR_INSTRUCTION_FILE = "repair-instruction.txt"
 CAPSULE_MANIFEST_MAGIC = "finesub-agent-capsule"
 
@@ -2402,7 +2496,22 @@ class AgentCapsuleManager:
                     "trusted": False,
                 }
             )
-        if validation_errors:
+        if repair_instruction:
+            # What the caller wants back this round (the correction window's
+            # patch round), replacing the stock "complete result" wording. It
+            # lists the errors itself, so they are not handed over a second
+            # time beside it (owner 2026-12-06).
+            instruction_path = root / "input" / REPAIR_INSTRUCTION_FILE
+            write_evidence(instruction_path, repair_instruction)
+            inputs.append(
+                {
+                    "path": f"input/{REPAIR_INSTRUCTION_FILE}",
+                    "sha256": _sha256(repair_instruction.encode("utf-8")),
+                    "kind": "harness_repair_instruction",
+                    "trusted": True,
+                }
+            )
+        elif validation_errors:
             errors_text = "\n".join(str(item) for item in validation_errors)
             errors_path = root / "input" / "validation-errors.txt"
             write_evidence(errors_path, errors_text)
@@ -2411,19 +2520,6 @@ class AgentCapsuleManager:
                     "path": "input/validation-errors.txt",
                     "sha256": _sha256(errors_text.encode("utf-8")),
                     "kind": "harness_validation_errors",
-                    "trusted": True,
-                }
-            )
-        if repair_instruction:
-            # What the caller wants back this round (the correction window's
-            # patch round), replacing the stock "complete result" wording.
-            instruction_path = root / "input" / REPAIR_INSTRUCTION_FILE
-            write_evidence(instruction_path, repair_instruction)
-            inputs.append(
-                {
-                    "path": f"input/{REPAIR_INSTRUCTION_FILE}",
-                    "sha256": _sha256(repair_instruction.encode("utf-8")),
-                    "kind": "harness_repair_instruction",
                     "trusted": True,
                 }
             )
@@ -2468,9 +2564,11 @@ class AgentCapsuleManager:
         stdin_payload: dict[str, Any] = {"messages": list(messages)}
         if previous_output:
             stdin_payload["previous_output"] = previous_output
-        if validation_errors:
+        if repair_instruction:
+            stdin_payload["repair_instruction"] = repair_instruction
+        elif validation_errors:
             stdin_payload["validation_errors"] = [str(item) for item in validation_errors]
-            stdin_payload["repair_instruction"] = repair_instruction or (
+            stdin_payload["repair_instruction"] = (
                 "Return a complete corrected result, not a diff or explanation."
             )
         return capsule, json.dumps(
@@ -3074,6 +3172,7 @@ def _normalize_events(
     native_search: bool,
     max_bytes: int,
     extra_entitled: frozenset[str] = frozenset(),
+    media: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[str], str]:
     raw_text = _read_event_text(raw_path, vendor="Codex", max_bytes=max_bytes)
     normalized: list[dict[str, Any]] = []
@@ -3135,6 +3234,16 @@ def _normalize_events(
                     violations.append(
                         f"target invoked forbidden tool {server_name}/{tool_name}"
                     )
+            elif item_type == "dynamic_tool_call":
+                # `codex_media_turn` registers one, for a call with a video.
+                row["tool"] = str(item.get("tool") or "")
+                row["arguments"] = item.get("arguments")
+                if row["tool"] != codex_media_turn.VIDEO_TOOL:
+                    violations.append(f"target invoked forbidden tool {row['tool']}")
+            elif item_type == "context_compaction" and media:
+                # A resumed conversation past the audio a request holds: Codex drops
+                # its oldest recordings whole and keeps the text (2026-12-22).
+                pass
             elif item_type in _FORBIDDEN_ITEM_TYPES:
                 violations.append(f"target invoked forbidden tool {item_type}")
             elif item_type not in _ALLOWED_ITEM_TYPES:
@@ -3244,6 +3353,37 @@ def claude_entitled_tools(native_search: bool) -> frozenset[str]:
     """The exact Claude built-in tool set available to this call."""
 
     return CLAUDE_SEARCH_TOOLS if native_search else frozenset()
+
+
+#: The agent every OpenCode call runs as, declared in its per-run config.
+OPENCODE_AGENT_NAME = "finesub"
+#: Replaces OpenCode's own coding prompt; OpenCode still appends the model's
+#: name, the date and the working directory.
+OPENCODE_SYSTEM_PROMPT = _prompt_template("opencode_agent_system_v1.md")
+#: The home one OpenCode call runs from, inside its capsule. About 31 MB
+#: before the first request (its database), so it never outlives the call.
+OPENCODE_HOME_DIRNAME = "opencode-home"
+#: How OpenCode names a tool of the harness server when code mode is off.
+_OPENCODE_TOOL_PREFIX = f"{MCP_SERVER_NAME}_"
+
+
+def opencode_permissions(tools: Sequence[str]) -> list[dict[str, str]]:
+    """The agent's rules, in order; the last match wins.
+
+    Denied for every resource, a tool is not offered at all, which leaves the
+    harness's own tools and `read`.
+
+    `read` is there because OpenCode's free models expect a request to offer
+    `read` or `execute` and refuse one with neither (429
+    `FreeUsageLimitError`, 2026-12-22); the task itself arrives whole on
+    stdin and does not need it (owner 2026-12-22: keep it). It covers the
+    capsule's `input/` alone: the rest of the cwd, `..` and absolute paths
+    outside are refused.
+    """
+
+    rules = [("*", "*", "deny"), ("read", "input/*", "allow")]
+    rules += [(f"{_OPENCODE_TOOL_PREFIX}{name}", "*", "allow") for name in tools]
+    return [{"action": action, "resource": resource, "effect": effect} for action, resource, effect in rules]
 
 
 def _codebuddy_authentication_required(text: str) -> bool:
@@ -3366,7 +3506,9 @@ def local_agent_execution_profiles() -> dict[str, dict[str, Any]]:
                 "user_configuration": "inherited",
                 "project_protocol": AGY_PROJECT_PROTOCOL_VERSION,
                 "policy_enforcement": "verified_deny_by_default_pretool_hook",
-                "hook_document": AGY_HOOKS_DOCUMENT,
+                "hook_document": _agy_hooks_document(
+                    f'"<python>" scripts/{AGY_GUARD_FILENAME}'
+                ),
                 "guard_script_sha256": _sha256(AGY_GUARD_SCRIPT.encode("utf-8")),
                 "agent_document_sha256": _sha256(AGY_AGENT_DOCUMENT.encode("utf-8")),
                 # The native mode is a second project with its own entitlement,
@@ -3405,6 +3547,20 @@ def local_agent_execution_profiles() -> dict[str, dict[str, Any]]:
                 ],
             },
             "sandbox": "project_pretool_hook",
+        },
+        "LOCAL_OPENCODE": {
+            "driver_id": "opencode",
+            "protocol_version": "opencode-run-json-v1",
+            "configuration": {
+                "session": "ephemeral",
+                "events": "jsonl",
+                "user_configuration": "excluded_by_own_home",
+                "system_prompt_sha256": _sha256(OPENCODE_SYSTEM_PROMPT.encode("utf-8")),
+                "permissions": opencode_permissions(()),
+                "policy_enforcement": "agent_permission_rules",
+            },
+            "toolset": {"completion": ["capsule_input_read"], "native": []},
+            "sandbox": "agent_permission_rules",
         },
         "LOCAL_DSH": {
             "driver_id": "dsh",
@@ -4112,7 +4268,7 @@ def _agy_usage(payload: Mapping[str, Any]) -> dict[str, Any]:
     That is invisible while every call opens its own conversation, and silently
     inflates any sum once one conversation spans several turns. Measured
     2026-08-14 against agy's own per-generation ledger; see
-    ``docs/llm_local_agent_experiments.md`` §3.1.
+    ``docs/experiments/llm_local_agent_experiments.md`` §3.1.
     """
 
     raw = payload.get("usage")
@@ -4379,6 +4535,94 @@ def _normalize_agy_events(
     return normalized, usage, violations, final_content
 
 
+def _normalize_opencode_events(
+    raw_path: Path, *, max_bytes: int, extra_entitled: frozenset[str] = frozenset()
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[str], str]:
+    """An `opencode run --format json` stream -> event rows.
+
+    One step is one model request: `step_start`, its `text` and `tool_use`
+    parts, then `step_finish` with that request's tokens. The answer is the
+    text of the last step. `tokens.input` leaves the cache out, and
+    `tokens.output` leaves the reasoning out.
+    """
+
+    normalized: list[dict[str, Any]] = []
+    violations: list[str] = []
+    texts: list[str] = []
+    totals = dict.fromkeys(
+        ("input_tokens", "output_tokens", "reasoning_output_tokens",
+         "cache_read_input_tokens", "cache_creation_input_tokens"), 0
+    )
+    steps = 0
+    last_event = ""
+    raw_text = _read_event_text(raw_path, vendor="OpenCode", max_bytes=max_bytes)
+    for line_number, line in enumerate(jsonl.lines(raw_text), 1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            event = None
+        if not isinstance(event, Mapping):
+            violations.append(f"invalid JSON event at line {line_number}")
+            continue
+        last_event = str(event.get("type") or "unknown")
+        row: dict[str, Any] = {"event": last_event}
+        handle = str(event.get("sessionID") or "").strip()
+        if handle:
+            row["conversation_handle"] = handle
+        part = event.get("part") if isinstance(event.get("part"), Mapping) else {}
+        if last_event == "step_start":
+            texts = []
+        elif last_event == "text":
+            texts.append(str(part.get("text") or ""))
+        elif last_event == "tool_use":
+            state = part.get("state") if isinstance(part.get("state"), Mapping) else {}
+            name = str(part.get("tool") or "unknown")
+            bare = name.removeprefix(_OPENCODE_TOOL_PREFIX)
+            ours = bare != name and bare in extra_entitled
+            row["tool"] = bare if ours else name
+            if ours:
+                row["server"] = MCP_SERVER_NAME
+            row["status"] = str(state.get("status") or "")
+            if row["status"] == "error":
+                # A refused read, a tool that is not there: OpenCode said no
+                # and the turn went on.
+                row["error"] = str(state.get("error") or "")[:1000]
+            elif not ours and name != "read":
+                violations.append(f"target invoked forbidden tool {name}")
+        elif last_event == "step_finish":
+            steps += 1
+            tokens = part.get("tokens") if isinstance(part.get("tokens"), Mapping) else {}
+            cache = tokens.get("cache") if isinstance(tokens.get("cache"), Mapping) else {}
+            reasoning = int(tokens.get("reasoning") or 0)
+            step = {
+                "input_tokens": int(tokens.get("input") or 0),
+                "output_tokens": int(tokens.get("output") or 0) + reasoning,
+                "reasoning_output_tokens": reasoning,
+                "cache_read_input_tokens": int(cache.get("read") or 0),
+                "cache_creation_input_tokens": int(cache.get("write") or 0),
+            }
+            for key, value in step.items():
+                totals[key] += value
+            row.update(reason=str(part.get("reason") or ""), usage=step)
+        elif last_event == "error":
+            error = event.get("error") if isinstance(event.get("error"), Mapping) else {}
+            row["error_type"] = str(error.get("type") or "")
+            row["error"] = str(error.get("message") or error or "unknown error")[:1000]
+            if isinstance(error.get("status"), int):
+                row["status_code"] = error["status"]
+        normalized.append(row)
+    if last_event not in ("step_finish", "error"):
+        violations.append("OpenCode event stream ended inside a step")
+    usage: dict[str, Any] = {**totals, "source": OPENCODE_USAGE_SOURCE} if steps else {}
+    return normalized, usage, violations, "\n\n".join(text for text in texts if text.strip()).strip()
+
+
+#: `usage["source"]` of an OpenCode call: the sum over its `step_finish` events.
+OPENCODE_USAGE_SOURCE = "opencode_step_events"
+
+
 def probing_driver(driver: "LocalAgentDriver") -> "LocalAgentDriver":
     """The same driver, but unable to answer from a different allowance.
 
@@ -4495,16 +4739,23 @@ def _cli_version_is_older(reported: _VersionKey, minimum: _VersionKey) -> bool:
 def _warn_readiness_once(
     driver: "LocalAgentDriver", kind: str, message: str, *, impact: str
 ) -> None:
-    """One warning per driver and kind for the life of the process."""
+    """One warning per driver and kind for the life of the process.
 
+    Only a reporter that shows it counts as having said it: a readiness check
+    that runs before a reporter is bound (the router's pre-filter, a probe)
+    must not use up the one warning the run itself would show.
+    """
+
+    reporter = current_reporter()
+    if not reporter_delivers(reporter):
+        return
     key = (str(getattr(driver, "driver_id", type(driver).__name__)), kind)
     with _READINESS_LOCK:
-        first = key not in _READINESS_REPORTED
+        if key in _READINESS_REPORTED:
+            return
         _READINESS_REPORTED.add(key)
-    if not first:
-        return
     name = str(getattr(driver, "display_name", key[0]))
-    current_reporter().warning(f"agent-cli-{kind}", f"{name}: {message}", impact=impact)
+    reporter.warning(f"agent-cli-{kind}", f"{name}: {message}", impact=impact)
 
 
 def _warn_stale_cli(driver: "LocalAgentDriver", probe: DriverProbe) -> None:
@@ -5030,6 +5281,12 @@ class LocalAgentDriver:
                 native_search=native_search
             ),
         )
+
+    def media_login_command(self) -> str:
+        """The login the user still has to run before this CLI takes audio or
+        video; "" when none is needed, or when that cannot be told."""
+
+        return ""
 
     def check_environment(self) -> str:
         """Checks a probe-clean driver still wants to make on its surroundings.
@@ -6148,6 +6405,9 @@ class CodexLocalAgentDriver(LocalAgentDriver):
     driver_id = "codex"
     display_name = "Codex CLI"
     code_mode_tools = True
+    # A single-task tool session that stopped without `submit` is asked again
+    # with `exec resume`, its prompt in stdin (`_prepare_capsule_input`).
+    resumes_tool_sessions = True
 
     def reports_thinking(self, model: str) -> bool:
         return True  # `reasoning_output_tokens`
@@ -6171,7 +6431,8 @@ class CodexLocalAgentDriver(LocalAgentDriver):
 
     def run(self, messages: Sequence[Mapping[str, Any]], **kwargs: Any) -> AgentExecutionResult:
         local = self._call_local
-        local.carried = local.home = local.fork = None
+        local.carried = local.home = local.fork = local.thread_usage = None
+        local.media = False
         local.ephemeral = True
         try:
             local.connection = codex_connection.read_connection()
@@ -6181,11 +6442,14 @@ class CodexLocalAgentDriver(LocalAgentDriver):
         try:
             mcp_server = kwargs.get("mcp_server")
             protocol = str((mcp_server or {}).get("agent_protocol") or "")
-            if not protocol:
+            # A resumed tool session already holds its protocol: no fork, no
+            # protocol message ahead of the follow-up.
+            if not protocol or kwargs.get("conversation_handle"):
                 return super().run(messages, **kwargs)
             return self._run_forked(messages, protocol, kwargs)
         finally:
             local.connection = local.error = local.carried = local.home = local.fork = None
+            local.thread_usage = None
 
     def opening_mode(self) -> str:
         """"fork" when this call can fork from a parent, else the config's.
@@ -6484,6 +6748,25 @@ class CodexLocalAgentDriver(LocalAgentDriver):
             _WARNED_CODEX_LOGIN_MISSING.add(True)
             _warn_codex_login_fallback(state)
         return "user"
+
+    def media_login_command(self) -> str:
+        """As `_home_kind` and `_media_argv` would find it at the call, asked
+        before the run: media never goes from the user's own home. Only a clear
+        "not logged in" counts; anything else is left to the call to report."""
+
+        probe = self.probe()
+        if not probe.available or not probe.no_user_config or not getattr(self.config, "harness_home", False):
+            return ""
+        try:
+            connection = codex_connection.read_connection()
+        except codex_connection.CodexConnectionError:
+            return ""
+        if connection.credentials_from_env:
+            return ""
+        state = self._login_status(connection)
+        if state is None or state.logged_in or not state.answered:
+            return ""
+        return codex_login.login_command()
 
     def _login_status(
         self, connection: codex_connection.CodexConnection
@@ -6871,6 +7154,14 @@ class CodexLocalAgentDriver(LocalAgentDriver):
         catalog = self._model_catalog(capsule.root.parent)
         if catalog is not None:
             argv.extend(("--config", f'model_catalog_json="{catalog.as_posix()}"'))
+        if getattr(self._call_local, "media", False):
+            # Kept where the plain call below keeps its session: a repair resumes it.
+            ephemeral = session_scope == "task" and not self.config.keep_episodes
+            self._call_local.ephemeral = ephemeral
+            return self._media_argv(
+                argv, kind=kind, catalog=catalog, native_search=native_search, ephemeral=ephemeral,
+                video=self._call_local.media == "video",
+            )
         argv.extend(("--ask-for-approval", "never"))
         argv.extend(("--sandbox", "read-only"))
         if mcp_server is not None:
@@ -6890,14 +7181,11 @@ class CodexLocalAgentDriver(LocalAgentDriver):
         argv.append("exec")
         if conversation_handle:
             argv.append("resume")
-        if fork:
-            # Its usage is booked from the parent's (`_normalize`); the dev
-            # switch keeps its rollout for `delivery` to read.
-            ephemeral = not os.environ.get(CODEX_FORK_ROLLOUT_ENV)
-        else:
-            # Kept episodes keep Codex's own rollout too: it is the only
-            # per-request ledger this vendor writes.
-            ephemeral = session_scope == "task" and not self.config.keep_episodes and not persist
+        # Kept at assignment scope, where a tool session that stopped without
+        # `submit` is resumed (a fork child included); kept episodes keep
+        # Codex's own rollout too: it is the only per-request ledger this
+        # vendor writes.
+        ephemeral = session_scope == "task" and not self.config.keep_episodes and not persist
         if ephemeral:
             argv.append("--ephemeral")
         elif not persist:
@@ -6925,13 +7213,13 @@ class CodexLocalAgentDriver(LocalAgentDriver):
             # prompt rides stdin ahead of the opening (`_prepare_capsule_input`).
             argv.extend(("fork", str(fork["session_id"]), "-"))
             return argv
-        if mcp_server is not None:
-            prompt = tool_session_prompt(mcp_server)
-        elif conversation_handle:
+        if conversation_handle:
             # `exec resume` reads stdin only as the prompt itself; the prompt
             # travels in stdin instead (`_prepare_capsule_input`).
             argv.append("-")
             return argv
+        if mcp_server is not None:
+            prompt = tool_session_prompt(mcp_server)
         else:
             prompt = (
                 AGENT_TASK_PROMPT_READABLE_CAPSULE
@@ -6940,6 +7228,157 @@ class CodexLocalAgentDriver(LocalAgentDriver):
             )
         argv.append(with_rules_notice(prompt, self._global_rules_injected(probe)))
         return argv
+
+    def _media_argv(
+        self,
+        argv: list[str],
+        *,
+        kind: str,
+        catalog: Path | None,
+        native_search: bool,
+        ephemeral: bool,
+        video: bool,
+    ) -> list[str]:
+        """`codex_media_turn` over `codex app-server` with the call's config flags.
+
+        The app-server has no `--ignore-user-config`, so a call with media
+        runs only from a home FineSub keeps empty. The model is checked
+        against the catalog because Codex drops media for a model without the
+        modality instead of failing. A video needs the catalog itself: without
+        it code mode is on, and a tool's images get lost in its `exec`.
+        """
+
+        if kind == "user":
+            raise LocalAgentUnavailableError(
+                "Codex takes media only from FineSub's own Codex home, never with your ~/.codex "
+                f"config loaded: run `{codex_login.login_command()}` once"
+            )
+        if catalog is not None:
+            entry = json.loads(catalog.read_text(encoding="utf-8"))["models"][0]
+            for needed in ("audio", "image") if video else ("audio",):
+                if needed not in (entry.get("input_modalities") or ()):
+                    raise LocalAgentUnavailableError(
+                        f"Codex's model catalog lists no {needed} input for {self.config.model!r}"
+                    )
+        elif video:
+            raise LocalAgentUnavailableError(f"no Codex model catalog for {self.config.model!r}: video needs one")
+        command = len(self._resolved_command or ())
+        return [
+            sys.executable or "python", "-I", str(Path(__file__).with_name("codex_media_turn.py")),
+            *(("--ephemeral",) if ephemeral else ()),
+            *argv[:command], "app-server", *argv[command:],
+            # `codex exec`'s `--search`, as the config key it sets.
+            *(("--config", 'web_search="live"') if native_search else ()),
+        ]
+
+    def _prepare_media(
+        self, capsule: AgentCapsule, message_bytes: bytes, *, conversation_handle: str
+    ) -> tuple[bytes, Mapping[str, Any]] | None:
+        """The attachments' turn for `codex_media_turn`; None for a call without any.
+
+        A video goes as its sound plus the tool `video_read`, which cuts frames
+        out of the original video on request; their total is the picture tokens the window
+        was planned with. Sound over what Codex takes in one recording goes in
+        pieces, with a note of where each begins. A repair resumed in a conversation that already heard
+        the attachments sends the names only and goes the ordinary `exec resume`
+        way: Codex keeps the audio and the frames it read in its own session
+        (2026-12-21, the file long gone). A continued turn's messages are all
+        new, so its media is sent.
+        """
+
+        payload = json.loads(message_bytes)
+        attachments = [
+            block
+            for message in payload.get("messages") or ()
+            if isinstance(message, Mapping) and isinstance(message.get("content"), list)
+            for block in message["content"]
+            if isinstance(block, Mapping) and block.get("type") == "file"
+        ]
+        if not attachments:
+            return None
+        heard = bool(conversation_handle) and not capsule.continuation_of
+        prepared: list[dict[str, Any]] = []
+        names: list[str] = []
+        sounds: list[dict[str, Any]] = []
+        video: dict[str, Any] | None = None
+        for number, block in enumerate(attachments, 1):
+            info = block.get("file") or {}
+            mime = str(info.get("format") or "").lower()
+            is_video = mime.startswith("video/")
+            if not is_video and not mime.startswith("audio/"):
+                raise LocalAgentPolicyViolationError(f"Codex attachment MIME is not audio/video: {mime!r}")
+            stem = f"attachment-{number:02d}"
+            # What the model reads of the attachment: its name, not a path.
+            names.append(f"{stem}.mp4" if is_video else f"{stem}.m4a")
+            block["file"] = {"filename": names[-1], "format": "video/mp4" if is_video else "audio/mp4"}
+            if heard:
+                continue
+            if is_video and video is not None:
+                raise LocalAgentPolicyViolationError("Codex takes one video a call")
+            source = Path(str(info.get("local_path") or ""))
+            if not source.is_absolute() or not source.is_file():
+                raise LocalAgentUnavailableError("Codex media requires an existing absolute local_path")
+            from finesub.media import ffmpeg
+
+            from ..routing.profiles import video_tokens_per_second
+
+            try:
+                if is_video:
+                    # The clip's sound, the original's pictures: a window clip keeps one frame in four seconds.
+                    original = info.get("source_video") or {"path": str(source), "start_seconds": 0.0}
+                    width, height = ffmpeg.probe_video_size(original["path"])
+                    seconds = ffmpeg.probe_media_duration(source)
+                    video = {
+                        **original, "ffmpeg": ffmpeg.resolve_ffmpeg(),
+                        "frames_dir": str((capsule.root / "media" / "frames").resolve()),
+                        "width": width, "height": height, "seconds": seconds,
+                        "budget_tokens": round(seconds * video_tokens_per_second(high_resolution=True)),
+                    }
+                pieces = ffmpeg.split_audio_for_codex(
+                    source, capsule.root / "media", stem,
+                    speech=[tuple(span) for span in info.get("speech_spans") or ()])
+            except (OSError, RuntimeError) as exc:
+                raise LocalAgentUnavailableError(f"Cannot prepare media for Codex: {exc}") from exc
+            for piece, start, end in pieces:
+                prepared.append({
+                    "path": f"media/{piece.name}",
+                    "source_bytes": source.stat().st_size,
+                    "output_bytes": piece.stat().st_size,
+                    "sha256": _sha256_file(piece),
+                    "piece_seconds": [round(start, 3), round(end, 3)],
+                })
+            if len(pieces) > 1:
+                sounds.append({"type": "text", "text": media_pieces_note(
+                    "codex_audio_pieces_v1.md", [(piece.name, start, end) for piece, start, end in pieces]
+                ).replace("$whole", names[-1])})
+            for piece, _start, _end in pieces:
+                # One recording goes under the attachment's own name, a video's too.
+                sounds.append({"type": "text", "text": names[-1] if len(pieces) == 1 else piece.name})
+                sounds.append({"type": "localAudio", "path": str(piece.resolve())})
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if heard:
+            return body, {}
+        self._call_local.media = "video" if video else "audio"
+        manifest = json.loads(capsule.manifest_path.read_text(encoding="utf-8"))
+        manifest["inputs"].extend(
+            {"path": row["path"], "sha256": row["sha256"], "kind": "codex_media_attachment", "trusted": False}
+            for row in prepared
+        )
+        write_atomic(capsule.manifest_path, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        prompt = (
+            AGENT_TASK_PROMPT_CONTINUATION if capsule.continuation_of
+            else AGENT_TASK_PROMPT_CODEX_VIDEO if video else AGENT_TASK_PROMPT_CODEX_MEDIA
+        )
+        turn = [{"type": "text", "text": f"{prompt}\n\n<stdin>\n{body.decode('utf-8')}\n</stdin>\n"}, *sounds]
+        request = {
+            "thread": {"model": self.config.model, "sandbox": "read-only", "approvalPolicy": "never"},
+            "input": turn,
+            **({"video": video} if video else {}),
+            **({"resume": conversation_handle} if conversation_handle else {}),
+        }
+        return json.dumps(request, ensure_ascii=False).encode("utf-8"), {
+            "media": prepared, **({"video_budget_tokens": video["budget_tokens"]} if video else {})
+        }
 
     def _prepare_capsule_input(
         self,
@@ -6958,14 +7397,19 @@ class CodexLocalAgentDriver(LocalAgentDriver):
         gpt-6-luna, each resumed window answered "no <stdin> JSON" until a
         replacement round started a fresh session. So a resume sends ``-``
         (``_argv``) and stdin carries the prompt with the task framed the way a
-        fresh call frames it. A tool session never resumes today, so only the
-        capsule prompt is framed here.
+        fresh call frames it. A resumed tool session (the follow-up after a
+        stop without `submit`) is framed the same way with its own prompt.
         """
 
-        del mcp_server
+        if mcp_server is None:
+            media = self._prepare_media(capsule, message_bytes, conversation_handle=conversation_handle)
+            if media is not None:
+                if getattr(self._call_local, "media", False):
+                    return media
+                message_bytes = media[0]
         fork = getattr(self._call_local, "fork", None)
-        # Ahead of the resume branch because a fork child never resumes: only
-        # a tool session forks, and tool sessions are task scope.
+        # Ahead of the resume branch; a call never does both: the follow-up
+        # that resumes a fork child does not fork again (`run`).
         if fork:
             framed = (
                 str(fork["prompt"]).encode("utf-8")
@@ -6976,11 +7420,11 @@ class CodexLocalAgentDriver(LocalAgentDriver):
             return framed, {"fork_prompt_via_stdin": True}
         if not conversation_handle:
             return message_bytes, {}
-        prompt = (
-            AGENT_TASK_PROMPT_CONTINUATION
-            if capsule is not None and capsule.continuation_of
-            else AGENT_TASK_PROMPT_STDIN_ONLY
-        )
+        continued = capsule is not None and bool(capsule.continuation_of)
+        if mcp_server is not None:
+            prompt = tool_session_prompt(mcp_server, continued=continued)
+        else:
+            prompt = AGENT_TASK_PROMPT_CONTINUATION if continued else AGENT_TASK_PROMPT_STDIN_ONLY
         prompt = with_rules_notice(prompt, self._global_rules_injected(self.probe()))
         framed = (
             prompt.encode("utf-8")
@@ -7055,9 +7499,13 @@ class CodexLocalAgentDriver(LocalAgentDriver):
             native_search=native_search,
             max_bytes=max_bytes,
             extra_entitled=extra_entitled,
+            media=bool(getattr(self._call_local, "media", False)),
         )
         fork = getattr(self._call_local, "fork", None)
         if fork and usage:
+            # What a resumed turn of this child will count as earlier turns
+            # (`_own_session_usage`): its own and the parent's.
+            self._call_local.thread_usage = dict(usage)
             # A fork child's `turn.completed` counts the parent's turn too.
             # The call that built the parent keeps it (that turn is its cost);
             # every later child books only its own requests.
@@ -7074,6 +7522,19 @@ class CodexLocalAgentDriver(LocalAgentDriver):
 
     def _usage_counts_earlier_turns(self, usage: Mapping[str, Any]) -> bool:
         return True  # `exec resume`'s `turn.completed` (2026-10-17 rollouts)
+
+    def _own_session_usage(
+        self, resumed: str, returned: str, usage: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The shared booking, except that a kept fork child's running total
+        is the thread's: the parent's turn it booked away is still in it."""
+
+        own = super()._own_session_usage(resumed, returned, usage)
+        thread = getattr(self._call_local, "thread_usage", None)
+        if thread and returned:
+            with self._session_usage_lock:
+                self._session_usage[returned] = thread
+        return own
 
     def _nonzero_exit(
         self, capsule: AgentCapsule, return_code: int
@@ -7556,6 +8017,9 @@ class CodeBuddyLocalAgentDriver(LocalAgentDriver):
 
     driver_id = "codebuddy"
     display_name = "CodeBuddy Code CLI"
+    # A single-task tool session that stopped without `submit` is asked again
+    # with `--resume` (verified live 2026-12-05).
+    resumes_tool_sessions = True
     # Two of the five shared requirements are dropped, not faked: this CLI has
     # no "ignore the user's configuration" mode at all (docs/llm_local_agent.md
     # §11, and the same shape as dsh's `("can_restrict_tools",)`).
@@ -7776,7 +8240,7 @@ class CodeBuddyLocalAgentDriver(LocalAgentDriver):
         # turn with a tool call, and the capsule path has no tools to call.
         ceiling = int(getattr(self.config, "output_ceiling_hint", 0) or 0)
         argv.append(with_rules_notice(
-            tool_session_prompt(mcp_server)
+            tool_session_prompt(mcp_server, continued=bool(capsule.continuation_of))
             + (codebuddy_output_ceiling_clause(ceiling) if ceiling > 0 else ""),
             injected,
         ))
@@ -8070,10 +8534,12 @@ class AgyLocalAgentDriver(LocalAgentDriver):
     """Antigravity headless media driver with a verified project hook.
 
     agy's terminal sandbox does not constrain ``read_file``.  The real read
-    boundary is therefore a generated project-local PreToolUse hook.  Every
-    invocation verifies that exact hook through the zero-token ``/hooks``
-    command before spawning the model turn; a missing project flag, changed
-    source path or changed action fails closed.
+    boundary is therefore a generated project-local PreToolUse hook, loaded
+    from the cwd.  Every invocation verifies that exact hook through the
+    zero-token ``/hooks`` command, from the same cwd, before spawning the model
+    turn; a missing or duplicated hook, changed source path or changed action
+    fails closed. The user's own hooks may run beside it (one warning per
+    process): a deny from any PreToolUse hook is final in agy.
     """
 
     driver_id = "agy"
@@ -8092,7 +8558,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
     def __init__(self, config: AgyDriverConfig | None = None) -> None:
         super().__init__(config or AgyDriverConfig())
         # Tool-protocol worker slots (docs/llm_agent_tool_protocol.md §6):
-        # one registered project per slot, at most `max_parallel` in use, the
+        # one controlled project per slot, at most `max_parallel` in use, the
         # slot held for the length of one CLI invocation so nobody rewrites a
         # project's server identity underneath a running call. The pool is
         # shared per DOMAIN ROOT (plan §1.1): the slot names a directory, and
@@ -8106,6 +8572,9 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         # `GEMINI.md` in (`_global_rules_injected`).
         self._dropped_agent_projects: set[str] = set()
         self._rules_local = threading.local()
+        # The controlled project `_argv` picked for this thread's call: the
+        # spawn's cwd, because agy loads the hook from there (`_working_root`).
+        self._project_local = threading.local()
 
     def _global_rules_injected(self, probe: DriverProbe) -> bool:
         del probe
@@ -8155,32 +8624,16 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         self._tool_slot_pool().release(slot)
 
     @staticmethod
-    def agy_project_records_dir() -> Path:
-        """Where agy keeps its own per-project records (`<id>.json`).
-
-        The record is the one file the driver writes outside the project:
-        permission grants live there, take precedence over the global
-        settings, and agy created the file itself at registration
-        (docs/llm_agent_tool_protocol.md §6).
-        """
-
-        from finesub_bootstrap.agy_records import agy_project_records_dir
-
-        return agy_project_records_dir()
-
-    def _grant_permissions(
-        self,
-        project_id: str,
-        *,
-        mcp_tools: Sequence[str] = (),
-        rules: Sequence[str] = (),
-    ) -> None:
-        """Write allow rules into the project's own record.
+    def _permission_settings(
+        *, mcp_tools: Sequence[str] = (), rules: Sequence[str] = ()
+    ) -> list[str]:
+        """`--settings` carrying this call's allow rules, saved nowhere.
 
         `mcp(finesub/<tool>)` for each MCP tool, plus any raw `rules` a mode
-        needs. Fail closed: a missing record means agy did not register the
-        project the way the driver expects, and a call would only be
-        auto-denied mid-turn (the global settings file is never written).
+        needs. Session-only by agy's own definition, so neither the user's
+        settings nor any project record is written (re-measured 2026-11-30,
+        agy 1.5.20: an outside read is denied without the rule and succeeds
+        with it; `mcp(...)` lets a tool call through).
 
         The hook is not the only gate (2026-08-30). agy asks for a *permission*
         before `read_url_content`, and headless mode cannot prompt: without the
@@ -8190,33 +8643,39 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         looked complete until a model followed a search with a fetch.
         """
 
-        record_path = self.agy_project_records_dir() / f"{project_id}.json"
-        try:
-            record = json.loads(record_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise LocalAgentUnavailableError(
-                f"Antigravity project record {record_path} is not readable; "
-                "the tool project cannot be entitled"
-            ) from exc
-        if not isinstance(record, dict):
-            raise LocalAgentUnavailableError("Antigravity project record is not an object")
-        grants = record.setdefault("permissionGrants", {})
-        if not isinstance(grants, dict):
-            raise LocalAgentUnavailableError("Antigravity project record has malformed grants")
-        inner = grants.setdefault("permissionGrants", {})
-        if not isinstance(inner, dict):
-            raise LocalAgentUnavailableError("Antigravity project record has malformed grants")
-        allow = inner.setdefault("allow", [])
-        if not isinstance(allow, list):
-            raise LocalAgentUnavailableError("Antigravity project record has malformed grants")
-        wanted = [f"mcp({MCP_SERVER_NAME}/{name})" for name in mcp_tools]
-        wanted.extend(rules)
-        missing = [rule for rule in wanted if rule not in allow]
-        if missing:
-            allow.extend(missing)
-            write_atomic(
-                record_path, json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+        allow = [f"mcp({MCP_SERVER_NAME}/{name})" for name in mcp_tools]
+        allow.extend(rule for rule in rules if rule not in allow)
+        return [
+            "--settings",
+            json.dumps({"permissions": {"allow": allow}}, ensure_ascii=False, separators=(",", ":")),
+        ]
+
+    def _working_root(
+        self,
+        location: AgentEpisodeLocation,
+        capsule: AgentCapsule,
+        *,
+        session_scope: str,
+        conversation_key: str,
+    ) -> Path:
+        """The controlled project `_argv` just picked, for tasks and
+        assignments alike: agy loads hooks, agent documents and MCP config from
+        its cwd, so running anywhere else would run without the boundary.
+        Conversations resume by id (`--conversation`), not by directory."""
+
+        del location, capsule
+        if session_scope != "task" and not conversation_key.strip():
+            raise LocalAgentPolicyViolationError(
+                "assignment-scoped agent calls require a conversation key"
             )
+        # Taken, not read: a later call on this thread must pick its own.
+        root = getattr(self._project_local, "root", None)
+        self._project_local.root = None
+        if root is None:
+            raise LocalAgentPolicyViolationError(
+                "Antigravity call has no controlled project to run in"
+            )
+        return root
 
     def _tool_argv(
         self,
@@ -8251,7 +8710,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             else AGY_TOOL_PROJECT_DIRNAME
         )
         project_root = domain_root / dirname.format(slot=slot)
-        project_id, _digest = self._ensure_project(
+        self._prepare_project(
             project_root,
             tool=True,
             native=native_search,
@@ -8290,8 +8749,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             )
             + "\n",
         )
-        self._grant_permissions(
-            project_id,
+        settings = self._permission_settings(
             mcp_tools=[str(name) for name in mcp_server.get("tools") or ()],
             rules=(
                 *AGY_READ_PERMISSION_RULES,
@@ -8322,10 +8780,9 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             "--output-format",
             "stream-json",
             "--disable-slash-commands",
-            "--project",
-            project_id,
             "--agent",
             AGY_TOOL_NATIVE_AGENT_NAME if native_search else AGY_TOOL_AGENT_NAME,
+            *settings,
             "--sandbox",
             "--print-timeout",
             f"{self.config.timeout_seconds}s",
@@ -8335,6 +8792,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         effort = _agy_effort(reasoning_effort)
         if effort:
             argv.extend(("--effort", effort))
+        self._project_local.root = project_root
         return argv
 
     def accepts_repair_context(
@@ -8399,16 +8857,14 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             and "--print" in help_text
             and "--output-format" in help_text
         )
-        can_restrict_tools = (
-            "--project" in help_text
-            and "--new-project" in help_text
-            and "--agent" in help_text
-        )
+        # The hook and agent document come from the cwd and the grants from
+        # `--settings`; an agy without `--settings` cannot be entitled.
+        can_restrict_tools = "--agent" in help_text and "--settings" in help_text
         error = "" if available else "Antigravity probe command failed"
         if available and structured_events and can_restrict_tools:
             try:
                 location = self.capsules.resolve_location()
-                self._ensure_project(location.parent)
+                self._prepare_project(location.parent)
             except LocalAgentError as exc:
                 available = False
                 error = str(exc)
@@ -8428,8 +8884,8 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             has_web_search=True,
             supports_session_reuse="--conversation" in help_text,
             sandbox_kind="project_pretool_hook",
-            # Per-project `.agents/mcp_config.json` plus the project record's
-            # permission grants (docs/llm_agent_tool_protocol.md §6).
+            # The slot project's `.agents/mcp_config.json`, read from the cwd,
+            # plus the call's `--settings` grants (docs/llm_agent_tool_protocol.md §6).
             supports_mcp_config=can_restrict_tools,
             error=error,
             failure_kind="" if available else "broken",
@@ -8458,8 +8914,6 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             "hooks": agents_root / "hooks.json",
             "guard": agents_root / "scripts" / AGY_GUARD_FILENAME,
             "agent": agents_root / "agents" / agent_name / "agent.md",
-            "state": agents_root / AGY_PROJECT_STATE_NAME,
-            "lock": agents_root / ".project-setup.lock",
             "mcp_config": agents_root / "mcp_config.json",
             # Tool project only: the roots `read_file` may read this call.
             "view_roots": agents_root / "view_roots.json",
@@ -8474,7 +8928,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         protocol: str = "",
     ) -> dict[str, Path]:
         paths = self._project_paths(project_root, native=native, tool=tool)
-        hooks_document = AGY_NATIVE_HOOKS_DOCUMENT if native else AGY_HOOKS_DOCUMENT
+        hooks_document = AGY_HOOKS_DOCUMENT
         if tool:
             guard_script = (
                 AGY_TOOL_NATIVE_GUARD_SCRIPT if native else AGY_TOOL_GUARD_SCRIPT
@@ -8502,25 +8956,10 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                 write_atomic(path, content)
         return paths
 
-    @staticmethod
-    def _hook_digest(paths: Mapping[str, Path]) -> str:
-        digest = hashlib.sha256()
-        for name in ("hooks", "guard", "agent"):
-            content = paths[name].read_bytes()
-            if name == "agent":
-                content = content.split(AGY_AGENT_PROTOCOL_MARKER.encode("utf-8"), 1)[0]
-            digest.update(name.encode("ascii"))
-            digest.update(b"\0")
-            digest.update(content)
-            digest.update(b"\0")
-        return digest.hexdigest()
-
     def _hooks_command(
         self,
         project_root: Path,
         *,
-        project_id: str = "",
-        create: bool = False,
         log_path: Path | None = None,
         agent_name: str = "",
     ) -> subprocess.CompletedProcess[str]:
@@ -8532,10 +8971,6 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         if log_path is not None:
             argv.extend(("--log-file", str(log_path)))
         argv.extend(("--print", "/hooks", "--output-format", "stream-json"))
-        if create:
-            argv.append("--new-project")
-        else:
-            argv.extend(("--project", project_id))
         if agent_name:
             argv.extend(("--agent", agent_name))
         try:
@@ -8560,14 +8995,27 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                 "Antigravity /hooks output exceeded 1 MiB"
             )
         if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()[-300:]
             raise LocalAgentUnavailableError(
-                "Antigravity could not open its controlled project; "
-                "the project must be registered again"
+                "Antigravity could not open its controlled project"
+                + (f": {detail}" if detail else "")
             )
         return result
 
     @staticmethod
-    def _verify_hook_output(stdout: str, expected_source: Path) -> None:
+    def _verify_hook_output(stdout: str, expected_source: Path) -> tuple[str, ...]:
+        """Check that `/hooks` lists FineSub's guard exactly once, unchanged,
+        from this project's `hooks.json`; return the other enabled hooks.
+
+        Other hooks, such as the user's global `~/.gemini/config/hooks.json`,
+        are accepted: any PreToolUse hook's deny is final (a hook listed after
+        the guard is not even called), so another hook's `allow` or
+        `auto_approve` cannot open a tool the guard denies (agy 1.5.25,
+        2026-12-07, hooks in the project file; docs/llm_local_agent_agy.md
+        「4 准入硬门」). They come back as ``"name, name (source)"``, one entry
+        per source, for the caller to warn about. Another hook in FineSub's
+        own `hooks.json` is drift, not the user's, and fails closed."""
+
         command_payload: Mapping[str, Any] | None = None
         for line_number, line in enumerate(jsonl.lines(stdout), 1):
             if not line.strip():
@@ -8588,11 +9036,23 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             raise LocalAgentPolicyViolationError(
                 "Antigravity /hooks did not return a structured hook list"
             )
-        if len(hooks) != 1 or not isinstance(hooks[0], Mapping):
+        if not all(isinstance(hook, Mapping) for hook in hooks):
             raise LocalAgentPolicyViolationError(
-                "Antigravity project must expose exactly the FineSub hook"
+                "Antigravity /hooks did not return a structured hook list"
             )
-        hook = hooks[0]
+        expected_key = os.path.normcase(str(expected_source.resolve()))
+
+        def source_key(hook: Mapping[str, Any]) -> str:
+            source = Path(str(hook.get("source") or "")).expanduser()
+            return os.path.normcase(str(source.resolve()))
+
+        ours = [hook for hook in hooks if hook.get("name") == AGY_HOOK_NAME]
+        if len(ours) != 1:
+            raise LocalAgentPolicyViolationError(
+                f"Antigravity project must expose the FineSub hook exactly once; "
+                f"/hooks lists {len(ours)} named {AGY_HOOK_NAME!r}"
+            )
+        hook = ours[0]
         actions = hook.get("actions")
         expected_action = {
             "event": "PreToolUse",
@@ -8601,14 +9061,9 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             "command": AGY_HOOK_COMMAND,
             "timeout_seconds": 10,
         }
-        source = Path(str(hook.get("source") or "")).expanduser()
-        same_source = os.path.normcase(str(source.resolve())) == os.path.normcase(
-            str(expected_source.resolve())
-        )
         if (
-            hook.get("name") != AGY_HOOK_NAME
-            or hook.get("enabled") is not True
-            or not same_source
+            hook.get("enabled") is not True
+            or source_key(hook) != expected_key
             or not isinstance(actions, Sequence)
             or isinstance(actions, (str, bytes))
             or list(actions) != [expected_action]
@@ -8616,6 +9071,16 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             raise LocalAgentPolicyViolationError(
                 "Antigravity project hook does not match the FineSub deny-by-default policy"
             )
+        others = [other for other in hooks if other is not hook]
+        if any(source_key(other) == expected_key for other in others):
+            raise LocalAgentPolicyViolationError(
+                "Antigravity project hooks.json holds hooks FineSub did not write"
+            )
+        by_source: dict[str, list[str]] = {}
+        for other in others:
+            if other.get("enabled") is True:
+                by_source.setdefault(str(other.get("source")), []).append(str(other.get("name")))
+        return tuple(f"{', '.join(names)} ({source})" for source, names in by_source.items())
 
     @staticmethod
     def _verify_agent_resolved(log_text: str, agent_name: str) -> None:
@@ -8638,61 +9103,19 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                 "and would fall back to its default agent"
             )
 
-    @staticmethod
-    def _verify_project_resolved(log_text: str, project_id: str) -> None:
-        """agy 1.3 opens `default-cli-project` for a `--project` id it no
-        longer has (its record under `~/.gemini/config/projects` is gone),
-        still exiting 0 and still listing the cwd's hooks -- so the state file
-        kept passing the check, and the call died later on the missing record
-        with nothing to re-register it (2026-10-13, 1.2.2 -> 1.3.3).
-
-        Raised as plain unavailability, which the project-setup fast path
-        answers by registering afresh; right after a registration it fails
-        closed. A log without the line proves nothing either way: older
-        builds and a missing log are left to the agent check above."""
-
-        opened = _AGY_CONVERSATION_PROJECT_RE.findall(log_text)
-        if opened and opened[-1] != project_id:
-            raise LocalAgentUnavailableError(
-                f"Antigravity opened project {opened[-1]!r} instead of "
-                f"{project_id!r}; the registered project is gone"
-            )
-
-    def _verify_project_record(self, project_id: str) -> None:
-        """agy 1.4 no longer logs the project a `/hooks` run opened, so the
-        check above has nothing to read; the record itself is what is left.
-        A records directory holding other records but not this one means the
-        project is gone (2026-10-25, 1.4.5 migrated the records and dropped a
-        tool project's), answered like the fallback above.
-
-        A missing directory proves nothing: agy may have moved its records,
-        and only the tool path needs them (`_grant_permissions` fails closed
-        there on its own)."""
-
-        records_dir = self.agy_project_records_dir()
-        if not records_dir.is_dir():
-            return
-        if not (records_dir / f"{project_id}.json").is_file():
-            raise LocalAgentUnavailableError(
-                f"Antigravity has no record for project {project_id!r}; "
-                "the registered project is gone"
-            )
-
     def _check_project(
         self,
         project_root: Path,
-        project_id: str,
         paths: Mapping[str, Path],
         *,
         tool: bool = False,
     ) -> None:
-        """`/hooks` on the exact project and agent a model call will use:
-        zero tokens; checks the hook list, that agy opened that very project
-        and still keeps its record, and that the agent resolved.
+        """`/hooks` from the exact cwd and agent a model call will use:
+        zero tokens; checks the hook list and that the agent resolved.
 
         Only a tool project fails closed on the agent. A capsule project warns
         and runs on (owner 2026-10-06): the hook, not the document, holds the
-        boundary, and agy is the only route for audio / video windows -- an agy
+        boundary, and agy is the only factory-bound agent for audio / video windows -- an agy
         update that breaks document parsing must not take every agy call down
         with it (the probe checks the capsule project too)."""
 
@@ -8701,18 +9124,21 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         project_key = str(project_root.resolve())
         try:
             checked = self._hooks_command(
-                project_root, project_id=project_id, log_path=log_path, agent_name=agent_name
+                project_root, log_path=log_path, agent_name=agent_name
             )
-            self._verify_hook_output(checked.stdout, paths["hooks"])
+            foreign = self._verify_hook_output(checked.stdout, paths["hooks"])
+            if foreign:
+                _warn_readiness_once(
+                    self,
+                    "foreign-hooks",
+                    "other hooks run alongside FineSub's read guard: "
+                    + "; ".join(foreign),
+                    impact="they cannot open a tool the guard denies, but may add context to calls or slow them",
+                )
             try:
                 log_text = log_path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 log_text = ""
-            # Before the agent check: on a fallback project the agent verdict
-            # is about the wrong project, and only this one is fixable by
-            # registering again.
-            self._verify_project_resolved(log_text, project_id)
-            self._verify_project_record(project_id)
             try:
                 self._verify_agent_resolved(log_text, agent_name)
                 self._dropped_agent_projects.discard(project_key)
@@ -8744,85 +9170,30 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             except OSError:
                 pass
 
-    def _ensure_project(
+    def _prepare_project(
         self,
         project_root: Path,
         *,
         native: bool = False,
         tool: bool = False,
         protocol: str = "",
-    ) -> tuple[str, str]:
-        project_root.mkdir(parents=True, exist_ok=True)
-        # Written before the digest and the check, so the zero-token check
-        # below verifies the very document this call runs with.
-        paths = self._write_project_resources(
-            project_root, native=native, tool=tool, protocol=protocol
-        )
-        digest = self._hook_digest(paths)
-        try:
-            with holding_lock(paths["lock"], timeout=45):
-                state: Mapping[str, Any] = {}
-                try:
-                    loaded = json.loads(paths["state"].read_text(encoding="utf-8"))
-                    if isinstance(loaded, Mapping):
-                        state = loaded
-                except (OSError, json.JSONDecodeError):
-                    pass
-                project_id = str(state.get("project_id") or "")
-                state_matches = (
-                    str(state.get("protocol_version") or "")
-                    == AGY_PROJECT_PROTOCOL_VERSION
-                    and str(state.get("project_root") or "") == str(project_root.resolve())
-                    and str(state.get("hook_digest") or "") == digest
-                    and re.fullmatch(r"[0-9a-fA-F-]{36}", project_id) is not None
-                )
-                if state_matches:
-                    try:
-                        self._check_project(project_root, project_id, paths, tool=tool)
-                    except AgyAgentUnverifiableError:
-                        raise
-                    except LocalAgentUnavailableError:
-                        project_id = ""
-                    else:
-                        return project_id, digest
+    ) -> None:
+        """Write the project's `.agents/` documents and check them with `/hooks`.
 
-                log_path = paths["agents_root"] / f"register-{uuid.uuid4().hex}.log"
-                try:
-                    created = self._hooks_command(
-                        project_root, create=True, log_path=log_path
-                    )
-                    self._verify_hook_output(created.stdout, paths["hooks"])
-                    log_text = log_path.read_text(encoding="utf-8", errors="replace")
-                    matches = _AGY_PROJECT_ID_RE.findall(log_text)
-                    if len(matches) != 1:
-                        raise LocalAgentPolicyViolationError(
-                            "Antigravity project registration did not expose one project id"
-                        )
-                    project_id = matches[0]
-                finally:
-                    log_path.unlink(missing_ok=True)
-                write_atomic(
-                    paths["state"],
-                    json.dumps(
-                        {
-                            "protocol_version": AGY_PROJECT_PROTOCOL_VERSION,
-                            "project_id": project_id,
-                            "project_root": str(project_root.resolve()),
-                            "hook_digest": digest,
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                    + "\n",
-                )
-                # The model invocation always uses the explicit id and agent.
-                # Verify that exact selection as the final setup step as well.
-                self._check_project(project_root, project_id, paths, tool=tool)
-                return project_id, digest
-        except (OSError, LockUnavailable) as exc:
+        Writes go first, so the zero-token check verifies the very documents
+        this call runs with; a write only happens when the content changed.
+        Nothing is registered with agy (see `AGY_PROJECT_PROTOCOL_VERSION`)."""
+
+        try:
+            project_root.mkdir(parents=True, exist_ok=True)
+            paths = self._write_project_resources(
+                project_root, native=native, tool=tool, protocol=protocol
+            )
+        except OSError as exc:
             raise LocalAgentUnavailableError(
                 f"Cannot prepare Antigravity controlled project: {exc}"
             ) from exc
+        self._check_project(project_root, paths, tool=tool)
 
     def _prepare_capsule_input(
         self,
@@ -8886,7 +9257,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                 rebuilt.append(
                     {
                         "type": "text",
-                        "text": agy_pieces_note(
+                        "text": media_pieces_note(
                             note, [(piece.name, start, end) for piece, start, end in pieces]
                         ),
                     }
@@ -8942,9 +9313,13 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                         continue
                     cuts = agy_media_cuts(source, speech=speech)
                     if cuts:  # a video longer than five minutes goes as pieces too (owner 2026-11-02)
+                        original = file_info.get("source_video")
                         add_pieces(
                             rebuilt,
-                            split_video_for_agy(source, media_dir, stem, cuts),
+                            split_video_for_agy(
+                                source, media_dir, stem, cuts,
+                                original=(original["path"], original["start_seconds"]) if original else None,
+                            ),
                             mode="video_piece_0.25fps",
                             source_size=source_size,
                             note="agy_video_pieces_v1.md",
@@ -8967,6 +9342,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
                         }
                     )
                     file_info.pop("speech_spans", None)
+                    file_info.pop("source_video", None)
                     prepared.append(
                         {
                             "path": str(target.relative_to(capsule.root)).replace("\\", "/"),
@@ -9081,14 +9457,11 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         project_root = (
             self.native_project_root(domain_root) if native_search else domain_root
         )
-        project_id, _digest = self._ensure_project(
-            project_root, native=native_search
-        )
+        self._prepare_project(project_root, native=native_search)
         # Same permission gate as the tool path: this project has no MCP
         # server, but `read_file` and, when entitled, `read_url_content` still
         # need their grants or the first refused call ends the turn.
-        self._grant_permissions(
-            project_id,
+        settings = self._permission_settings(
             rules=(
                 *AGY_READ_PERMISSION_RULES,
                 *(AGY_NATIVE_PERMISSION_RULES if native_search else ()),
@@ -9115,10 +9488,9 @@ class AgyLocalAgentDriver(LocalAgentDriver):
             "--output-format",
             "stream-json",
             "--disable-slash-commands",
-            "--project",
-            project_id,
             "--agent",
             AGY_NATIVE_AGENT_NAME if native_search else AGY_AGENT_NAME,
+            *settings,
             "--sandbox",
             "--print-timeout",
             f"{self.config.timeout_seconds}s",
@@ -9130,6 +9502,7 @@ class AgyLocalAgentDriver(LocalAgentDriver):
         effort = _agy_effort(reasoning_effort)
         if effort:
             argv.extend(("--effort", effort))
+        self._project_local.root = project_root
         return argv
 
     def _isolation_metadata(
@@ -9647,7 +10020,7 @@ class DshLocalAgentDriver(LocalAgentDriver):
             # `@deepseek-ai/dsh-web-search-deepseek` ships in the base bundle,
             # and it authenticates on its *own* credential reference -- search
             # keeps working on a DeepSeek key while the model runs on somebody
-            # else's (docs/manual/agent.md).
+            # else's (docs/manual/reference/agent-and-runtime.md).
             has_web_search=available,
             supports_session_reuse=False,
             sandbox_kind="permission_presets",
@@ -9835,7 +10208,7 @@ class DshLocalAgentDriver(LocalAgentDriver):
             f"dsh 的 {self.config.model!r} 不接受思考档 {level!r}，这次不带思考档重跑，"
             "用你在 dsh 里给这家服务设的默认档。要用 FineSub 的档，在 dsh 里给这个模型声明 "
             "`reasoningEfforts`，或在模型目录这一行把 `thinking` 写成它认的三个词"
-            "（docs/manual/agent.md）",
+            "（docs/manual/reference/agent-and-runtime.md「各工具补充边界、探测与现场清理」）",
         )
 
     def _patch_entries(
@@ -10212,3 +10585,350 @@ class DshLocalAgentDriver(LocalAgentDriver):
             "reports nothing else, so the durable task row is the only "
             "statement about whether the work landed."
         )
+
+
+class OpenCodeLocalAgentDriver(LocalAgentDriver):
+    """Headless execution through `opencode run`, on OpenCode's free models.
+
+    What was measured (2.3.2, 2026-12-22) and shapes the code below:
+
+    - **`--standalone` is required.** Without it `run` talks to a background
+      service that sees neither this environment nor the per-run config.
+    - **The whole prompt rides stdin.** Given a message argument, `run` still
+      waits on a stdin that is not a terminal.
+    - **`codemode: false`** on the MCP server offers its tools directly;
+      otherwise the model reaches them only from JavaScript in `execute`.
+    - **The MCP server has 2 seconds to come up**: OpenCode sends a request
+      without the tools of a slower one. The harness server answers in about
+      0.3 s; a session that still missed it ends without a `submit` and is
+      asked again like any other.
+    - **Automatic compaction is off.** Past the context limit it replaces the
+      task's text with a summary and goes on.
+    - **`--title`** saves the extra model request that would name the session.
+    - **A reply cut at the output limit is continued by OpenCode itself**, up
+      to twice, each time as a new step and a clean exit when one completes.
+      The join is not reliable, so a one-shot call that was cut fails
+      (`_settle_answer`).
+    """
+
+    driver_id = "opencode"
+    display_name = "OpenCode"
+
+    def __init__(self, config: OpenCodeDriverConfig | None = None) -> None:
+        super().__init__(config or OpenCodeDriverConfig())
+        # The capsule of the call in flight on this thread, for the
+        # environment (`_spawn_environment` is not handed it).
+        self._call_local = threading.local()
+
+    @property
+    def opencode_config(self) -> OpenCodeDriverConfig:
+        return self.config  # type: ignore[return-value]
+
+    def reports_thinking(self, model: str) -> bool:
+        return True  # `step_finish` counts `tokens.reasoning` apart
+
+    def _global_rules_injected(self, probe: DriverProbe) -> bool:
+        # The call's own home holds no `AGENTS.md`, and the two switches in
+        # `_spawn_environment` keep `~/.claude/CLAUDE.md` and project files
+        # out (marker files in each place, none in the request).
+        del probe
+        return False
+
+    def run(self, messages: Sequence[Mapping[str, Any]], **kwargs: Any) -> AgentExecutionResult:
+        """One call; its home goes with it, whether or not the capsule stays."""
+
+        self._call_local.root = None
+        try:
+            return super().run(messages, **kwargs)
+        finally:
+            root, self._call_local.root = self._call_local.root, None
+            if root is not None and not self.config.keep_episodes:
+                try:
+                    remove_tree(root / OPENCODE_HOME_DIRNAME)
+                except OSError:
+                    pass  # it goes with the capsule, when that is pruned
+
+    def _probe_driver(self) -> DriverProbe:
+        self._resolved_command = _resolve_shell_free_command(self.config.command)
+        if self._resolved_command is None:
+            self._probe = DriverProbe(
+                False,
+                error="OpenCode native executable not found (shell shims are rejected)",
+                failure_kind="missing",
+            )
+            return self._probe
+        try:
+            # Even `--version` writes a log under the data home.
+            with tempfile.TemporaryDirectory(
+                prefix="finesub-opencode-probe-", ignore_cleanup_errors=True
+            ) as home:
+                version, help_result = (
+                    subprocess.run(
+                        [*self._resolved_command, *arguments],
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=30,
+                        check=False,
+                        stdin=subprocess.DEVNULL,
+                        env=self._base_environment(Path(home)),
+                        creationflags=no_window(),
+                    )
+                    for arguments in (("--version",), ("run", "--help"))
+                )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self._probe = DriverProbe(False, error=str(exc), failure_kind="broken")
+            return self._probe
+        help_text = help_result.stdout + help_result.stderr
+        available = version.returncode == 0 and help_result.returncode == 0
+        # `--standalone` is what makes a call read its own config at all.
+        own_config = "--standalone" in help_text and "--agent" in help_text
+        self._probe = DriverProbe(
+            available=available,
+            version=(version.stdout or version.stderr).strip(),
+            structured_events="--format" in help_text,
+            no_persisted_session=own_config,
+            no_user_config=own_config,
+            no_user_rules=own_config,
+            can_restrict_tools=own_config,
+            # OpenCode's `websearch` needs a search vendor's key or its
+            # keyless line; FineSub offers neither.
+            has_web_search=False,
+            supports_session_reuse=False,
+            sandbox_kind="agent_permission_rules",
+            supports_mcp_config=own_config,
+            error="" if available else "OpenCode CLI probe command failed",
+            failure_kind="" if available else "broken",
+        )
+        return self._probe
+
+    @staticmethod
+    def _base_environment(home: Path) -> dict[str, str]:
+        return {
+            **_sanitized_environment(),
+            "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            **{f"XDG_{name}_HOME": str(home / name.lower())
+               for name in ("CONFIG", "DATA", "STATE", "CACHE")},
+        }
+
+    def _spawn_environment(
+        self,
+        *,
+        mcp_server: Mapping[str, Any] | None = None,
+        native_search: bool = False,
+    ) -> dict[str, str]:
+        del mcp_server, native_search
+        root = getattr(self._call_local, "root", None)
+        if root is None:
+            raise LocalAgentPolicyViolationError(
+                "OpenCode was started without its per-run config"
+            )
+        home = root / OPENCODE_HOME_DIRNAME
+        env = self._base_environment(home)
+        env["OPENCODE_CONFIG"] = str(home / "opencode.json")
+        env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"  # every CLAUDE.md, `.claude` skills
+        env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"  # project AGENTS.md and config
+        return env
+
+    def _write_config(
+        self, capsule: AgentCapsule, mcp_server: Mapping[str, Any] | None
+    ) -> None:
+        """The per-run config, beside `input/` and so out of the model's reach."""
+
+        tools = [str(name) for name in (mcp_server or {}).get("tools") or ()]
+        config = self.opencode_config
+        settings: dict[str, Any] = {
+            "$schema": "https://opencode.ai/config.json",
+            "snapshots": False,
+            "websearch": False,
+            "compaction": {"auto": False},
+            # The one tool no permission rule takes out of the list.
+            "plugins": ["-opencode.tool.skill"],
+            "tool_output": {
+                "max_lines": config.tool_output_max_lines,
+                "max_bytes": config.tool_output_max_bytes,
+            },
+            "agents": {
+                OPENCODE_AGENT_NAME: {
+                    "description": "FineSub",
+                    "mode": "primary",
+                    "system": OPENCODE_SYSTEM_PROMPT,
+                    "permissions": opencode_permissions(tools),
+                }
+            },
+        }
+        if mcp_server is not None:
+            settings["mcp"] = {
+                "servers": {
+                    MCP_SERVER_NAME: {
+                        "type": "local",
+                        "command": [
+                            str(mcp_server["command"]),
+                            *(str(item) for item in mcp_server.get("args") or ()),
+                        ],
+                        "environment": {
+                            str(key): str(value)
+                            for key, value in dict(mcp_server.get("env") or {}).items()
+                        },
+                        "codemode": False,
+                    }
+                }
+            }
+        path = capsule.root / OPENCODE_HOME_DIRNAME / "opencode.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
+
+    def _prepare_capsule_input(
+        self,
+        capsule: AgentCapsule,
+        message_bytes: bytes,
+        *,
+        conversation_handle: str = "",
+        mcp_server: Mapping[str, Any] | None = None,
+    ) -> tuple[bytes, Mapping[str, Any]]:
+        """The prompt goes ahead of the task on stdin, framed as Codex frames it."""
+
+        del capsule, conversation_handle
+        prompt = (
+            tool_session_prompt(mcp_server)
+            if mcp_server is not None
+            else AGENT_TASK_PROMPT_READABLE_CAPSULE
+        )
+        framed = prompt.encode("utf-8") + b"\n\n<stdin>\n" + message_bytes + b"\n</stdin>\n"
+        return framed, {"prompt_via_stdin": True}
+
+    def _argv(
+        self,
+        capsule: AgentCapsule,
+        *,
+        native_search: bool,
+        probe: DriverProbe,
+        reasoning_effort: str = "",
+        session_scope: str = "task",
+        conversation_handle: str = "",
+        mcp_server: Mapping[str, Any] | None = None,
+    ) -> list[str]:
+        del native_search, probe, session_scope
+        if self._resolved_command is None:
+            raise LocalAgentUnavailableError("OpenCode command was not resolved by probe")
+        if conversation_handle:
+            raise LocalAgentPolicyViolationError(
+                "OpenCode runs every call from a home of its own; there is no "
+                "conversation to resume"
+            )
+        self._call_local.root = capsule.root
+        self._write_config(capsule, mcp_server)
+        argv = [
+            *self._resolved_command, "run", "--standalone", "--format", "json",
+            "--agent", OPENCODE_AGENT_NAME, "--title", "finesub",
+        ]
+        if self.config.model:
+            # The thinking level is a variant of the model, `<model>#<level>`.
+            level = f"#{reasoning_effort}" if reasoning_effort else ""
+            argv.extend(("--model", f"{self.config.model}{level}"))
+        return argv
+
+    def _isolation_metadata(
+        self, probe: DriverProbe, reasoning_effort: str
+    ) -> dict[str, Any]:
+        return {
+            "sandbox_kind": probe.sandbox_kind,
+            "write_restriction": "no write or shell tool offered",
+            "session_persistence": "disabled",
+            "user_config": "excluded",
+            "global_instructions": rules_audit(self._global_rules_injected(probe)),
+            "read_isolation": "capsule_input",
+            "process_tree": "windows_job" if os.name == "nt" else "posix_session",
+            "reasoning_effort": reasoning_effort,
+        }
+
+    def _delivery_records(
+        self, capsule: AgentCapsule, normalized: Sequence[Mapping[str, Any]]
+    ) -> list[tuple[Path, str]]:
+        # A `tool_use` event's output is what the next request carried.
+        return [(capsule.raw_events_path, "model")]
+
+    def _output_cuts(
+        self, capsule: AgentCapsule, normalized: Sequence[Mapping[str, Any]]
+    ) -> int:
+        return sum(row.get("reason") == "length" for row in normalized)
+
+    def _settle_answer(
+        self,
+        capsule: AgentCapsule,
+        content: str,
+        attempt: dict[str, Any],
+        *,
+        tool_session: bool,
+    ) -> None:
+        """A one-shot answer that was cut is in pieces: ``content`` is only the
+        last one. A tool session's answer went through ``submit``."""
+
+        if not tool_session and (attempt.get("delivery") or {}).get("output_cuts"):
+            error = LocalAgentTransientError(
+                "OpenCode's reply ran into the output limit and came back in "
+                f"pieces (capsule {capsule.episode_id})"
+            )
+            setattr(error, "_harness_execution_attempts", [attempt])
+            raise error
+        super()._settle_answer(capsule, content, attempt, tool_session=tool_session)
+
+    def _normalize(
+        self,
+        raw_path: Path,
+        *,
+        native_search: bool,
+        max_bytes: int,
+        extra_entitled: frozenset[str] = frozenset(),
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], list[str], str]:
+        del native_search
+        return _normalize_opencode_events(
+            raw_path, max_bytes=max_bytes, extra_entitled=extra_entitled
+        )
+
+    def _classify_stream_failure(
+        self, normalized: Sequence[Mapping[str, Any]]
+    ) -> LocalAgentError | None:
+        """By the typed `error.type` OpenCode puts on its `error` event."""
+
+        failed = [row for row in normalized if row.get("event") == "error"]
+        if not failed:
+            return None
+        kind = str(failed[-1].get("error_type") or "")
+        detail = f"{failed[-1].get('error')} [{kind or 'untyped'}]"
+        if kind in ("provider.quota", "provider.free-limit"):
+            # Its `retryAfterMs` is no reset time: refusals minutes apart all
+            # said 66-74 minutes (2026-12-22), so it is not passed on.
+            return LocalAgentQuotaError(f"OpenCode's provider reports the allowance is spent: {detail}")
+        if kind == "provider.auth":
+            return LocalAgentUnavailableError(f"OpenCode was refused by its provider: {detail}")
+        if kind == "provider.no-route":
+            return LocalAgentUnavailableError(
+                f"OpenCode does not serve {self.config.model or 'this model'} here: taken down, not offered "
+                f"in this region, a thinking level it lacks, or a model that needs a login ({detail})"
+            )
+        if kind == "provider.invalid-request":
+            return LocalAgentPolicyViolationError(f"OpenCode's provider rejected the request: {detail}")
+        # A rate limit included: OpenCode has retried it ten times by now.
+        return LocalAgentTransientError(f"OpenCode failed: {detail}")
+
+    def _nonzero_exit(
+        self, capsule: AgentCapsule, return_code: int
+    ) -> LocalAgentError:
+        """OpenCode exits 1 on every failure; what failed is in its events."""
+
+        try:
+            rows = list(jsonl.iter_records(capsule.events_path))
+            stderr = capsule.stderr_path.read_bytes()[-65_536:].decode("utf-8", errors="replace")
+        except OSError:
+            rows, stderr = [], ""
+        evidence = f"capsule {capsule.episode_id}; inspect events/stderr.log"
+        failure = self._classify_stream_failure(rows)
+        if failure is not None:
+            return type(failure)(f"{failure} ({evidence})")
+        if "unrecognized flag" in stderr.lower():
+            return LocalAgentUnavailableError(
+                f"OpenCode does not accept the required flags; update it ({evidence})"
+            )
+        return LocalAgentTransientError(f"OpenCode exited with status {return_code} ({evidence})")

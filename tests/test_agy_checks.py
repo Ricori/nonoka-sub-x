@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import json
-import os
 import subprocess
-import uuid
 
 import pytest
 
@@ -35,37 +32,33 @@ def agy(monkeypatch, tmp_path):
             driver = object.__new__(Driver)
             driver._resolved_command = (str(self.executable),)
             driver._hooks_command = self.command
-            driver._verify_hook_output = lambda stdout, expected: None
-            driver.agy_project_records_dir = lambda: self.config / "projects"
+            driver._verify_hook_output = lambda stdout, expected: ()
             driver._dropped_agent_projects = set()
             return driver
 
-        def command(self, project_root, *, project_id="", create=False, log_path=None, agent_name=""):
-            self.runs.append("register" if create else "check")
+        def command(self, project_root, *, log_path=None, agent_name=""):
+            self.runs.append("check")
             lines = ["Language server version: 1.5.31"]
-            if create:
-                project_id = str(uuid.uuid4())
-                (self.config / "projects" / f"{project_id}.json").write_text("{}", encoding="utf-8")
-                lines.append(f'project: created project "x" (id={project_id}) at C:\\x.json')
-            elif not self.agent_found:
+            if not self.agent_found:
                 lines.append(f'Agent "{agent_name}" not found')
             log_path.write_text("\n".join(lines), encoding="utf-8")
             return subprocess.CompletedProcess([], 0, "", "")
 
         def ensure(self, driver=None, **kwargs):
             self.runs.clear()
-            (driver or self.driver())._ensure_project(self.root, **kwargs)
+            (driver or self.driver())._prepare_project(self.root, **kwargs)
             return list(self.runs)
 
     fake = Agy()
-    (fake.config / "projects").mkdir(parents=True)
+    fake.config.mkdir(parents=True)
+    monkeypatch.setattr(agy_checks, "agy_config_dir", lambda: fake.config)
     fake.executable.write_bytes(b"agy")
     Agy.runs = []
     return fake
 
 
 def test_a_passed_check_serves_later_calls_and_other_drivers(agy):
-    assert agy.ensure() == ["register", "check"]
+    assert agy.ensure() == ["check"]
     assert agy.ensure() == []
     assert agy.ensure(agy.driver()) == []
 
@@ -89,15 +82,6 @@ def test_a_change_is_checked_again(agy, monkeypatch, change):
         capsule = type("Capsule", (), {"stderr_path": agy.root / "none", "episode_id": "e"})()
         agy.driver()._nonzero_exit(capsule, 3)
     assert agy.ensure(tool=True, **kwargs) == ["check"]
-
-
-def test_a_lost_project_is_registered_without_a_check_first(agy):
-    agy.ensure()
-    for record in (agy.config / "projects").iterdir():
-        os.remove(record)
-    assert agy.ensure() == ["register", "check"]
-    state = json.loads((agy.root / ".agents" / "finesub-project.json").read_text(encoding="utf-8"))
-    assert (agy.config / "projects" / f"{state['project_id']}.json").is_file()
 
 
 def test_a_failed_or_doubtful_check_is_not_reused(agy, monkeypatch):

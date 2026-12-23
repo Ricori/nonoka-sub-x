@@ -6,161 +6,237 @@
  "generated_by": "scripts/engine_packages.py",
  "entries": [
   {
-   "symbol": "finesub.llm.knowledge.base:KnowledgeRun",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:101"
+   "symbol": "finesub.llm.glossary_store:<module>",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:169, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:187"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:_repo",
+   "symbol": "finesub.llm.glossary_store:install",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:193"
+  },
+  {
+   "symbol": "finesub.llm.glossary_store:installed",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:171"
+  },
+  {
+   "symbol": "finesub.llm.glossary_store:load",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:47"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:bind_knowledge_run",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:101"
-  },
-  {
-   "symbol": "finesub.llm.knowledge.base:entry_signals_enabled",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:51"
-  },
-  {
-   "symbol": "finesub.llm.knowledge.base:kb_index_block_text",
+   "symbol": "finesub.llm.glossary_store:load_selection",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:48"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:knowledge_root_path",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:149, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:30, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:49"
+   "symbol": "finesub.llm.glossary_store:published",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:176, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:191"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:knowledge_signals_enabled",
+   "symbol": "finesub.llm.glossary_store:resolve",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:49"
+  },
+  {
+   "symbol": "finesub.llm.glossary_store:selection",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:50"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:knowledge_version",
+   "symbol": "finesub.llm.glossary_store:with_index",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:51"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:KnowledgeRun",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:106"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:_repo",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:52"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:knowledge_write_lock",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:30, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:53"
+   "symbol": "finesub.llm.knowledge.base:bind_knowledge_run",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:106"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:load_entry_texts",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:54"
-  },
-  {
-   "symbol": "finesub.llm.knowledge.base:load_index_entries",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:55"
-  },
-  {
-   "symbol": "finesub.llm.knowledge.base:load_index_texts",
+   "symbol": "finesub.llm.knowledge.base:entry_signals_enabled",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:56"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:load_preinjected_entries",
+   "symbol": "finesub.llm.knowledge.base:kb_index_block_text",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:53"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:knowledge_root_path",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:268, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:33, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:54"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:knowledge_signals_enabled",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:55"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.base:knowledge_version",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:57"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:match_index_keywords",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:58"
+   "symbol": "finesub.llm.knowledge.base:knowledge_write_lock",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:33, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:58"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:match_terms",
+   "symbol": "finesub.llm.knowledge.base:load_entry_texts",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:59"
   },
   {
-   "symbol": "finesub.llm.knowledge.base:worktree_blocks_knowledge_write",
+   "symbol": "finesub.llm.knowledge.base:load_index_entries",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:60"
   },
   {
-   "symbol": "finesub.llm.knowledge.node.edit:edit_subject",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:31"
-  },
-  {
-   "symbol": "finesub.llm.knowledge.node.edit:harvest_rendered_edits_at_run_start",
+   "symbol": "finesub.llm.knowledge.base:load_index_texts",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:61"
   },
   {
-   "symbol": "finesub.llm.knowledge.node.proposals:apply_model_proposals",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:99"
+   "symbol": "finesub.llm.knowledge.base:load_preinjected_entries",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:62"
   },
   {
-   "symbol": "finesub.llm.knowledge.node.repo:KnowledgeRepo",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:150, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:32, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:62, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:63"
+   "symbol": "finesub.llm.knowledge.base:match_index_keywords",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:63"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:load_style_catalog",
+   "symbol": "finesub.llm.knowledge.base:match_terms",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:64"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:load_style_entries",
+   "symbol": "finesub.llm.knowledge.base:worktree_blocks_knowledge_write",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:65"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:record_style_injected",
+   "symbol": "finesub.llm.knowledge.node.edit:edit_subject",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:34"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.edit:harvest_rendered_edits_at_run_start",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:66"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:render_style_block",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:67"
+   "symbol": "finesub.llm.knowledge.node.proposals:apply_model_proposals",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:218"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:resolve_style_keys",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:68"
+   "symbol": "finesub.llm.knowledge.node.proposals:apply_proposals",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:136"
   },
   {
-   "symbol": "finesub.llm.knowledge.style:style_vote_facts",
+   "symbol": "finesub.llm.knowledge.node.render:HandleMap",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:121, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:137"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.repo:KnowledgeRepo",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:269, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:35, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:67, engines/finesub-knowledge/adapter/finesub_knowledge/server.py:68"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:<module>",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:138"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:STYLE",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:153"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:_landed_changes",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:160"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:_lines",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:152, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:160"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:_proposed_changes",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:149"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations.core:clear_pending",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:158"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.node.style_migrations:waiting",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:108, engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:48"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.report:build_report",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/manage.py:60"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.style:load_style_catalog",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:69"
   },
   {
-   "symbol": "finesub.llm.knowledge.subjects:render_subject_block",
+   "symbol": "finesub.llm.knowledge.style:load_style_entries",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:70"
   },
   {
-   "symbol": "finesub.llm.knowledge.subjects:resolve_subject_keys",
+   "symbol": "finesub.llm.knowledge.style:record_style_injected",
    "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:71"
   },
   {
+   "symbol": "finesub.llm.knowledge.style:render_style_block",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:72"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.style:resolve_style_keys",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:73"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.style:style_vote_facts",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:74"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.subjects:render_subject_block",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:75"
+  },
+  {
+   "symbol": "finesub.llm.knowledge.subjects:resolve_subject_keys",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:76"
+  },
+  {
    "symbol": "finesub.llm.routing.model_catalog:GEMINI_KIND",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:594"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:608"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:LOCAL_AGENT_KIND",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:610"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:624"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:default_model_catalog",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:578"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:592"
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:load_model_catalog",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:594, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:610"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:608, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:624"
   },
   {
    "symbol": "finesub.llm.routing.model_routes:load_model_routes",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:622"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:636"
   },
   {
    "symbol": "finesub.reporting:reporting_to",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:102"
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge/server.py:107"
   }
  ],
  "optional": [
   {
    "symbol": "finesub.api_http:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:726",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:740",
    "present": true
   },
   {
    "symbol": "finesub.api_http:DIRECT",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:747, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:748",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:761, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:762",
    "present": true
   },
   {
    "symbol": "finesub.api_http:configured_proxy",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:729, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:751",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:743, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:765",
    "present": true
   },
   {
    "symbol": "finesub.config:clear_config_cache",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:644",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:658",
    "present": true
   },
   {
@@ -170,100 +246,100 @@
   },
   {
    "symbol": "finesub.llm.llm_runtime:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:820",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:860",
    "present": false
   },
   {
    "symbol": "finesub.llm.llm_runtime:_thinking_config",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:823, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:833",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:863, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:873",
    "present": false
   },
   {
    "symbol": "finesub.llm.routing.model_catalog:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:789",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:829",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:789",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:829",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:BACKEND_PROVIDER_TIERS",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:799",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:839",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:ExecutionTarget",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:806",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:846",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:ModelRouteConfigError",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:802",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:842",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:_wire_unclaimed_catalog_target",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:794, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:817",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:834, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:857",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:default_model_routes",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:646",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:660",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:install_runtime_preferred",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:852",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:892",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:parse_llm_model_args",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:852",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:892",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:target_search_tool",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:811",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:851",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.download_routes:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:763",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:777",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.download_routes:RouteDecision",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:772",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:786",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.download_routes:resolve_region",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:767, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:776",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:781, engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:790",
    "present": false
   },
   {
    "symbol": "finesub_bootstrap.http_client:<module>",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:707",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:721",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_environment_proxies",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:719",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:733",
    "present": true
   },
   {
    "symbol": "finesub_bootstrap.http_client:_windows_proxy",
-   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:718",
+   "used_at": "engines/finesub-knowledge/adapter/finesub_knowledge_host/bridge.py:732",
    "present": true
   }
  ],
  "counts": {
-  "files": 396,
-  "py": 62,
-  "data": 334,
-  "locked": 396
+  "files": 433,
+  "py": 75,
+  "data": 358,
+  "locked": 433
  },
  "files": [
   {
@@ -283,7 +359,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "279a3ce87c5c748bae9ce397c6d32d90f18ee9c37de09563be87af534f53e56c",
+   "sha256": "6c69779a65a7b7fc9c7ae8db3646da99e9b89dc77390dfaf1ded26b602466a73",
    "locked": true
   },
   {
@@ -293,7 +369,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "80ec90a8d417eaecde90a782e8d2a4001121c72576772c3900e48737b1ff0496",
+   "sha256": "7f34369122b6dcb3ef8392aeba79fb1aa9e9dfe7c7984a35d6ec8b2bfc25d868",
    "locked": true
   },
   {
@@ -323,7 +399,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "288cafc913b6331217cc696954b066ef1523ac3a4834ab75eda88fdd4bff6c08",
+   "sha256": "78d79ce583bb46a6f15049347bd411ab4584cc24e593703656bbf39dc26a0ac3",
    "locked": true
   },
   {
@@ -332,7 +408,7 @@
    "why": [
     "static"
    ],
-   "sha256": "4f1f9dbd46a227e1b7170f79af86f9f1c6de1c4246266687c17cf4ead8edbceb",
+   "sha256": "0d6f82fb41cc6e5664e0c910d762b424168b05d548eba59a7dc545a4d241bba6",
    "locked": true
   },
   {
@@ -341,7 +417,36 @@
    "why": [
     "static"
    ],
-   "sha256": "cbb432ad756a3c15a9cb52e9faa1081b7184720fcc1d56375590bbb484927389",
+   "sha256": "6c595123605e3cb50c77257ab4c631e061446bf35dd9745cb51b95fe34e52e13",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/filler_tier.py",
+   "module": "finesub.llm.filler_tier",
+   "why": [
+    "static"
+   ],
+   "sha256": "b48a9173ed13d8168acced9ba2414dfc47bd17fc34eea4ea6f804335d21b2806",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/glossary-manifest.json",
+   "read_by": [
+    "finesub/llm/glossary_store.py:179"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "d830e475e22bb55cb02590cb72e1f4c4f5d89a9bad4d4354f32cad2f0cbf96d0",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/glossary_store.py",
+   "module": "finesub.llm.glossary_store",
+   "why": [
+    "static"
+   ],
+   "sha256": "7e7199d746a41f1bc9e704496b7f0e2276459da9d05ad397966302b7d9c736db",
    "locked": true
   },
   {
@@ -381,7 +486,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "26443b55a5e6678bc4d1bdcb891fcce92203df9d77f77b1412fb0da72cd83e64",
+   "sha256": "a17d3ccdf32dca67b1c7c3984cdf44509097ca20cf6a619b9c34f881d20a731e",
    "locked": true
   },
   {
@@ -414,13 +519,12 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/knowledge/node/base_style.py",
-   "module": "finesub.llm.knowledge.node.base_style",
+   "path": "finesub/llm/knowledge/node/candidates.py",
+   "module": "finesub.llm.knowledge.node.candidates",
    "why": [
-    "static",
-    "runtime"
+    "static"
    ],
-   "sha256": "e30e63c85c5c03ef7aac8c2266dabbd83f094ccd85f02842dcce8985929f63e1",
+   "sha256": "f53a8cccd1d8600c75eb08a1d4d4f0887cd8dc4aba64cc0808934bffeee05b63",
    "locked": true
   },
   {
@@ -430,7 +534,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "a522821465d7845232a633e88e8d21be0c2bcb015096654b8e79a473e524a8dc",
+   "sha256": "82ea67b302aea83bd1ee8537ef7a01b8a6401bd5fc5336231f33454e28ffab36",
    "locked": true
   },
   {
@@ -563,7 +667,7 @@
    "why": [
     "data"
    ],
-   "sha256": "20bdeb24f7674c0fe5a57a30715cb469c269bf57af2e6bc3ff35cf3d64bce861",
+   "sha256": "62127bd250e3ef3e32e36bed9d6caf000699c1a41f41c829b9f8aec2cc49b3b3",
    "locked": true
   },
   {
@@ -593,7 +697,16 @@
     "static",
     "runtime"
    ],
-   "sha256": "e2693b80d9a41849f1e6cfe3b4a5700451a4d35aff9c5edb6a16f8df0660a1bd",
+   "sha256": "5d73076b67fc8cfaf9807e06918f3cca01dff29565059ffd89906bccd3a7981b",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/node/scan.py",
+   "module": "finesub.llm.knowledge.node.scan",
+   "why": [
+    "static"
+   ],
+   "sha256": "e2f67bf1ff6a4fe6c53a678f9b67cbf839b51f3aec80671f5227c437c22190fb",
    "locked": true
   },
   {
@@ -627,6 +740,42 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/knowledge/node/style_migrations/__init__.py",
+   "module": "finesub.llm.knowledge.node.style_migrations",
+   "why": [
+    "static"
+   ],
+   "sha256": "4a89c8a15b7f745a1afa133d7de38733d1e6bbad3c514a2ea7fbf093f7dd4f9f",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/node/style_migrations/base_style.py",
+   "module": "finesub.llm.knowledge.node.style_migrations.base_style",
+   "why": [
+    "static"
+   ],
+   "sha256": "7e6f43281162606cd67109b9538e4bea81ee81c774acc55d4037c0f497f51257",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/node/style_migrations/core.py",
+   "module": "finesub.llm.knowledge.node.style_migrations.core",
+   "why": [
+    "static"
+   ],
+   "sha256": "6067a017fe06905fef4511caca66c11beb6b08ea117a28339789250768a9a858",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/node/style_migrations/filler_tier.py",
+   "module": "finesub.llm.knowledge.node.style_migrations.filler_tier",
+   "why": [
+    "static"
+   ],
+   "sha256": "5a8b32ec35c1d246526dd1a94d50f2046031eea7dadaa276b203972aaa972cc1",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/knowledge/node/subentries.py",
    "module": "finesub.llm.knowledge.node.subentries",
    "why": [
@@ -637,13 +786,31 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/knowledge/report.py",
+   "module": "finesub.llm.knowledge.report",
+   "why": [
+    "static"
+   ],
+   "sha256": "080649530e7e79f84a5cf72cd551b8539dffee9ec30511602bc83f0835f3bfb7",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/knowledge/style.py",
    "module": "finesub.llm.knowledge.style",
    "why": [
     "static",
     "runtime"
    ],
-   "sha256": "6ed4520e108e452817fef7f4243d1807d70b98ab7252f116ac3bdd8727f059a9",
+   "sha256": "7f66a578777210ac528bce0e85cd74b48652ee7d60e69f3b590d468406c402e3",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/knowledge/style_marks.py",
+   "module": "finesub.llm.knowledge.style_marks",
+   "why": [
+    "static"
+   ],
+   "sha256": "94192cde3f08c520e321ce5e3801970ee6032e226a029d53b49a689eb426847e",
    "locked": true
   },
   {
@@ -662,7 +829,7 @@
    "why": [
     "static"
    ],
-   "sha256": "119f4a789267740f5d15772a24d2e56ea24e56a1f02f458588725ead63ebfd56",
+   "sha256": "f9f126587adbc12130dc4afbc00bbdd7ef5ccf3cf8cbb77b6f420c30e7d1d706",
    "locked": true
   },
   {
@@ -672,7 +839,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "a4089def0a6da13b283ecf6af5f8373baab8a9648bad936f9a869aa14a135524",
+   "sha256": "4eed35ee960d42670f64d5c08125e049e88d9b28d535634e8b1fb972b065097b",
    "locked": true
   },
   {
@@ -681,7 +848,7 @@
    "why": [
     "static"
    ],
-   "sha256": "8a02934621662bde2208b0a0d233f50a4e9129d90f854cec0215775277dc302e",
+   "sha256": "2aab531bd5ffb989cd669f0b0c371b6d4adf5efe25d5ba0bff21c372b32bd483",
    "locked": true
   },
   {
@@ -690,7 +857,7 @@
    "why": [
     "static"
    ],
-   "sha256": "3d29d8d0105d7717441478efdcfb6990eb578ab11e81c2e81ca4386377832982",
+   "sha256": "d603597c8d8fd2240f4f6c58ef3917cce3de2c454343c0ca6b9768e7d14cab1a",
    "locked": true
   },
   {
@@ -699,14 +866,14 @@
    "why": [
     "static"
    ],
-   "sha256": "9d13e39785f29e8135ce3f188ff335cfffae686d2684e6eed88b983ecc92db4d",
+   "sha256": "3f68f376d3b5de172b7e2d3420c99c9004c499042cad880e10c8cfad21a600cd",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/LICENSE.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -718,8 +885,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_continuation_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -731,8 +898,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_protocol_earlier_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -744,8 +911,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_tool_session_followup_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -755,10 +922,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/agent_tool_session_text_repair_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "23042ec57748bdb8abad457798fd00ec6f3608e5fed1dc3ce7ed17ebb2a60838",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/agent_tool_worker_opening_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -770,8 +950,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_tool_worker_session_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -783,8 +963,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_tool_worker_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -796,8 +976,8 @@
   {
    "path": "finesub/llm/prompt_templates/agent_worker_bootstrap_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -809,8 +989,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_audio_pieces_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -822,8 +1002,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_first_step_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -835,8 +1015,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_repair_errors_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -848,8 +1028,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_repair_instruction_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -861,8 +1041,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_tool_agent_protocol_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -874,8 +1054,8 @@
   {
    "path": "finesub/llm/prompt_templates/agy_video_pieces_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -885,10 +1065,36 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/chat_condense_decisions_v1.toml",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "bbfb34ed8decb2c1cb7be46ec8ecacb675e732f72376d39f740a47ee95391f9f",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/chat_condense_llm_v1.toml",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "0c75ae322ce1a5d7ed5ea7a87d07d2bf18f1895c31ae2cdd43c2d927f5c9096c",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/claude_system_protocol_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -898,10 +1104,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/codex_audio_pieces_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "db1090907c450e28593cce2b9fe2886922de1dcf14604eb420cfa671a98822de",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/codex_fork_parent_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -913,8 +1132,8 @@
   {
    "path": "finesub/llm/prompt_templates/correction_fill_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -926,21 +1145,21 @@
   {
    "path": "finesub/llm/prompt_templates/correction_main_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "075da26acdf2c8c8a7eedbc216614e8ef87f0889e286f0b437c37cdb3f5ccce4",
+   "sha256": "9b860221915fac7d8de7e32a7a02a049bc76a33ad062bcd1e8b1c4d4050f0647",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/correction_task_update_feedback_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -952,34 +1171,34 @@
   {
    "path": "finesub/llm/prompt_templates/correction_user_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "04d9b5766b73cacb250c964612b64555e09a42d6f342a4713d9c9fe5830a5261",
+   "sha256": "a069858bbc2ba70d1235768dcd7b86e900a138d53289a4db7c24c8d838fc7239",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/correction_user_nosingles_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "0e5c7d8ce681c22dc1308638e5b0a32daa451c5f72605fbc5facc3ca3f8d7801",
+   "sha256": "5398c6f87cf4da9259df16a03fd0b9cd21852276b4910950082f19d910c6e42f",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/example_tracks_v1.toml",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -991,21 +1210,21 @@
   {
    "path": "finesub/llm/prompt_templates/examples/00-main-oneshot.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "7abf42574ea2686657ea9789dafec65fb15bc8a526e6eb30030e31ad5746659b",
+   "sha256": "33f6974bc99d0084e95ab5f2b2e1e3905b450d62fa5df28996a0cd28769c7c8e",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/examples/10-narrow-merge-void.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1015,23 +1234,10 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/examples/30-filler-sandwich-boundary.md",
-   "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
-    "finesub/llm/example_builder.py:53"
-   ],
-   "why": [
-    "data"
-   ],
-   "sha256": "6ba9580a99993ba069ecb25cee520e8875e29491e82c0e0517bbc4652c116c23",
-   "locked": true
-  },
-  {
    "path": "finesub/llm/prompt_templates/examples/40-speaker-turn.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1043,8 +1249,8 @@
   {
    "path": "finesub/llm/prompt_templates/examples/50-no-japanese-particles.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1056,8 +1262,8 @@
   {
    "path": "finesub/llm/prompt_templates/examples/60-noise-burst-bad-output.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1069,21 +1275,21 @@
   {
    "path": "finesub/llm/prompt_templates/examples_zh/00-main-oneshot.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "78f6a6f14f036313b203485c2fb6fe546f82e34206dd902e4557515eb2e74edb",
+   "sha256": "ded2c75571804b7bb2f2b2e8b145e7a20d7f255e8a1c521d92b176537a4398a8",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/examples_zh/10-narrow-merge-void.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1093,23 +1299,10 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/examples_zh/30-filler-sandwich-boundary.md",
-   "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
-    "finesub/llm/example_builder.py:53"
-   ],
-   "why": [
-    "data"
-   ],
-   "sha256": "c94a6013fd4d24e4ed3571654c824e93bd7cfd24eb5113883adcc149e901f608",
-   "locked": true
-  },
-  {
    "path": "finesub/llm/prompt_templates/examples_zh/40-speaker-turn.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1121,8 +1314,8 @@
   {
    "path": "finesub/llm/prompt_templates/examples_zh/60-noise-burst-bad-output.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1132,10 +1325,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/filler_tiers_v1.toml",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "6728e3be58e91ab0e7b64b1c3a3b3c4b95c79a7a548a89ffb5623a13ec090a63",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_advice_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1147,8 +1353,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_advice_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1160,8 +1366,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_chat_text_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1173,8 +1379,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_errors_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1186,8 +1392,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_fresh_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1199,8 +1405,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_followup_resumed_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1212,21 +1418,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_patch_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "4afe977a9bb8ee4526c94807b63790e6b5293944218a60452bd1e5ae0c7181d2",
+   "sha256": "853899ce96b157359329750acc35cf5db9093c4ac4354621061100a7354e020e",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_tool_retrieval_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1238,8 +1444,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_agent_user_rules_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1251,8 +1457,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_alignment_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1264,8 +1470,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_alignment_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1277,8 +1483,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_background_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1290,8 +1496,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_background_knowledge_convention_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1303,8 +1509,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_conversational_correction_effort_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1316,8 +1522,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_corr_role_audio_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1329,8 +1535,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_corr_role_text_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1342,21 +1548,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_corr_role_video_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "c803315ab666a9781e62bedfb97819344190d9301aa435a3f4efb5ff97d2fd73",
+   "sha256": "7b17f7aed4ff4befad50419b85fb702bf23a3e3e17cf37c0b1d5896f16ca142f",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_csv_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1368,8 +1574,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_effort_deep_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1381,8 +1587,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_effort_low_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1394,8 +1600,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1407,8 +1613,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_label_agentic_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1420,8 +1626,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_label_fill_slimmed_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1433,8 +1639,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_label_fill_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1446,8 +1652,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_label_slimmed_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1459,8 +1665,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_label_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1472,8 +1678,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_details_request_whole_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1485,8 +1691,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_size_notice_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1498,8 +1704,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_size_over_cap_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1511,8 +1717,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_entry_size_split_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1524,8 +1730,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_extra_style_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1537,8 +1743,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_fill_materials_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1550,8 +1756,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_fill_search_result_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1563,8 +1769,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_game_glossary_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1576,8 +1782,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_glossary_index_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1589,8 +1795,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_goals_correction_audio_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1602,8 +1808,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_goals_correction_text_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1615,8 +1821,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_goals_translation_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1628,8 +1834,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_goals_translation_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1641,21 +1847,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_hallucination_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "75b57a637f94222f1d15e0564bb9fbe0759567cea2615db99f4bb2b4f98f38c6",
+   "sha256": "498180e6907af43e8705a9993a055a1481fa091463993163e99ae2358b53d068",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_hallucination_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1667,8 +1873,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_candidate_hints_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1680,8 +1886,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_judgment_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1693,8 +1899,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_phonetic_hints_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1706,8 +1912,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_repair_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1719,8 +1925,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_repair_rejected_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1732,8 +1938,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_task_candidates_lead_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1745,8 +1951,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_task_candidates_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1758,8 +1964,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_task_material_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1771,8 +1977,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_kb_writing_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1784,8 +1990,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_keep_entries_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1797,8 +2003,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_keep_source_agentic_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1810,8 +2016,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_keep_source_injected_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1823,8 +2029,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_create_index_check_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1836,8 +2042,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_inputs_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1849,8 +2055,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_output_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1862,8 +2068,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_size_rule_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1875,8 +2081,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_split_clause_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1888,8 +2094,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_split_op_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1901,8 +2107,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_split_op_row_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1914,8 +2120,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_structure_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1927,8 +2133,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_style_marks_reminder_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1940,8 +2146,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_style_marks_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1953,8 +2159,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_term_lines_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1966,8 +2172,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_update_chunk_notice_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1979,8 +2185,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_update_heard_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -1992,21 +2198,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_update_inputs_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "28ac81dba4e76f21ef7d0a9661836b17d0773d3c83b1a55c6556d7bd4e082dd7",
+   "sha256": "2db4f8bbcb0340024f5c82f58d486bb36d011d8264eae4d418fb77e29dbd4e5c",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_knowledge_update_refined_csv_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2016,10 +2222,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_knowledge_update_side_track_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "3b1bfb2c8a4750cbcb5b37f5130101c9a055fbd00b256091514e082658746808",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_marks_note_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2031,8 +2250,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_check_seams_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2044,8 +2263,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_check_seams_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2057,8 +2276,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_intro_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2070,8 +2289,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_intro_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2083,8 +2302,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_rules_basic_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2096,34 +2315,34 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_rules_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "39dea9fafe1d167526459fc38e5dc0701c1e8510e379001bee6b19d7bddee57f",
+   "sha256": "0b05eeadb2e7765394872ec2530c7191b155508ee3171598bc1c7d48fef6e2d1",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_scope_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "e82c34fedb147e84f4778b14b2e74bb09230f7e3719b6190f5b6a50b2434e1ad",
+   "sha256": "cff074e603ec5133b831952ad464498f1fefb75308b3c367e2e3e0673406192d",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_scope_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2135,8 +2354,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_seams_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2148,8 +2367,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_merge_seams_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2161,8 +2380,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_name_check_clues_local_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2174,8 +2393,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_name_check_clues_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2187,8 +2406,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_name_check_output_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2200,8 +2419,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_name_check_pages_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2213,8 +2432,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_name_check_queries_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2226,34 +2445,34 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_native_search_research_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "278e9677b613c0f0a98a364cab3d3f1b8570c99cc828884a4e949bb5bd95b7dc",
+   "sha256": "3027049fc5fd8ab707e35431d96399d094fdc534068aa41c443d83bb17482f70",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_native_search_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "0642b4204e0161a3a626615259e7094076f9c428792d32863d7e2d74cc1df4c6",
+   "sha256": "c5ba1db5328d6b009212ae98fa620c3e61d5c3892256acf4c05b7ff92f9c260d",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_next_advice_reminder_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2265,8 +2484,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_next_task_already_sent_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2278,8 +2497,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_opening_block_files_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2291,21 +2510,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_output_contract_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "8190356cfce2e7ce4766c32293edf28332177e2eecf5c018244146c4d3cf8a89",
+   "sha256": "a5d8df4e0db8d2bc1cca414b596de36f5b4dd51e1adf19cf8e86cf05a4965405",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_output_contract_nosingles_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2317,8 +2536,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_output_dropped_columns_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2330,8 +2549,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_output_start_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2343,8 +2562,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_overlap_candidates_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2356,8 +2575,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_placeholder_rows_error_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2369,8 +2588,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_pre_round_notes_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2382,21 +2601,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_agentic_acquire_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "899c16162191ecf57dbc88a533adcbce10f670d3b95d64ab3985a2c41431c26b",
+   "sha256": "284f2a1208e60dd147404469b6e43a9acec5d126ff4bd268a04158fb8d687f6d",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_earlier_chunks_duty_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2408,8 +2627,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_earlier_chunks_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2421,8 +2640,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_entries_result_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2434,8 +2653,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_name_conflict_no_kb_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2447,8 +2666,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_name_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2460,8 +2679,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_name_disputes_field_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2473,8 +2692,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_no_evidence_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2486,21 +2705,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_request_channel_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "3d0a46121ea8f269e4d97a6e873390e0bb036e1a7e822b6c61eeac5f0d6d5fef",
+   "sha256": "6d29e85c10fac6043780cc10da501e76a109937190114faa80e80951359a6c4b",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_search_result_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2510,10 +2729,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_prepare_side_tracks_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "cf21ae3b271db225df8b3526e3fa767c02c8871d0976240a243e64561db85ebd",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_duty_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2525,8 +2757,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_field_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2538,8 +2770,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_speakers_no_search_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2551,8 +2783,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_style_selection_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2564,8 +2796,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_prepare_url_extracts_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2577,8 +2809,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_proofread_inline_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2590,8 +2822,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_proofread_inline_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2601,10 +2833,36 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_proofread_marked_breaks_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "4e813c03bbb8e9832339b656cdb3064846324f364bd7cd59b71a75b1baa88788",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_proofread_side_tracks_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "f5f207a5ecf6fb929364ab4982e54279fd398e2df140582825a29482577c834b",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_query_style_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2616,8 +2874,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_repair_long_merge_split_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2629,8 +2887,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_repair_patch_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2642,8 +2900,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_repair_round_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2655,8 +2913,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_reply_spill_files_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2668,8 +2926,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_reply_spill_tool_serial_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2681,8 +2939,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_reply_spill_tool_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2694,8 +2952,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_research_entry_blocks_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2707,8 +2965,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_research_keep_entries_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2720,34 +2978,47 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_retrieval_injected_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "ff651450e5229a6d5fc80053e7cc440e3553f700f6343fa5c913ce396c228574",
+   "sha256": "855abe6f8ad87b52d43ee05784fd800c5b5570f5b3c0eb8e29a481e575cd5677",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_retrieval_self_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "ee687e5cba956b92b61884d2d916c58a25512a0c3b9d87260b19bafb8946026b",
+   "sha256": "7c013cce18d7606a499f71f70215931e6c222cb1ecef97b54dddb8aaabb72313",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_search_date_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "eee22d0408915fae286448846d2f47b036a3ff7b2f991a71e020e1ea806dc50f",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_search_queries_kb_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2759,8 +3030,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_search_queries_output_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2772,8 +3043,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_search_results_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2785,8 +3056,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_search_results_usage_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2798,8 +3069,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_search_rule_kb_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2811,8 +3082,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_search_rules_shared_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2824,8 +3095,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_self_search_usage_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2837,8 +3108,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_serial_shift_error_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2850,8 +3121,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_shape_same_person_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2863,8 +3134,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_shape_same_person_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2876,8 +3147,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_shape_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2889,8 +3160,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_shape_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2902,8 +3173,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_shape_who_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2915,8 +3186,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_share_conflict_intro_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2928,8 +3199,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_share_conflict_ops_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2941,8 +3212,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_share_conflict_surface_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2952,10 +3223,101 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_absent_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "1711c57ebc7a95f0bc897e7e44f88d3c396d65b35f0de2459dcd18d4af0bd490",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_chat_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "fc50e26d564c73a81185948e5e22961b6a501051442be7a1851ec435473a26f7",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_input_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "736db15b95e64ed7de0bcc2a39951f895cb60223c4e4f95d49a0cbad426e7b81",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_media_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "284016e8bc2db489f3fc42fc51e959035d72fb33b1c396abb1306e9c89a3af6a",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_present_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "8ac45c1b465092206af9b523ae31c25e2775bf7e8df5d9f85b1cd311d1b57f77",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_rules_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "93a65506d1d2dca206a1aa4a22d5500d4d6ad1c39f780ccb863e4ef5d5f49c37",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/fragment_side_tracks_trust_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "f85044d733ebddc7f2f470940ede8e0081aee8db685335c456fcb4dcc6df8802",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/fragment_speakers_input_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2967,8 +3329,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_spk_answers_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2980,8 +3342,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_spk_column_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -2993,8 +3355,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_after_pick_injected_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3006,8 +3368,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_after_pick_read_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3019,8 +3381,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_conflict_factory_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3032,21 +3394,21 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "3678377972f9348e8f5635725387537a2266f869f4befd79813f3496c9dfb1b5",
+   "sha256": "f1455475ffb44901a183784dd08162669bcd52195b54b4247f7bf73fe0f31790",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/fragment_style_examples_pairing_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3058,8 +3420,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_no_match_default_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3071,8 +3433,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_no_match_factory_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3084,8 +3446,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_no_match_none_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3097,8 +3459,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_output_agentic_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3110,8 +3472,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_output_prepare_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3123,8 +3485,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_output_request_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3136,8 +3498,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_output_style_only_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3149,8 +3511,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_pick_reminder_agentic_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3162,8 +3524,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_pick_reminder_request_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3175,8 +3537,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_pick_reminder_style_only_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3188,8 +3550,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_read_optional_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3201,8 +3563,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_style_read_required_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3214,8 +3576,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_name_checks_schema_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3227,8 +3589,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_name_checks_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3240,8 +3602,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_reminder_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3253,8 +3615,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_schema_names_only_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3266,8 +3628,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_schema_v3.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3279,8 +3641,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_source_ids_local_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3292,8 +3654,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_task_feedback_source_ids_stable_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3305,8 +3667,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_track_cells_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3318,8 +3680,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_track_column_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3331,8 +3693,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_trailing_blocks_parallel_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3344,8 +3706,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_trailing_blocks_serial_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3357,8 +3719,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_translated_common_noaux_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3370,8 +3732,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_back_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3383,8 +3745,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_cell_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3396,8 +3758,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_cell_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3409,8 +3771,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_cell_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3422,8 +3784,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_check_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3435,8 +3797,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_check_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3448,8 +3810,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_clue_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3461,8 +3823,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_clue_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3474,8 +3836,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_column_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3487,8 +3849,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_column_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3500,8 +3862,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_column_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3513,8 +3875,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_merge_note_grouped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3526,8 +3888,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_merge_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3539,8 +3901,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_reminder_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3552,8 +3914,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_reminder_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3565,8 +3927,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_rule_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3578,8 +3940,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_rule_tracked_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3591,8 +3953,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_rule_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3604,8 +3966,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_turn_together_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3617,8 +3979,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_unchecked_search_prepare_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3630,8 +3992,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_unchecked_search_self_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3643,8 +4005,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_unchecked_search_window_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3656,8 +4018,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_uniform_rows_error_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3669,8 +4031,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_user_reminders_audio_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3682,8 +4044,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_user_reminders_text_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3695,8 +4057,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_user_requests_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3708,8 +4070,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_weighted_char_count_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3721,8 +4083,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_acquire_knowledge_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3734,8 +4096,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_acquire_search_knowledge_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3747,8 +4109,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_acquire_search_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3760,8 +4122,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_agentic_acquire_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3773,8 +4135,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_knowledge_index_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3786,8 +4148,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_native_search_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3799,8 +4161,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_no_request_deliver_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3812,8 +4174,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_no_request_style_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3825,8 +4187,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_overlap_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3838,8 +4200,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_request_channel_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3851,8 +4213,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_request_style_block_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3864,8 +4226,8 @@
   {
    "path": "finesub/llm/prompt_templates/fragment_window_style_channel_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3877,8 +4239,8 @@
   {
    "path": "finesub/llm/prompt_templates/kb_base_style_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3888,10 +4250,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/kb_filler_tier_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "7805dfae84ff6c511df5dc29d10b5d970784bfafd48cde8504ac23af371d40e7",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/kb_name_check_local_results_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3903,8 +4278,8 @@
   {
    "path": "finesub/llm/prompt_templates/kb_name_check_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3916,8 +4291,8 @@
   {
    "path": "finesub/llm/prompt_templates/kb_name_check_retry_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3929,21 +4304,21 @@
   {
    "path": "finesub/llm/prompt_templates/kb_name_check_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "ca92fd34aaa4abec0345101ddbd45e76469dd1871328b555e6d34c039e4e54c3",
+   "sha256": "313e9d06dc18401451f21549eab5bbb8327a34fe470c6e7c689adedb694d859a",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/kb_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3955,21 +4330,21 @@
   {
    "path": "finesub/llm/prompt_templates/kb_verify_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "44d337fa18429f08514891998bb22c60561ac828751ca86266bf665cf178bd38",
+   "sha256": "64d02c4507fe22b810dff09fdd9fe3e22320ca00328bd436935dd176494dcc1a",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/knowledge_proposal_repair_system_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3981,8 +4356,8 @@
   {
    "path": "finesub/llm/prompt_templates/knowledge_proposal_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -3994,8 +4369,8 @@
   {
    "path": "finesub/llm/prompt_templates/knowledge_update_artifacts_only_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4007,21 +4382,21 @@
   {
    "path": "finesub/llm/prompt_templates/knowledge_update_refined_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "62b602b6158e61d58cb7b9f8fef6daa13ba06e67664e5ddfbd5e14f3bf9406a4",
+   "sha256": "48d4eab373a28fdd2e9de84c3f84cc95081a759495d9704e22236d2f688510ba",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/knowledge_update_retry_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4033,8 +4408,8 @@
   {
    "path": "finesub/llm/prompt_templates/knowledge_update_user_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4046,34 +4421,47 @@
   {
    "path": "finesub/llm/prompt_templates/mode_texts_v1.toml",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "a269498d11512ce6acc2a999432ea7fccae5beb9dea7debcf10a2d4c1b9eea1a",
+   "sha256": "f6bbb19103dd1543daad8897bb97a538f5031c1f2f4334cb29573b8450f5444e",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/opencode_agent_system_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "4ac7ef0f3214136450843c776397eb6162026c92938aa3b07840ddda1cddf108",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/phrases_v1.toml",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "0de70d7154b4647b4fb97aa3f88c6b7caa0c70f95482f26d0a46f151f0326285",
+   "sha256": "72ef6f8472c2bbf1425ac5bef9f5fe517604a85c0dbdfef80f9a9d50401bef31",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/prepare_task_results_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4085,21 +4473,21 @@
   {
    "path": "finesub/llm/prompt_templates/prepare_task_user_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "d6318ad4f861835a9d8c1dc83f87f5cfa6138c4399b1c140d33ce2b0965b5504",
+   "sha256": "662d14f7163c02caef65f275fc2d1ccbdc71d8f299f5ac64c9b91011b0bf0c13",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/prepare_task_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4111,8 +4499,8 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_after_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4124,8 +4512,8 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_before_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4137,21 +4525,21 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_criteria_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "773845f4dabf0021b57451d849c75ab580fb0f3f9d3c4c73dcab971b72085912",
+   "sha256": "c0a79bc0bd70af0231f5063f42fe9151bf8d7dd540927df2294a2ce6a80a82dc",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/proofread_kb_terms_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4163,8 +4551,8 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_retry_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4176,21 +4564,21 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_system_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "c226a03b4745a242e1f2065b242e117664d8f0b9eef003f5741ab22ea5f6bd30",
+   "sha256": "2984a4df90df41c09db640909c9053ac84c0a7c8c20a6588ce08a9c7ad49c067",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/proofread_user_requests_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4202,21 +4590,21 @@
   {
    "path": "finesub/llm/prompt_templates/proofread_user_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "181e6222c71e1476d30946c8029bc492d6859bafddab9d374ec509acce6e0042",
+   "sha256": "9153b0d0aeeb40f23b0d8f3adf5056ddcad631100f0407825f7e4273c275a106",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/proofread_window_context_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4228,8 +4616,8 @@
   {
    "path": "finesub/llm/prompt_templates/research_task_feedback_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4241,8 +4629,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_across_drop_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4254,8 +4642,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_auto_guard_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4267,21 +4655,21 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_drop_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "18bca86b129c203f84bf3bad7d068ae72a94974625de4170d8c900b085ea437a",
+   "sha256": "ea1de9fdaffc6afaee197f60b78020bdbecc2637a4a2e354b398aa20125e45ba",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_fix_later_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4293,8 +4681,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_fix_later_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4306,21 +4694,21 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_join_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "0616e55ea80f0cebe3f8f8071a4a97c49bdc319d56ffcb55612186e4b01562df",
+   "sha256": "246d1fdb2531e35929673d1739dcf5222b968f610d62a73860aa2dd08c62bd65",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_keep_lead_single_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4332,8 +4720,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_keep_lead_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4345,8 +4733,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_may_join_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4358,8 +4746,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_promo_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4371,8 +4759,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_strict_reason_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4384,8 +4772,8 @@
   {
    "path": "finesub/llm/prompt_templates/shape_criteria_who_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4397,8 +4785,8 @@
   {
    "path": "finesub/llm/prompt_templates/share_conflict_repair_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4410,21 +4798,21 @@
   {
    "path": "finesub/llm/prompt_templates/share_review_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "9cc7a940b45cff6dff76a84b42c5d62d21aa64154c69210871cb833efe4e6a18",
+   "sha256": "c31bd382f64b762795d005932f56fad93220e35577b0429eb06a9f587599ccd6",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_audio_layout_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4436,8 +4824,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_audio_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4449,8 +4837,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_audio_silent_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4462,8 +4850,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_conflict_shaped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4475,8 +4863,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_conflict_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4488,8 +4876,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_fields_shaped_audio_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4501,8 +4889,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_fields_shaped_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4514,8 +4902,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_fields_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4527,8 +4915,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_insert_hint_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4540,8 +4928,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_marks_note_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4551,10 +4939,23 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/speaker_judge_merge_section_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "bf0d88d3c313aa91b9e87a2897b912e65519c8246397a6c7b8f0cfc57a70ee79",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/speaker_judge_people_table_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4566,8 +4967,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_people_table_v3.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4579,8 +4980,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_repair_patch_people_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4592,8 +4993,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_repair_patch_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4605,8 +5006,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_repair_whole_people_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4618,8 +5019,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_repair_whole_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4631,8 +5032,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_shape_audio_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4644,8 +5045,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_shape_same_person_tracks_v2.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4657,8 +5058,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_shape_same_person_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4670,8 +5071,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_shape_task_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4683,8 +5084,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_shape_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4694,10 +5095,36 @@
    "locked": true
   },
   {
+   "path": "finesub/llm/prompt_templates/speaker_judge_side_tracks_input_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "76d3e66a64a3508a190c6ab704719c6b1f163b211ddedfb7b9a0c99622f45fb5",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_side_tracks_v1.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "ff200aea154346e72adfd1858280a87226b39d2f9031065db88a64601743fb84",
+   "locked": true
+  },
+  {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_cells_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4709,8 +5136,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_errors_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4722,8 +5149,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_intro_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4735,8 +5162,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_keep_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4748,8 +5175,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_mix_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4761,8 +5188,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_profile_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4774,8 +5201,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_acoustic_trust_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4785,23 +5212,23 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_errors_people_v2.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_errors_people_v3.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "2bf410b40bc0b61d189b71c0429c8e7060e9165c43984e964cccf53651a6d967",
+   "sha256": "68569daf18e82bccba5553210564c27b2edb37c0410f070b79eb910885752c5f",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_intro_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4813,8 +5240,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_source_cloud_trust_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4826,8 +5253,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_split_hint_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4839,8 +5266,8 @@
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_summary_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4850,101 +5277,140 @@
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v6.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v10.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "8f92a4b8952a5b683d654ca4ed57224bba067060303069e548a20c088ac3ddeb",
+   "sha256": "f45426788352e56ee6d7bc6fc845e9cad173020afed886fed2838ed71178b5cb",
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v7.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v11.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "041f4f95df3e730607616c8abd79759df438f22cf1c73b8fbdc1660d14e2d709",
+   "sha256": "435d9ad9d9114f3e9acda31e7627c17aab330ced6cab914ddf8db101506a1c4e",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v8.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "719b44eae6608540e79d158c077d76f75c782e7f3047a4b5a46f88d7c715e4ad",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_system_tracks_v9.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "a694ce44e42a05d75b3f3b6a71619e86309df0551ccdcac0d8cb3b3519b653a9",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_system_v4.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "120c59845dab63876fdc0598a00f815d7f434ab9ee05dd44ecd20b0e5ede7d1c",
+   "sha256": "7917bdbc80190c97b15081d28455e3a8361ab7bd2750b9e2f37bce67f6645cbb",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_user_people_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "6db871bfe32e7cbf1124e75a92147d27d4895ce6a7d61f6d50575962d27d394f",
+   "sha256": "77430d185776163b7739c675fbef7eaa531ffba45628deaa10d6cd0a1aca5157",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/speaker_judge_user_v3.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "da0d55c31cd77ed59024b8af172840fbe89fd0f5046d4f88577d94557afd5057",
+   "sha256": "e2f4478801ec1c6bc31defcc9a74c98ba4ab5880d997221a01bdac1d5194383a",
    "locked": true
   },
   {
-   "path": "finesub/llm/prompt_templates/speaker_judge_voices_people_v2.md",
+   "path": "finesub/llm/prompt_templates/speaker_judge_voice_marks_note_v3.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "17846361a0c8862707f289c1c602d0b8a2ba0ad6dc9f8edfabe49fac848e37fb",
+   "sha256": "37796cf1d1ff2ed6cae6b4193da9f9067607da88f45fec49c75c8b8dfc6040c3",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/prompt_templates/speaker_judge_voices_people_v3.md",
+   "read_by": [
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
+    "finesub/llm/example_builder.py:53"
+   ],
+   "why": [
+    "data"
+   ],
+   "sha256": "f8a01b549806a76b8f4e8fd1808db606ecf484e1c43aaf00b4f369611ae7f18b",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/style_factory_default_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
     "data"
    ],
-   "sha256": "33b8ec2d863a4b11b778d7f8444248157ecb9843612c861751199b1a490d892c",
+   "sha256": "f0dc966ea9610e4205a08d34ac4c0696b557f5c15cfe381b96d7f3225e67da46",
    "locked": true
   },
   {
    "path": "finesub/llm/prompt_templates/task_name_checks_feedback_v1.md",
    "read_by": [
-    "finesub/llm/prompt_tables.py:16",
-    "finesub/llm/prompt_compose.py:130",
+    "finesub/llm/prompt_tables.py:26",
+    "finesub/llm/prompt_compose.py:185",
     "finesub/llm/example_builder.py:53"
    ],
    "why": [
@@ -4959,7 +5425,7 @@
    "why": [
     "static"
    ],
-   "sha256": "07c6d90d7f9248bc814d914311042321224c0423e967a2fd43bf05c35640e8a9",
+   "sha256": "abbab02f8349d85c6d9df944090d1066ac4872f3d5a14850fd619882fe7f3bf0",
    "locked": true
   },
   {
@@ -4969,7 +5435,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "25b66bc8d2b2fbe5809398c4397bb5e001f6265ee88ebdeeec5e48e6228a1c12",
+   "sha256": "5d62e246e996e41dbaa14850bbd5d87924a13b3d4cbd373357e51313208216c9",
    "locked": true
   },
   {
@@ -4979,7 +5445,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "5a722042baaf593cc44bc1fa08c5cd11136a52f7bfb284b1350b848e7e86c0aa",
+   "sha256": "cd1155181137ddd9521b52bab7345b15b17b6316716462227ef12f31333d7301",
    "locked": true
   },
   {
@@ -4997,18 +5463,18 @@
    "why": [
     "static"
    ],
-   "sha256": "e9911bd51d8464a4a52f6a6aa93aeaedf67f04e69bbe6f11388659f51fcc9b06",
+   "sha256": "3620e40babed7680300062cf8437592f05013b633630fb65f2e4936a88f295d6",
    "locked": true
   },
   {
    "path": "finesub/llm/routing/model_catalog.toml",
    "read_by": [
-    "finesub/llm/routing/model_catalog.py:514"
+    "finesub/llm/routing/model_catalog.py:545"
    ],
    "why": [
     "data"
    ],
-   "sha256": "f3c7809810516d518b38b22fcdbbe609404551386c74cc71495b2aeba235dbcd",
+   "sha256": "81cc8504c4d27773a2b747fbc983aa33af737502e03ccd9a7200535436a03472",
    "locked": true
   },
   {
@@ -5017,18 +5483,18 @@
    "why": [
     "static"
    ],
-   "sha256": "70355b7955dc40ee8fee574a8288f09b667fb1de938c49cb051487c28b64a4dd",
+   "sha256": "7fd0771717cd5dcfac2b8c6269d0e47f33e030616902477c43135acc5a5b2602",
    "locked": true
   },
   {
    "path": "finesub/llm/routing/model_routes.toml",
    "read_by": [
-    "finesub/llm/routing/model_routes.py:948"
+    "finesub/llm/routing/model_routes.py:976"
    ],
    "why": [
     "data"
    ],
-   "sha256": "a931e85d80bd99cfdc9bac08295e445b6970a9a8e00acbc80d36184012fbb760",
+   "sha256": "2781b52cb21ecffd6dfde046fe4a40bf0fc80e8c2e0d3b154d92eefd0c268259",
    "locked": true
   },
   {
@@ -5038,7 +5504,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "7f47d23b7ffc721994a32c3e7607d3208720d9ad1d6ddb53c34d3f9442f237c3",
+   "sha256": "923b1b4b0edc4c63bc3137e6512325848815f02587949ceb5e68260158ac65b8",
    "locked": true
   },
   {
@@ -5047,7 +5513,34 @@
    "why": [
     "static"
    ],
-   "sha256": "368a395562308d0226534ea43c4b58a391d2d23acbae06f9e411c4c05fa54302",
+   "sha256": "61b1e1846fdbba88d17b257985517ee4bec84a0a3d4c987a34360029d0fdf539",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/side_tracks/__init__.py",
+   "module": "finesub.llm.side_tracks",
+   "why": [
+    "static"
+   ],
+   "sha256": "437ec23cbe880866671fb0007067cb1e3e973f5f0e851a3fe418bfccd948bcae",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/side_tracks/tracks.py",
+   "module": "finesub.llm.side_tracks.tracks",
+   "why": [
+    "static"
+   ],
+   "sha256": "8eecc47223b63b3f8bea046f6091eaa9c5cb14a207f9729ca09a1f8ed9c7e999",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/style_tiers.py",
+   "module": "finesub.llm.style_tiers",
+   "why": [
+    "static"
+   ],
+   "sha256": "a9096a83a2cfd7b8938699ff16d7a9e34fc632b73a9d4b930199d2f7639619c3",
    "locked": true
   },
   {
@@ -5067,7 +5560,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "08b61274efab53c822c3043c206afd11c98643f5161ff49e197cbacb51b8b28e",
+   "sha256": "b375fc666c6b3260d9ad2f3c68465374e652f54321cd1e0e994a829dafdb3005",
    "locked": true
   },
   {
@@ -5086,7 +5579,16 @@
    "why": [
     "static"
    ],
-   "sha256": "73716fad4cbf6c2a5202816ff0d7e16ea99a0c63f2118dd17742f8c85d18ed6c",
+   "sha256": "60f39b2eb77e3f4872ed3feb4a618de52199151b7f47c97fafaff2aac11b87fd",
+   "locked": true
+  },
+  {
+   "path": "finesub/llm/validation_codes.py",
+   "module": "finesub.llm.validation_codes",
+   "why": [
+    "static"
+   ],
+   "sha256": "a10b2f65721d7a2d5b262aac62bb3ed46cbd275c8c6959826ca2e4a5cb837e1d",
    "locked": true
   },
   {
@@ -5106,7 +5608,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "e6d3a9f8bbb931614fd0574daabddce9286e92d3abff46d79ad8d10051307161",
+   "sha256": "acc50d21de6929a95d7197478a29fe701071bf75de8821d8663bf6faed766c67",
    "locked": true
   },
   {
@@ -5116,7 +5618,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "e405b5b2342cb6c940905d395a4909f295582ca6a0ee451ed95dae42f5d0d3c1",
+   "sha256": "8f0968f01d60ca96f855b7b21a5d95d25dedc2bc4508a1b24f59cfe619b4ec17",
    "locked": true
   },
   {
@@ -5126,7 +5628,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "8d02106288740ae746e53d6e949ff274a9eb3d5f905f47bc2b63e531737a4850",
+   "sha256": "656c93a8da5444562e24e239deb1ba566afb8b27928082288294843003686ff7",
    "locked": true
   },
   {
@@ -5136,7 +5638,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "c02a4a530fc030e4a6a19e0272ab9658cabbff368fb8068adb398d6d59c8b68d",
+   "sha256": "bbf166be9b2d153ab976ebf5d463e9fdb292b17978a358bdcab8f240432cee8d",
    "locked": true
   },
   {
@@ -5146,7 +5648,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "12879c456cdc59a9e339c6cbd313a56e2b61d2ca1b9d6f0690877f3f6e22543a",
+   "sha256": "9c1050e30f3ad3ec853cb166eeebe1ab8e54668b503cd824cb1cf4cc181824a1",
    "locked": true
   },
   {
@@ -5166,7 +5668,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "ea1bc30e0a2820fff00d58b99104588c4e4d8ef93cb17649c6e1792764388979",
+   "sha256": "4865a946d0d4283b9df9b16195de48f287c52a9d858c97ccc50e1754258cbad0",
    "locked": true
   },
   {
@@ -5196,7 +5698,7 @@
     "static",
     "runtime"
    ],
-   "sha256": "f28179c0e426cff87ecb11b39050be1fa576ac5bb07593c29e044bad8e71e5e8",
+   "sha256": "708eb85555d0b7bc29ae184045a809bb3479dbef6ccf27fcbc9479d2e5f052d9",
    "locked": true
   }
  ],

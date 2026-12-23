@@ -8,8 +8,9 @@ what one worker process kept before.
 
 The sidecar's resident process answers single calls instead: `llm.complete`
 (the editor's and plugins' LLM calls), `catalog` (the packaged model catalog
-the settings page offers), and `describe` (`correction.json` for a task that
-stopped at `stable`).
+the settings page offers), `codex.status` and `codex.command` (the engine's own
+Codex login), and `describe` (`correction.json` for a task that stopped at
+`stable`).
 """
 
 from __future__ import annotations
@@ -23,9 +24,10 @@ from typing import Any, Mapping
 from . import bridge
 from .agent_freeze import install_agent_freeze_policy
 from .agy_checks import install_agy_check_policy
-from .agy_hooks import install_agy_hook_policy
+from . import codex_login
 from .engine import FineSubCorrection, NoSourceText, for_task_mode, run_source_text
 from .failures import describe_failure
+from .flawed import can_accept_flawed
 from .llm import Session, failure, refusal_details
 from .net_diagnostics import (
     format_exception_diagnostics,
@@ -69,6 +71,8 @@ def catalog_facts() -> dict[str, Any]:
             "self_reported": bool(entry.self_reported),
         }
         for entry in default_model_catalog()
+        # The decision models answer yes or no about a comment, nothing else (`side_tracks.condense`).
+        if not str(entry.provider_kind).startswith("decision")
     ]
     routes = load_model_routes(user_config={})
     local_agent: dict[str, dict[str, dict[str, Any]]] = {}
@@ -117,7 +121,6 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     os.environ.update(variables)
     bridge.install_proxy_policy(context.get("proxy"))
     bridge.install_region_policy()
-    install_agy_hook_policy()
     install_agy_check_policy()
     install_token_counter_policy()
     install_reasoning_effort_policy()
@@ -125,6 +128,19 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     install_user_agent_policy()
     install_network_diagnostics(wire=wire, proxy=context.get("proxy"))
     install_agent_freeze_policy()
+    codex_login.install_codex_login_policy(context)
+    install_readings(context)
+
+
+def install_readings(context: Mapping[str, Any]) -> None:
+    """The optional Japanese readings layer (FineSub's `kb-phonetic` add-on), behind the launcher's own packages.
+
+    Without it the engine says once that knowledge entries and game glossaries go without sound matching.
+    """
+
+    site = (context.get("runtime") or {}).get("readings")
+    if site and site not in sys.path:
+        sys.path.append(site)
 
 
 def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
@@ -244,6 +260,7 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
             formatted = f"{formatted} [诊断: {diagnostics}]"
         described["formatted"] = formatted
         described["message"] = rewrite_desktop_hint(str(described.get("message") or ""))
+        described["can_accept_flawed"] = can_accept_flawed(exc)
         return described
 
     try:
@@ -258,6 +275,8 @@ def main(argv: list[str] | None = None, *, after_context: Any = None) -> int:
                 "llm.complete": complete,
                 "catalog": catalog,
                 "describe": describe,
+                "codex.status": lambda _request: codex_login.status(),
+                "codex.command": lambda request: codex_login.command(str(request.get("action") or "")),
             },
             on_context=apply_context,
             describe_error=describe_correction_failure,

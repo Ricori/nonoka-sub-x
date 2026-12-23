@@ -8,10 +8,10 @@
   "interpreter": "launcher",
   "secrets": [],
   "upstream": {
-    "commit": "889cb7e1908680f2ecab58af7306935159aa581e",
-    "engine_bundle_id": "finesub-0.7.3+889cb7e19086",
-    "engine_version": "0.7.3",
-    "ref": "v0.7.3",
+    "commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468",
+    "engine_bundle_id": "finesub-0.9.0+c9aa3b2fabbe",
+    "engine_version": "0.9.0",
+    "ref": "v0.9.0",
     "repository": "https://github.com/caca2331/finesub"
   }
 }
