@@ -1,0 +1,9 @@
+{
+ "provider": "qwen-asr-repair",
+ "model": "qwen-audio-3.1-asr-flash",
+ "window": 290.0,
+ "overlap": 60.0,
+ "language": "zh",
+ "audio": "4096:ba1294845ca96561",
+ "pad": 10.0
+}

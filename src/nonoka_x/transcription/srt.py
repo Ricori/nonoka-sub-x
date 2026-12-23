@@ -40,7 +40,7 @@ def render_srt(document: TranscriptDocument) -> str:
         if text:
             shown.append((line, text))
     ends = closed_ends([(line.start, line.end, line.speaker) for line, _ in shown],
-                       audio_end=document.duration or None)
+                       audio_end=document.duration or None, texts=[text for _, text in shown])
     cues = [f"{k}\n{srt_timestamp(line.start)} --> {srt_timestamp(end)}\n{text}\n"
             for k, ((line, text), end) in enumerate(zip(shown, ends), start=1)]
     return "\n".join(cues)

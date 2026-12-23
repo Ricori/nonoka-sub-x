@@ -55,8 +55,9 @@ REPO_INSTALL_DOC = (
 )
 
 # Spelled as product lines because that is what a user can actually check on
-# their own machine. sm_75 is the oldest consumer architecture in the cu128
-# wheel's kernel list; sm_70 covers the datacenter TITAN V / V100. Keep in sync
+# their own machine. sm_75 (Turing: GTX 16 / RTX 20) is the oldest architecture
+# in both the cu130 torch wheel's kernel list and the patched CTranslate2's;
+# CUDA 13 compiles nothing older, so Volta (TITAN V / V100) is out. Keep in sync
 # with README.md's hardware table.
 SUPPORTED_GPU_HINT = "GTX 1650/1660 or RTX 20/30/40/50 series and newer"
 
@@ -165,7 +166,7 @@ def _build_has_kernels_for(capability: tuple[int, int]) -> bool:
     Only the *lower* bound of the build's arch list is treated as disqualifying,
     and membership is never required. Two traps drive that:
 
-    - Requiring an exact ``sm_XY`` match would be plainly wrong. The cu128 list
+    - Requiring an exact ``sm_XY`` match would be plainly wrong. The cu130 list
       has no ``sm_89``, yet every RTX 40-series card runs on it, because a cubin
       is binary-compatible with later minor revisions of the same major version.
       Pushing those to CPU would be a far worse bug than the one this guard is
@@ -248,7 +249,7 @@ def cuda_usable() -> bool:
     return cuda_unusable_reason() is None
 
 
-#: Local MOSS (`--asr moss-local`) runs on NVIDIA cards from this compute capability on: below it bf16 has no
+#: Local MOSS (`moss-local`) runs on NVIDIA cards from this compute capability on: below it bf16 has no
 #: tensor cores and the prefill's SDPA falls back to a kernel whose score matrix does not fit (owner 2026-11-03).
 MOSS_LOCAL_MIN_COMPUTE_CAPABILITY = (8, 0)
 MOSS_LOCAL_GPU_HINT = ("an NVIDIA card of compute capability 8.0 or newer (RTX 30 series and newer) with the free VRAM "
@@ -258,11 +259,13 @@ MOSS_LOCAL_GPU_HINT = ("an NVIDIA card of compute capability 8.0 or newer (RTX 3
 MOSS_LOCAL_MIN_USABLE_GIB = 6.5
 
 
-def moss_local_unusable_reason(gpu_tier: Optional[str], device: Optional[str]) -> Optional[str]:
+def moss_local_unusable_reason(gpu_tier: Optional[str], device: Optional[str],
+                               backend: str = "moss-local") -> Optional[str]:
     """Why this run cannot decode with local MOSS, as the sentence to stop on, or None if it can.
 
     Unlike every other stage there is no CPU fallback: someone who picked MOSS gets MOSS or this error, not
-    another model behind their back. `gpu_tier` and `device` are the run's `--gpu-tier` and `--device`.
+    another model behind their back. `gpu_tier` and `device` are the task's GPU tier
+    and device; `backend` the engine the sentence names.
     """
 
     from .resources import AUTO_GPU_TIER, RESOURCE_PROFILES, get_resource_profile
@@ -270,9 +273,9 @@ def moss_local_unusable_reason(gpu_tier: Optional[str], device: Optional[str]) -
     tier = str(gpu_tier or "").strip().lower()
     reason = None
     if str(device or "").strip().lower() == "cpu":
-        reason = "--device cpu keeps this run off the GPU"
+        reason = "the CPU device keeps this run off the GPU"
     elif tier not in ("", AUTO_GPU_TIER) and tier in RESOURCE_PROFILES and not RESOURCE_PROFILES[tier].gpu:
-        reason = f"--gpu-tier {tier} keeps this run off the GPU"
+        reason = f"the GPU tier {tier} keeps this run off the GPU"
     elif (unusable := cuda_unusable_reason()) is not None:
         reason = f"the GPU cannot be used ({unusable})"
     elif is_rocm():
@@ -290,8 +293,7 @@ def moss_local_unusable_reason(gpu_tier: Optional[str], device: Optional[str]) -
                 reason = f"the run's GPU tier ({profile.gpu_tier}) gives it {profile.usable_gib:g} GiB of VRAM"
     if reason is None:
         return None
-    return (f"--asr moss-local needs {MOSS_LOCAL_GPU_HINT}, but {reason}; use --asr local (Whisper) or a cloud "
-            "backend (docs/manual/joint-asr.md)")
+    return f"{backend} needs {MOSS_LOCAL_GPU_HINT}, but {reason}; use the Whisper engine or a cloud engine"
 
 
 def multiprocessor_count() -> int:
@@ -617,3 +619,52 @@ def tf32_disabled():
     finally:
         torch.backends.cuda.matmul.allow_tf32 = matmul
         torch.backends.cudnn.allow_tf32 = cudnn
+
+
+#: The oldest card the patched CTranslate2 wheel has kernels for (its build flags' `CUDA_ARCH_LIST`).
+CT2_MIN_COMPUTE_CAPABILITY = (7, 5)
+#: The oldest card its flash-attention kernels run on (Ampere).
+CT2_FLASH_ATTENTION_MIN_CAPABILITY = (8, 0)
+
+
+def device_type(device: str) -> str:
+    """`cuda` / `xpu` / `cpu` of a device string."""
+
+    return str(device).strip().lower().split(":", 1)[0]
+
+
+def ct2_cuda_unusable_reason() -> Optional[str]:
+    """Why CTranslate2 cannot use CUDA here, or None: a separate binary with its own CUDA build and architecture
+    list, so not the question `cuda_usable` answers. torch is imported by this module: importing it puts its CUDA
+    libraries (cuBLAS, which CTranslate2 loads by name) in the process first."""
+
+    try:
+        import ctranslate2
+    except Exception as exc:  # noqa: BLE001 - said as the reason
+        return f"CTranslate2 could not be imported ({exc})"
+    try:
+        if int(ctranslate2.get_cuda_device_count()) <= 0:
+            return "this CTranslate2 build reports no CUDA device"
+        if not torch.cuda.is_available():
+            return None
+        capability = torch.cuda.get_device_capability()
+    except Exception as exc:  # noqa: BLE001 - driver-level failure
+        return f"CTranslate2 could not be queried ({exc})"
+    if _capability_number(capability) >= _capability_number(CT2_MIN_COMPUTE_CAPABILITY):
+        return None
+    return (f"this CTranslate2 build has no kernels for compute capability {capability[0]}.{capability[1]}; "
+            f"it needs {SUPPORTED_GPU_HINT}")
+
+
+def ct2_flash_attention() -> bool:
+    """Whether the ASR model loads with flash attention in its encoder (float16 on CUDA): an Ampere card or newer
+    and a build that has the kernels, as FineSub decides it."""
+
+    try:
+        import ctranslate2
+
+        capability = torch.cuda.get_device_capability()
+        built = "return_refine_paths" in (ctranslate2.models.Whisper.generate.__doc__ or "")
+    except Exception:  # noqa: BLE001 - the load itself reports
+        return False
+    return built and _capability_number(capability) >= _capability_number(CT2_FLASH_ATTENTION_MIN_CAPABILITY)

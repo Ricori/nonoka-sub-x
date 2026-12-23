@@ -1,156 +1,282 @@
-"""Local MOSS (`--asr moss-local`): open MOSS-Transcribe-Diarize on this machine's GPU, with run-time rescues for
-its known failures, as one more joint-ASR backend.
+"""Local MOSS (MOSS 0.9B, `moss-local`): open MOSS-Transcribe-Diarize on this machine's GPU, with run-time rescues for
+its known failures, as one more joint-ASR backend; and the same model choosing only the speakers of another
+backend's lines (`moss-diarization-aligner`, `label_rows`, the decode in `forced`).
 
-The source's mix -> ffmpeg 16 kHz float -> `rescue.transcribe` (parts of at most 10 minutes or what the VRAM budget
-holds, cut at Silero pauses; rescues; stitching, each part's speakers kept apart and merged by voice) -> a segment
-`units.Transcript`, the shape MOSS Pro's takes, so its lines are built the same way (S5b).
-
-Follows FineSub 0.7.2's local MOSS (`rescue`, `rules`, `decoder`, `enhance/relink`): 10-minute parts at pauses, 18
-tokens a second, the later parts' punctuation prompt, the loose stream reading, the gap windows with context that
-replace what they decode again, the Japanese comma re-decode, merges by voice at 0.9 with a re-request's label under
-5 s of voice made `unknown`; in Chinese, sentence-end evidence after every clause mark in the lines. Not followed:
-Japanese line breaks by bunsetsu (`nagisa`), the sentence-boundary model, the forced aligner and Whisper re-timing
-(models and packages the Python layer does not have), and `moss-diarization-aligner`.
+The source's mix -> ffmpeg 16 kHz float -> `rescue.transcribe` (parts of at most 10 minutes or what the VRAM budget holds, rescues, stitching)
+-> a segment `units.Transcript`, the shape MOSS Pro's takes, so the stage builds its lines the same way (S5b / S6b).
+The rescues' speech test reads Silero on the mix and the sung spans in its long pauses (`SpeechSpans.with_sung`).
 The model is loaded for the task and unloaded when the step ends, as the Whisper pool is. Everything this step does
 to the process -- the allocator cap, the SDPA swap during prefill (`decoder`), the GPU lock -- is undone in
 `finally`: a batch goes on to its next item in the same process after a failure.
 
-Why it is built this way and how it compares with MOSS Pro: `docs/joint-asr.md`.
+Why it is built this way and how it compares with MOSS Pro: FineSub's `docs/joint-asr.md`. Follows FineSub 0.9.0's
+`speech/joint/moss_local`; Nonoka's own: the free VRAM said before the model loads, the minutes recognised so far, and
+the weights read only from the installed model layer.
 """
 
 from __future__ import annotations
 
 import contextlib
 import gc
-import json
-import math
 import os
 import subprocess
 import sys
-import threading
-import time
-import traceback
-from collections import Counter, deque
+from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence, TypeVar
 
 from ....runtime import ASR_RUNTIME
-from ... import (
-    DIARIZATION_LEVELS,
-    TRANSCRIPT_FILENAME,
-    EngineEnvironment,
-    EngineFeatures,
-    EngineSpec,
-    Issue,
-    Readiness,
-    ReadinessContext,
-    Reporter,
-    TranscriptionJob,
-    TranscriptionResult,
-     audio,
-    lines as L,
-    write_transcript,
-)
-from ...enhance import GPU_LOCK, missing_modules, unavailable
-from ...reporting import current_reporter, reporting_to
-from ...segmentation import dp as seg
+from ... import DIARIZATION_LEVELS, EngineEnvironment, EngineFeatures, EngineSpec, Issue, Readiness, ReadinessContext
+from ... import audio as media
+from ...enhance import GPU_LOCK
+from ...enhance.gpu_stage_gate import clear_frames
+from ...reporting import current_reporter
 from ...units import Transcript, Unit, segment_turns
-from .. import MOSS_LOCAL, JointAsrError
-from ..cloud import MEDIA, EngineCancelled, document, length_scale, media_issues
+from .. import MOSS_DIAR_ALIGNER, MOSS_LOCAL, ROWS_BACKENDS, JointAsrError, resolve_backend
+from ..cloud import JOINT_MODELS, MEDIA, CloudEngine, media_issues
+from ..moss_pro import SpeechSpans
 
 if TYPE_CHECKING:
     import numpy as np
 
 #: What the metadata records as the model; the revision goes beside it.
 MODEL_NAME = "moss-transcribe-diarize"
-ENGINE_ID = MOSS_LOCAL
-LABEL = "MOSS 0.9B"
 #: Free VRAM a run wants: it took about 4.6 GiB on an RTX 3070; with 2.4 free it ran 4-5 times slower.
 WANTED_FREE_GIB = 5.0
 
-SPEC = EngineSpec(
-    id=ENGINE_ID,
-    label=LABEL,
-    kind="local-gpu",
-    features=EngineFeatures(
-        speakers=True,
-        word_timestamps=False,
-        separate=False,
-        diarization_levels=DIARIZATION_LEVELS,
-    ),
-    keys=(),
-    environment=EngineEnvironment(
-        components=(ASR_RUNTIME, MEDIA),
-        models=(MODEL_NAME, "speaker-embedding"),
-        gpu="required",
-    ),
-    billing="",
-)
+T = TypeVar("T")
 
 
 def transcribe(source: Path, *, language: str | None, duration: float, gpu_tier: str | None,
-               device: str | None) -> tuple[Transcript, dict[str, Any]]:
-    """(transcript, what the metadata records about the run). Raises `JointAsrError` when this run cannot use
-    local MOSS (no suitable card, `--gpu-tier cpu`, `--device cpu`, no usable transformers)."""
-    from ...enhance import model_dir
+               device: str | None, speech: SpeechSpans | None = None) -> tuple[Transcript, dict[str, Any]]:
+    """(transcript, what the metadata records about the run). `speech`: the source's samples and Silero's verdicts,
+    shared with the stage's line timing. Raises `JointAsrError` when this run cannot use local MOSS (no suitable
+    card, a CPU tier or device, no usable transformers)."""
+    from . import rescue
+
+    budget_gib, directory = _prepare(MOSS_LOCAL, gpu_tier, device)
+    if not language:
+        current_reporter().warning(
+            "moss-local-language", "没有选定源语言：按默认（中文）提示词识别，也不检查写出来的是不是原话的语言",
+            impact="英文素材可能被写成别的语言", action="在任务里选好源语言")
+    current_reporter().stage("asr", "正在读取音频")
+    audio = _decode(source)
+    speech = speech or SpeechSpans(source)
+    heard = speech.with_sung(duration)  # a song the mix's Silero misses
+    sung = sum(e - s for s, e in heard) - sum(e - s for s, e in speech.spans())
+    result = _run(directory, budget_gib, lambda model, processor: rescue.transcribe(model, processor, audio, language,
+                                                                              budget_gib, speech, heard))
+    units = [Unit.from_dict(s) for s in result.segments if s["end"] > s["start"]]
+    transcript = Transcript(MOSS_LOCAL, MODEL_NAME, duration, "segment", segment_turns(units))
+    return transcript, {"revision": directory.name, "kv": result.passes, "events": event_counts(result.events),
+                        "sung": round(sung, 1)}
+
+
+@dataclass
+class Labels:
+    """`label_rows`'s answer, per line in the order given: its speaker (`S01`, `S02`, ... in order of first line,
+    after the `w<k>:` of the part it was first heard in when the source has several parts; `UNKNOWN_SPEAKER` for a
+    line no part held) and margin (None: one candidate, or no part)."""
+    speakers: list[str]
+    margins: list[float | None]
+    #: the parts as decoded (`forced.Part.as_dict`), the voice merges, the lines no part held
+    parts: list[dict]
+    merges: list[tuple[str, str, float]]
+    unlabelled: int
+    revision: str
+    #: per line, the index in `parts` of the part its label and margin come from (`stitch`'s hand-over); None: no part
+    kept: list[int | None]
+    #: (part index, local label) -> the global label (`speakers`' names) it stands for: the label most of the lines kept
+    #: from that part with that pick ended with; a pick no line kept from the part has, by all the part's lines with it
+    #: (those keys are in `borrowed`)
+    label_map: dict[tuple[int, int], str]
+    borrowed: frozenset[tuple[int, int]]
+    #: S'+: {line: (word index the back half starts at, the back half's global label)} (`row_splits`)
+    splits: dict[int, tuple[int, str]]
+    #: the lines marked low by voice (`voice_marks`): line index -> its alternative's speaker, named as `speakers`
+    voice: dict[int, str]
+
+    def alternatives(self, row: int) -> list[str]:
+        """The global labels of the candidates other than the pick, in the part `kept` takes `row` from, best first
+        (by the recorded log-probabilities); candidates `label_map` has no label for are left out."""
+        part = self.kept[row]
+        if part is None:
+            return []
+        got = next(x for x in self.parts[part]["rows"] if x["row"] == row)
+        ranked = sorted(((v, int(k)) for k, v in got["cands"].items() if int(k) != got["pick"]),
+                        key=lambda t: t[0], reverse=True)
+        return [g for _, k in ranked if (g := self.label_map.get((part, k)))]
+
+
+def row_splits(forks: dict[tuple[int, int], Any], kept: Sequence[int | None], speakers: Sequence[str],
+               mapped: dict[tuple[int, int], str], borrowed: frozenset[tuple[int, int]]) -> dict[int, tuple[int, str]]:
+    """S'+'s decisions (`Labels.splits`) from each line's best fork per part ({(part, line): `forced.Fork`}): a line is
+    split at the fork read in the part it is kept from when the fork's score reaches `forced.TAU`, the fork's most
+    likely label is one some line kept from that part was picked with (not `borrowed`), and that label's global label
+    is not the line's own."""
+    from . import forced
+
+    out = {}
+    for i, part in enumerate(kept):
+        fork = forks.get((part, i))
+        if fork is None or fork.score < forced.TAU or (part, fork.label) in borrowed:
+            continue
+        back = mapped.get((part, fork.label))
+        if back is not None and back != speakers[i]:
+            out[i] = (fork.k, back)
+    return out
+
+
+def label_map(parts: Sequence[dict], kept: Sequence[int | None],
+              speakers: Sequence[str]) -> tuple[dict[tuple[int, int], str], frozenset[tuple[int, int]]]:
+    """(`Labels.label_map`, `Labels.borrowed`) from the parts as recorded (`forced.Part.as_dict`), each line's kept part
+    and its global label. Every line kept from one part with one pick ends with the same label (the parts' labels are
+    named apart and merged by voice whole), so the vote only matters for a borrowed pick."""
+    votes: dict[tuple[int, int], Counter] = {}
+    every: dict[tuple[int, int], Counter] = {}
+    for n, part in enumerate(parts):
+        for x in part["rows"]:
+            key, label = (n, x["pick"]), speakers[x["row"]]
+            every.setdefault(key, Counter())[label] += 1
+            if kept[x["row"]] == n:
+                votes.setdefault(key, Counter())[label] += 1
+    mapped = {k: (votes.get(k) or v).most_common(1)[0][0] for k, v in every.items()}
+    return mapped, frozenset(k for k in every if k not in votes)
+
+
+def label_rows(source: Path, lines: Sequence[dict], *, language: str | None, gpu_tier: str | None,
+               device: str | None, speech: SpeechSpans) -> Labels:
+    """The speakers local MOSS gives `lines` (absolute seconds, in time order; `start`, `end`, `text`) over the
+    source: each part's forced decode (`forced.label`), stitched and merged by voice as `moss-local`'s parts are
+    (`relink.linked`), each line's label and margin from the part the hand-over keeps it from, and the lines whose
+    voice sounds like another label of their part (`voice_marks`; none without the voiceprint model). Takes GPU_LOCK
+    for the decode only. Raises `JointAsrError` as `transcribe` does."""
+    from ...units import UNKNOWN_SPEAKER
+
+    budget_gib, directory = _prepare(MOSS_DIAR_ALIGNER, gpu_tier, device)
+    audio = _decode(source)
+    spans = speech.spans()
+
+    def run(model, processor):
+        from ...enhance.relink import linked
+        from . import forced
+        from .rescue import PART_SECONDS
+
+        parts = forced.label(model, processor, audio, lines, spans, language, budget_gib, PART_SECONDS)
+        units = [(p.lo, p.hi, [{"row": i, "start": lines[i]["start"], "end": lines[i]["end"], "speaker": str(n),
+                                "margin": forced.margin(c), "part": k} for i, n, c, _ in p.picks])
+                 for k, p in enumerate(parts) if p.picks]
+        got, merges, _ = linked(units, segments=False, audio=speech.pcm, backend=MOSS_DIAR_ALIGNER, orphans="row")
+        return parts, got, merges, _voice_marks(lines, parts, got, speech)
+
+    parts, got, merges, voice = _run(directory, budget_gib, run)
+    by_row = {u["row"]: u for u in got}
+    names: dict[str, str] = {}
+    speakers, margins, kept = [], [], []
+    for i in range(len(lines)):
+        u = by_row.get(i)
+        if u is None:
+            speakers.append(UNKNOWN_SPEAKER)
+            margins.append(None)
+            kept.append(None)
+            continue
+        # the part a label was first heard in stays on it (`stitch`'s `w<k>:`): the judge says which part it came from
+        part = u["speaker"][:u["speaker"].index(":") + 1] if u["speaker"].startswith("w") else ""
+        speakers.append(names.setdefault(u["speaker"], f"{part}S{len(names) + 1:02d}"))
+        margins.append(u["margin"])
+        kept.append(u["part"])
+    recorded = [p.as_dict() for p in parts]
+    mapped, borrowed = label_map(recorded, kept, speakers)
+    forks = {(k, i): fork for k, p in enumerate(parts) for i, _, _, fork in p.picks if fork is not None}
+    return Labels(speakers, margins, recorded, merges, sum(s == UNKNOWN_SPEAKER for s in speakers), directory.name,
+                  kept, mapped, borrowed, row_splits(forks, kept, speakers, mapped, borrowed),
+                  {i: names[label] for i, label in voice.items() if label in names})
+
+
+def _voice_marks(lines: Sequence[dict], parts: list, got: list[dict], speech: SpeechSpans) -> dict[int, str]:
+    """`voice_marks.marks` over the linked labels (before `label_rows` renames them), with the voiceprint model the
+    merges loaded; none for one label or without the model (the merges already warned), a warning if scoring fails."""
+    from ...units import UNKNOWN_SPEAKER
+    from ...enhance.relink import VOICEPRINTS_CUDA
+    from . import voice_marks
+
+    by_row = {u["row"]: u["speaker"] for u in got}
+    if len(set(by_row.values())) < 2:  # one person: no alternative to point at
+        return {}
+    embed = VOICEPRINTS_CUDA.embed()
+    if embed is None:
+        return {}
+    try:
+        return voice_marks.marks(lines, [p.as_dict() for p in parts],
+                                 [by_row.get(i, UNKNOWN_SPEAKER) for i in range(len(lines))],
+                                 {u["row"]: u["part"] for u in got}, speech.pcm(), embed)
+    except Exception as error:  # noqa: BLE001 - the labels stand, only the judge's hint is lost
+        current_reporter().warning("moss-diar-voice-marks", f"声纹置信标没算成（{error}）",
+                                   impact="说话人裁判这次看不到声纹置信标")
+        return {}
+
+
+def unusable_reason(backend: str, gpu_tier: str | None, device: str | None) -> str | None:
+    """Why this run cannot decode with local MOSS -- its card (`moss_local_unusable_reason`) or its transformers --
+    as the sentence to stop on; None if it can. Asked when a task is built, before `moss-diarization-aligner`'s
+    step 1 (so no API is paid for rows the decode could not label) and before the weights are fetched."""
     from ...enhance.device import moss_local_unusable_reason
-    from ...enhance.resources import get_resource_profile
-    from .. import JointAsrError
     from . import decoder as D
 
-    reason = moss_local_unusable_reason(gpu_tier, device)
+    reason = moss_local_unusable_reason(gpu_tier, device, backend)
+    if reason is None:
+        try:
+            D.check_transformers(backend)
+        except RuntimeError as e:
+            reason = str(e)
+    return reason
+
+
+def _prepare(backend: str, gpu_tier: str | None, device: str | None):
+    """(VRAM budget in GiB, the weights' directory), or `JointAsrError` when this run cannot use local MOSS."""
+    from ...enhance import model_dir
+    from ...enhance.resources import get_resource_profile
+    from . import decoder as D
+
+    reason = unusable_reason(backend, gpu_tier, device)
     if reason is not None:
         raise JointAsrError(reason)
-    try:
-        D.check_transformers()
-    except RuntimeError as e:
-        raise JointAsrError(str(e)) from e
-    if not language:
-        print("Warning: --asr moss-local without --language: the default (Chinese) prompt, and no check that the "  # product output
-              "transcript is in the source's language; an English source may come out in another language. "
-              "Give --language.", file=sys.stderr)
     budget_gib = get_resource_profile(gpu_tier, device=device).usable_gib - D.CONTEXT_GIB
     directory = model_dir(D.MANIFEST_ID)
     if directory is None:
         raise JointAsrError(f"local MOSS needs the {D.MANIFEST_ID} model, which is not installed")
-    report = current_reporter()
-    report.stage("asr", "正在读取音频")
-    audio = _decode(source)
-    # the source's samples and Silero's spans, shared by the parts' cuts, the rescues and the voiceprints
-    import numpy as np
+    return budget_gib, directory
 
-    from ..moss_pro import SpeechSpans
 
-    speech = SpeechSpans(source, pcm=(np.clip(audio, -1, 1) * 32767).astype(np.int16))
+def _run(directory, budget_gib: float, work: Callable[[Any, Any], T]) -> T:
+    """`work(model, processor)` with the model loaded, holding GPU_LOCK and the allocator cap; everything put on the
+    process undone after."""
     with GPU_LOCK, _allocator_capped(budget_gib), _triton_cache_in_checkout(), _quiet_transformers():
-        result = _decode_with_model(directory, audio, language, budget_gib, speech)
-    units = [Unit.from_dict(s) for s in result.segments if s["end"] > s["start"]]
-    transcript = Transcript(MOSS_LOCAL, MODEL_NAME, duration, "segment", segment_turns(units))
-    return transcript, {"revision": directory.name, "kv": result.passes, "events": event_counts(result.events)}
+        return _with_model(directory, work)
 
 
-def _decode_with_model(directory, audio: np.ndarray, language: str | None, budget_gib: float, speech):
+def _with_model(directory, work: Callable[[Any, Any], T]) -> T:
     import torch
 
     from ...enhance.relink import VOICEPRINTS_CUDA
     from . import decoder as D
-    from . import rescue
 
     loaded = None
     try:
         _report_free_vram()
         current_reporter().stage("asr", f"正在加载 {LABEL} 模型")
         loaded = D.load(directory)
-        return rescue.transcribe(*loaded, audio, language, budget_gib, speech)
+        return work(*loaded)
     except BaseException as e:
         # The traceback's frames -- of this exception and of every one in its chain -- hold the model and a pass's
         # K/V buffers until whoever catches it is done; cleared, the `finally` below frees them before the GPU lock
         # goes to the next user.
-        _clear_chain(e)
+        clear_frames(e)
         raise
     finally:
         loaded = None
-        VOICEPRINTS_CUDA.release()  # its GPU copy goes before the GPU lock does
+        VOICEPRINTS_CUDA.release()
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -185,18 +311,6 @@ def _report_free_vram() -> None:
                        "识别会非常慢。请关闭浏览器、游戏等其他程序")
 
 
-def _clear_chain(error: BaseException) -> None:
-    seen: set[int] = set()
-    todo: list[BaseException | None] = [error]
-    while todo:
-        e = todo.pop()
-        if e is None or id(e) in seen:
-            continue
-        seen.add(id(e))
-        traceback.clear_frames(e.__traceback__)
-        todo += [e.__cause__, e.__context__]
-
-
 def event_counts(events: list[dict]) -> dict[str, int]:
     """How often each event kind came up, over every pass, part and gap window (their events nest): the rescues,
     plus the token budget running out (`cap`) and acoustic-event segments (`acoustic`, once per pass that had any).
@@ -213,7 +327,7 @@ def event_counts(events: list[dict]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _decode(source: Path) -> "np.ndarray":
+def _decode(source: Path) -> np.ndarray:
     """The whole source as 16 kHz mono float32: the input the model was measured on (through int16 it differs)."""
     import numpy as np
 
@@ -276,7 +390,7 @@ def _triton_cache_in_checkout() -> Iterator[None]:
         return
     import tempfile
 
-    manager = audio.current_runtime()
+    manager = media.current_runtime()
     layers = getattr(manager, "layers", None) if manager is not None else None
     cache_root = getattr(getattr(layers, "paths", None), "cache", None)
     if isinstance(cache_root, Path):
@@ -308,46 +422,6 @@ def _triton_cache_knob(path: str) -> Iterator[None]:
         del knobs.cache.dir
 
 
-def build_lines(
-    source: Path,
-    transcript: Transcript,
-    *,
-    duration: float,
-    params: seg.SplitParams,
-    language: str | None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Build lines from local MOSS segments: Silero S5b timing when available, else character-weighted interpolation."""
-
-    units = [u.as_dict() for u in transcript.units()]
-    if unavailable("moss-timing") is None:
-        try:
-            import numpy as np
-
-            from ...audio import decode_pcm16k
-            from ...enhance import moss_timing
-
-            pcm = np.frombuffer(decode_pcm16k(source, sample_format="s16le"), dtype=np.int16).copy()
-            probs = moss_timing.frame_probabilities(pcm)
-            timed_segments, counts = moss_timing.timed(units, probs, duration=duration, params=params)
-            segments, _ = L.segment_lines(timed_segments, duration=duration, params=params, language=language,
-                                          clauses=L.clause_bonus(language))
-            return segments, {"timing": "silero-s5b", **counts}
-        except Exception as exc:  # noqa: BLE001 - fall back to interpolation rather than failing the finished decode
-            current_reporter().warning(
-                "moss-local-timing",
-                f"Silero 段内计时不可用（{type(exc).__name__}: {exc}），回退为按字数插值",
-                impact="长句内部的时间切点按字数均匀估算",
-            )
-    segments, _ = L.segment_lines(
-        L.interpolated_timed(units, duration=duration),
-        duration=duration,
-        params=params,
-        language=language,
-        clauses=L.clause_bonus(language),
-    )
-    return segments, {"timing": "interpolated"}
-
-
 def _model_ready(runtime: Any | None, model_id: str) -> bool:
     if runtime is None:
         return False
@@ -362,20 +436,39 @@ def _model_ready(runtime: Any | None, model_id: str) -> bool:
         return False
 
 
-class MossLocalEngine:
-    """Local MOSS 0.9B (`OpenMOSS-Team/MOSS-Transcribe-Diarize`) as a `TranscriptionEngine`."""
+# --- the engines ------------------------------------------------------------------------------------------
+
+ENGINE_ID = MOSS_LOCAL
+LABEL = "MOSS 0.9B"
+
+SPEC = EngineSpec(
+    id=ENGINE_ID,
+    label=LABEL,
+    kind="local-gpu",
+    features=EngineFeatures(speakers=True, word_timestamps=False, separate=False,
+                            diarization_levels=DIARIZATION_LEVELS),
+    keys=(),
+    environment=EngineEnvironment(
+        components=(ASR_RUNTIME, MEDIA),
+        models=(MODEL_NAME, "speaker-embedding"),
+        optional_models=JOINT_MODELS,
+        gpu="required",
+    ),
+    billing="",
+)
+
+
+class MossLocalEngine(CloudEngine):
+    """Local MOSS 0.9B (`OpenMOSS-Team/MOSS-Transcribe-Diarize`) as a `TranscriptionEngine` (`..joint` runs it)."""
 
     spec = SPEC
     label = LABEL
-
-    def __init__(self, store: Any | None = None, runtime: Any | None = None) -> None:
-        self._store = store
-        self._runtime = runtime
+    local = True
 
     def readiness(self, context: ReadinessContext) -> Readiness:
         issues: list[Issue] = []
         if sys.platform != "win32":
-            issues.append(Issue("unsupported_platform", "MOSS 0.9B 本地推理当前仅支持 Windows x64 / NVIDIA 显卡"))
+            issues.append(Issue("unsupported_platform", f"{self.label} 本地推理当前仅支持 Windows x64 / NVIDIA 显卡"))
             return Readiness(tuple(issues))
         issues.extend(media_issues(self._runtime))
         if self._runtime is None:
@@ -392,190 +485,45 @@ class MossLocalEngine:
         device = str(context.device or "").strip().lower()
         tier = str((context.options or {}).get("gpu_tier") or "").strip().lower()
         if device == "cpu" or tier == "cpu":
-            issues.append(Issue("gpu_required", "MOSS 0.9B 需要 NVIDIA 显卡（RTX 30 系及以上，约 8 GB 显存），不支持 CPU 模式"))
+            issues.append(Issue("gpu_required", f"{self.label} 需要 NVIDIA 显卡（RTX 30 系及以上，约 8 GB 显存），不支持 CPU 模式"))
+        issues.extend(self.option_issues(context.options or {}))
         return Readiness(tuple(issues))
 
-    def transcribe(self, job: TranscriptionJob, report: Reporter) -> TranscriptionResult:
-        if report.cancelled():
-            raise EngineCancelled("task cancelled before transcription started")
-        params = length_scale(job.options)
-        language = None if (job.language or "auto").strip().lower() == "auto" else job.language
-        worker_python = self._runtime.worker_python() if self._runtime is not None else None
-        need_subprocess = (
-            bool(missing_modules("numpy", "torch", "transformers", "silero_vad"))
-            and worker_python is not None
-            and Path(worker_python).is_file()
-        )
-        if need_subprocess:
-            return self._transcribe_in_subprocess(Path(worker_python), job, report, language=language, params=params)
-        return self._transcribe_in_process(job, report, language=language, params=params)
+    def key_issues(self, store: Any, options: Mapping[str, Any]) -> list[Issue]:
+        return []
 
-    def _transcribe_in_process(
-        self,
-        job: TranscriptionJob,
-        report: Reporter,
-        *,
-        language: str | None,
-        params: seg.SplitParams,
-    ) -> TranscriptionResult:
-        audio.use_runtime(self._runtime)
-        gpu_tier = job.options.get("gpu_tier")
-        device = job.options.get("device")
-        report.stage("asr", f"正在使用 {self.label} 本地识别")
-        with reporting_to(report):
-            duration = audio.probe_media_duration(job.source)
-            transcript, record = transcribe(
-                job.source,
-                language=language,
-                duration=duration,
-                gpu_tier=str(gpu_tier) if gpu_tier is not None else None,
-                device=str(device) if device is not None else None,
-            )
-            minutes = max(1, math.ceil(duration / 60))
-            report.progress("asr", completed=minutes, total=minutes, unit="分钟", message="正在整理字幕时间")
-            lines, timing_meta = build_lines(
-                job.source, transcript, duration=duration, params=params, language=language,
-            )
-        metadata: dict[str, Any] = {
-            **record,
-            **timing_meta,
-            "segment_split": seg.split_params_metadata(params),
-        }
-        if transcript.log:
-            metadata["log"] = transcript.log
-        target = Path(job.task_dir) / TRANSCRIPT_FILENAME
-        write_transcript(
-            document(
-                engine=self.spec.id,
-                model=transcript.model,
-                language=language or "auto",
-                duration=duration,
-                lines=lines,
-                metadata=metadata,
-            ),
-            target,
-        )
-        report.log(f"{self.label} 转写完成", L.summary(lines))
-        return TranscriptionResult(transcript_json=target, metadata={"stage": "transcript", "transcript": True})
+    def option_issues(self, options: Mapping[str, Any]) -> list[Issue]:
+        return []
 
-    def _transcribe_in_subprocess(
-        self,
-        python_exe: Path,
-        job: TranscriptionJob,
-        report: Reporter,
-        *,
-        language: str | None,
-        params: seg.SplitParams,
-    ) -> TranscriptionResult:
-        from ....runtime.fsops import no_window
 
-        src_root = Path(__file__).resolve().parents[4]
-        env = self._runtime.worker_environment() if self._runtime is not None else os.environ.copy()
-        env["PYTHONPATH"] = os.pathsep.join(
-            part for part in (str(src_root), env.get("PYTHONPATH", "")) if part
-        )
-        env["HF_HUB_OFFLINE"] = "1"
-        env["PYTHONUTF8"] = "1"
-        layers = getattr(self._runtime, "layers", None)
-        cache_root = getattr(getattr(layers, "paths", None), "cache", None)
-        if isinstance(cache_root, Path):
-            triton_cache = cache_root / "moss-local" / "triton"
-            triton_cache.mkdir(parents=True, exist_ok=True)
-            env.setdefault("TRITON_CACHE_DIR", str(triton_cache))
+DIAR_ALIGNER_SPEC = EngineSpec(
+    id=MOSS_DIAR_ALIGNER,
+    label="云端台词 + MOSS 判说话人",
+    kind="local-gpu",
+    features=EngineFeatures(speakers=True, word_timestamps=True, separate=False,
+                            diarization_levels=DIARIZATION_LEVELS),
+    keys=(),
+    environment=SPEC.environment,
+    billing="台词由所选的云端引擎转写，按它的价格计费",
+)
 
-        models: dict[str, str] = {}
-        tools: dict[str, str] = {}
-        if self._runtime is not None:
-            for model_id in (MODEL_NAME, "speaker-embedding"):
-                try:
-                    path = self._runtime.model_dir(model_id)
-                except LookupError:
-                    path = None
-                if path is not None:
-                    models[model_id] = str(path)
-            for tool_id in ("ffmpeg", "ffprobe", "tokcount"):
-                try:
-                    tpath = self._runtime.tool_path(tool_id)
-                except LookupError:
-                    tpath = None
-                if tpath is not None:
-                    tools[tool_id] = str(tpath)
 
-        payload = json.dumps(
-            {"job": job.to_dict(), "models": models, "tools": tools},
-            ensure_ascii=False,
-        ) + "\n"
-        process = subprocess.Popen(
-            [str(python_exe), "-s", "-B", "-m", "nonoka_x.transcription.engines.moss_local"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            creationflags=no_window(),
-        )
-        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
-        process.stdin.write(payload)
-        process.stdin.close()
+class MossDiarizationAlignerEngine(MossLocalEngine):
+    """`moss-diarization-aligner`: a word backend's lines (`options["rows"]`), each line's speaker by local MOSS."""
 
-        result_payload: dict[str, Any] | None = None
-        error_message: str | None = None
+    spec = DIAR_ALIGNER_SPEC
+    label = DIAR_ALIGNER_SPEC.label
 
-        def read_stdout() -> None:
-            nonlocal result_payload, error_message
-            for line in process.stdout:
-                text = line.strip()
-                if not text:
-                    continue
-                try:
-                    message = json.loads(text)
-                except ValueError:
-                    report.log(text)
-                    continue
-                if not isinstance(message, Mapping):
-                    continue
-                kind = message.get("type")
-                if kind == "reporter":
-                    method = str(message.get("method") or "")
-                    call = getattr(report, method, None)
-                    if callable(call):
-                        call(*(message.get("args") or ()), **(message.get("kwargs") or {}))
-                elif kind == "result" and isinstance(message.get("payload"), Mapping):
-                    result_payload = dict(message["payload"])
-                elif kind == "error":
-                    error_message = str(message.get("message") or "MOSS 0.9B 转写进程失败")
+    def option_issues(self, options: Mapping[str, Any]) -> list[Issue]:
+        from ...joint import engine_class
 
-        # Drained while it runs: a full stderr pipe blocks the child for good. Only the end is kept, for the error.
-        stderr_lines: deque[str] = deque(maxlen=50)
-
-        def read_stderr() -> None:
-            for line in process.stderr:
-                if line.strip():
-                    stderr_lines.append(line.strip())
-
-        reader = threading.Thread(target=read_stdout, name="nonoka-moss-local-stdout", daemon=True)
-        stderr_reader = threading.Thread(target=read_stderr, name="nonoka-moss-local-stderr", daemon=True)
-        reader.start()
-        stderr_reader.start()
+        value = str(options.get("rows") or "").strip()
         try:
-            while process.poll() is None:
-                if report.cancelled():
-                    process.kill()
-                    process.wait()
-                    raise EngineCancelled("task cancelled during transcription")
-                time.sleep(0.1)
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            reader.join(timeout=5)
-            stderr_reader.join(timeout=5)
-        if error_message:
-            raise JointAsrError(error_message)
-        if process.returncode != 0 or result_payload is None:
-            detail = stderr_lines[-1] if stderr_lines else f"exit code {process.returncode}"
-            raise JointAsrError(f"{self.label} 子进程异常退出：{detail}")
-        return TranscriptionResult.from_dict(result_payload)
-
+            rows = resolve_backend(value) if value else ""
+        except ValueError:
+            rows = value
+        if rows not in ROWS_BACKENDS:
+            return [Issue("missing_option", "请选择台词来源（MAI、Scribe 或 Gemini）")]
+        if self._store is None:
+            return [Issue("config_unavailable", f"无法读取密钥，{self.label} 不可用")]
+        return engine_class(rows)(store=self._store, runtime=self._runtime).key_issues(self._store, options)

@@ -5,17 +5,19 @@ Was FineSub's `speech/joint/quota.py` plus what the backends read through `fines
 **Keys** come from Nonoka's own store through the `nonoka_x.config` facade (`use_store`), never from the process
 environment or FineSub's `.env` (plan 4.5 item 30). Pool names:
 
-- `GEMINI_FREE` (35t and its Live repair) -- the first `POOL_LIMITS` of them, as FineSub's `recommended_max`
+- `GEMINI_FREE` (Gemini Transcribe 1 and its Live repair) -- the first `POOL_LIMITS` of them, as FineSub's `recommended_max`
   cut its pool; FineSub's `[pools]` / `[providers]` selection is not read;
+- `GEMINI_PAID` (Gemini Transcribe 1, only where the run says to go on past the free quota) -- all of them;
 - `MOSS_PRO` -- the first 3;
+- `QWEN_ASR` (Qwen-Audio 3.1 ASR) -- the first 3;
 - `VERCEL_STT_KEY`, `OPENROUTER_STT_KEY`, or `AZURE_SPEECH_KEY` with `AZURE_SPEECH_ENDPOINT` (MAI2) -- the first entry;
 - `ELEVENLABS` (Scribe, from FineSub 0.7.1) -- the first 3, front to back, the last taken as the paid one.
 
-The last six are not settings keys yet; they are registered with `config.register_key_spec` on first use and
+The speech keys are not settings keys yet; they are registered with `config.register_key_spec` on first use and
 read as empty until Nonoka's secret store holds them (WP-R4, WP5).
 
 **The ledger.** One key is used until its day is spent, then the next in pool order -- never alternating, so a
-failure stays attributable to one key. "Spent" is recorded per (provider, model, key): 35t's daily requests are
+failure stays attributable to one key. "Spent" is recorded per (provider, model, key): Gemini Transcribe's daily requests are
 not the LLM layer's, and a key spent on one model may still serve another. The account lives in Nonoka's own state
 file (`<data dir>/state/cloud-asr-quota.json`, `ConfigStore.state_file`), under a lock, and resets when the
 provider's quota day turns over. The rules are FineSub's, unchanged.
@@ -36,15 +38,17 @@ from nonoka_x import config
 from nonoka_x.runtime.fsops import holding_lock, write_atomic
 
 GEMINI_FREE = "GEMINI_FREE"
+GEMINI_PAID = "GEMINI_PAID"
 MOSS_PRO = "MOSS_PRO"
 VERCEL_STT_KEY = "VERCEL_STT_KEY"
 OPENROUTER_STT_KEY = "OPENROUTER_STT_KEY"
 AZURE_SPEECH_KEY = "AZURE_SPEECH_KEY"
 AZURE_SPEECH_ENDPOINT = "AZURE_SPEECH_ENDPOINT"
 ELEVENLABS = "ELEVENLABS"
+QWEN_ASR = "QWEN_ASR"
 
 #: How many keys of a pool are used, in order (FineSub `api_keys.POOL_SPECS[...].recommended_max`).
-POOL_LIMITS = {GEMINI_FREE: 2, MOSS_PRO: 3, ELEVENLABS: 3}
+POOL_LIMITS = {GEMINI_FREE: 2, MOSS_PRO: 3, ELEVENLABS: 3, QWEN_ASR: 3}
 
 #: The keys these engines need that the settings do not know yet (registered on first use).
 KEY_SPECS = (
@@ -54,6 +58,7 @@ KEY_SPECS = (
     config.KeySpec(AZURE_SPEECH_ENDPOINT, "Azure Speech 端点", "Azure Speech 资源的地址（不是密钥）"),
     config.KeySpec(MOSS_PRO, "MOSS Pro 池", "MOSS Pro 转写"),
     config.KeySpec(ELEVENLABS, "ElevenLabs 池", "ElevenLabs Scribe 转写"),
+    config.KeySpec(QWEN_ASR, "阿里云百炼（语音转写）", "Qwen-Audio 3.1 转写"),
 )
 
 #: The state file of the ledger (`ConfigStore.state_file`).
@@ -67,6 +72,10 @@ _FIXED = {PACIFIC: -8, BEIJING: 8}
 
 class QuotaExhausted(RuntimeError):
     """Every key of the pool has spent its day (or none fits the call)."""
+
+
+class NoKeyConfigured(QuotaExhausted):
+    """The pool has no key at all: nothing was spent, so waiting for the next day does not help."""
 
 
 class NoKeyStore(RuntimeError):
@@ -230,8 +239,8 @@ class KeyLedger:
         return _usage(_read(self.path).get(self._key(entry)), self._today())
 
     def _update(self, entry: ApiKey, change: Callable[[dict], None]) -> None:
-        today = self._today()
         with _rows(self.path) as section:
+            today = self._today()  # under the lock: a wait for it may cross midnight
             row = section.get(self._key(entry))
             if not isinstance(row, dict) or row.get("day") != today:
                 row = {"day": today, "calls": 0, "seconds": 0.0, "exhausted": False}
@@ -250,20 +259,38 @@ class KeyLedger:
         and the quota day the call went on, which `refund` needs to take back a call the server did not
         take. `fits(entry, usage)` says whether that key has room for the call."""
 
+        def first(usages: Sequence[dict]):
+            return next(((i, seconds, None) for i, (e, u) in enumerate(zip(entries, usages))
+                         if not u["exhausted"] and fits(e, u)), None)
+
+        entry, day, _ = self.reserve_with(entries, first, what=what)
+        return entry, day
+
+    def reserve_with(self, entries: Sequence[ApiKey], choose: Callable[[Sequence[dict]], tuple[int, float, Any] | None],
+                     *, what: str) -> tuple[ApiKey, str, Any]:
+        """Choose a key and `record` the call in one locked read-modify-write: the call is on the account before
+        it is made, so batch items calling at once cannot each see the same room left on a key. `choose` gets
+        every key's usage today ({calls, seconds, exhausted}, a spent key included) and returns (index, seconds,
+        anything) or None when no key will do. Returns the key, the quota day the call went on (`refund` needs
+        it to take back a call the server did not take) and what `choose` returned beside them."""
+
         if not entries:
-            raise QuotaExhausted(f"{what}: no key is configured")
-        today = self._today()
+            raise NoKeyConfigured(f"{what}: no key is configured")
         with _rows(self.path) as section:
-            for entry in entries:
-                row = section.get(self._key(entry))
-                usage = _usage(row, today)
-                if not usage["exhausted"] and fits(entry, usage):
-                    row = row if isinstance(row, dict) and row.get("day") == today else {
-                        "day": today, "calls": 0, "seconds": 0.0, "exhausted": False}
-                    _count(row, +1, seconds)
-                    section[self._key(entry)] = row
-                    return entry, today
-        raise QuotaExhausted(f"{what}: every key has spent today's quota")
+            today = self._today()  # under the lock, as in `_update`
+            rows = [section.get(self._key(entry)) for entry in entries]
+            usages = [_usage(row, today) for row in rows]
+            chosen = choose([dict(u) for u in usages])
+            if chosen is None:
+                raise QuotaExhausted(f"{what}: every key has spent today's quota")
+            i, seconds, extra = chosen
+            if usages[i]["exhausted"]:
+                raise ValueError(f"{what}: chose key {entries[i].label}, spent today")
+            row = rows[i] if isinstance(rows[i], dict) and rows[i].get("day") == today else {
+                "day": today, "calls": 0, "seconds": 0.0, "exhausted": False}
+            _count(row, +1, seconds)
+            section[self._key(entries[i])] = row
+            return entries[i], today, extra
 
     def refund(self, entry: ApiKey, seconds: float, *, day: str, exhausted: bool = False) -> None:
         """Take back a call reserved on quota `day`; `exhausted` also marks the key spent, in the same write.
@@ -305,7 +332,7 @@ def pick_key(
     """The first key (pool order) not spent today."""
 
     if not entries:
-        raise QuotaExhausted(f"{what}: no key is configured")
+        raise NoKeyConfigured(f"{what}: no key is configured")
     for entry in entries:
         usage = ledger.usage(entry)
         if not usage["exhausted"]:

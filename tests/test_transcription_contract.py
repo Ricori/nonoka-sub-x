@@ -328,9 +328,19 @@ def test_capability_layers_come_from_the_environment() -> None:
     assert environment_layers(EngineEnvironment(components=("media",), optional_models=("nemotron3",))) == {
         "required": ["tools"], "optional": ["models"],
     }
+    # The cloud engines' repairs: the voices come with the optional layer their other models are in.
+    assert environment_layers(EngineEnvironment(
+        components=("media",), optional_components=("asr-runtime",),
+        optional_models=("speaker-embedding", "sentence-boundary", "qwen-aligner", "fireredvad-aed"),
+    )) == {"required": ["tools"], "optional": ["python", "models-joint"]}
+    assert environment_layers(EngineEnvironment(
+        components=("asr-runtime", "media"), models=("moss-transcribe-diarize", "speaker-embedding"),
+        optional_models=("qwen-aligner",),
+    )) == {"required": ["tools", "python", "models-moss"], "optional": ["models-joint"]}
     assert environment_layers({"components": ["ffmpeg", "yt-dlp"]}) == {"required": ["tools"], "optional": []}
     # A component nobody knows keeps every layer: nothing it might need is ever offered for cleaning.
-    assert set(component_layers("something-new")) == {"python", "models", "models-moss", "tools", "screen-text"}
+    assert set(component_layers("something-new")) == {
+        "python", "models", "models-moss", "models-joint", "tools", "screen-text", "readings"}
 
 
 def test_native_artifacts_are_namespaced_and_opaque(tmp_path: Path) -> None:

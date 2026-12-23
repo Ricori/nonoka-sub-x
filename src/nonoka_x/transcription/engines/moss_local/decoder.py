@@ -303,18 +303,18 @@ def _into_buffers():
 def check_transformers(backend: str = "moss-local") -> None:
     """Fail with a sentence, not a traceback, when transformers is missing or its internals moved: the prefill
     writes through `Cache` / `DynamicLayer` and swaps `use_gqa_in_sdpa` (verified on transformers 5.14.1).
-    `backend`: the `--asr` value the sentence names."""
+    `backend`: the engine the sentence names."""
     try:
         import transformers
     except ImportError as e:
-        raise RuntimeError(f'--asr {backend} needs the [asr] extra: pip install -e ".[asr]"') from e
+        raise RuntimeError(f"{backend} needs transformers (the Python environment layer)") from e
     try:
         import transformers.integrations.sdpa_attention as hf_sdpa
         from transformers.cache_utils import Cache, DynamicLayer  # noqa: F401
 
         hf_sdpa.use_gqa_in_sdpa  # noqa: B018
     except (ImportError, AttributeError) as e:
-        raise RuntimeError(f"--asr {backend} does not run on transformers {transformers.__version__}: {e} "
+        raise RuntimeError(f"{backend} does not run on transformers {transformers.__version__}: {e} "
                            "(verified on 5.14.1)") from e
 
 

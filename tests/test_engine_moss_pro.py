@@ -1,18 +1,15 @@
-"""MOSS Pro as a transcription engine (`docs/transcription-engines-plan.md` WP3c).
+"""MOSS Pro as a transcription engine.
 
-Offline: WP1's recorded answers (`tests/fixtures/transcription/cases/moss-*`, recorded through FineSub's
-unmodified `speech/joint/` without a voiceprint model) replayed through the engine. The first version has no
-Silero and no voiceprints (plan 4.1 item 6, owner 2026-11-12, WP3 questions 1-3):
+Offline: the recorded answers (`tests/fixtures/transcription/cases/moss-*`, recorded through FineSub's unmodified
+`speech/joint/` without a voiceprint model) replayed through the engine as the launcher runs it (`launcher_only`):
 
-- gaps are not re-requested: the engine's transcript is the baseline's less exactly the segments the gap
-  re-request recovered, its log the baseline's less the gap entries;
-- a continuation's speakers are new people (`c1:S01`), as in the baseline; across parts they are linked by
-  overlapping time;
-- unit times inside a segment are interpolated by weighted character count, which is what FineSub's S5b
-  timing falls back to when Silero hears nothing (shown against `enhance.moss_timing` where numpy is there).
+- gaps are not re-requested: the engine's transcript is the baseline's less exactly the segments the gap re-request
+  recovered, its log the baseline's less the gap entries;
+- unit times inside a segment are interpolated by weighted character count, which is what the S5b timing falls back
+  to when Silero hears nothing (shown against `enhance.moss_timing` where numpy is there).
 
-Segment-level stitching of parts, the output-cap continuation and the key pool's daily account each have
-their own tests.
+The output cap, the wrong script and the key pool's daily account each have their own tests; what runs in the Python
+layer is held to the baselines by `test_transcription_engines_replay.py`.
 """
 
 from __future__ import annotations
@@ -32,16 +29,19 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from nonoka_x.transcription import ReadinessContext, TranscriptionEngine, audio, keys, read_transcript  # noqa: E402
 from nonoka_x.transcription import lines as L  # noqa: E402
+from nonoka_x.transcription import joint, wrongscript  # noqa: E402
 from nonoka_x.transcription.engines import cloud, moss_pro  # noqa: E402
 from nonoka_x.transcription.reporting import reporting_to  # noqa: E402
 from nonoka_x.transcription.segmentation import dp as seg  # noqa: E402
+from tests.joint_support import launcher_only  # noqa: E402
 from test_engine_mai2 import FIXTURES, SOURCE, Recorder, Runtime, Store, job_for, load, run_in_launcher  # noqa: E402
 
 POOL = [("", "m1"), ("", "m2"), ("", "m3"), ("", "m4")]
 
 
 @pytest.fixture
-def store(tmp_path: Path):
+def store(tmp_path: Path, monkeypatch):
+    launcher_only(monkeypatch)
     yield Store(tmp_path, {keys.MOSS_PRO: list(POOL)})
     keys.use_store(None)
     audio.use_runtime(None)
@@ -79,14 +79,9 @@ def without_gap_reasks(expected: dict) -> tuple[list[dict], list[dict], list[dic
     """(units, log, the dropped units) of the baseline without what its gap re-requests recovered."""
     log = expected["transcript"]["log"]
     units = baseline_units(expected)
-    spans, relinks = [], 0  # each re-request with speakers is the next relink call: its labels are `c<k>:`
-    for entry in log:
-        relinks += "speakers" in entry
-        if "gap" in entry and not entry.get("skipped"):
-            spans.append((entry["gap"], f"c{relinks}:"))
-    dropped = [u for u in units if any(lo <= u["start"] and u["end"] <= hi and tag in (u["speaker"] or "")
-                                       for (lo, hi), tag in spans)]
-    return units, [e for e in log if "gap" not in e], dropped
+    spans = [entry["gap"] for entry in log if "gap" in entry and not entry.get("skipped")]
+    dropped = [u for u in units if any(lo <= u["start"] and u["end"] <= hi for lo, hi in spans)]
+    return units, [e for e in log if "gap" not in e and "keys" not in e], dropped
 
 
 # --- spec and readiness -------------------------------------------------------------------------------------
@@ -107,68 +102,56 @@ def test_readiness_wants_a_moss_pro_key(tmp_path: Path) -> None:
         ReadinessContext()).ready
 
 
-def test_the_paid_option_is_a_boolean_defaulting_on() -> None:
-    assert moss_pro.paid_option({}) is True and moss_pro.paid_option({"paid": False}) is False
+def test_the_paid_option_is_a_boolean_defaulting_on(store) -> None:
+    assert moss_pro.Caller(paid=None).paid is True and moss_pro.Caller(paid=False).paid is False
+    assert joint.read_options({}, "moss-pro").paid is None
     with pytest.raises(cloud.CloudEngineError, match="paid"):
-        moss_pro.paid_option({"paid": "no"})
+        joint.read_options({"paid": "no"}, "moss-pro")
 
 
 # --- runs against the baselines -----------------------------------------------------------------------------
 
 
 def test_parts_and_a_continuation_without_gap_reasks(tmp_path: Path, store, monkeypatch) -> None:
-    """A 66-min source in two parts (1 h, 60 s overlap) stitched by segment; the first part hit the output cap
-    and was continued; a gap Silero heard speech in was re-requested in the baseline, and is not here."""
+    """A 66-min source in two pieces, the second from where the first hit the output cap; the baseline re-requested
+    a gap Silero heard speech in, and the launcher, which hears nothing, does not."""
     name = "moss-parts-continue-gap"
     _, expected = load(name)
     want, want_log, dropped = without_gap_reasks(expected)
     (gap,) = [e for e in expected["transcript"]["log"] if "gap" in e and not e.get("skipped")]
-    assert len(dropped) == gap["recovered"] == 6
-
-    got = moss_pro.transcribe(SOURCE, cache_root=FIXTURES / "cases" / name / "cache", language="zh", offline=True,
-                              duration=4000.0, gaps=False, relink=moss_pro.NewSpeakers(),
-                              caller=moss_pro.Caller(entries=[]))
-    units = json.loads(json.dumps([u.as_dict() for u in got.units()]))
-    assert units == [u for u in want if u not in dropped]  # the baseline less the re-request, nothing else moved
-    assert got.log == want_log
-    assert want_log[0]["speakers"] == {f"S0{k}": f"c1:S0{k}" for k in range(1, 5)}  # new people, as recorded
-    assert want_log[-1] == {"parts": [[0.0, 3600.0], [3540.0, 4000.0]]}
+    assert len(dropped) == gap["recovered"] > 0
 
     document, _, report = run_engine(tmp_path, store, monkeypatch, name)
     assert (document.engine, document.model, document.language) == ("moss-pro", "moss-transcribe-diarize-pro", "zh")
-    assert document.metadata["log"] == want_log
-    assert document.metadata["timing"] == "interpolated" and document.metadata["gap_reasks"] is False
-    lines = L.segment_lines(L.interpolated_timed(units, duration=4000.0), duration=4000.0,
-                            params=seg.DEFAULT_SPLIT_PARAMS, language="zh", clauses=L.CLAUSE_BONUS)[0]
-    plain = L.segment_lines(L.interpolated_timed(units, duration=4000.0), duration=4000.0,
-                            params=seg.DEFAULT_SPLIT_PARAMS, language="zh")[0]
+    log = document.metadata["log"]
+    assert [e for e in log if "gap" not in e and "keys" not in e] == want_log and "capped" in want_log[0]
+    assert all(e.get("skipped") for e in log if "gap" in e)
+    assert document.metadata["timing"] == "interpolated" and "repair" not in document.metadata
+    units = [u for u in want if u not in dropped]
+    timed = L.interpolated_timed(units, duration=4000.0)
+    lines = L.segment_lines(timed, duration=4000.0, params=seg.DEFAULT_SPLIT_PARAMS, language="zh",
+                            clauses=L.CLAUSE_BONUS)[0]
+    plain = L.segment_lines(timed, duration=4000.0, params=seg.DEFAULT_SPLIT_PARAMS, language="zh")[0]
     assert len(lines) > len(plain)  # Chinese breaks after clause marks (FineSub 0.7.2)
     assert [line.to_dict() for line in document.lines] == [
         {"id": str(i + 1), "start": s["start"], "end": s["end"], "text": s["text"], "speaker": s["line_speaker"],
          "words": [{"text": w["word"], "start": w["start"], "end": w["end"]} for w in s["words"]]}
-        for i, s in enumerate(lines)]
-    assert any(line.speaker.endswith(":c1:S01") for line in document.lines)  # part 1's `w0:` before it
-    assert report.warnings == [("moss-relink", "第一版不接声纹重连：MOSS Pro 续调回来的说话人记为新说话人；"
-                                               "影响：同一个人可能被记成两个说话人")]
-    assert any("空档不补问" in message for message, _ in report.logs)
+        for i, s in enumerate(L.overlap_cues(lines, params=seg.DEFAULT_SPLIT_PARAMS)[0])]
+    assert {line.speaker.split(":")[0] for line in document.lines} >= {"w0", "w1"}
+    assert report.warnings == []  # every piece cached; without a voiceprint model nothing is said twice
+    assert any("没有用上的增强" in message for message, _ in report.logs)
 
 
-def test_a_wrong_script_is_asked_again_once(tmp_path: Path, store, monkeypatch) -> None:
+def test_a_wrong_script_is_asked_again_in_halves(tmp_path: Path, store, monkeypatch) -> None:
     name = "moss-wrong-script"
     document, expected, report = run_engine(tmp_path, store, monkeypatch, name, options={"split_length_scale": 1.3})
-    assert document.metadata["log"] == expected["transcript"]["log"] == [{"wrong_script": [0.0, 600.0]}]
+    assert document.metadata["log"][:2] == expected["transcript"]["log"][:2] == [
+        {"wrong_script": [0.0, 600.0]}, {"halves": [0.0, 312.3, 600.0]}]
     want = baseline_units(expected)
-    assert sum(len(line.text) for line in document.lines) <= sum(len(u["text"]) for u in want) + len(want)
+    assert sorted("".join("".join(line.text.split()) for line in document.lines)) == sorted(
+        "".join("".join(u["text"].split()) for u in want))
     assert {line.speaker for line in document.lines} == {u["speaker"] for u in want}
     assert report.warnings == []
-
-    # wrong twice: the run stops
-    twice = tmp_path / "twice"
-    shutil.copytree(FIXTURES / "cases" / name / "cache", twice)
-    first = twice / "moss-pro" / "s-0.0-600.0.raw.json"
-    shutil.copy(first, twice / "moss-pro" / "s-0.0-600.0-retry.raw.json")
-    with pytest.raises(moss_pro.MossProError, match="another transcription engine"):
-        run_engine(tmp_path / "again", store, monkeypatch, name, cache=twice)
 
 
 # --- line timing without Silero -----------------------------------------------------------------------------
@@ -205,10 +188,10 @@ def _answer(segments, tokens):
             "usage": {"completion_tokens": tokens}}
 
 
-def test_an_answer_at_the_output_cap_is_continued_from_its_last_segment(tmp_path: Path) -> None:
+def test_an_answer_at_the_output_cap_goes_on_from_its_last_segment(tmp_path: Path, store, monkeypatch) -> None:
     asked = []
 
-    def caller(clip, *, seconds):
+    def once(self, clip, key):
         lo, hi = map(float, clip.parent.name.split("_"))
         asked.append((lo, hi))
         if lo == 0.0:
@@ -221,19 +204,17 @@ def test_an_answer_at_the_output_cap_is_continued_from_its_last_segment(tmp_path
         path.write_bytes(b"mp3")
         return path
 
-    original = moss_pro.extract_upload_mp3
-    moss_pro.extract_upload_mp3 = clip
-    try:
-        with reporting_to(Recorder()):
-            got = moss_pro.transcribe(SOURCE, cache_root=tmp_path, language="ja", caller=caller, duration=600.0,
-                                      gaps=False, relink=moss_pro.NewSpeakers())
-    finally:
-        moss_pro.extract_upload_mp3 = original
+    monkeypatch.setattr(moss_pro.Caller, "_once", once)
+    monkeypatch.setattr(moss_pro, "extract_upload_mp3", clip)
+    keys.use_store(store)
+    with reporting_to(Recorder()):
+        got = moss_pro.transcribe(SOURCE, cache_root=tmp_path, language="ja", duration=600.0,
+                                  speech=moss_pro.NoSpeech(SOURCE), voiceprints=moss_pro.NoVoiceprints())
     assert asked == [(0.0, 600.0), (200.0, 600.0)]
     assert [(u.start, u.text, u.speaker) for u in got.units()] == [
-        (1.0, "前半です", "S01"), (6.0, "長い発言", "S02"), (201.0, "続きです", "c1:S01"), (210.0, "後半", "c1:S02")]
-    assert got.log == [{"continue": [200.0, 600.0], "recovered": 2, "tokens": 300,
-                        "speakers": {"S01": "c1:S01", "S02": "c1:S02"}}]
+        (1.0, "前半です", "w0:S01"), (6.0, "長い発言", "w0:S02"), (201.0, "続きです", "w1:S01"),
+        (210.0, "後半", "w1:S02")]
+    assert got.log[0] == {"capped": [0.0, 600.0], "at": 200.0}
     assert sorted(p.name for p in (tmp_path / "moss-pro").glob("*.raw.json")) == [
         "s-0.0-600.0.raw.json", "s-200.0-600.0.raw.json"]
 
@@ -254,8 +235,8 @@ def test_the_account_moves_to_the_next_key_and_the_paid_key_goes_on(store, monke
         return httpx.Response(200, json=_answer([(0.0, 1.0, "S01", "はい")], 10))
 
     monkeypatch.setattr(moss_pro, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    engine = moss_pro.MossProEngine(store, Runtime())
-    caller = engine.caller(paid=True)
+    keys.use_store(store)
+    caller = moss_pro.Caller(paid=True)
     assert [e.key for e in caller.entries()] == ["m1", "m2", "m3"]  # the pool's first three
     assert caller.ledger.path == store.state_file("cloud-asr-quota")
     caller.ledger._clock = _clock()
@@ -277,7 +258,7 @@ def test_the_account_moves_to_the_next_key_and_the_paid_key_goes_on(store, monke
     assert by_key[m1]["exhausted"] and by_key[m1]["calls"] == 0  # refunded, marked spent
     assert by_key[m2]["seconds"] == hour and by_key[m3]["seconds"] == 2.5 * hour
 
-    free_only = engine.caller(paid=False)
+    free_only = moss_pro.Caller(paid=False)
     free_only.ledger._clock = _clock()
     used.clear()
     with pytest.raises(keys.QuotaExhausted, match="every key"):
@@ -297,7 +278,8 @@ def test_a_new_day_refreshes_the_account(store, monkeypatch) -> None:
         return httpx.Response(200, json=_answer([(0.0, 1.0, "S01", "はい")], 10))
 
     monkeypatch.setattr(moss_pro, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    caller = moss_pro.MossProEngine(store, Runtime()).caller(paid=False)
+    keys.use_store(store)
+    caller = moss_pro.Caller(paid=False)
     clip = store.root / "clip.mp3"
     clip.write_bytes(b"mp3")
     caller.ledger._clock = _clock(2)  # 10:00 Beijing

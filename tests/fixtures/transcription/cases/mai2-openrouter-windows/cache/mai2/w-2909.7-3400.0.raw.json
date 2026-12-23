@@ -1,0 +1,2003 @@
+{
+ "text": "...",
+ "words": [
+  {
+   "word": "い",
+   "start": 0.193,
+   "end": 0.31,
+   "speaker": 3
+  },
+  {
+   "word": "や、",
+   "start": 0.368,
+   "end": 0.547,
+   "speaker": 3
+  },
+  {
+   "word": "全",
+   "start": 0.57,
+   "end": 0.742,
+   "speaker": 3
+  },
+  {
+   "word": "然",
+   "start": 0.805,
+   "end": 0.942,
+   "speaker": 3
+  },
+  {
+   "word": "わ",
+   "start": 1.249,
+   "end": 1.383,
+   "speaker": 3
+  },
+  {
+   "word": "か",
+   "start": 1.454,
+   "end": 1.62,
+   "speaker": 3
+  },
+  {
+   "word": "ら",
+   "start": 1.638,
+   "end": 1.784,
+   "speaker": 3
+  },
+  {
+   "word": "な",
+   "start": 1.856,
+   "end": 2.007,
+   "speaker": 3
+  },
+  {
+   "word": "か",
+   "start": 2.039,
+   "end": 2.15,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 2.171,
+   "end": 2.333,
+   "speaker": 3
+  },
+  {
+   "word": "た",
+   "start": 2.377,
+   "end": 2.558,
+   "speaker": 3
+  },
+  {
+   "word": "で",
+   "start": 2.628,
+   "end": 2.809,
+   "speaker": 3
+  },
+  {
+   "word": "す。",
+   "start": 2.847,
+   "end": 2.988,
+   "speaker": 3
+  },
+  {
+   "word": "い",
+   "start": 47.692,
+   "end": 47.816,
+   "speaker": 0
+  },
+  {
+   "word": "や、",
+   "start": 47.894,
+   "end": 48.003,
+   "speaker": 0
+  },
+  {
+   "word": "全",
+   "start": 48.074,
+   "end": 48.182,
+   "speaker": 0
+  },
+  {
+   "word": "然",
+   "start": 48.248,
+   "end": 48.366,
+   "speaker": 0
+  },
+  {
+   "word": "わ",
+   "start": 48.389,
+   "end": 48.489,
+   "speaker": 0
+  },
+  {
+   "word": "か",
+   "start": 48.541,
+   "end": 48.642,
+   "speaker": 0
+  },
+  {
+   "word": "ら",
+   "start": 48.668,
+   "end": 48.827,
+   "speaker": 0
+  },
+  {
+   "word": "な",
+   "start": 48.828,
+   "end": 48.98,
+   "speaker": 0
+  },
+  {
+   "word": "か",
+   "start": 48.983,
+   "end": 49.128,
+   "speaker": 0
+  },
+  {
+   "word": "っ",
+   "start": 49.159,
+   "end": 49.295,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 49.306,
+   "end": 49.412,
+   "speaker": 0
+  },
+  {
+   "word": "で",
+   "start": 49.475,
+   "end": 49.63,
+   "speaker": 0
+  },
+  {
+   "word": "す。",
+   "start": 49.693,
+   "end": 49.833,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 78.006,
+   "end": 78.108,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 78.171,
+   "end": 78.288,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 78.303,
+   "end": 78.478,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 78.503,
+   "end": 78.643,
+   "speaker": 1
+  },
+  {
+   "word": "ね、",
+   "start": 78.701,
+   "end": 78.867,
+   "speaker": 1
+  },
+  {
+   "word": "散",
+   "start": 79.292,
+   "end": 79.426,
+   "speaker": 1
+  },
+  {
+   "word": "歩",
+   "start": 79.437,
+   "end": 79.547,
+   "speaker": 1
+  },
+  {
+   "word": "に",
+   "start": 79.566,
+   "end": 79.733,
+   "speaker": 1
+  },
+  {
+   "word": "行",
+   "start": 79.737,
+   "end": 79.882,
+   "speaker": 1
+  },
+  {
+   "word": "き",
+   "start": 79.898,
+   "end": 80.073,
+   "speaker": 1
+  },
+  {
+   "word": "ま",
+   "start": 80.112,
+   "end": 80.249,
+   "speaker": 1
+  },
+  {
+   "word": "し",
+   "start": 80.26,
+   "end": 80.397,
+   "speaker": 1
+  },
+  {
+   "word": "ょ",
+   "start": 80.446,
+   "end": 80.611,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 80.68,
+   "end": 80.849,
+   "speaker": 1
+  },
+  {
+   "word": "か。",
+   "start": 81.416,
+   "end": 81.514,
+   "speaker": 1
+  },
+  {
+   "word": "見",
+   "start": 81.864,
+   "end": 81.965,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 82.029,
+   "end": 82.17,
+   "speaker": 0
+  },
+  {
+   "word": "し",
+   "start": 82.245,
+   "end": 82.402,
+   "speaker": 0
+  },
+  {
+   "word": "た！",
+   "start": 82.442,
+   "end": 82.568,
+   "speaker": 0
+  },
+  {
+   "word": "す",
+   "start": 82.639,
+   "end": 82.784,
+   "speaker": 0
+  },
+  {
+   "word": "ご",
+   "start": 83.044,
+   "end": 83.18,
+   "speaker": 0
+  },
+  {
+   "word": "く",
+   "start": 83.208,
+   "end": 83.366,
+   "speaker": 0
+  },
+  {
+   "word": "面",
+   "start": 83.422,
+   "end": 83.524,
+   "speaker": 0
+  },
+  {
+   "word": "白",
+   "start": 83.553,
+   "end": 83.716,
+   "speaker": 0
+  },
+  {
+   "word": "か",
+   "start": 83.748,
+   "end": 83.862,
+   "speaker": 0
+  },
+  {
+   "word": "っ",
+   "start": 84.17,
+   "end": 84.342,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 84.368,
+   "end": 84.537,
+   "speaker": 0
+  },
+  {
+   "word": "で",
+   "start": 84.603,
+   "end": 84.746,
+   "speaker": 0
+  },
+  {
+   "word": "す。",
+   "start": 84.755,
+   "end": 84.891,
+   "speaker": 0
+  },
+  {
+   "word": "見",
+   "start": 85.836,
+   "end": 85.942,
+   "speaker": 1
+  },
+  {
+   "word": "ま",
+   "start": 85.979,
+   "end": 86.124,
+   "speaker": 1
+  },
+  {
+   "word": "し",
+   "start": 86.157,
+   "end": 86.323,
+   "speaker": 1
+  },
+  {
+   "word": "た！",
+   "start": 86.344,
+   "end": 86.522,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 86.558,
+   "end": 86.736,
+   "speaker": 1
+  },
+  {
+   "word": "ご",
+   "start": 86.785,
+   "end": 86.957,
+   "speaker": 1
+  },
+  {
+   "word": "く",
+   "start": 87.003,
+   "end": 87.182,
+   "speaker": 1
+  },
+  {
+   "word": "面",
+   "start": 87.221,
+   "end": 87.327,
+   "speaker": 1
+  },
+  {
+   "word": "白",
+   "start": 87.372,
+   "end": 87.47,
+   "speaker": 1
+  },
+  {
+   "word": "か",
+   "start": 87.49,
+   "end": 87.641,
+   "speaker": 1
+  },
+  {
+   "word": "っ",
+   "start": 87.646,
+   "end": 87.819,
+   "speaker": 1
+  },
+  {
+   "word": "た",
+   "start": 87.886,
+   "end": 88.044,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 88.078,
+   "end": 88.193,
+   "speaker": 1
+  },
+  {
+   "word": "す。",
+   "start": 88.445,
+   "end": 88.605,
+   "speaker": 1
+  },
+  {
+   "word": "昨",
+   "start": 89.429,
+   "end": 89.548,
+   "speaker": 0
+  },
+  {
+   "word": "日",
+   "start": 89.62,
+   "end": 89.758,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 89.762,
+   "end": 89.862,
+   "speaker": 0
+  },
+  {
+   "word": "配",
+   "start": 89.88,
+   "end": 90.051,
+   "speaker": 0
+  },
+  {
+   "word": "信、",
+   "start": 90.091,
+   "end": 90.235,
+   "speaker": 0
+  },
+  {
+   "word": "見",
+   "start": 90.682,
+   "end": 90.819,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 90.82,
+   "end": 90.982,
+   "speaker": 0
+  },
+  {
+   "word": "し",
+   "start": 91.021,
+   "end": 91.13,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 91.174,
+   "end": 91.351,
+   "speaker": 0
+  },
+  {
+   "word": "か？",
+   "start": 91.424,
+   "end": 91.567,
+   "speaker": 0
+  },
+  {
+   "word": "え",
+   "start": 132.516,
+   "end": 132.677,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 133.015,
+   "end": 133.168,
+   "speaker": 3
+  },
+  {
+   "word": "と、",
+   "start": 133.23,
+   "end": 133.345,
+   "speaker": 3
+  },
+  {
+   "word": "そ",
+   "start": 133.401,
+   "end": 133.58,
+   "speaker": 3
+  },
+  {
+   "word": "れ",
+   "start": 133.631,
+   "end": 133.799,
+   "speaker": 3
+  },
+  {
+   "word": "は",
+   "start": 134.278,
+   "end": 134.435,
+   "speaker": 3
+  },
+  {
+   "word": "ち",
+   "start": 134.445,
+   "end": 134.561,
+   "speaker": 3
+  },
+  {
+   "word": "ょ",
+   "start": 134.564,
+   "end": 134.711,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 134.726,
+   "end": 134.856,
+   "speaker": 3
+  },
+  {
+   "word": "と",
+   "start": 134.934,
+   "end": 135.047,
+   "speaker": 3
+  },
+  {
+   "word": "待",
+   "start": 135.049,
+   "end": 135.211,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 135.265,
+   "end": 135.437,
+   "speaker": 3
+  },
+  {
+   "word": "て",
+   "start": 135.477,
+   "end": 135.63,
+   "speaker": 3
+  },
+  {
+   "word": "く",
+   "start": 135.641,
+   "end": 135.766,
+   "speaker": 3
+  },
+  {
+   "word": "だ",
+   "start": 136.05,
+   "end": 136.194,
+   "speaker": 3
+  },
+  {
+   "word": "さ",
+   "start": 136.205,
+   "end": 136.338,
+   "speaker": 3
+  },
+  {
+   "word": "い。",
+   "start": 136.372,
+   "end": 136.481,
+   "speaker": 3
+  },
+  {
+   "word": "あ",
+   "start": 141.263,
+   "end": 141.434,
+   "speaker": 0
+  },
+  {
+   "word": "の、",
+   "start": 141.506,
+   "end": 141.672,
+   "speaker": 0
+  },
+  {
+   "word": "ゲ",
+   "start": 141.751,
+   "end": 141.876,
+   "speaker": 0
+  },
+  {
+   "word": "ー",
+   "start": 141.931,
+   "end": 142.11,
+   "speaker": 0
+  },
+  {
+   "word": "ム",
+   "start": 142.184,
+   "end": 142.356,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 142.414,
+   "end": 142.52,
+   "speaker": 0
+  },
+  {
+   "word": "話",
+   "start": 143.051,
+   "end": 143.215,
+   "speaker": 0
+  },
+  {
+   "word": "な",
+   "start": 143.282,
+   "end": 143.396,
+   "speaker": 0
+  },
+  {
+   "word": "ん",
+   "start": 143.438,
+   "end": 143.56,
+   "speaker": 0
+  },
+  {
+   "word": "で",
+   "start": 143.635,
+   "end": 143.815,
+   "speaker": 0
+  },
+  {
+   "word": "す",
+   "start": 143.854,
+   "end": 143.966,
+   "speaker": 0
+  },
+  {
+   "word": "け",
+   "start": 144.044,
+   "end": 144.224,
+   "speaker": 0
+  },
+  {
+   "word": "ど。",
+   "start": 144.255,
+   "end": 144.385,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 144.99,
+   "end": 145.096,
+   "speaker": 3
+  },
+  {
+   "word": "ん、",
+   "start": 145.158,
+   "end": 145.329,
+   "speaker": 3
+  },
+  {
+   "word": "う",
+   "start": 145.861,
+   "end": 146.026,
+   "speaker": 3
+  },
+  {
+   "word": "ん。",
+   "start": 146.075,
+   "end": 146.177,
+   "speaker": 3
+  },
+  {
+   "word": "え",
+   "start": 147.189,
+   "end": 147.337,
+   "speaker": 0
+  },
+  {
+   "word": "っ",
+   "start": 147.343,
+   "end": 147.448,
+   "speaker": 0
+  },
+  {
+   "word": "と、",
+   "start": 147.496,
+   "end": 147.627,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 147.684,
+   "end": 147.797,
+   "speaker": 0
+  },
+  {
+   "word": "れ",
+   "start": 147.86,
+   "end": 148.04,
+   "speaker": 0
+  },
+  {
+   "word": "は",
+   "start": 148.409,
+   "end": 148.511,
+   "speaker": 0
+  },
+  {
+   "word": "ち",
+   "start": 148.86,
+   "end": 149.021,
+   "speaker": 0
+  },
+  {
+   "word": "ょ",
+   "start": 149.034,
+   "end": 149.185,
+   "speaker": 0
+  },
+  {
+   "word": "っ",
+   "start": 149.696,
+   "end": 149.827,
+   "speaker": 0
+  },
+  {
+   "word": "と",
+   "start": 149.869,
+   "end": 150.024,
+   "speaker": 0
+  },
+  {
+   "word": "待",
+   "start": 150.061,
+   "end": 150.236,
+   "speaker": 0
+  },
+  {
+   "word": "っ",
+   "start": 150.295,
+   "end": 150.414,
+   "speaker": 0
+  },
+  {
+   "word": "て",
+   "start": 150.451,
+   "end": 150.574,
+   "speaker": 0
+  },
+  {
+   "word": "く",
+   "start": 151.139,
+   "end": 151.248,
+   "speaker": 0
+  },
+  {
+   "word": "だ",
+   "start": 151.687,
+   "end": 151.831,
+   "speaker": 0
+  },
+  {
+   "word": "さ",
+   "start": 151.896,
+   "end": 152.01,
+   "speaker": 0
+  },
+  {
+   "word": "い。",
+   "start": 152.09,
+   "end": 152.258,
+   "speaker": 0
+  },
+  {
+   "word": "あ",
+   "start": 152.848,
+   "end": 152.982,
+   "speaker": 1
+  },
+  {
+   "word": "の、",
+   "start": 152.988,
+   "end": 153.143,
+   "speaker": 1
+  },
+  {
+   "word": "ゲ",
+   "start": 153.206,
+   "end": 153.37,
+   "speaker": 1
+  },
+  {
+   "word": "ー",
+   "start": 153.423,
+   "end": 153.538,
+   "speaker": 1
+  },
+  {
+   "word": "ム",
+   "start": 153.751,
+   "end": 153.919,
+   "speaker": 1
+  },
+  {
+   "word": "の",
+   "start": 153.952,
+   "end": 154.058,
+   "speaker": 1
+  },
+  {
+   "word": "話",
+   "start": 154.074,
+   "end": 154.179,
+   "speaker": 1
+  },
+  {
+   "word": "な",
+   "start": 154.632,
+   "end": 154.736,
+   "speaker": 1
+  },
+  {
+   "word": "ん",
+   "start": 155.25,
+   "end": 155.396,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 155.462,
+   "end": 155.584,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 155.607,
+   "end": 155.738,
+   "speaker": 1
+  },
+  {
+   "word": "け",
+   "start": 155.802,
+   "end": 155.978,
+   "speaker": 1
+  },
+  {
+   "word": "ど。",
+   "start": 155.98,
+   "end": 156.109,
+   "speaker": 1
+  },
+  {
+   "word": "じ",
+   "start": 157.094,
+   "end": 157.214,
+   "speaker": 0
+  },
+  {
+   "word": "ゃ",
+   "start": 157.418,
+   "end": 157.559,
+   "speaker": 0
+  },
+  {
+   "word": "あ、",
+   "start": 157.583,
+   "end": 157.742,
+   "speaker": 0
+  },
+  {
+   "word": "次",
+   "start": 157.799,
+   "end": 157.944,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 157.975,
+   "end": 158.113,
+   "speaker": 0
+  },
+  {
+   "word": "質",
+   "start": 158.121,
+   "end": 158.289,
+   "speaker": 0
+  },
+  {
+   "word": "問",
+   "start": 158.361,
+   "end": 158.52,
+   "speaker": 0
+  },
+  {
+   "word": "に",
+   "start": 158.528,
+   "end": 158.708,
+   "speaker": 0
+  },
+  {
+   "word": "行",
+   "start": 158.748,
+   "end": 158.874,
+   "speaker": 0
+  },
+  {
+   "word": "き",
+   "start": 158.936,
+   "end": 159.059,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 159.13,
+   "end": 159.278,
+   "speaker": 0
+  },
+  {
+   "word": "す。",
+   "start": 159.357,
+   "end": 159.46,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 159.912,
+   "end": 160.02,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 160.094,
+   "end": 160.236,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 160.309,
+   "end": 160.464,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 160.493,
+   "end": 160.603,
+   "speaker": 1
+  },
+  {
+   "word": "ね、",
+   "start": 160.605,
+   "end": 160.729,
+   "speaker": 1
+  },
+  {
+   "word": "散",
+   "start": 160.749,
+   "end": 160.871,
+   "speaker": 1
+  },
+  {
+   "word": "歩",
+   "start": 160.902,
+   "end": 161.066,
+   "speaker": 1
+  },
+  {
+   "word": "に",
+   "start": 161.363,
+   "end": 161.487,
+   "speaker": 1
+  },
+  {
+   "word": "行",
+   "start": 161.903,
+   "end": 162.085,
+   "speaker": 1
+  },
+  {
+   "word": "き",
+   "start": 162.144,
+   "end": 162.3,
+   "speaker": 1
+  },
+  {
+   "word": "ま",
+   "start": 162.363,
+   "end": 162.488,
+   "speaker": 1
+  },
+  {
+   "word": "し",
+   "start": 162.55,
+   "end": 162.723,
+   "speaker": 1
+  },
+  {
+   "word": "ょ",
+   "start": 162.739,
+   "end": 162.891,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 162.907,
+   "end": 163.04,
+   "speaker": 1
+  },
+  {
+   "word": "か。",
+   "start": 163.361,
+   "end": 163.522,
+   "speaker": 1
+  },
+  {
+   "word": "い",
+   "start": 164.656,
+   "end": 164.812,
+   "speaker": 1
+  },
+  {
+   "word": "や、",
+   "start": 165.086,
+   "end": 165.213,
+   "speaker": 1
+  },
+  {
+   "word": "全",
+   "start": 165.236,
+   "end": 165.374,
+   "speaker": 1
+  },
+  {
+   "word": "然",
+   "start": 165.411,
+   "end": 165.539,
+   "speaker": 1
+  },
+  {
+   "word": "わ",
+   "start": 165.559,
+   "end": 165.718,
+   "speaker": 1
+  },
+  {
+   "word": "か",
+   "start": 165.72,
+   "end": 165.901,
+   "speaker": 1
+  },
+  {
+   "word": "ら",
+   "start": 165.944,
+   "end": 166.099,
+   "speaker": 1
+  },
+  {
+   "word": "な",
+   "start": 166.337,
+   "end": 166.49,
+   "speaker": 1
+  },
+  {
+   "word": "か",
+   "start": 166.539,
+   "end": 166.646,
+   "speaker": 1
+  },
+  {
+   "word": "っ",
+   "start": 166.723,
+   "end": 166.856,
+   "speaker": 1
+  },
+  {
+   "word": "た",
+   "start": 167.223,
+   "end": 167.38,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 167.438,
+   "end": 167.603,
+   "speaker": 1
+  },
+  {
+   "word": "す。",
+   "start": 167.622,
+   "end": 167.803,
+   "speaker": 1
+  },
+  {
+   "word": "見",
+   "start": 168.314,
+   "end": 168.447,
+   "speaker": 3
+  },
+  {
+   "word": "ま",
+   "start": 168.462,
+   "end": 168.578,
+   "speaker": 3
+  },
+  {
+   "word": "し",
+   "start": 169.039,
+   "end": 169.206,
+   "speaker": 3
+  },
+  {
+   "word": "た！",
+   "start": 169.236,
+   "end": 169.402,
+   "speaker": 3
+  },
+  {
+   "word": "す",
+   "start": 169.422,
+   "end": 169.569,
+   "speaker": 3
+  },
+  {
+   "word": "ご",
+   "start": 169.598,
+   "end": 169.726,
+   "speaker": 3
+  },
+  {
+   "word": "く",
+   "start": 170.262,
+   "end": 170.375,
+   "speaker": 3
+  },
+  {
+   "word": "面",
+   "start": 170.425,
+   "end": 170.607,
+   "speaker": 3
+  },
+  {
+   "word": "白",
+   "start": 170.655,
+   "end": 170.758,
+   "speaker": 3
+  },
+  {
+   "word": "か",
+   "start": 170.808,
+   "end": 170.944,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 171.519,
+   "end": 171.696,
+   "speaker": 3
+  },
+  {
+   "word": "た",
+   "start": 171.761,
+   "end": 171.89,
+   "speaker": 3
+  },
+  {
+   "word": "で",
+   "start": 172.166,
+   "end": 172.302,
+   "speaker": 3
+  },
+  {
+   "word": "す。",
+   "start": 172.348,
+   "end": 172.473,
+   "speaker": 3
+  },
+  {
+   "word": "そ",
+   "start": 224.381,
+   "end": 224.487,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 224.554,
+   "end": 224.713,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 224.713,
+   "end": 224.825,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 224.846,
+   "end": 225.025,
+   "speaker": 1
+  },
+  {
+   "word": "ね、",
+   "start": 225.033,
+   "end": 225.203,
+   "speaker": 1
+  },
+  {
+   "word": "散",
+   "start": 225.231,
+   "end": 225.368,
+   "speaker": 1
+  },
+  {
+   "word": "歩",
+   "start": 225.395,
+   "end": 225.505,
+   "speaker": 1
+  },
+  {
+   "word": "に",
+   "start": 225.511,
+   "end": 225.653,
+   "speaker": 1
+  },
+  {
+   "word": "行",
+   "start": 225.685,
+   "end": 225.856,
+   "speaker": 1
+  },
+  {
+   "word": "き",
+   "start": 225.857,
+   "end": 225.959,
+   "speaker": 1
+  },
+  {
+   "word": "ま",
+   "start": 225.989,
+   "end": 226.165,
+   "speaker": 1
+  },
+  {
+   "word": "し",
+   "start": 226.22,
+   "end": 226.375,
+   "speaker": 1
+  },
+  {
+   "word": "ょ",
+   "start": 226.449,
+   "end": 226.623,
+   "speaker": 1
+  },
+  {
+   "word": "う",
+   "start": 226.629,
+   "end": 226.746,
+   "speaker": 1
+  },
+  {
+   "word": "か。",
+   "start": 226.77,
+   "end": 226.897,
+   "speaker": 1
+  },
+  {
+   "word": "今",
+   "start": 244.178,
+   "end": 244.281,
+   "speaker": 1
+  },
+  {
+   "word": "日",
+   "start": 244.535,
+   "end": 244.684,
+   "speaker": 1
+  },
+  {
+   "word": "は",
+   "start": 244.697,
+   "end": 244.874,
+   "speaker": 1
+  },
+  {
+   "word": "い",
+   "start": 245.351,
+   "end": 245.512,
+   "speaker": 1
+  },
+  {
+   "word": "い",
+   "start": 245.533,
+   "end": 245.704,
+   "speaker": 1
+  },
+  {
+   "word": "天",
+   "start": 245.762,
+   "end": 245.88,
+   "speaker": 1
+  },
+  {
+   "word": "気",
+   "start": 246.474,
+   "end": 246.624,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 246.648,
+   "end": 246.816,
+   "speaker": 1
+  },
+  {
+   "word": "す",
+   "start": 246.895,
+   "end": 247.026,
+   "speaker": 1
+  },
+  {
+   "word": "ね。",
+   "start": 247.035,
+   "end": 247.18,
+   "speaker": 1
+  },
+  {
+   "word": "な",
+   "start": 301.048,
+   "end": 301.176,
+   "speaker": 0
+  },
+  {
+   "word": "る",
+   "start": 301.458,
+   "end": 301.599,
+   "speaker": 0
+  },
+  {
+   "word": "ほ",
+   "start": 301.604,
+   "end": 301.71,
+   "speaker": 0
+  },
+  {
+   "word": "ど、",
+   "start": 301.735,
+   "end": 301.88,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 301.885,
+   "end": 301.988,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 301.992,
+   "end": 302.096,
+   "speaker": 0
+  },
+  {
+   "word": "い",
+   "start": 302.113,
+   "end": 302.218,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 302.515,
+   "end": 302.653,
+   "speaker": 0
+  },
+  {
+   "word": "こ",
+   "start": 303.248,
+   "end": 303.385,
+   "speaker": 0
+  },
+  {
+   "word": "と",
+   "start": 303.39,
+   "end": 303.511,
+   "speaker": 0
+  },
+  {
+   "word": "か。",
+   "start": 303.579,
+   "end": 303.758,
+   "speaker": 0
+  },
+  {
+   "word": "い",
+   "start": 305.414,
+   "end": 305.553,
+   "speaker": 1
+  },
+  {
+   "word": "や、",
+   "start": 305.574,
+   "end": 305.684,
+   "speaker": 1
+  },
+  {
+   "word": "全",
+   "start": 305.709,
+   "end": 305.863,
+   "speaker": 1
+  },
+  {
+   "word": "然",
+   "start": 305.923,
+   "end": 306.042,
+   "speaker": 1
+  },
+  {
+   "word": "わ",
+   "start": 306.083,
+   "end": 306.238,
+   "speaker": 1
+  },
+  {
+   "word": "か",
+   "start": 306.276,
+   "end": 306.4,
+   "speaker": 1
+  },
+  {
+   "word": "ら",
+   "start": 306.403,
+   "end": 306.573,
+   "speaker": 1
+  },
+  {
+   "word": "な",
+   "start": 306.598,
+   "end": 306.715,
+   "speaker": 1
+  },
+  {
+   "word": "か",
+   "start": 306.765,
+   "end": 306.882,
+   "speaker": 1
+  },
+  {
+   "word": "っ",
+   "start": 306.96,
+   "end": 307.109,
+   "speaker": 1
+  },
+  {
+   "word": "た",
+   "start": 307.121,
+   "end": 307.265,
+   "speaker": 1
+  },
+  {
+   "word": "で",
+   "start": 307.269,
+   "end": 307.369,
+   "speaker": 1
+  },
+  {
+   "word": "す。",
+   "start": 307.407,
+   "end": 307.53,
+   "speaker": 1
+  },
+  {
+   "word": "昨",
+   "start": 333.004,
+   "end": 333.114,
+   "speaker": 0
+  },
+  {
+   "word": "日",
+   "start": 333.497,
+   "end": 333.651,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 334.072,
+   "end": 334.248,
+   "speaker": 0
+  },
+  {
+   "word": "配",
+   "start": 334.51,
+   "end": 334.679,
+   "speaker": 0
+  },
+  {
+   "word": "信、",
+   "start": 334.748,
+   "end": 334.893,
+   "speaker": 0
+  },
+  {
+   "word": "見",
+   "start": 334.935,
+   "end": 335.078,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 335.152,
+   "end": 335.27,
+   "speaker": 0
+  },
+  {
+   "word": "し",
+   "start": 335.343,
+   "end": 335.474,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 335.483,
+   "end": 335.587,
+   "speaker": 0
+  },
+  {
+   "word": "か？",
+   "start": 335.611,
+   "end": 335.761,
+   "speaker": 0
+  },
+  {
+   "word": "昨",
+   "start": 336.921,
+   "end": 337.061,
+   "speaker": 0
+  },
+  {
+   "word": "日",
+   "start": 337.069,
+   "end": 337.213,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 337.291,
+   "end": 337.442,
+   "speaker": 0
+  },
+  {
+   "word": "配",
+   "start": 337.93,
+   "end": 338.03,
+   "speaker": 0
+  },
+  {
+   "word": "信、",
+   "start": 338.063,
+   "end": 338.195,
+   "speaker": 0
+  },
+  {
+   "word": "見",
+   "start": 338.252,
+   "end": 338.371,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 338.409,
+   "end": 338.576,
+   "speaker": 0
+  },
+  {
+   "word": "し",
+   "start": 338.629,
+   "end": 338.748,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 338.793,
+   "end": 338.957,
+   "speaker": 0
+  },
+  {
+   "word": "か？",
+   "start": 338.98,
+   "end": 339.08,
+   "speaker": 0
+  },
+  {
+   "word": "じ",
+   "start": 339.294,
+   "end": 339.466,
+   "speaker": 1
+  },
+  {
+   "word": "ゃ",
+   "start": 339.489,
+   "end": 339.663,
+   "speaker": 1
+  },
+  {
+   "word": "あ、",
+   "start": 339.699,
+   "end": 339.848,
+   "speaker": 1
+  },
+  {
+   "word": "次",
+   "start": 339.926,
+   "end": 340.058,
+   "speaker": 1
+  },
+  {
+   "word": "の",
+   "start": 340.123,
+   "end": 340.258,
+   "speaker": 1
+  },
+  {
+   "word": "質",
+   "start": 340.315,
+   "end": 340.426,
+   "speaker": 1
+  },
+  {
+   "word": "問",
+   "start": 340.471,
+   "end": 340.622,
+   "speaker": 1
+  },
+  {
+   "word": "に",
+   "start": 341.151,
+   "end": 341.26,
+   "speaker": 1
+  },
+  {
+   "word": "行",
+   "start": 341.292,
+   "end": 341.461,
+   "speaker": 1
+  },
+  {
+   "word": "き",
+   "start": 341.478,
+   "end": 341.658,
+   "speaker": 1
+  },
+  {
+   "word": "ま",
+   "start": 342.132,
+   "end": 342.234,
+   "speaker": 1
+  },
+  {
+   "word": "す。",
+   "start": 342.271,
+   "end": 342.442,
+   "speaker": 1
+  },
+  {
+   "word": "じ",
+   "start": 344.499,
+   "end": 344.677,
+   "speaker": 0
+  },
+  {
+   "word": "ゃ",
+   "start": 344.686,
+   "end": 344.845,
+   "speaker": 0
+  },
+  {
+   "word": "あ、",
+   "start": 344.877,
+   "end": 345.009,
+   "speaker": 0
+  },
+  {
+   "word": "次",
+   "start": 345.026,
+   "end": 345.171,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 345.412,
+   "end": 345.569,
+   "speaker": 0
+  },
+  {
+   "word": "質",
+   "start": 345.604,
+   "end": 345.779,
+   "speaker": 0
+  },
+  {
+   "word": "問",
+   "start": 345.807,
+   "end": 345.988,
+   "speaker": 0
+  },
+  {
+   "word": "に",
+   "start": 346.443,
+   "end": 346.563,
+   "speaker": 0
+  },
+  {
+   "word": "行",
+   "start": 346.621,
+   "end": 346.75,
+   "speaker": 0
+  },
+  {
+   "word": "き",
+   "start": 346.828,
+   "end": 346.938,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 346.968,
+   "end": 347.075,
+   "speaker": 0
+  },
+  {
+   "word": "す。",
+   "start": 347.119,
+   "end": 347.259,
+   "speaker": 0
+  },
+  {
+   "word": "な",
+   "start": 347.468,
+   "end": 347.586,
+   "speaker": 0
+  },
+  {
+   "word": "る",
+   "start": 347.612,
+   "end": 347.731,
+   "speaker": 0
+  },
+  {
+   "word": "ほ",
+   "start": 347.761,
+   "end": 347.921,
+   "speaker": 0
+  },
+  {
+   "word": "ど、",
+   "start": 347.939,
+   "end": 348.092,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 348.154,
+   "end": 348.291,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 348.3,
+   "end": 348.428,
+   "speaker": 0
+  },
+  {
+   "word": "い",
+   "start": 348.459,
+   "end": 348.638,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 348.688,
+   "end": 348.803,
+   "speaker": 0
+  },
+  {
+   "word": "こ",
+   "start": 348.821,
+   "end": 348.986,
+   "speaker": 0
+  },
+  {
+   "word": "と",
+   "start": 348.989,
+   "end": 349.15,
+   "speaker": 0
+  },
+  {
+   "word": "か。",
+   "start": 349.636,
+   "end": 349.759,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 407.892,
+   "end": 408.008,
+   "speaker": 0
+  },
+  {
+   "word": "ん、",
+   "start": 408.59,
+   "end": 408.747,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 408.81,
+   "end": 408.914,
+   "speaker": 0
+  },
+  {
+   "word": "ん。",
+   "start": 408.921,
+   "end": 409.034,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 409.701,
+   "end": 409.83,
+   "speaker": 0
+  },
+  {
+   "word": "ん、",
+   "start": 409.835,
+   "end": 410.011,
+   "speaker": 0
+  },
+  {
+   "word": "う",
+   "start": 410.029,
+   "end": 410.166,
+   "speaker": 0
+  },
+  {
+   "word": "ん。",
+   "start": 410.218,
+   "end": 410.351,
+   "speaker": 0
+  },
+  {
+   "word": "そ",
+   "start": 412.441,
+   "end": 412.614,
+   "speaker": 3
+  },
+  {
+   "word": "れ",
+   "start": 412.675,
+   "end": 412.8,
+   "speaker": 3
+  },
+  {
+   "word": "で、",
+   "start": 412.855,
+   "end": 412.964,
+   "speaker": 3
+  },
+  {
+   "word": "最",
+   "start": 413.021,
+   "end": 413.128,
+   "speaker": 3
+  },
+  {
+   "word": "後",
+   "start": 413.195,
+   "end": 413.345,
+   "speaker": 3
+  },
+  {
+   "word": "ど",
+   "start": 413.402,
+   "end": 413.51,
+   "speaker": 3
+  },
+  {
+   "word": "う",
+   "start": 413.721,
+   "end": 413.883,
+   "speaker": 3
+  },
+  {
+   "word": "な",
+   "start": 414.469,
+   "end": 414.591,
+   "speaker": 3
+  },
+  {
+   "word": "っ",
+   "start": 414.629,
+   "end": 414.797,
+   "speaker": 3
+  },
+  {
+   "word": "た",
+   "start": 414.832,
+   "end": 415.01,
+   "speaker": 3
+  },
+  {
+   "word": "ん",
+   "start": 415.435,
+   "end": 415.605,
+   "speaker": 3
+  },
+  {
+   "word": "で",
+   "start": 415.941,
+   "end": 416.114,
+   "speaker": 3
+  },
+  {
+   "word": "す",
+   "start": 416.173,
+   "end": 416.284,
+   "speaker": 3
+  },
+  {
+   "word": "か？",
+   "start": 416.308,
+   "end": 416.419,
+   "speaker": 3
+  },
+  {
+   "word": "昨",
+   "start": 451.436,
+   "end": 451.596,
+   "speaker": 0
+  },
+  {
+   "word": "日",
+   "start": 451.626,
+   "end": 451.749,
+   "speaker": 0
+  },
+  {
+   "word": "の",
+   "start": 452.014,
+   "end": 452.191,
+   "speaker": 0
+  },
+  {
+   "word": "配",
+   "start": 452.613,
+   "end": 452.773,
+   "speaker": 0
+  },
+  {
+   "word": "信、",
+   "start": 452.834,
+   "end": 452.951,
+   "speaker": 0
+  },
+  {
+   "word": "見",
+   "start": 453.022,
+   "end": 453.134,
+   "speaker": 0
+  },
+  {
+   "word": "ま",
+   "start": 453.176,
+   "end": 453.293,
+   "speaker": 0
+  },
+  {
+   "word": "し",
+   "start": 453.736,
+   "end": 453.855,
+   "speaker": 0
+  },
+  {
+   "word": "た",
+   "start": 454.25,
+   "end": 454.356,
+   "speaker": 0
+  },
+  {
+   "word": "か？",
+   "start": 454.412,
+   "end": 454.531,
+   "speaker": 0
+  }
+ ]
+}

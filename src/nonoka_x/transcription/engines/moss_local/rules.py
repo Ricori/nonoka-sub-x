@@ -16,7 +16,7 @@ from ...segmentation.dp import DEFAULT_SPLIT_PARAMS
 from ...segmentation.metrics import weighted_char_count
 from ...segmentation.text import punct_class
 from ...stitch import TWIN, norm
-from ..moss_pro import LATIN, NON_LATIN
+from ...wrongscript import LATIN, NON_LATIN
 
 #: A hole in the transcript this long (s), with GATE_VOICED s of Silero speech in it, is talk the pass skipped.
 GAP = 30.0
@@ -66,7 +66,7 @@ EN_COMMON = frozenset(
 def wrong_language(text: str, language: str | None) -> bool | None:
     """Whether `text` is not in `language`; None while it is too short to tell. English is told from other
     Latin-script languages by its common words, Japanese from Chinese by kana, the rest only by script (as
-    `mosspro.wrong_script` checks MOSS Pro). A language it cannot test, or none, passes. Simplified against
+    `wrongscript.wrong_script` checks MOSS Pro). A language it cannot test, or none, passes. Simplified against
     traditional Chinese is not a language error."""
     lang = (language or "").lower()
     if lang not in LATIN | NON_LATIN:

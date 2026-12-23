@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import sys
-import time
 import types
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -23,12 +21,12 @@ from nonoka_x.transcription import (  # noqa: E402
     audio,
     read_transcript,
 )
-from nonoka_x.transcription.engines import moss_local  # noqa: E402
+from nonoka_x.transcription.engines import cloud, moss_local  # noqa: E402
 from nonoka_x.transcription.engines.moss_local import rules as R  # noqa: E402
 from nonoka_x.transcription.reporting import reporting_to  # noqa: E402
-from nonoka_x.transcription.segmentation import dp as seg  # noqa: E402
 from nonoka_x.transcription.units import Transcript, Unit, segment_turns  # noqa: E402
-from test_engine_mai2 import Recorder, Runtime  # noqa: E402
+from tests.joint_support import everything_installed  # noqa: E402
+from test_engine_mai2 import Recorder, Runtime, Store  # noqa: E402
 
 
 class MossRuntime(Runtime):
@@ -179,62 +177,11 @@ def test_rules_pure_decisions() -> None:
     assert [s["speaker"] for s in merge_segs] == ["S01", "S01"]
 
 
-def test_build_lines_silero_s5b_and_fallback_interpolation(monkeypatch, tmp_path: Path) -> None:
+def test_a_run_writes_the_transcript_document(monkeypatch, tmp_path: Path) -> None:
     from nonoka_x.transcription.enhance import moss_timing
 
-    units = [
-        Unit(start=1.0, end=4.5, text="大家好，欢迎来到今天的节目。", speaker="S01"),
-        Unit(start=5.0, end=8.0, text="谢谢邀请，很高兴和大家见面！", speaker="S02"),
-    ]
-    transcript = Transcript("moss-local", "moss-transcribe-diarize", 10.0, "segment", segment_turns(units))
-    dummy_audio = tmp_path / "dummy.wav"
-    dummy_audio.write_bytes(b"RIFF")
-
-    monkeypatch.setattr(moss_local, "unavailable", lambda _: None)
-    monkeypatch.setattr(
-        audio,
-        "decode_pcm16k",
-        lambda path, sample_format="s16le": np.zeros(16000 * 10, dtype=np.int16).tobytes(),
-    )
-    probs = np.full(int(10.0 / moss_timing.FRAME) + 1, 0.8, dtype=np.float32)
-    monkeypatch.setattr(moss_timing, "frame_probabilities", lambda pcm: probs)
-
-    lines, meta = moss_local.build_lines(
-        dummy_audio,
-        transcript,
-        duration=10.0,
-        params=seg.DEFAULT_SPLIT_PARAMS,
-        language="zh",
-    )
-    assert meta["timing"] == "silero-s5b"
-    assert len(lines) >= 2
-    assert {line["line_speaker"] for line in lines} == {"S01", "S02"}
-
-    # Fallback to interpolated timing when Silero raises an error
-    def broken_probs(_pcm):
-        raise RuntimeError("silero unavailable in test")
-
-    monkeypatch.setattr(moss_timing, "frame_probabilities", broken_probs)
-    report = Recorder()
-    with reporting_to(report):
-        fallback_lines, fallback_meta = moss_local.build_lines(
-            dummy_audio,
-            transcript,
-            duration=10.0,
-            params=seg.DEFAULT_SPLIT_PARAMS,
-            language="zh",
-        )
-    assert fallback_meta == {"timing": "interpolated"}
-    assert len(fallback_lines) >= 2
-    assert any(code == "moss-local-timing" for code, _ in report.warnings)
-
-
-def test_engine_transcribe_in_process_writes_transcript_document(monkeypatch, tmp_path: Path) -> None:
     source = tmp_path / "sample.wav"
     source.write_bytes(b"RIFF")
-    task_dir = tmp_path / "task"
-    task_dir.mkdir()
-
     units = [
         Unit(start=0.5, end=3.2, text="第一句本地MOSS转写测试。", speaker="S01"),
         Unit(start=3.6, end=6.8, text="第二句由另一位说话人回答。", speaker="S02"),
@@ -245,54 +192,42 @@ def test_engine_transcribe_in_process_writes_transcript_document(monkeypatch, tm
         "kv": [{"format": "turboquant-int4", "positions": 16384}],
         "events": {"tail_trim": 1},
     }
-
-    monkeypatch.setattr(moss_local, "missing_modules", lambda *names: ())
+    everything_installed(monkeypatch, "aligner", "sbd", "singing", "voiceprint")
+    monkeypatch.setattr(cloud, "missing_modules", lambda *names: [])  # in the layer's own process
     monkeypatch.setattr(audio, "probe_media_duration", lambda path, **k: 8.0)
+    monkeypatch.setattr(audio, "decode_pcm16k", lambda path, **k: bytes(8 * 16000 * 2))
+    monkeypatch.setattr(moss_timing, "frame_probabilities",
+                        lambda pcm, tail=False: np.full(len(pcm) // moss_timing.HOP, 0.9, np.float32))
     monkeypatch.setattr(moss_local, "transcribe", lambda *a, **k: (fake_transcript, fake_record))
-    monkeypatch.setattr(moss_local, "unavailable", lambda _: "no silero in unit test")
-
-    job = TranscriptionJob(
-        source=source,
-        target="raw-srt",
-        task_dir=task_dir,
-        cache_dir=task_dir / "cache",
-        language="zh",
-        options={},
-    )
     report = Recorder()
-    engine = moss_local.MossLocalEngine(runtime=MossRuntime())
-    result = engine.transcribe(job, report)
+    job = TranscriptionJob(source=source, target="raw-srt", task_dir=tmp_path, cache_dir=tmp_path / "cache",
+                           language="zh", options={})
+    result = moss_local.MossLocalEngine(store=Store(tmp_path, {}), runtime=MossRuntime()).transcribe(job, report)
 
-    assert result.transcript_json == task_dir / "transcript.json"
+    assert result.transcript_json == tmp_path / "transcript.json"
     doc = read_transcript(result.transcript_json)
-    assert (doc.engine, doc.model, doc.language, doc.duration) == (
-        "moss-local",
-        "moss-transcribe-diarize",
-        "zh",
-        8.0,
-    )
+    assert (doc.engine, doc.model, doc.language, doc.duration) == ("moss-local", "moss-transcribe-diarize", "zh", 8.0)
     assert [line.speaker for line in doc.lines] == ["S01", "S02"]
     assert [line.text for line in doc.lines] == ["第一句本地MOSS转写测试。", "第二句由另一位说话人回答。"]
     assert doc.metadata["revision"] == "628735fb22d6a0ee9a9fd8fe2ac1fbbe67be7e19"
-    assert doc.metadata["timing"] == "interpolated"
-    assert doc.metadata["events"] == {"tail_trim": 1}
+    assert doc.metadata["timing"] == "S5b" and doc.metadata["events"] == {"tail_trim": 1}
+    assert doc.metadata["missing"] == ["sbd", "voiceprint", "aligner", "singing"]
 
 
-def test_subprocess_reporter_protocol_forwards_stages_logs_and_errors(monkeypatch, tmp_path: Path) -> None:
-    from nonoka_x.transcription.engines.moss_local import __main__ as moss_main
+def test_the_speaker_aligner_wants_a_lines_backend_and_its_key(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(moss_local.sys, "platform", "win32")
+    spec = moss_local.DIAR_ALIGNER_SPEC
+    assert (spec.id, spec.kind) == ("moss-diarization-aligner", "local-gpu")
+    store = Store(tmp_path, {})
+    engine = moss_local.MossDiarizationAlignerEngine(store=store, runtime=MossRuntime())
 
-    emitted: list[dict[str, Any]] = []
-    monkeypatch.setattr(moss_main, "_emit", lambda payload: emitted.append(dict(payload)))
-    rep = moss_main._WireReporter()
-    rep.stage("asr", "正在使用 MOSS 0.9B 本地识别")
-    rep.warning("moss-local-timing", "回退插值", impact="均匀估算")
-    rep.log("完成", {"lines": 2})
+    def codes(**options):
+        return [issue.code for issue in engine.readiness(ReadinessContext(options=options)).issues]
 
-    assert [item["method"] for item in emitted] == ["stage", "warning", "log"]
-    assert emitted[0]["args"] == ["asr", "正在使用 MOSS 0.9B 本地识别"]
-    assert emitted[1]["args"] == ["moss-local-timing", "回退插值；影响：均匀估算"]
-    assert emitted[1]["kwargs"] == {}
-
+    assert codes() == ["missing_option"] and codes(rows="moss-pro") == ["missing_option"]
+    assert codes(rows="scribe") == ["missing_key"]
+    store.pools = {"ELEVENLABS": [("", "xi")]}
+    assert codes(rows="scribe") == [] and codes(rows="gemini") == ["missing_key"]
 
 
 # --- FineSub 0.7.2's rules: gap windows that replace what they say again, and who says it ----------------------
@@ -375,49 +310,6 @@ class Steps(Recorder):
         self.steps.append((stage, completed, total, unit, message))
 
 
-def _run_child(monkeypatch, tmp_path: Path, code: str, report) -> Any:
-    real = moss_local.subprocess.Popen
-    monkeypatch.setattr(moss_local.subprocess, "Popen",
-                        lambda command, **kwargs: real([sys.executable, "-c", code], **kwargs))
-    job = TranscriptionJob(source=tmp_path / "a.wav", target="raw-srt", task_dir=tmp_path,
-                           cache_dir=tmp_path / "cache", language="ja", options={})
-    engine = moss_local.MossLocalEngine(runtime=MossRuntime())
-    return engine._transcribe_in_subprocess(Path(sys.executable), job, report, language="ja",
-                                            params=seg.DEFAULT_SPLIT_PARAMS)
-
-
-class Deadline(Steps):
-    """Cancels after a while, so a child that blocks fails the test instead of hanging it."""
-
-    def __init__(self, seconds: float = 20.0) -> None:
-        super().__init__()
-        self.until = time.monotonic() + seconds
-
-    def cancelled(self):
-        return time.monotonic() > self.until
-
-
-def test_a_child_that_writes_much_to_stderr_does_not_block(monkeypatch, tmp_path: Path) -> None:
-    code = (
-        "import json, sys\n"
-        "sys.stdin.readline()\n"
-        "sys.stderr.write('warning line\\n' * 20000); sys.stderr.flush()\n"
-        "print(json.dumps({'type': 'reporter', 'method': 'progress', 'args': ['asr'],"
-        " 'kwargs': {'completed': 3, 'total': 9, 'unit': 'm', 'message': 'x'}}))\n"
-        "print(json.dumps({'type': 'result', 'payload': {'transcript_json': 'transcript.json'}}))\n"
-    )
-    report = Deadline()
-    result = _run_child(monkeypatch, tmp_path, code, report)
-    assert result.transcript_json == Path("transcript.json")
-    assert report.steps == [("asr", 3, 9, "m", "x")]
-
-
-def test_a_crashed_child_is_reported_with_its_last_stderr_line(monkeypatch, tmp_path: Path) -> None:
-    code = "import sys; sys.stdin.readline(); sys.stderr.write('first\\nCUDA broke\\n'); sys.exit(3)"
-    with pytest.raises(moss_local.JointAsrError, match="CUDA broke"):
-        _run_child(monkeypatch, tmp_path, code, Deadline())
-
-
 @pytest.mark.parametrize("preset", [True, False])
 def test_triton_gets_its_cache_directory_in_python(monkeypatch, tmp_path: Path, preset: bool) -> None:
     """Triton's own `getenv` cannot read a non-ASCII TRITON_CACHE_DIR."""
@@ -464,19 +356,19 @@ def test_a_long_source_reports_each_step_and_part(monkeypatch) -> None:
     from nonoka_x.transcription.engines.moss_local import rescue
 
     class FakePass:
-        """Writes a 5 s line every 5 s of its audio, telling `heard` as the real pass does."""
+        """Writes a 5 s line every 5 s of its audio, telling `reached` as the real pass does."""
 
         def __init__(self, model, processor, audio, spans, prompt, language, budget_gib, window=False, hole=None,
-                     heard=None):
-            self.dur, self.heard, self.acoustic, self.capped = len(audio) / 16000, heard, [], False
+                     reached=None):
+            self.dur, self.reached, self.acoustic, self.capped = len(audio) / 16000, reached, [], False
             self.events = [{"kind": "kv", "format": "bf16", "positions": 2048}]
 
         def run(self):
             out = []
             for k in range(int(self.dur // 5)):
                 out.append({"start": k * 5.0, "end": k * 5.0 + 5.0, "speaker": "S01", "text": f"line {k}"})
-                if self.heard is not None:
-                    self.heard(out[-1]["end"])
+                if self.reached is not None:
+                    self.reached(out[-1]["end"])
             return out
 
         def voiced(self, a, b):
@@ -491,7 +383,7 @@ def test_a_long_source_reports_each_step_and_part(monkeypatch) -> None:
     monkeypatch.setattr(rescue.RL, "linked", lambda parts, **k: ([s for _, _, segs in parts for s in segs], [], []))
     report = Steps()
     with reporting_to(report):
-        result = rescue.transcribe(None, None, samples, "en", 6.0, speech)
+        result = rescue.transcribe(None, None, samples, "en", 6.0, speech, speech.spans())
 
     assert report.steps[:2] == [("asr", "正在检测人声"), ("asr", "正在准备显卡加速")]
     counted = [step for step in report.steps if len(step) == 5]

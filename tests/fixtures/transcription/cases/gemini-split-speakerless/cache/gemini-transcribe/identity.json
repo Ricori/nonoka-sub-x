@@ -1,0 +1,8 @@
+{
+ "provider": "gemini-transcribe",
+ "model": "gemini-transcribe-1",
+ "window": 540.0,
+ "overlap": 60.0,
+ "language": null,
+ "audio": "4096:ba1294845ca96561"
+}

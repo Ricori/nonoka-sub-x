@@ -1,0 +1,7 @@
+{
+ "provider": "scribe-repair",
+ "model": "scribe_v3",
+ "language": "en",
+ "audio": "4096:ba1294845ca96561",
+ "pad": 10.0
+}

@@ -1,0 +1,1626 @@
+{
+ "output": {
+  "sentences": [
+   {
+    "begin_time": 1912,
+    "end_time": 3772,
+    "text": "这个真的很有意思。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 1912,
+      "end_time": 2049,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2079,
+      "end_time": 2258,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2265,
+      "end_time": 2403,
+      "text": "真",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2427,
+      "end_time": 2540,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2541,
+      "end_time": 2713,
+      "text": "很",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2722,
+      "end_time": 2841,
+      "text": "有",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 2919,
+      "end_time": 3058,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 3591,
+      "end_time": 3772,
+      "text": "思",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 24090,
+    "end_time": 27812,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 24090,
+      "end_time": 24204,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 24260,
+      "end_time": 24387,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 24438,
+      "end_time": 24559,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 24623,
+      "end_time": 24801,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 25347,
+      "end_time": 25492,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 25560,
+      "end_time": 25740,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 26249,
+      "end_time": 26430,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 26453,
+      "end_time": 26552,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 26623,
+      "end_time": 26735,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 26812,
+      "end_time": 26946,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 27273,
+      "end_time": 27398,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 27634,
+      "end_time": 27812,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   },
+   {
+    "begin_time": 28970,
+    "end_time": 29831,
+    "text": "嗯，我想想。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 28970,
+      "end_time": 29129,
+      "text": "嗯",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 29191,
+      "end_time": 29313,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 29514,
+      "end_time": 29623,
+      "text": "想",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 29687,
+      "end_time": 29831,
+      "text": "想",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 32452,
+    "end_time": 33384,
+    "text": "嗯，我想想。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 32452,
+      "end_time": 32624,
+      "text": "嗯",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 32931,
+      "end_time": 33044,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 33064,
+      "end_time": 33192,
+      "text": "想",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 33220,
+      "end_time": 33384,
+      "text": "想",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 33597,
+    "end_time": 36939,
+    "text": "大家好，欢迎来到今天的节目。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 33597,
+      "end_time": 33771,
+      "text": "大",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 34253,
+      "end_time": 34384,
+      "text": "家",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 34646,
+      "end_time": 34776,
+      "text": "好",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 34829,
+      "end_time": 34936,
+      "text": "欢",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 35006,
+      "end_time": 35124,
+      "text": "迎",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 35202,
+      "end_time": 35380,
+      "text": "来",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 35823,
+      "end_time": 35999,
+      "text": "到",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 36016,
+      "end_time": 36179,
+      "text": "今",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 36257,
+      "end_time": 36412,
+      "text": "天",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 36467,
+      "end_time": 36626,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 36641,
+      "end_time": 36786,
+      "text": "节",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 36815,
+      "end_time": 36939,
+      "text": "目",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 37640,
+    "end_time": 39859,
+    "text": "这个真的很有意思。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 37640,
+      "end_time": 37817,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 37829,
+      "end_time": 37950,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 38504,
+      "end_time": 38617,
+      "text": "真",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 38625,
+      "end_time": 38736,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 38775,
+      "end_time": 38913,
+      "text": "很",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 38971,
+      "end_time": 39093,
+      "text": "有",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 39471,
+      "end_time": 39634,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 39707,
+      "end_time": 39859,
+      "text": "思",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 40734,
+    "end_time": 43066,
+    "text": "这个问题我们之前讨论过。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 40734,
+      "end_time": 40911,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 40925,
+      "end_time": 41092,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 41144,
+      "end_time": 41293,
+      "text": "问",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 41329,
+      "end_time": 41462,
+      "text": "题",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 41539,
+      "end_time": 41720,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 41747,
+      "end_time": 41894,
+      "text": "们",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 41911,
+      "end_time": 42031,
+      "text": "之",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 42413,
+      "end_time": 42520,
+      "text": "前",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 42585,
+      "end_time": 42709,
+      "text": "讨",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 42773,
+      "end_time": 42889,
+      "text": "论",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 42938,
+      "end_time": 43066,
+      "text": "过",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 43351,
+    "end_time": 46091,
+    "text": "这个问题我们之前讨论过。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 43351,
+      "end_time": 43478,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 43494,
+      "end_time": 43647,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 43709,
+      "end_time": 43832,
+      "text": "问",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 44100,
+      "end_time": 44215,
+      "text": "题",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 44435,
+      "end_time": 44602,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 44664,
+      "end_time": 44774,
+      "text": "们",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 44799,
+      "end_time": 44957,
+      "text": "之",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 44978,
+      "end_time": 45148,
+      "text": "前",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 45520,
+      "end_time": 45685,
+      "text": "讨",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 45761,
+      "end_time": 45896,
+      "text": "论",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 45950,
+      "end_time": 46091,
+      "text": "过",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 83297,
+    "end_time": 85190,
+    "text": "其实我也不太清楚。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 83297,
+      "end_time": 83454,
+      "text": "其",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 83531,
+      "end_time": 83676,
+      "text": "实",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 84212,
+      "end_time": 84376,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 84417,
+      "end_time": 84522,
+      "text": "也",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 84563,
+      "end_time": 84733,
+      "text": "不",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 84789,
+      "end_time": 84914,
+      "text": "太",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 84955,
+      "end_time": 85081,
+      "text": "清",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 85091,
+      "end_time": 85190,
+      "text": "楚",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 85490,
+    "end_time": 87253,
+    "text": "其实我也不太清楚。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 85490,
+      "end_time": 85639,
+      "text": "其",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 85682,
+      "end_time": 85829,
+      "text": "实",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 85890,
+      "end_time": 85990,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 86041,
+      "end_time": 86155,
+      "text": "也",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 86205,
+      "end_time": 86356,
+      "text": "不",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 86360,
+      "end_time": 86468,
+      "text": "太",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 86523,
+      "end_time": 86634,
+      "text": "清",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 87098,
+      "end_time": 87253,
+      "text": "楚",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 87804,
+    "end_time": 89645,
+    "text": "好的，谢谢大家的收看！",
+    "speaker_id": 3,
+    "words": [
+     {
+      "begin_time": 87804,
+      "end_time": 87937,
+      "text": "好",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 87992,
+      "end_time": 88119,
+      "text": "的",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 88198,
+      "end_time": 88319,
+      "text": "谢",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 88382,
+      "end_time": 88556,
+      "text": "谢",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 88780,
+      "end_time": 88887,
+      "text": "大",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 88895,
+      "end_time": 89031,
+      "text": "家",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 89092,
+      "end_time": 89269,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 89349,
+      "end_time": 89453,
+      "text": "收",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 89514,
+      "end_time": 89645,
+      "text": "看",
+      "punctuation": "！"
+     }
+    ]
+   },
+   {
+    "begin_time": 90512,
+    "end_time": 93020,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 90512,
+      "end_time": 90635,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 90705,
+      "end_time": 90803,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 90868,
+      "end_time": 91015,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 91092,
+      "end_time": 91198,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 91704,
+      "end_time": 91828,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 91858,
+      "end_time": 91981,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92027,
+      "end_time": 92194,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92194,
+      "end_time": 92351,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92361,
+      "end_time": 92509,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92581,
+      "end_time": 92681,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92743,
+      "end_time": 92848,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 92881,
+      "end_time": 93020,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   },
+   {
+    "begin_time": 152693,
+    "end_time": 155044,
+    "text": "这个真的很有意思。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 152693,
+      "end_time": 152858,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 153187,
+      "end_time": 153354,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 153379,
+      "end_time": 153500,
+      "text": "真",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 153512,
+      "end_time": 153618,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 154129,
+      "end_time": 154311,
+      "text": "很",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 154339,
+      "end_time": 154502,
+      "text": "有",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 154518,
+      "end_time": 154659,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 154938,
+      "end_time": 155044,
+      "text": "思",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 157487,
+    "end_time": 158596,
+    "text": "嗯，我想想。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 157487,
+      "end_time": 157604,
+      "text": "嗯",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 157637,
+      "end_time": 157751,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 158270,
+      "end_time": 158389,
+      "text": "想",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 158451,
+      "end_time": 158596,
+      "text": "想",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 159674,
+    "end_time": 161388,
+    "text": "对，对，我同意你的看法。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 159674,
+      "end_time": 159796,
+      "text": "对",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 159809,
+      "end_time": 159986,
+      "text": "对",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 160039,
+      "end_time": 160151,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 160195,
+      "end_time": 160345,
+      "text": "同",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 160354,
+      "end_time": 160491,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 160517,
+      "end_time": 160674,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 160745,
+      "end_time": 160921,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 160965,
+      "end_time": 161137,
+      "text": "看",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 161216,
+      "end_time": 161388,
+      "text": "法",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 162575,
+    "end_time": 165027,
+    "text": "这个真的很有意思。",
+    "speaker_id": 3,
+    "words": [
+     {
+      "begin_time": 162575,
+      "end_time": 162689,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 162708,
+      "end_time": 162813,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 162819,
+      "end_time": 163001,
+      "text": "真",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 163022,
+      "end_time": 163185,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 163213,
+      "end_time": 163357,
+      "text": "很",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 163937,
+      "end_time": 164107,
+      "text": "有",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 164159,
+      "end_time": 164317,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 164857,
+      "end_time": 165027,
+      "text": "思",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 165193,
+    "end_time": 167861,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 3,
+    "words": [
+     {
+      "begin_time": 165193,
+      "end_time": 165302,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 165670,
+      "end_time": 165821,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 165857,
+      "end_time": 165968,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 165996,
+      "end_time": 166165,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 166211,
+      "end_time": 166352,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 166425,
+      "end_time": 166576,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 166919,
+      "end_time": 167022,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 167051,
+      "end_time": 167198,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 167241,
+      "end_time": 167411,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 167455,
+      "end_time": 167576,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 167580,
+      "end_time": 167695,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 167730,
+      "end_time": 167861,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   },
+   {
+    "begin_time": 168917,
+    "end_time": 170300,
+    "text": "这个真的很有意思。",
+    "speaker_id": 3,
+    "words": [
+     {
+      "begin_time": 168917,
+      "end_time": 169017,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169034,
+      "end_time": 169200,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169210,
+      "end_time": 169322,
+      "text": "真",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169350,
+      "end_time": 169451,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169685,
+      "end_time": 169837,
+      "text": "很",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169839,
+      "end_time": 169945,
+      "text": "有",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 169956,
+      "end_time": 170094,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 170148,
+      "end_time": 170300,
+      "text": "思",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 172499,
+    "end_time": 173682,
+    "text": "嗯，我想想。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 172499,
+      "end_time": 172646,
+      "text": "嗯",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 172660,
+      "end_time": 172835,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 172853,
+      "end_time": 172990,
+      "text": "想",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 173584,
+      "end_time": 173682,
+      "text": "想",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 174716,
+    "end_time": 177087,
+    "text": "这个问题我们之前讨论过。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 174716,
+      "end_time": 174879,
+      "text": "这",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 174917,
+      "end_time": 175035,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 175075,
+      "end_time": 175179,
+      "text": "问",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 175454,
+      "end_time": 175592,
+      "text": "题",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 175609,
+      "end_time": 175734,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 175752,
+      "end_time": 175868,
+      "text": "们",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 175873,
+      "end_time": 176033,
+      "text": "之",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 176113,
+      "end_time": 176265,
+      "text": "前",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 176599,
+      "end_time": 176772,
+      "text": "讨",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 176792,
+      "end_time": 176894,
+      "text": "论",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 176917,
+      "end_time": 177087,
+      "text": "过",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 232651,
+    "end_time": 234831,
+    "text": "其实我也不太清楚。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 232651,
+      "end_time": 232824,
+      "text": "其",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 232844,
+      "end_time": 232960,
+      "text": "实",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 232982,
+      "end_time": 233153,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 233543,
+      "end_time": 233662,
+      "text": "也",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 233702,
+      "end_time": 233834,
+      "text": "不",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 234118,
+      "end_time": 234232,
+      "text": "太",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 234472,
+      "end_time": 234637,
+      "text": "清",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 234661,
+      "end_time": 234831,
+      "text": "楚",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 235524,
+    "end_time": 237950,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 235524,
+      "end_time": 235650,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 235677,
+      "end_time": 235793,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 235810,
+      "end_time": 235934,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 235967,
+      "end_time": 236113,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 236171,
+      "end_time": 236341,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 236358,
+      "end_time": 236480,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 236508,
+      "end_time": 236680,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 237186,
+      "end_time": 237352,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 237377,
+      "end_time": 237531,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 237533,
+      "end_time": 237653,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 237691,
+      "end_time": 237797,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 237806,
+      "end_time": 237950,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   },
+   {
+    "begin_time": 238596,
+    "end_time": 240662,
+    "text": "我们下次再见。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 238596,
+      "end_time": 238743,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 238809,
+      "end_time": 238959,
+      "text": "们",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 239541,
+      "end_time": 239685,
+      "text": "下",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 239741,
+      "end_time": 239920,
+      "text": "次",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 239995,
+      "end_time": 240158,
+      "text": "再",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 240509,
+      "end_time": 240662,
+      "text": "见",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 240864,
+    "end_time": 243147,
+    "text": "对，对，我同意你的看法。",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 240864,
+      "end_time": 241024,
+      "text": "对",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 241367,
+      "end_time": 241544,
+      "text": "对",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 241615,
+      "end_time": 241730,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 241748,
+      "end_time": 241847,
+      "text": "同",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 241864,
+      "end_time": 242015,
+      "text": "意",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 242050,
+      "end_time": 242200,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 242255,
+      "end_time": 242395,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 242810,
+      "end_time": 242951,
+      "text": "看",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 243010,
+      "end_time": 243147,
+      "text": "法",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 242782,
+    "end_time": 243488,
+    "text": "嗯，我想想。",
+    "speaker_id": 0,
+    "words": [
+     {
+      "begin_time": 242782,
+      "end_time": 242893,
+      "text": "嗯",
+      "punctuation": "，"
+     },
+     {
+      "begin_time": 242943,
+      "end_time": 243055,
+      "text": "我",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 243130,
+      "end_time": 243310,
+      "text": "想",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 243347,
+      "end_time": 243488,
+      "text": "想",
+      "punctuation": "。"
+     }
+    ]
+   },
+   {
+    "begin_time": 244034,
+    "end_time": 247067,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 244034,
+      "end_time": 244151,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 244189,
+      "end_time": 244289,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 244362,
+      "end_time": 244533,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 244572,
+      "end_time": 244685,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 244721,
+      "end_time": 244886,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 244887,
+      "end_time": 245013,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 245065,
+      "end_time": 245232,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 245310,
+      "end_time": 245488,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 245538,
+      "end_time": 245699,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 245913,
+      "end_time": 246039,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 246348,
+      "end_time": 246485,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 246927,
+      "end_time": 247067,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   },
+   {
+    "begin_time": 247627,
+    "end_time": 249629,
+    "text": "你说的那个版本是哪一年的？",
+    "speaker_id": 1,
+    "words": [
+     {
+      "begin_time": 247627,
+      "end_time": 247738,
+      "text": "你",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 247800,
+      "end_time": 247931,
+      "text": "说",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248007,
+      "end_time": 248122,
+      "text": "的",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248138,
+      "end_time": 248253,
+      "text": "那",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248308,
+      "end_time": 248436,
+      "text": "个",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248442,
+      "end_time": 248589,
+      "text": "版",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248647,
+      "end_time": 248783,
+      "text": "本",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 248831,
+      "end_time": 249006,
+      "text": "是",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 249023,
+      "end_time": 249168,
+      "text": "哪",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 249184,
+      "end_time": 249317,
+      "text": "一",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 249367,
+      "end_time": 249489,
+      "text": "年",
+      "punctuation": ""
+     },
+     {
+      "begin_time": 249530,
+      "end_time": 249629,
+      "text": "的",
+      "punctuation": "？"
+     }
+    ]
+   }
+  ]
+ }
+}

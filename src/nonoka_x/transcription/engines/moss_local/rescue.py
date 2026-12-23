@@ -10,7 +10,8 @@ where they act:
   segment: masked); loops (re-decode with a repetition penalty, then sampled, then give the region up), whole-second
   timestamps, a skip ahead or a jump back over talk (forced to where the talk is), an early end with talk after it,
   the wrong language (re-decode with its first word, then its letters, banned);
-- after the pass: holes it left (>= SHORT_GAP s with speech) decoded as their own windows with the transcript
+- after the pass: holes it left (>= SHORT_GAP s with speech, or song: every rescue reads Silero on the mix and the
+  sung spans in its long pauses) decoded as their own windows with the transcript
   around them (`rules.window`), all they decode replacing the context they decoded again (`rules.replace`), their
   speakers renamed apart (`relink.renumber`); a long hole's window whose first line skips talk at the hole's start
   forced back to it, once; a window that got on but stopped short of its hole goes on from where it got (continued
@@ -22,8 +23,7 @@ where they act:
   label with too little voice to tell made unknown, except on the lines that say a replaced segment again, which
   take its label: `rules.twin`); ends running on past the speech pulled in.
 
-Nonoka: FineSub 0.7.2's rescue (with `rules`, `decoder` and `enhance/relink`), merged onto the 0.7.0 copy moved in
-WP1; only the imports differ. The forced decode (`moss-diarization-aligner`) is not ported.
+Nonoka: FineSub 0.9.0's rescue; besides the imports, only the minutes recognised so far are reported (`_Progress`).
 """
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ class Pass:
     window: bool = False
     hole: tuple[float, float] | None = None
     events: list[dict] = field(default_factory=list)
-    heard: Callable[[float], None] | None = None  # told each segment's end as it is decoded
+    reached: Callable[[float], None] | None = None  # told each segment's end as it is decoded
 
     def note(self, event: dict) -> None:
         self.events.append(event)
@@ -415,8 +415,8 @@ class Pass:
         for t in (o.start, end):
             self.int_streak = self.int_streak + 1 if abs(t - round(t)) < 1e-6 else 0
         self.segs.append(o)
-        if self.heard is not None and end - o.start <= R.GAP:  # longer is a made-up end, as in `_started`
-            self.heard(end)
+        if self.reached is not None and end - o.start <= R.GAP:  # longer is a made-up end, as in `_started`
+            self.reached(end)
         self.open = None
         self.boundary = o.end_token
         if self.mode and self.mode[1] == o.boundary:
@@ -581,11 +581,11 @@ class _Progress:
 
 
 def transcribe(model, processor, audio: np.ndarray, language: str | None, budget_gib: float,
-               speech: SpeechSpans) -> Result:
+               speech: SpeechSpans, heard: list[tuple[float, float]]) -> Result:
     """Segments (seconds into `audio`), the rescue events and the passes' execution shape. `language` picks the
     prompt (a later part's main pass gets `D.MIDSTART` too) and the language test; `speech` is the same source's
-    int16 samples and Silero spans (the voiceprints and the rescues' speech test), shared with the stage's line
-    timing. A source longer than PART_SECONDS, or than one pass holds in the budget, is cut into parts at Silero
+    int16 samples and Silero spans (the voiceprints, the parts' cuts and the ends pulled in), shared with the stage's
+    line timing; `heard` what a part's rescues read as speech (`SpeechSpans.with_sung`: a song too). A source longer than PART_SECONDS, or than one pass holds in the budget, is cut into parts at Silero
     pauses (`cuts.window`; a part's start where the previous part's segments break too, so each part is planned once
     the one before is decoded) and stitched as production stitches MOSS Pro's (hand-over in a gap near the overlap's
     middle, each part's speakers kept apart)."""
@@ -610,9 +610,9 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
         a, b = int(lo * D.SR), int(hi * D.SR)
         progress.start_part()
         segs, ev = _part(model, processor, audio[a:b], pcm[a:b],
-                         [(s - lo, e - lo) for s, e in spans if e > lo and s < hi], language, prompt, budget_gib,
+                         [(s - lo, e - lo) for s, e in heard if e > lo and s < hi], language, prompt, budget_gib,
                          D.prompt_for(language, later=bool(parts)),
-                         heard=lambda at, lo=lo, hi=hi: progress.reach(min(lo + at, hi - 1.0)))
+                         reached=lambda at, lo=lo, hi=hi: progress.reach(min(lo + at, hi - 1.0)))
         progress.reach(hi)
         parts.append((lo, hi, [{**s, "start": s["start"] + lo, "end": s["end"] + lo} for s in segs]))
         kv = next(e for e in ev if e["kind"] == "kv")
@@ -636,11 +636,11 @@ def transcribe(model, processor, audio: np.ndarray, language: str | None, budget
 
 def _part(model, processor, audio: np.ndarray, pcm: np.ndarray, spans: list[tuple[float, float]],
           language: str | None, prompt: str, budget_gib: float, main_prompt: str,
-          heard: Callable[[float], None] | None = None) -> tuple[list[dict], list[dict]]:
+          reached: Callable[[float], None] | None = None) -> tuple[list[dict], list[dict]]:
     """One pass and its gap fills over `audio` (times relative to it): `main_prompt` for the pass, `prompt` for the
     windows; the comma re-decodes get the later-part prompt, whatever part this is (its example lends them more
     commas)."""
-    p = Pass(model, processor, audio, spans, main_prompt, language, budget_gib, heard=heard)
+    p = Pass(model, processor, audio, spans, main_prompt, language, budget_gib, reached=reached)
     segs = p.run()
     events = p.events
     if p.acoustic:

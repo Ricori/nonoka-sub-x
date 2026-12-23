@@ -1,8 +1,11 @@
-"""Gemini 3.5 Transcribe ("35t") through `/v1beta/interactions`, free keys only.
+"""Gemini Transcribe 1 ("T1") through `/v1beta/interactions`, on free keys (paid ones only when asked).
 
-The source is cut into windows of at most WINDOW s (`cuts`: each ends in the REACH s before WINDOW, the next starts
-60-90 s before that end) and sent one after another. Each answer is read in output order (35t emits by speaker: B's
-backchannel comes after A's sentence although it is earlier) and repaired:
+The source is cut into windows of at most WINDOW s at Silero pauses and sent
+one after another: a window ends at a pause in the REACH s before WINDOW, the
+next starts at one 60-90 s before that end (`cuts`), the previous window's
+words lowering the bar where they break. Each answer is read in
+output order (Gemini emits by speaker: B's backchannel comes after A's sentence
+although it is earlier) and repaired:
 
 1. bad times: a word with end < start or longer than BAD_DUR, or one starting
    more than BACK_JUMP before the previous word of the same speaker ended,
@@ -10,25 +13,25 @@ backchannel comes after A's sentence although it is earlier) and repaired:
    closes it; otherwise only the bad word is fixed (`fix_times`);
 2. degeneration: a 1-4 word sequence repeated REPEAT times in a row, or an
    answer whose status is not `completed`, splits the window in two halves,
-   each strictly shorter (`_split`);
+   each strictly shorter, cut at pauses OVERLAP / 2 s either side of the
+   middle (`_split`);
 3. early stop: a window whose last word ends more than GAP s before the window
-   does continues CONTINUE_BACK s before that word, at least MIN_ADVANCE past
-   the window start (`_continued`); the last window continues once. A window
-   read once is never the continuation (a half of a split window is not read
-   again as the tail).
-
-Follows FineSub 0.7.2's window planning (`cuts`, `_split`, `_continued`, the tail fix) and its stitch (each window's
-labels kept apart, `w<k>:`, for the speaker judge). The launcher has no Silero, so every cut is its nominal point:
-the windows, halves and continuations are those of before, and a task cached before still finds its answers.
-
-The engine (`GeminiEngine`, WP3b) runs with `--asr-repair off`: 1-3 above, the key switching below. The repairs
-after the stitch (Live, Silero, voiceprints, the forced aligner, the sentence-boundary model; `repaired`) need the
-Python environment layer, which the first version does not wire (plan 4.1 item 6); they are kept, unreached, as
-FineSub 0.7.2 has them (edges out to pauses, re-asks' speakers by voice only).
+   does continues from a pause CONTINUE_BACK s before that word, at least
+   MIN_ADVANCE past the window start (`_continued`); the last window continues
+   once. A window read once is never the continuation (a cached half of a
+   degenerate window is not read again as the tail).
 
 Keys: the `GEMINI_FREE` pool, one key until Gemini answers that its requests
-per day are spent, then the next (owner: never the paid pool automatically).
-Rules of the API: `docs/gemini35-transcribe.md`.
+per day are spent, then the next. With the engine's `paid` option (default
+off: never the paid pool unasked) the `GEMINI_PAID` pool follows the same way
+once every free key is spent. Billing is set per Google Cloud project (a key of a
+billed project is a paid key), so unlike MOSS Pro no key of the free pool is
+made to pay past a free part. A key
+refused with HTTP 402 (prepaid credits used up) is left out for this run only:
+topped up, it serves a rerun the same day.
+Rules of the API: FineSub's `docs/gemini-transcribe.md`. Follows FineSub 0.9.0's
+`speech/joint/gemini_transcribe.py`. In the launcher, without the Python environment layer (`NoSpeech`), the cuts
+are at their nominal points and nothing after the stitch runs.
 """
 
 from __future__ import annotations
@@ -40,43 +43,44 @@ import statistics
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
-from .. import cuts, keys
-from .. import repair as R
-from ..audio import extract_upload_mp3, probe_media_duration
-from ..cache import CacheMiss, CallCache, audio_fingerprint
+from .. import keys
+from ..keys import ApiKey
 from ..http import (
-    CONNECT_TIMEOUT_SECONDS,
-    RETRYABLE_TRANSPORT,
-    api_http_client,
-    is_retryable_http_error,
-    retryable_status,
+    CONNECT_TIMEOUT_SECONDS, RETRYABLE_TRANSPORT, api_http_client, is_retryable_http_error, retryable_status,
 )
-from ..keys import PACIFIC, KeyLedger, QuotaExhausted, pick_key
+from ..audio import extract_upload_mp3, probe_media_duration
 from ..reporting import bind_reporter, current_reporter
-from ..segmentation.metrics import weighted_char_count
-from ..stitch import stitch
-from ..units import Transcript, Unit, turns_from_units
-from . import GEMINI_35T
-from .moss_pro import SpeechSpans
 
-from .. import DIARIZATION_LEVELS, EngineEnvironment, EngineFeatures, EngineSpec, Issue, Reporter, TranscriptionJob
-from .. import lines as L
-from .cloud import MEDIA, CloudEngine, CloudEngineError, guarded, has_key
+from ..segmentation.metrics import weighted_char_count
+from . import GEMINI_TRANSCRIBE
+from .. import cuts
+from ..enhance import live as live_client
+from .. import repair as R
+from ..cache import CacheMiss, CallCache, audio_fingerprint
+from ..units import Transcript, Unit, turns_from_units
+from .moss_pro import SpeechSpans, union
+from ..keys import PACIFIC, KeyLedger, NoKeyConfigured, QuotaExhausted
+from ..enhance.relink import VOICEPRINTS, Voiceprints, Voices
+from ..stitch import stitch
+
+from .. import DIARIZATION_LEVELS, EngineFeatures, EngineSpec, Issue
+from .cloud import CLOUD_ENVIRONMENT, CloudEngine, has_key
 
 if TYPE_CHECKING:
-    from ..enhance.relink import Voiceprints, Voices
+    from ..enhance import retime
+    from ..joint import AlignerUse
 
-MODEL = "gemini-3.5-transcribe"
+MODEL = "gemini-transcribe-1"
 UPLOAD = "https://generativelanguage.googleapis.com/upload/v1beta/files"
 INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
 WINDOW = 540.0
 #: The least overlap of two windows (`cuts.OVERLAP`), as the cached answers' identity records it.
 OVERLAP = cuts.OVERLAP[0]
-#: A window's end looks for a pause this far before WINDOW, as every cut's does (FineSub 0.7.2); a cached window is
-#: still found ending up to CACHED_REACH s before it.
+#: A window's end looks for a pause this far before WINDOW, as every cut's does (owner 2026-11-22); a cached window
+#: is still found ending up to CACHED_REACH s before it, the reach windows were cut by from 2026-11-21 to 11-22.
 REACH = cuts.REACH
 CACHED_REACH = 60.0
 MIN_ADVANCE = 120.0
@@ -87,12 +91,34 @@ BAD_DUR = 3.0
 BACK_JUMP = 0.5
 BIG_JUMP = 3.0
 REPEAT = 20
-#: 35t takes BCP-47 codes; the task's language maps here, the rest is auto-detected (as the experiment ran).
+#: Gemini takes BCP-47 codes; the task's language maps here, the rest is auto-detected (as the experiment ran).
 LANGUAGE_CODES = {"ja": "ja-JP"}
 
 
-class Gemini35tError(RuntimeError):
+#: A stretch the model wrote twice in one answer (`repass`): its times jump back REPASS_BACK s or more, the block
+#: holds REPASS_CHARS normalized characters or more, and its text matches what the answer already wrote over those
+#: seconds (REPASS_SEAM s slack each side) at least REPASS_SAME. Seen in one answer of 274 in the evaluation (a 900 s
+#: window: 270 s written again, 863 words, ratio 1.00); the other jumps were another speaker's backchannels (ratio
+#: <= 0.12) or an incomplete answer's garbage (<= 0.15), and unrelated 5 s stretches of one English transcript reach
+#: 0.59, hence the bar well above them.
+REPASS_BACK = 5.0
+REPASS_SAME = 0.8
+REPASS_CHARS = 30
+REPASS_SEAM = 0.5
+#: The labels of different windows merged by voice from this cosine (`relink.merge_by_voice`; MOSS and Qwen merge
+#: from `relink.MERGE_THETA`). On the evaluation's 540 s seams 0.92 and above merged 84 times, none of them two people;
+#: 0.91 already took one wrong merge (two characters of hina-72 at 0.918).
+MERGE_THETA = 0.92
+#: A word the model writes `spk:...` is a speaker tag that leaked into the text.
+STRAY_TAG = "spk:"
+
+
+class GeminiTranscribeError(RuntimeError):
     pass
+
+
+class PaymentRequired(GeminiTranscribeError):
+    """HTTP 402: the key's project has no prepaid credits left."""
 
 
 # --- reading an answer ------------------------------------------------------------------------------------
@@ -105,7 +131,7 @@ def _sec(value: Any) -> float:
 
 
 def raw_words(raw: dict, offset: float) -> list[dict]:
-    """Words in the order 35t emitted them, times absolute."""
+    """Words in the order Gemini emitted them, times absolute."""
     out = []
     for step in raw.get("steps", []) or []:
         for content in step.get("content", []) or []:
@@ -268,7 +294,7 @@ def quota_kind(text: str) -> str | None:
     By the structured `quotaId` when there is one -- a per-minute 429 also opens with "You exceeded your
     current quota" -- else by a per-day phrase (the LLM layer reads Gemini's 429s the same way,
     `llm.client.classify_quota_error`). The daily wall has also come back as HTTP 200 with only that
-    sentence in an `error` (`docs/gemini35-transcribe.md`), which is "unclear"."""
+    sentence in an `error` (FineSub's `docs/gemini-transcribe.md`), which is "unclear"."""
     ids = [m.group(1).lower() for m in _QUOTA_ID.finditer(text)]
     if ids:
         return "daily" if any("perday" in q for q in ids) else "minute"
@@ -287,26 +313,79 @@ TRANSIENT_WAIT = 60.0
 
 
 class Caller:
-    """One window's request on the first key with requests left today; a key Gemini reports spent is
-    marked for (key, model) and the next one tried."""
+    """One window's request on the first key with requests left today: the free pool's keys, then (with
+    `paid`) the paid pool's. A key Gemini reports spent is marked for (key, model) and the next one tried; a key
+    refused with 402 is left out for this caller's run."""
 
-    def __init__(self, *, ledger: KeyLedger | None = None, entries=None, sleep: Callable[[float], None] = time.sleep):
-        self.ledger = ledger or KeyLedger(GEMINI_35T, MODEL, PACIFIC)
+    def __init__(self, *, ledger: KeyLedger | None = None, entries=None, paid_entries=None, paid: bool | None = None,
+                 sleep: Callable[[float], None] = time.sleep, announce: Callable[[], None] = lambda: None):
+        self.ledger = ledger or KeyLedger(GEMINI_TRANSCRIBE, MODEL, PACIFIC)
+        self.paid = bool(paid)
         self._entries = entries
+        self._paid_entries = paid_entries
         self._sleep = sleep
+        self._announce = announce  # before each request, once a key is in hand
+        self.refused: list[ApiKey] = []  # the keys refused with 402, left out from here on
+        self._billed: str | None = None  # the paid key last announced
 
     def entries(self):
         if self._entries is None:
             self._entries = keys.pool(keys.GEMINI_FREE)
         return self._entries
 
+    def paid_entries(self) -> list[ApiKey]:
+        """The paid pool, renamed `paid:<name>` so that its ledger rows (by key id) and messages never meet a free
+        key of the same name; empty unless `paid`."""
+        if not self.paid:
+            return []
+        if self._paid_entries is None:
+            pool = keys.pool(keys.GEMINI_PAID)
+            self._paid_entries = [ApiKey(f"paid:{e.name}", e.key, e.named) if e.named else e for e in pool]
+        return self._paid_entries
+
+    def _pick(self) -> tuple[ApiKey, bool]:
+        """The key for the next request and whether it is billed."""
+        free, billed = self.entries(), self.paid_entries()
+        what = "gemini-transcribe (GEMINI_FREE" + (", then GEMINI_PAID)" if self.paid else ")")
+        if not free and not billed:
+            raise NoKeyConfigured(f"{what}: no key is configured" + self._unpaid_hint())
+        for pool, is_billed in ((free, False), (billed, True)):
+            for entry in pool:
+                if entry not in self.refused and not self.ledger.usage(entry)["exhausted"]:
+                    return entry, is_billed
+        spent = [e.label for e in (*free, *billed) if e not in self.refused]
+        said = [f"{what}: no key left to call"]
+        if spent:
+            said.append(f"key(s) {', '.join(spent)} have spent today's requests")
+        if self.refused:
+            said.append(f"key(s) {', '.join(e.label for e in self.refused)} were refused with HTTP 402 (no prepaid credits left): "
+                        "add credits in Google AI Studio and rerun")
+        raise QuotaExhausted("; ".join(said) + self._unpaid_hint())
+
+    def _unpaid_hint(self) -> str:
+        if self.paid:
+            return ""
+        return "; GEMINI_PAID keys transcribe only when the engine's \"continue on the paid key\" is on"
+
     def __call__(self, audio: Path, *, language: str | None, seconds: float) -> dict:
         while True:
-            entry = pick_key(self.entries(), self.ledger, what="gemini-35t (GEMINI_FREE)")
+            entry, billed = self._pick()
+            if billed and self._billed != entry.label:
+                self._billed = entry.label
+                current_reporter().warning(
+                    "gemini-transcribe-paid",
+                    f"Gemini 免费 key 今天的次数用完了，改用付费 key {entry.label} 继续转写",
+                    impact="这些请求计入这把 key 的 Google Cloud 项目账单",
+                    action="不想付费就关掉引擎设置里的「免费额度用完后付费继续」",
+                )
+            self._announce()
             try:
                 body = self._once(audio, entry.key, language=language)
             except QuotaExhausted:
                 self.ledger.mark_exhausted(entry)
+                continue
+            except PaymentRequired:
+                self.refused.append(entry)
                 continue
             self.ledger.record(entry, seconds)
             return body
@@ -318,6 +397,8 @@ class Caller:
                     uri, mime = _upload(client, audio, key)
                     break
                 except Exception as error:
+                    if getattr(getattr(error, "response", None), "status_code", None) == 402:
+                        raise PaymentRequired(f"HTTP 402 on upload: {error}") from error
                     if attempt == ATTEMPTS - 1 or not is_retryable_http_error(error):
                         raise
                     self._sleep(TRANSIENT_WAIT)
@@ -335,6 +416,8 @@ class Caller:
                         return answer
                     # An error is never an answer: returned, it would be cached as this window's transcript.
                     text = json.dumps(answer["error"], ensure_ascii=False) if answer is not None else r.text
+                    if status == 402:  # before the quota wording and the retries: the next key, not a wait
+                        raise PaymentRequired(f"HTTP 402: {text[:300]}")
                     kind = quota_kind(text)
                     if kind == "daily" or (kind == "unclear" and unclear):
                         # Unclear twice in a row on one key: the day is spent (the LLM layer's strike gate, smaller).
@@ -351,8 +434,8 @@ class Caller:
                 if status is None or status < 400 or retryable_status(status):
                     self._sleep(TRANSIENT_WAIT)
                     continue
-                raise Gemini35tError(f"HTTP {status}: {text[:2000]}")
-            raise Gemini35tError(f"no answer after retries: {text[:2000]}")
+                raise GeminiTranscribeError(f"HTTP {status}: {text[:2000]}")
+            raise GeminiTranscribeError(f"no answer after retries: {text[:2000]}")
 
 
 def _answer(r) -> dict | None:
@@ -366,31 +449,44 @@ def _answer(r) -> dict | None:
     return answer if isinstance(answer, dict) else None
 
 
-# --- repairs (`docs/joint-asr.md`「退化的修补」) ---------------------------------------------------------------
+# --- repairs (FineSub's `docs/joint-asr.md`「退化的修补」) ---------------------------------------------------------------
 
-#: Live hears a spot with the words 35t has either side of it -- from the first ending in the CTX s before it to
+#: Live hears a spot with the words Gemini has either side of it -- from the first ending in the CTX s before it to
 #: the last starting in the CTX s after it (the spot's own edge where a side has none), plus EDGE s -- and only what
 #: it writes between those words is new (`repair.anchored`); heard alone, Live wrote variants of the neighbours and
 #: half sentences, which lost the reader vote. When that call fails, or Live wrote nothing over the window though
-#: 35t has words on both sides of the spot, or (a run) Live's answer does not hold the sides, the spot alone is heard,
-#: LIVE_PAD s either side (`_Spot.deaf`).
+#: Gemini has words on both sides of the spot, or (a run) Live's answer does not hold the sides, the spot alone is heard,
+#: LIVE_PAD s either side out to a Silero pause (`_Spot.deaf`, `cuts.padded`). The wide window needs no pause: its
+#: edges are Gemini's own words', EDGE s outside them.
 CTX = 5.0
 EDGE = 0.3
 LIVE_PAD = 1.0
 #: The cache directories of Live's answers, beside the windows' (each its own identity file): the wide window
 #: (named by its audio), and the spot alone.
-LIVE_WIDE_CACHE = f"{GEMINI_35T}-live-ctx"
-LIVE_CACHE = f"{GEMINI_35T}-live"
+LIVE_WIDE_CACHE = f"{GEMINI_TRANSCRIBE}-live-ctx"
+LIVE_CACHE = f"{GEMINI_TRANSCRIBE}-live"
 #: New text for a miss that weighs less (`weighted_char_count`) is not inserted: 1-3 character fragments.
 MIN_NEW = 3.0
-#: `--asr-repair quota`: re-asks on the daily requests, their own cache directory; a span is padded by
-#: REASK_PAD s (and widened to REASK_MIN s); a speakerless window is asked again as two REASK_HALF s windows;
-#: at most REASK_CAP calls per source, the rest are left to Live.
-REASK_CACHE = f"{GEMINI_35T}-repair"
-REASK_PAD = 10.0
+#: Repair mode `quota`: re-asks on the daily requests, their own cache directory; a span is padded by
+#: `repair.REASK_PAD` s (and widened to REASK_MIN s); a speakerless window is asked again in two halves of at most REASK_HALF s
+#: (`_split`); at most REASK_CAP calls per source, the rest are left to Live. A re-ask of a long miss brings back
+#: little: Gemini leaves out the same speech again (3 misses of 100-500 s, 2026-12-04, only the lines at their edges).
+REASK_CACHE = f"{GEMINI_TRANSCRIBE}-repair"
 REASK_MIN = 30.0
 REASK_HALF = 300.0
 REASK_CAP = 4
+#: Where the aligner loses a Live fill's few seconds in a miss longer than LONG_GAP s it stretches them, a character
+#: over many seconds (hina-70: one character over 44 s, 2026-12-04): such a fill's aligned new units from the first
+#: one longer than SPREAD s per weighted character (and SPREAD_MIN s) on are not inserted. The miss is what the
+#: aligner times the fill over, whether Live heard a wide window or the miss alone. This also keeps out what Gemini
+#: moved: after a long miss it can put the miss's lines at another time (the file's start), and Live, hearing them
+#: where they belong, would add them again stretched over the miss. Not in shorter misses: there the aligner
+#: stretches a last character or an interjection to 1.6-4 s and the fill is right (all 9 such cuts over 44 aligned
+#: fills of 17 sources' cached answers were in windows of 14-27 s, the maintainer's offline replay). Nor on
+#: S5b's timing, which spreads by design.
+LONG_GAP = 60.0
+SPREAD = 1.0
+SPREAD_MIN = 1.5
 
 
 class _Spot:
@@ -416,8 +512,8 @@ class _Spot:
         return f"{self.kind}-{self.start:.1f}-{self.end:.1f}"
 
     def deaf(self) -> str | None:
-        """Why a wide answer says Live did not hear the window -- empty though 35t has words on both sides, or for
-        a run (35t's words itself) empty or not holding the sides -- so the spot alone is asked; else None."""
+        """Why a wide answer says Live did not hear the window -- empty though Gemini has words on both sides, or for
+        a run (Gemini's words itself) empty or not holding the sides -- so the spot alone is asked; else None."""
         if self.heard != "wide":
             return None
         _, why = R.anchored(self.text, self.left, self.right)
@@ -461,7 +557,7 @@ class _Spot:
 
 def _timed(text: str, a: float, b: float, speaker, heard: list[tuple[float, float]], neighbours: list[dict],
            align) -> tuple[list[dict], str]:
-    """Live's text as units over [a, b], and which timing: the forced aligner's (`align`, `--asr-aligner`; its
+    """Live's text as units over [a, b], and which timing: the forced aligner's (`align`; its
     audio stops at the `neighbours`' speech) where it gives them, else S5b on `heard`, Silero's speech in the span."""
     from ..enhance import moss_timing
 
@@ -474,29 +570,48 @@ def _timed(text: str, a: float, b: float, speaker, heard: list[tuple[float, floa
 
 
 def _voiced_spans(pcm, a: float, b: float) -> list[tuple[float, float]]:
-    from ..enhance import live as live_client
     from ..enhance import moss_timing
 
     lo, hi = int(a * live_client.SR), int(b * live_client.SR)
     return [(x + a, y + a) for x, y in moss_timing.speech_spans(moss_timing.frame_probabilities(pcm[lo:hi]))]
 
 
+class _Sung:
+    """The singing in a spot [a, b]. `seconds`: the seconds sung there (`SpeechSpans.sung`), already known for a gap
+    of `singing.LEAST` s or more, else asked on the first call: `repair.implausible` calls when Live's text is too
+    dense for the mix, and gets the seconds of voice there with the singing (`SpeechSpans.heard`)."""
+
+    def __init__(self, speech: SpeechSpans, a: float, b: float, seconds: float | None = None):
+        self._speech, self._range, self.seconds = speech, (a, b), seconds
+
+    def __call__(self) -> float:
+        if self.seconds is None:
+            self.seconds = self._speech.sung(*self._range)
+        return self._speech.heard(*self._range)
+
+    def spans(self, pcm) -> list[tuple[float, float]]:
+        """Where the voice is, for the timing and the voice match: Silero's on the mix's piece, with the sung spans
+        put in when they were asked and found any (the detector hears no talk)."""
+        mix = _voiced_spans(pcm, *self._range)
+        return union([*mix, *self._speech.sung_spans(*self._range)]) if self.seconds else mix
+
+
 def _padded(a: float, b: float, total: float, pauses: cuts.Pauses, known: Sequence[tuple[float, float]],
             breaks: cuts.Breaks = ()) -> tuple[float, float]:
-    """[a, b] padded by REASK_PAD s, widened to REASK_MIN s, each edge out to a pause (`cuts.padded`) no further
+    """[a, b] padded by `repair.REASK_PAD` s, widened to REASK_MIN s, each edge out to a pause (`cuts.padded`) no further
     than one window allows (the pads themselves are always given)."""
-    short = max(0.0, REASK_MIN - (b - a + 2 * REASK_PAD)) / 2
-    return cuts.padded(a - short, b + short, REASK_PAD, pauses, total, known, longest=WINDOW, breaks=breaks)
+    short = max(0.0, REASK_MIN - (b - a + 2 * R.REASK_PAD)) / 2
+    return cuts.padded(a - short, b + short, R.REASK_PAD, pauses, total, known, longest=WINDOW, breaks=breaks)
 
 
 def _split(s: float, e: float, pauses: cuts.Pauses, known: Sequence[tuple[float, float]],
            longest: float | None = None, breaks: cuts.Breaks = ()) -> list[tuple[float, float]]:
     """[s, e] as two overlapping halves, each strictly shorter: the first ends `d` s after the middle and the second
-    starts `d` s before it (`d` = OVERLAP / 2 in a window long enough that each half is a second shorter, else a
-    third of the window), each out to a pause up to a third of `d` further, a second short of the window's edges;
-    with `longest` and a window longer, the first ends `longest` s after `s` and the second starts that before `e`,
-    each in to a pause up to OVERLAP / 6 s. A known span (cached) in those ranges instead. `breaks`: the window's
-    words', where they can be trusted (not a degenerate window's)."""
+    starts `d` s before it (`d` = OVERLAP / 2 -- the fixed halves before 2026-11-21 -- in a window long enough that
+    each half is a second shorter, else a third of the window), each out to a pause up to a third of `d` further,
+    a second short of the window's edges; with `longest` and a window longer, the first ends `longest` s after `s`
+    and the second starts that before `e`, each in to a pause up to OVERLAP / 6 s. A known span (cached) in those
+    ranges instead. `breaks`: the window's words', where they can be trusted (not a degenerate window's)."""
     if longest is not None and e - s > longest:
         h = OVERLAP / 6
         ends, starts = (s + longest - h, s + longest), (e - longest, e - longest + h)
@@ -515,24 +630,24 @@ def _split(s: float, e: float, pauses: cuts.Pauses, known: Sequence[tuple[float,
 def reasked(units: list[dict], *, total: float, ask: Callable[[float, float], list[dict]], speech: SpeechSpans,
             voices: Voices, speakerless: list[tuple[float, float]],
             asked: Sequence[tuple[float, float]] = ()) -> tuple[list[dict], list[dict]]:
-    """`--asr-repair quota`: up to REASK_CAP spans asked of 35t again (`ask(lo, hi)`: its words, absolute, times
+    """Repair mode `quota`: up to REASK_CAP spans asked of Gemini again (`ask(lo, hi)`: its words, absolute, times
     fixed): the misses with the most speech first, then repetition runs at talking speed, then the halves of
     speakerless windows. What a re-ask leaves wrong, or one not made, is Live's after it. Every span is cut at
     Silero pauses; `asked` holds the spans already asked (cached), taken where they fall in a cut's ranges."""
     plan: list[tuple[str, float, float, Any]] = []
     # one window at most
-    spans = R.merged(R.gaps(units, total, speech.voiced), longest=WINDOW - 2 * REASK_PAD)
+    spans = R.merged(R.gaps(units, total, speech), longest=WINDOW - 2 * R.REASK_PAD)
     runs = [r for r in R.runs(units) if not r.fast]
-    pauses = _pauses(speech) if spans or runs or speakerless else []
+    pauses = cuts.pauses_of(speech.spans()) if spans or runs or speakerless else []
     breaks = cuts.word_breaks(units) if spans or runs or speakerless else []
-    for a, b, found in sorted(spans, key=lambda m: -sum(g.voiced for g in m[2])):
+    for a, b, found in sorted(spans, key=lambda m: -sum(g.heard for g in m[2])):
         plan.append(("miss", *_padded(a, b, total, pauses, asked, breaks), found))
     plan += [("repeat", *_padded(r.start, r.end, total, pauses, asked, breaks), r) for r in runs]
     plan += [("speakerless", lo, hi, None) for s, e in speakerless
              for lo, hi in _split(s, e, pauses, asked, REASK_HALF, breaks)]
     log, done = [], []
     for kind, lo, hi, what in plan[:REASK_CAP]:
-        entry = {"repair": kind, "via": "35t", "span": [round(lo, 2), round(hi, 2)]}
+        entry = {"repair": kind, "via": "Gemini", "span": [round(lo, 2), round(hi, 2)]}
         log.append(entry)
         try:
             done.append((kind, lo, hi, what, ask(lo, hi), entry))
@@ -543,8 +658,8 @@ def reasked(units: list[dict], *, total: float, ask: Callable[[float, float], li
     failed = [e for e in log if e.get("failed") and not e["failed"].startswith("not cached")]
     if failed:
         current_reporter().warning(
-            "cloud-repair-failed", f"35t 重问 {len(failed)} 处失败（{failed[0]['failed']}）",
-            impact="这几处改交 35t Live 补；metadata 里记了是哪几处")
+            "cloud-repair-failed", f"Gemini 重问 {len(failed)} 处失败（{failed[0]['failed']}）",
+            impact="这几处改交 Transcribe Live 补；metadata 里记了是哪几处")
     if len(plan) > REASK_CAP:
         log.append({"repair": "quota_cap", "left_to_live": len(plan) - REASK_CAP})
     units = [dict(u) for u in units]
@@ -588,16 +703,21 @@ def reasked(units: list[dict], *, total: float, ask: Callable[[float, float], li
     return units, log
 
 
-def repaired(units: list[dict], *, total: float, language: str | None, live_cache: CallCache,
-             live_wide_cache: CallCache, live, speech: SpeechSpans, voiceprints: Voiceprints, aligner: bool,
-             reask=None, speakerless: list[tuple[float, float]] = (),
-             asked: Sequence[tuple[float, float]] = ()) -> tuple[list[dict], list[dict]]:
-    """The stitched units (output order) with what Live and local rules repair (`--asr-repair on`), and one log
-    entry per spot; with `reask` (`quota`), 35t's own re-asks first (`reasked`). Words of a speakerless window
-    carry `nospk`."""
-    from ..enhance import live as live_client
-    from ..enhance.relink import Voices
+def _unspread(new: list[dict]) -> list[dict]:
+    """`new` up to its first unit the aligner stretched (SPREAD)."""
+    for i, u in enumerate(new):
+        if u["end"] - u["start"] > max(SPREAD_MIN, SPREAD * weighted_char_count(u["text"])):
+            return new[:i]
+    return new
 
+
+def repaired(units: list[dict], *, total: float, language: str | None, live_cache: CallCache,
+             live_wide_cache: CallCache, live, speech: SpeechSpans, voiceprints: Voiceprints,
+             align: retime.Aligner | None, reask=None, speakerless: list[tuple[float, float]] = (),
+             asked: Sequence[tuple[float, float]] = ()) -> tuple[list[dict], list[dict]]:
+    """The stitched units (output order) with what Live and local rules repair (mode `on`), and one log
+    entry per spot; with `reask` (`quota`), Gemini's own re-asks first (`reasked`, `asked` the spans it has cached).
+    Words of a speakerless window carry `nospk`."""
     units = [dict(u) for u in units]
     log: list[dict] = []
     voices = Voices(speech.pcm, voiceprints, R.blocks([u for u in units if not u.get("nospk")]))
@@ -626,37 +746,28 @@ def repaired(units: list[dict], *, total: float, language: str | None, live_cach
     found_runs = R.runs(units)
     spots = [_Spot("run", r.start, r.end, units[:r.first] + units[r.stop:], total, run=r)
              for r in found_runs if not r.fast]
-    spots += [_Spot("gap", g.start, g.end, units, total, gap=g) for g in R.gaps(units, total, speech.voiced)]
+    spots += [_Spot("gap", g.start, g.end, units, total, gap=g) for g in R.gaps(units, total, speech)]
     pcm = speech.pcm() if spots else None
-    pauses = _pauses(speech) if spots else []
+    pauses = cuts.pauses_of(speech.spans()) if spots else []
     breaks = cuts.word_breaks(units) if spots else []
-    # A wide window's edges, 35t's words', go out to the middle of a pause they lie in; a cached window between
-    # those and its old edges is taken (`cuts.widened`).
+    # A wide window's edges, Gemini's words', go out to the middle of a pause they lie in; a cached window between
+    # those and its old edges (named so before 2026-11-22) is taken (`cuts.widened`).
     wide_known = cuts.spans_named(live_wide_cache.names(), "ctx") if spots else []
     for spot in spots:
         spot.lo, spot.hi = cuts.widened(spot.lo, spot.hi, pauses, 0.0, total, wide_known)
-    align = None
-    if aligner and spots:
-        from ..enhance.aligner import aligned_units
+    one = None
+    if align:  # the transcript's one aligner: once it has failed, every spot is timed by S5b
 
-        broken: list[str] = []
-
-        def align(segment: dict, neighbours: list[dict]) -> list[dict] | None:
-            if broken:  # failed once (no model, no transformers): not again for every spot
-                return None
-            try:
-                return aligned_units([segment], all_segments=[segment, *neighbours], pcm16k=pcm).get(0)
-            except Exception as error:  # noqa: BLE001 -- S5b, as for a segment the aligner gives up on
-                broken.append(str(error))
-                current_reporter().warning("cloud-repair-aligner", f"强制对齐失败（{error}），修补补回的字改用 Silero 定时")
-                return None
+        def one(segment: dict, neighbours: list[dict]) -> list[dict] | None:
+            return (align([segment], [segment, *neighbours]) or {}).get(0)
 
     def listen(a: float, b: float) -> Callable[[], dict]:
         return lambda: {"text": live(pcm[int(a * live_client.SR):int(b * live_client.SR)].tobytes(), language=language)}
 
     def wide(spot: _Spot) -> None:
         try:
-            spot.text = live_wide_cache.fetch(f"ctx-{spot.lo:.1f}-{spot.hi:.1f}", listen(spot.lo, spot.hi))["text"]
+            spot.text = live_wide_cache.fetch(f"ctx-{spot.lo:.1f}-{spot.hi:.1f}", listen(spot.lo, spot.hi),
+                                             seconds=spot.hi - spot.lo + live_client.TAIL)["text"]
             spot.heard = "wide"
         except Exception as error:  # noqa: BLE001 -- the spot alone, a shorter session, may still come back; and
             spot.wide_error = str(error)[:300]  # a replay (CacheMiss) reads what the spot alone answered then
@@ -665,8 +776,8 @@ def repaired(units: list[dict], *, total: float, language: str | None, live_cach
 
     def alone(spot: _Spot) -> None:
         try:
-            text = live_cache.fetch(spot.name, listen(*cuts.padded(spot.start, spot.end, LIVE_PAD, pauses, total,
-                                                                   breaks=breaks)))["text"]
+            lo, hi = cuts.padded(spot.start, spot.end, LIVE_PAD, pauses, total, breaks=breaks)
+            text = live_cache.fetch(spot.name, listen(lo, hi), seconds=hi - lo + live_client.TAIL)["text"]
         except CacheMiss:
             error = "not cached (calls off)"
         except Exception as e:  # noqa: BLE001 -- a failed spot is given up, the task goes on (owner 2026-11-02)
@@ -704,12 +815,15 @@ def repaired(units: list[dict], *, total: float, language: str | None, live_cach
         text, why, script = spot.new_text()
         longest = R.longest_run(text, r.unit)
         rest = units[:r.first] + units[r.stop:]
-        why = (why or R.implausible(text, speech.voiced(r.start, r.end), language, script=script)
+        voiced, sung = speech.voiced(r.start, r.end), _Sung(speech, r.start, r.end)
+        why = (why or R.implausible(text, voiced, language, script=script, sung=sung)
                or (None if longest < r.times / 2 else "kept"))
         entry = spot.entry(unit=r.unit, times=r.times, longest=longest, text=text[:80])
+        if sung.seconds is not None:
+            entry["sung"] = round(sung.seconds, 1)
         if why is None:
             timed, entry["timing"] = _timed(text, r.start, r.end, units[r.first].get("speaker"),
-                                            _voiced_spans(pcm, r.start, r.end), _near(rest, r.start, r.end), align)
+                                            sung.spans(pcm), _near(rest, r.start, r.end), one)
             new = _trimmed(timed, rest, r.start, r.end)
             why = spot.unused(new)
             if why is None:
@@ -728,15 +842,21 @@ def repaired(units: list[dict], *, total: float, language: str | None, live_cach
             continue
         text, why, script = spot.new_text()
         entry = spot.entry(voiced=round(g.voiced, 1), text=text[:80])
-        why = why or R.implausible(text, g.voiced, language, script=script)
+        sung = _Sung(speech, g.start, g.end, g.sung)
+        why = why or R.implausible(text, g.voiced, language, script=script, sung=sung)
+        if sung.seconds is not None:
+            entry["sung"] = round(sung.seconds, 1)
         new = []
         if why is None:
-            heard = _voiced_spans(pcm, g.start, g.end)
+            heard = sung.spans(pcm)
             speaker = voices.nearest({"start": g.start, "end": g.end, "voiced": heard})
-            timed, entry["timing"] = _timed(text, g.start, g.end, speaker, heard, _near(units, g.start, g.end), align)
+            timed, entry["timing"] = _timed(text, g.start, g.end, speaker, heard, _near(units, g.start, g.end), one)
             new = _trimmed(timed, units, g.start, g.end)
             entry["speaker"] = speaker
-            why = spot.unused(new, MIN_NEW)
+            kept = _unspread(new) if entry["timing"] == "aligner" and g.end - g.start > LONG_GAP else new
+            if len(kept) < len(new):
+                entry["spread"], new = len(new) - len(kept), kept
+            why = "spread" if not new and "spread" in entry else spot.unused(new, MIN_NEW)
         if why is None:
             at = R.insert_at(units, g.start)
             units[at:at] = new
@@ -749,8 +869,8 @@ def repaired(units: list[dict], *, total: float, language: str | None, live_cach
               if e and not e.startswith("not cached")]
     if failed:
         current_reporter().warning(
-            "cloud-repair-failed", f"35t Live 补 {len(failed)} 处失败（{failed[0]}）",
-            impact="这几处照 35t 原来的写法留着；metadata 里记了是哪几处")
+            "cloud-repair-failed", f"Transcribe Live 补 {len(failed)} 处失败（{failed[0]}）",
+            impact="这几处照 Gemini 原来的写法留着；metadata 里记了是哪几处")
     return units, log
 
 
@@ -773,11 +893,6 @@ def _continued(last: float, floor: float, pauses: cuts.Pauses,
     return (lo, hi), cuts.pause_in(pauses, lo, hi, nominal, breaks)
 
 
-def _pauses(speech) -> list[tuple[float, float]]:
-    """Silero's pauses, where a speech gate was given (`cuts`); none in the launcher-only engine."""
-    return cuts.pauses_of(speech.spans()) if speech is not None else []
-
-
 def _trimmed(new: list[dict], around: list[dict], a: float, b: float) -> list[dict]:
     left, right = R.neighbours(around, a, b)
     first, end = R.trim_echo([u["text"] for u in new], left, right)
@@ -785,6 +900,79 @@ def _trimmed(new: list[dict], around: list[dict], a: float, b: float) -> list[di
 
 
 # --- one source -------------------------------------------------------------------------------------------
+
+
+def repass(words: list[dict]) -> tuple[list[dict], list[dict]]:
+    """One answer's words without a stretch the model wrote twice: a block whose times jump back REPASS_BACK s or
+    more behind the latest start so far, up to where they pass it again (a word at that latest start is still in it), is dropped when its text matches what the
+    answer already wrote over the same seconds (`REPASS_SAME`, `REPASS_CHARS`). A block that does not match is
+    another speaker's overlapping words and stays. Returns the words and a log entry per dropped block."""
+    import difflib
+
+    from ..stitch import norm
+
+    out: list[dict] = []
+    log: list[dict] = []
+    top, k = float("-inf"), 0
+    while k < len(words):
+        if words[k]["start"] >= top - REPASS_BACK:
+            top = max(top, words[k]["start"])
+            out.append(words[k])
+            k += 1
+            continue
+        j = k
+        while j < len(words) and words[j]["start"] <= top:  # the block's last word restarts at `top` itself
+            j += 1
+        lo, hi = words[k]["start"], max(u["end"] for u in words[k:j])
+        block = norm("".join(u["text"] for u in words[k:j]))
+        before = norm("".join(u["text"] for u in out if lo - REPASS_SEAM <= u["start"] <= hi + REPASS_SEAM))
+        same = difflib.SequenceMatcher(None, block, before, autojunk=False).ratio()
+        if same >= REPASS_SAME and len(block) >= REPASS_CHARS:
+            log.append({"repair": "repass", "span": [round(lo, 2), round(hi, 2)], "words": j - k,
+                        "same": round(same, 2)})
+        else:
+            out += words[k:j]
+        k = j
+    return out, log
+
+
+def unstrayed(words: list[dict]) -> list[dict]:
+    """The words without the speaker tags that leaked into the text (`STRAY_TAG`)."""
+    return [w for w in words if not w["text"].strip().lower().startswith(STRAY_TAG)]
+
+
+def local_fixes(units: list[dict], *, total: float, speech: SpeechSpans, align: "retime.Aligner",
+                voiceprints: Voiceprints, merge_voices: bool) -> tuple[list[dict], list[dict]]:
+    """The stitched words repaired locally, in the evaluation's order: the stray speaker tags dropped, collapses
+    moved into their holes (`retime.collapsed`), every word re-timed by turns (`retime.retimed`), and, with
+    `merge_voices`, the windows' labels merged by voice at MERGE_THETA. None of them calls the API; repair mode `off`
+    leaves them on. Returns the words and the log entries."""
+    from ..enhance import moss_timing, retime
+
+    log: list[dict] = []
+    stray = len(units) - len(kept := unstrayed(units))
+    if stray:
+        log.append({"repair": "stray_tag", "words": stray})
+    units = kept
+    if not units:
+        return units, log
+    heard = moss_timing.speech_spans(speech.probs())
+    units, moved = retime.collapsed(units, total=total, speech=heard, align=align)
+    log += moved
+    units, entry = retime.retimed(units, speech=heard, align=align)
+    log.append(entry)
+    if merge_voices:
+        from ..enhance import relink
+
+        merges, _ = relink.merge_by_voice(R.blocks(units), speech.pcm, voiceprints, "Gemini Transcribe",
+                                          theta=MERGE_THETA)
+        for absorbed, kept_label, cos in merges:
+            for u in units:
+                if u.get("speaker") == absorbed:
+                    u["speaker"] = kept_label
+        if merges:
+            log.append({"repair": "voice_merge", "merges": [[a, b, round(c, 3)] for a, b, c in merges]})
+    return units, log
 
 
 def _window_read(raw: dict, start: float, end: float) -> dict:
@@ -800,7 +988,7 @@ def _window_read(raw: dict, start: float, end: float) -> dict:
 
 
 def identity(source: Path, language: str | None) -> dict:
-    return {"provider": GEMINI_35T, "model": MODEL, "window": WINDOW, "overlap": OVERLAP,
+    return {"provider": GEMINI_TRANSCRIBE, "model": MODEL, "window": WINDOW, "overlap": OVERLAP,
             "language": language, "audio": audio_fingerprint(source)}
 
 
@@ -816,35 +1004,54 @@ def transcribe(
     live=None,
     speech: SpeechSpans | None = None,
     voiceprints: Voiceprints | None = None,
-    aligner: bool = False,
+    aligner: AlignerUse | None = None,
+    answer: dict | None = None,
+    merge_voices: bool = True,
 ) -> Transcript:
-    """The source's 35t transcript; every call cached under `cache_root/gemini-35t/`, Live's under
-    `cache_root/gemini-35t-live-ctx/` and `cache_root/gemini-35t-live/`. `repair` is `--asr-repair` (`repair.MODES`)."""
+    """The source's transcript; every call cached under `cache_root/gemini-transcribe/`, Live's under
+    `cache_root/gemini-transcribe-live-ctx/` and `cache_root/gemini-transcribe-live/`. `repair` is the task's repair mode
+    (`repair.MODES`). The stitched words are repaired locally first (`local_fixes`; `merge_voices`: the windows'
+    labels merged by voice -- not where local MOSS gives the speakers), then by the API's (`repaired`); one aligner
+    (`aligner`) serves both, and the log's last entry says how the words were timed (`timing`).
+    `answer`: one answer over the whole source from 0 s (a transcript file), only read as a
+    window's (its times fixed): no cache, no call, no split of a degenerate window, no repair; the caller repairs
+    it locally (`local_fixes`) once it is known to read."""
 
     src = Path(source)
     code = LANGUAGE_CODES.get((language or "").lower())
-    cache = CallCache(cache_root, GEMINI_35T, identity=identity(src, code), offline=offline)
+    cache = CallCache(cache_root, GEMINI_TRANSCRIBE, identity=identity(src, code), offline=offline)
     call = caller or Caller()
     total = duration if duration is not None else probe_media_duration(src)
+
     read: set[str] = set()  # the windows read so far, by name: a later step never takes one of them again
 
     def window(start: float, end: float) -> dict:
         def ask() -> dict:
-            current_reporter().debug("gemini-35t call", {"start": round(start, 1), "end": round(end, 1)})
-            with tempfile.TemporaryDirectory(prefix="nonoka-35t-") as tmp:
+            current_reporter().debug("gemini-transcribe call", {"start": round(start, 1), "end": round(end, 1)})
+            with tempfile.TemporaryDirectory(prefix="nonoka-gemini-") as tmp:
                 clip = extract_upload_mp3(src, start, end, Path(tmp) / "window.mp3")
                 return call(clip, language=code, seconds=end - start)
 
         read.add(f"w-{start:.1f}-{end:.1f}")
-        return _window_read(cache.fetch(f"w-{start:.1f}-{end:.1f}", ask), start, end)
+        return _window_read(cache.fetch(f"w-{start:.1f}-{end:.1f}", ask, seconds=end - start), start, end)
 
-    # No Silero in the launcher: without a `speech` gate every cut is its nominal point (`cuts`).
+    if answer is not None:
+        part = _window_read(answer, 0.0, total)
+        log = [dict(e, window=[0.0, total]) for e in part["events"]]
+        if part["repeat"] >= REPEAT:
+            log.append({"repeat": part["repeat"], "unit": part["repeat_unit"]})
+        if part["no_speaker"]:
+            log.append({"no_speaker_windows": 1})
+        return Transcript(GEMINI_TRANSCRIBE, MODEL, total, "word", turns_from_units(Unit.from_dict(u) for u in part["words"]),
+                          log)
+
+    speech = speech or SpeechSpans(src)  # decoded on first use: by the cuts and the repair, once
     silences: list[tuple[float, float]] | None = None
 
-    def pauses() -> list[tuple[float, float]]:
+    def pauses() -> list[tuple[float, float]]:  # only a source cut anywhere needs Silero
         nonlocal silences
         if silences is None:
-            silences = _pauses(speech)
+            silences = cuts.pauses_of(speech.spans())
         return silences
 
     named = cuts.spans_named(cache.names(), "w")
@@ -900,17 +1107,26 @@ def transcribe(
             log.append({"early_stop": [start, end], "last_word": round(last, 1), "next": round(nxt, 1)})
         else:
             starts, nxt = (end - cuts.OVERLAP[1], end - cuts.OVERLAP[0]), cuts.start_before(end, pauses(), breaks=breaks)
-    units = stitch([(p["start"], p["end"], p["words"]) for p in parts], segments=False)
     log.extend(dict(e, window=[p["start"], p["end"]]) for p in parts for e in p["events"])
+    once = []
+    for p in parts:
+        words, dropped = repass(p["words"])
+        once.append((p["start"], p["end"], words))
+        log += dropped
+    units = stitch(once, segments=False)
+    from ..enhance.retime import Aligner
+
+    align = Aligner(aligner, speech.pcm)
+    if speech.available:
+        units, fixed = local_fixes(units, total=total, speech=speech, align=align,
+                                   voiceprints=voiceprints or VOICEPRINTS, merge_voices=merge_voices)
+        log += fixed
+    else:  # nothing can read the source here: the words keep the provider's times
+        units = unstrayed(units)
     if any(p["no_speaker"] for p in parts):
         log.append({"no_speaker_windows": sum(p["no_speaker"] for p in parts)})
-    mode = R.mode(repair)
+    mode = R.mode(repair) if speech.available else "off"
     if mode != "off":
-        # Live, Silero and voiceprints (`enhance/`): never reached from the engine, which runs without the Python
-        # environment layer (plan 4.1 item 6); kept for a later phase.
-        from ..enhance import live as live_client
-        from ..enhance.relink import VOICEPRINTS
-
         asked = {"model": live_client.MODEL, "fed": "mix", "language": language, "audio": audio_fingerprint(src)}
         live_cache = CallCache(cache_root, LIVE_CACHE, offline=offline,
                                identity={"provider": LIVE_CACHE, "pad": LIVE_PAD, **asked})
@@ -919,32 +1135,35 @@ def transcribe(
         reask, asked = None, []
         if mode == "quota":
             reask_cache = CallCache(cache_root, REASK_CACHE, offline=offline,
-                                    identity=dict(identity(src, code), provider=REASK_CACHE, pad=REASK_PAD))
+                                    identity=dict(identity(src, code), provider=REASK_CACHE, pad=R.REASK_PAD))
 
             def reask(lo: float, hi: float) -> list[dict]:
                 def ask() -> dict:
-                    current_reporter().debug("gemini-35t repair call", {"start": round(lo, 1), "end": round(hi, 1)})
-                    with tempfile.TemporaryDirectory(prefix="nonoka-35t-") as tmp:
+                    current_reporter().debug("gemini-transcribe repair call", {"start": round(lo, 1), "end": round(hi, 1)})
+                    with tempfile.TemporaryDirectory(prefix="nonoka-gemini-") as tmp:
                         clip = extract_upload_mp3(src, lo, hi, Path(tmp) / "span.mp3")
                         return call(clip, language=code, seconds=hi - lo)
 
-                return fix_times(raw_words(reask_cache.fetch(f"r-{lo:.1f}-{hi:.1f}", ask), lo))[0]
+                words = fix_times(raw_words(reask_cache.fetch(f"r-{lo:.1f}-{hi:.1f}", ask, seconds=hi - lo), lo))[0]
+                return unstrayed(repass(words)[0])
 
             asked = cuts.spans_named(reask_cache.names(), "r")
 
         units, fixes = repaired(units, total=total, language=language, live_cache=live_cache,
-                                live_wide_cache=live_wide_cache, live=live or live_client.Live(), speech=speech or SpeechSpans(src),
-                                voiceprints=voiceprints or VOICEPRINTS, aligner=aligner, reask=reask,
+                                live_wide_cache=live_wide_cache, live=live or live_client.Live(), speech=speech,
+                                voiceprints=voiceprints or VOICEPRINTS, align=align, reask=reask,
                                 speakerless=[(p["start"], p["end"]) for p in parts if p["no_speaker"]],
                                 asked=asked)
         log.extend(fixes)
-    return Transcript(GEMINI_35T, MODEL, total, "word", turns_from_units(Unit.from_dict(u) for u in units), log)
+    if speech.available:
+        log.append({"timing": align.timing, **({"aligner_error": align.error} if align.error else {})})
+    return Transcript(GEMINI_TRANSCRIBE, MODEL, total, "word", turns_from_units(Unit.from_dict(u) for u in units), log)
 
 
 # --- the engine -------------------------------------------------------------------------------------------
 
-ENGINE_ID = "gemini-transcribe"
-LABEL = "Gemini 3.5 Transcribe"
+ENGINE_ID = GEMINI_TRANSCRIBE
+LABEL = "Gemini Transcribe 1"
 
 SPEC = EngineSpec(
     id=ENGINE_ID,
@@ -952,40 +1171,21 @@ SPEC = EngineSpec(
     kind="cloud-api",
     features=EngineFeatures(speakers=True, word_timestamps=True, separate=False,
                             diarization_levels=DIARIZATION_LEVELS),
-    keys=(keys.GEMINI_FREE,),
-    environment=EngineEnvironment(components=(MEDIA,)),
-    billing="只用 GEMINI_FREE 池的免费额度",
+    keys=(keys.GEMINI_FREE, keys.GEMINI_PAID),
+    environment=CLOUD_ENVIRONMENT,
+    billing="默认只用免费额度；可选免费额度用完后用付费 key 继续",
 )
 
 
 class GeminiEngine(CloudEngine):
-    """Gemini 3.5 Transcribe as a `TranscriptionEngine` (WP3b): free keys only, repair off (module docstring)."""
+    """Gemini Transcribe 1 as a `TranscriptionEngine` (`..joint` runs it)."""
 
     spec = SPEC
     label = LABEL
 
-    def key_issues(self, store: Any) -> list[Issue]:
-        if has_key(store, keys.GEMINI_FREE):
+    def key_issues(self, store: Any, options: Mapping[str, Any]) -> list[Issue]:
+        if has_key(store, keys.GEMINI_FREE) or options.get("paid") is True and has_key(store, keys.GEMINI_PAID):
             return []
-        return [Issue("missing_key", f"缺少 Gemini 免费 key")]
-
-    def caller(self) -> Caller:
-        """The free pool's keys and the ledger beside the store, read once per run."""
-        return Caller(entries=keys.pool(keys.GEMINI_FREE, store=self._store),
-                      ledger=KeyLedger(GEMINI_35T, MODEL, PACIFIC, state_path=keys.ledger_path(self._store)))
-
-    def run(self, job: TranscriptionJob, report: Reporter, *, duration: float,
-            language: str | None) -> tuple[Transcript, dict[str, Any]]:
-        if not has_key(self._store, keys.GEMINI_FREE):
-            raise CloudEngineError(self.key_issues(self._store)[0].message)
-        transcript = transcribe(job.source, cache_root=job.cache_dir, language=language, repair="off",
-                                caller=guarded(self.caller(), label=LABEL, report=report), duration=duration)
-        return transcript, {"repair": "off", "sentence_boundary_model": False}
-
-    def build_lines(self, transcript: Transcript, *, duration: float, params, language: str | None) -> list[dict]:
-        """FineSub's joint stage for 35t (arm G1s, without the sentence-boundary model): a DP per speaker run in
-        output order, abutting words pulled apart."""
-        units = [u.as_dict() for u in transcript.units()]
-        segments, _ = L.word_lines(units, duration=duration, params=params, language=language, per_turn=True,
-                                   grid=True, sentence_ends=None)
-        return segments
+        if has_key(store, keys.GEMINI_PAID):
+            return [Issue("missing_key", "只有 Gemini 付费 key：要用它转写，请打开「免费额度用完后付费继续」")]
+        return [Issue("missing_key", "缺少 Gemini 免费 key")]

@@ -1,10 +1,10 @@
-"""The cloud engines' line building gives what it gave inside FineSub (WP1).
+"""The cloud engines' line building gives what FineSub's own gives.
 
 For every recorded case, the transcript FineSub's `speech/joint/` produced (`expected/<case>.json`) goes through
-the moved `lines.py` exactly as `stage.py` built lines per backend -- MAI2: one DP by start, widened edges; 35t:
-a DP per turn on the ungridded words, with and without sentence-end evidence; MOSS Pro: S5b timing from the
-recorded frame probabilities (and S6b with a stand-in aligner), then the merged segments -- and must give the
-recorded lines and derived VAD. The script that recorded them is in git history.
+`lines.py` exactly as `joint.py` builds lines per backend -- MAI2 and Scribe: one DP by start, widened edges; Gemini:
+a DP per turn on the ungridded words, with and without sentence-end evidence; MOSS Pro and Qwen: S5b timing from the
+recorded frame probabilities (and S6b with a stand-in aligner), then the merged segments -- and the cues joined
+around an interjection, and must give the recorded lines (`tests/fixtures/transcription/record_original.py`).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from nonoka_x.transcription import lines as L  # noqa: E402
+from nonoka_x.transcription.engines.scribe import START_PAD  # noqa: E402
 from nonoka_x.transcription.segmentation import dp as seg  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "transcription"
@@ -50,21 +51,25 @@ def fake_align(long_ones: list[dict], every: list[dict]) -> dict[int, list[dict]
             for k, s in enumerate(long_ones) if k % 2 == 0}
 
 
+def cued(segments: list[dict], params) -> dict:
+    joined, merges = L.overlap_cues(segments, params=params)
+    return {"segments": segments, "merges": merges, "cues": [line for line in joined if L.CUE_PIECES in line]}
+
+
 def build(case: dict, units: list[dict]) -> dict:
     duration, language = case["duration"], case["language"]
     out = {}
     for scale in case["scales"]:
         params = seg.split_params_for_length_scale(scale)
-        if case["backend"] == "mai2":
-            segments, vad = L.word_lines(units, duration=duration, params=params, language=language)
-            segments = L.widened(segments, pad=L.MAI2_EDGE_PAD, duration=duration)
-            vad = L.derived_vad(sorted((w for s in segments for w in s.get("words") or []), key=lambda w: w["start"]))
-            out[f"scale-{scale}"] = {"segments": segments, "vad": vad}
-        elif case["backend"] == "gemini-35t":
+        if case["backend"] in ("mai2", "scribe"):
+            pad = (L.MAI2_EDGE_PAD, L.MAI2_EDGE_PAD) if case["backend"] == "mai2" else (START_PAD, 0.0)
+            segments, _ = L.word_lines(units, duration=duration, params=params, language=language)
+            out[f"scale-{scale}"] = cued(L.widened(segments, pad=pad[0], end_pad=pad[1], duration=duration), params)
+        elif case["backend"] == "gemini-transcribe":
             for label, ends in (("plain", None), ("sbd", fake_sentence_ends)):
-                segments, vad = L.word_lines(units, duration=duration, params=params, language=language,
-                                             per_turn=True, grid=True, sentence_ends=ends)
-                out[f"scale-{scale}-{label}"] = {"segments": segments, "vad": vad}
+                segments, _ = L.word_lines(units, duration=duration, params=params, language=language,
+                                           per_turn=True, grid=True, sentence_ends=ends)
+                out[f"scale-{scale}-{label}"] = cued(segments, params)
         else:
             np = pytest.importorskip("numpy")
             from nonoka_x.transcription.enhance import moss_timing
@@ -72,8 +77,9 @@ def build(case: dict, units: list[dict]) -> dict:
             probs = np.concatenate([np.full(int(n), v, np.float32) for v, n in case["probabilities"]])
             for label, align in (("s5b", None), ("s6b", fake_align)):
                 timed, counts = moss_timing.timed(units, probs, duration=duration, params=params, align=align)
-                segments, vad = L.segment_lines(timed, duration=duration, params=params, language=language)
-                out[f"scale-{scale}-{label}"] = {"counts": counts, "segments": segments, "vad": vad}
+                segments, _ = L.segment_lines(timed, duration=duration, params=params, language=language,
+                                              clauses=L.clause_bonus(language))
+                out[f"scale-{scale}-{label}"] = {"counts": counts, **cued(segments, params)}
     return out
 
 

@@ -52,6 +52,17 @@ def compose(message: str, *, impact: str = "", action: str = "") -> str:
     return "；".join(parts)
 
 
+def format_clock(seconds: float) -> str:
+    """`02:18`, or `1:04:09` once it runs past an hour."""
+
+    total = max(int(seconds), 0)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
 _NULL = Channel()
 _local = threading.local()
 
@@ -96,4 +107,4 @@ def reporting_to(reporter: Any | None) -> Iterator[Channel]:
             _local.channel = previous
 
 
-__all__ = ["Channel", "bind_reporter", "compose", "current_reporter", "reporter_delivers", "reporting_to"]
+__all__ = ["Channel", "bind_reporter", "compose", "current_reporter", "format_clock", "reporter_delivers", "reporting_to"]

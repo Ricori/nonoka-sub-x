@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from nonoka_x import config  # noqa: E402
 from nonoka_x.runtime import RuntimeManager, UnknownComponent  # noqa: E402
 from nonoka_x.transcription import audio, cache, enhance, http, keys, reporting, stitch  # noqa: E402
-from nonoka_x.transcription.engines import JointAsrError, gemini, mai2  # noqa: E402
+from nonoka_x.transcription.engines import gemini, mai2  # noqa: E402
 
 
 class Recorder:
@@ -92,9 +92,9 @@ def test_cache_hit_spends_no_second_call(tmp_path: Path) -> None:
     identity = {"provider": "p", "audio": cache.audio_fingerprint(src)}
     calls = []
     first = cache.CallCache(tmp_path / "c", "p", identity=identity)
-    assert first.fetch("w-0.0-10.0", lambda: calls.append(1) or {"answer": 1}) == {"answer": 1}
+    assert first.fetch("w-0.0-10.0", lambda: calls.append(1) or {"answer": 1}, seconds=10.0) == {"answer": 1}
     again = cache.CallCache(tmp_path / "c", "p", identity=identity)
-    assert again.fetch("w-0.0-10.0", lambda: calls.append(2) or {"answer": 2}) == {"answer": 1}
+    assert again.fetch("w-0.0-10.0", lambda: calls.append(2) or {"answer": 2}, seconds=10.0) == {"answer": 1}
     assert calls == [1]
     assert json.loads((tmp_path / "c" / "p" / cache.IDENTITY_FILE).read_text(encoding="utf-8")) == identity
 
@@ -103,27 +103,27 @@ def test_cache_miss_with_calls_off_raises(tmp_path: Path) -> None:
     src = _source(tmp_path)
     offline = cache.CallCache(tmp_path / "c", "p", identity={"audio": cache.audio_fingerprint(src)}, offline=True)
     with pytest.raises(cache.CacheMiss):
-        offline.fetch("w-0.0-10.0", lambda: {"never": True})
+        offline.fetch("w-0.0-10.0", lambda: {"never": True}, seconds=10.0)
 
 
 def test_another_recording_discards_the_answers_and_says_so(tmp_path: Path) -> None:
     root = tmp_path / "c"
-    cache.CallCache(root, "p", identity={"audio": "1:aaaa"}).fetch("w-0.0-10.0", lambda: {"old": True})
+    cache.CallCache(root, "p", identity={"audio": "1:aaaa"}).fetch("w-0.0-10.0", lambda: {"old": True}, seconds=10.0)
     recorder = Recorder()
     with reporting.reporting_to(recorder):
         fresh = cache.CallCache(root, "p", identity={"audio": "2:bbbb"})
-        assert fresh.fetch("w-0.0-10.0", lambda: {"new": True}) == {"new": True}
+        assert fresh.fetch("w-0.0-10.0", lambda: {"new": True}, seconds=10.0) == {"new": True}
     assert [code for code, _ in recorder.warnings] == ["cloud-cache-audio"]
     # Offline over another recording's answers: none is served, nothing is deleted.
     replay = cache.CallCache(root, "p", identity={"audio": "3:cccc"}, offline=True)
     with pytest.raises(cache.CacheMiss, match="another recording"):
-        replay.fetch("w-0.0-10.0", lambda: {})
+        replay.fetch("w-0.0-10.0", lambda: {}, seconds=10.0)
     assert (root / "p" / "w-0.0-10.0.raw.json").exists()
 
 
 def test_other_identity_changes_only_warn(tmp_path: Path) -> None:
     root = tmp_path / "c"
-    cache.CallCache(root, "p", identity={"audio": "1:a", "window": 540}).fetch("w", lambda: {"kept": True})
+    cache.CallCache(root, "p", identity={"audio": "1:a", "window": 540}).fetch("w", lambda: {"kept": True}, seconds=10.0)
     recorder = Recorder()
     with reporting.reporting_to(recorder):
         assert cache.CallCache(root, "p", identity={"audio": "1:a", "window": 600}).load("w") == {"kept": True}
@@ -185,7 +185,7 @@ def _clock(day: int):
 
 def test_ledger_moves_to_the_next_key_once_one_is_spent(store, tmp_path: Path) -> None:
     pool = keys.pool(keys.GEMINI_FREE)
-    ledger = keys.KeyLedger("gemini-35t", "m", keys.PACIFIC, clock=_clock(11))
+    ledger = keys.KeyLedger("gemini-transcribe", "m", keys.PACIFIC, clock=_clock(11))
     assert ledger.path == tmp_path / "state" / "cloud-asr-quota.json"
     assert keys.pick_key(pool, ledger, what="t").name == "one"
     ledger.record(pool[0], 60.0)
@@ -196,10 +196,10 @@ def test_ledger_moves_to_the_next_key_once_one_is_spent(store, tmp_path: Path) -
     with pytest.raises(keys.QuotaExhausted):
         keys.pick_key(pool, ledger, what="t")
     # The quota day turns over (Pacific midnight): every key is fresh again.
-    tomorrow = keys.KeyLedger("gemini-35t", "m", keys.PACIFIC, clock=_clock(12))
+    tomorrow = keys.KeyLedger("gemini-transcribe", "m", keys.PACIFIC, clock=_clock(12))
     assert keys.pick_key(pool, tomorrow, what="t").name == "one"
     # Spent on one model, still good on another.
-    assert keys.pick_key(pool, keys.KeyLedger("gemini-35t", "other", keys.PACIFIC, clock=_clock(11)), what="t").name == "one"
+    assert keys.pick_key(pool, keys.KeyLedger("gemini-transcribe", "other", keys.PACIFIC, clock=_clock(11)), what="t").name == "one"
 
 
 def test_reserve_and_refund_keep_the_account_honest(store) -> None:
@@ -242,7 +242,7 @@ def test_gemini_switches_key_when_one_reports_its_day_spent(store, monkeypatch) 
         return httpx.Response(200, json={"status": "completed", "steps": []})
 
     monkeypatch.setattr(gemini, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    ledger = keys.KeyLedger("gemini-35t", gemini.MODEL, keys.PACIFIC, clock=_clock(11))
+    ledger = keys.KeyLedger("gemini-transcribe", gemini.MODEL, keys.PACIFIC, clock=_clock(11))
     caller = gemini.Caller(ledger=ledger, sleep=lambda s: None)
     clip = store.root / "clip.mp3"
     clip.write_bytes(b"mp3")
@@ -261,18 +261,21 @@ def test_the_engine_picks_mai2s_route_from_nonokas_keys(store) -> None:
     assert (caller.via, caller.key, caller.endpoint) == ("azure", "az", "https://r.test")
     store.pools = {}
     assert mai2.route(store) is None
-    (issue,) = mai2.Mai2Engine(store, None).key_issues(store)
+    (issue,) = mai2.Mai2Engine(store, None).key_issues(store, {})
     assert issue.code == "missing_key"
 
 
-def test_local_moss_reports_through_the_engines_error() -> None:
-    """`moss_local` raises `engines.JointAsrError`, which lived in the joint stage before WP3 removed it."""
-    import inspect
+def test_the_task_s_calls_are_counted_once_by_cache_directory(tmp_path: Path) -> None:
+    def refused():
+        raise RuntimeError("HTTP 500")
 
-    from nonoka_x.transcription.engines import moss_local
-
-    assert issubclass(JointAsrError, RuntimeError)
-    assert "from .. import JointAsrError" in inspect.getsource(moss_local.transcribe)
+    calls = cache.CallCache(tmp_path, "p", identity={})
+    calls.fetch("a", lambda: {"x": 1}, seconds=60.0)
+    calls.fetch("a", refused, seconds=60.0)  # read from the directory
+    with pytest.raises(RuntimeError):
+        calls.fetch("b", refused, seconds=30.0)
+    assert cache.take_tally(tmp_path) == {"p": {"audio_sec": 60.0, "cached": 1, "failed": 1, "sent": 1}}
+    assert cache.take_tally(tmp_path) == {}
 
 
 # --- the HTTP route -----------------------------------------------------------------------------------------

@@ -1,0 +1,2394 @@
+{
+ "status": "completed",
+ "steps": [
+  {
+   "content": [
+    {
+     "type": "text",
+     "annotations": [
+      {
+       "type": "word_info",
+       "start_offset": "12.5s",
+       "end_offset": "12.7s",
+       "speaker": "speaker_3",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "12.7s",
+       "end_offset": "12.9s",
+       "speaker": "speaker_3",
+       "text": "る"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "13.3s",
+       "end_offset": "13.4s",
+       "speaker": "speaker_3",
+       "text": "ほ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "13.9s",
+       "end_offset": "14.1s",
+       "speaker": "speaker_3",
+       "text": "ど、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "14.1s",
+       "end_offset": "14.3s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "14.6s",
+       "end_offset": "14.8s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "14.8s",
+       "end_offset": "14.9s",
+       "speaker": "speaker_3",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "15.0s",
+       "end_offset": "15.1s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "15.1s",
+       "end_offset": "15.3s",
+       "speaker": "speaker_3",
+       "text": "こ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "15.5s",
+       "end_offset": "15.6s",
+       "speaker": "speaker_3",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "15.7s",
+       "end_offset": "15.8s",
+       "speaker": "speaker_3",
+       "text": "か。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "16.2s",
+       "end_offset": "16.3s",
+       "speaker": "speaker_2",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "16.7s",
+       "end_offset": "16.9s",
+       "speaker": "speaker_2",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "16.9s",
+       "end_offset": "17.1s",
+       "speaker": "speaker_2",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "17.1s",
+       "end_offset": "17.2s",
+       "speaker": "speaker_2",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "17.2s",
+       "end_offset": "17.3s",
+       "speaker": "speaker_2",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "17.7s",
+       "end_offset": "17.9s",
+       "speaker": "speaker_2",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "17.9s",
+       "end_offset": "18.0s",
+       "speaker": "speaker_2",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.1s",
+       "end_offset": "18.2s",
+       "speaker": "speaker_2",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.2s",
+       "end_offset": "18.3s",
+       "speaker": "speaker_2",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.6s",
+       "end_offset": "18.8s",
+       "speaker": "speaker_2",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.8s",
+       "end_offset": "19.0s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "19.5s",
+       "end_offset": "19.7s",
+       "speaker": "speaker_2",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.6s",
+       "end_offset": "18.7s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.8s",
+       "end_offset": "18.9s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.9s",
+       "end_offset": "19.1s",
+       "speaker": "speaker_3",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "19.1s",
+       "end_offset": "19.3s",
+       "speaker": "speaker_3",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "19.3s",
+       "end_offset": "19.5s",
+       "speaker": "speaker_3",
+       "text": "ね、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "20.0s",
+       "end_offset": "20.1s",
+       "speaker": "speaker_3",
+       "text": "散"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "20.2s",
+       "end_offset": "20.3s",
+       "speaker": "speaker_3",
+       "text": "歩"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "20.4s",
+       "end_offset": "20.5s",
+       "speaker": "speaker_3",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "20.8s",
+       "end_offset": "21.0s",
+       "speaker": "speaker_3",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.0s",
+       "end_offset": "21.1s",
+       "speaker": "speaker_3",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.1s",
+       "end_offset": "21.3s",
+       "speaker": "speaker_3",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.3s",
+       "end_offset": "21.4s",
+       "speaker": "speaker_3",
+       "text": "し"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.7s",
+       "end_offset": "21.8s",
+       "speaker": "speaker_3",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.8s",
+       "end_offset": "22.0s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "22.6s",
+       "end_offset": "22.8s",
+       "speaker": "speaker_3",
+       "text": "か。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.1s",
+       "end_offset": "23.2s",
+       "speaker": "speaker_2",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.3s",
+       "end_offset": "23.4s",
+       "speaker": "speaker_2",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.5s",
+       "end_offset": "23.6s",
+       "speaker": "speaker_2",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.9s",
+       "end_offset": "24.0s",
+       "speaker": "speaker_2",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.1s",
+       "end_offset": "24.2s",
+       "speaker": "speaker_2",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.2s",
+       "end_offset": "24.3s",
+       "speaker": "speaker_2",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.3s",
+       "end_offset": "24.5s",
+       "speaker": "speaker_2",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.5s",
+       "end_offset": "24.6s",
+       "speaker": "speaker_2",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.7s",
+       "end_offset": "24.8s",
+       "speaker": "speaker_2",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "25.4s",
+       "end_offset": "25.5s",
+       "speaker": "speaker_2",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "25.6s",
+       "end_offset": "25.7s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "25.8s",
+       "end_offset": "25.9s",
+       "speaker": "speaker_2",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "31.6s",
+       "end_offset": "31.7s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "32.3s",
+       "end_offset": "32.4s",
+       "speaker": "speaker_3",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "32.5s",
+       "end_offset": "32.6s",
+       "speaker": "speaker_3",
+       "text": "で、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "32.7s",
+       "end_offset": "32.8s",
+       "speaker": "speaker_3",
+       "text": "最"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "32.8s",
+       "end_offset": "32.9s",
+       "speaker": "speaker_3",
+       "text": "後"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "33.0s",
+       "end_offset": "33.2s",
+       "speaker": "speaker_3",
+       "text": "ど"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "33.5s",
+       "end_offset": "33.7s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "33.7s",
+       "end_offset": "33.9s",
+       "speaker": "speaker_3",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "34.2s",
+       "end_offset": "34.4s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "34.6s",
+       "end_offset": "34.8s",
+       "speaker": "speaker_3",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "34.8s",
+       "end_offset": "34.9s",
+       "speaker": "speaker_3",
+       "text": "ん"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "35.0s",
+       "end_offset": "35.1s",
+       "speaker": "speaker_3",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "35.1s",
+       "end_offset": "35.2s",
+       "speaker": "speaker_3",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "35.4s",
+       "end_offset": "35.6s",
+       "speaker": "speaker_3",
+       "text": "か？"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "36.5s",
+       "end_offset": "36.6s",
+       "speaker": "speaker_2",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "37.0s",
+       "end_offset": "37.2s",
+       "speaker": "speaker_2",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "37.2s",
+       "end_offset": "37.4s",
+       "speaker": "speaker_2",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "37.4s",
+       "end_offset": "37.5s",
+       "speaker": "speaker_2",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "37.6s",
+       "end_offset": "37.7s",
+       "speaker": "speaker_2",
+       "text": "ね、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "37.8s",
+       "end_offset": "37.9s",
+       "speaker": "speaker_2",
+       "text": "散"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.0s",
+       "end_offset": "38.1s",
+       "speaker": "speaker_2",
+       "text": "歩"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.1s",
+       "end_offset": "38.2s",
+       "speaker": "speaker_2",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.3s",
+       "end_offset": "38.4s",
+       "speaker": "speaker_2",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.4s",
+       "end_offset": "38.6s",
+       "speaker": "speaker_2",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.6s",
+       "end_offset": "38.8s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.8s",
+       "end_offset": "39.0s",
+       "speaker": "speaker_2",
+       "text": "し"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.2s",
+       "end_offset": "39.3s",
+       "speaker": "speaker_2",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.4s",
+       "end_offset": "39.5s",
+       "speaker": "speaker_2",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.6s",
+       "end_offset": "39.8s",
+       "speaker": "speaker_2",
+       "text": "か。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "97.6s",
+       "end_offset": "97.8s",
+       "speaker": "speaker_3",
+       "text": "今"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "97.8s",
+       "end_offset": "97.9s",
+       "speaker": "speaker_3",
+       "text": "日"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "97.9s",
+       "end_offset": "98.1s",
+       "speaker": "speaker_3",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "98.1s",
+       "end_offset": "98.3s",
+       "speaker": "speaker_3",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "98.7s",
+       "end_offset": "98.9s",
+       "speaker": "speaker_3",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "98.9s",
+       "end_offset": "99.0s",
+       "speaker": "speaker_3",
+       "text": "天"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.0s",
+       "end_offset": "99.1s",
+       "speaker": "speaker_3",
+       "text": "気"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.2s",
+       "end_offset": "99.3s",
+       "speaker": "speaker_3",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.4s",
+       "end_offset": "99.5s",
+       "speaker": "speaker_3",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.6s",
+       "end_offset": "99.7s",
+       "speaker": "speaker_3",
+       "text": "ね。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "100.5s",
+       "end_offset": "100.6s",
+       "speaker": "speaker_1",
+       "text": "え"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.0s",
+       "end_offset": "101.1s",
+       "speaker": "speaker_1",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.1s",
+       "end_offset": "101.2s",
+       "speaker": "speaker_1",
+       "text": "と、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.3s",
+       "end_offset": "101.4s",
+       "speaker": "speaker_1",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.5s",
+       "end_offset": "101.6s",
+       "speaker": "speaker_1",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.6s",
+       "end_offset": "101.8s",
+       "speaker": "speaker_1",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.8s",
+       "end_offset": "102.0s",
+       "speaker": "speaker_1",
+       "text": "ち"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.0s",
+       "end_offset": "102.2s",
+       "speaker": "speaker_1",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.4s",
+       "end_offset": "102.6s",
+       "speaker": "speaker_1",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.6s",
+       "end_offset": "102.7s",
+       "speaker": "speaker_1",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.7s",
+       "end_offset": "102.9s",
+       "speaker": "speaker_1",
+       "text": "待"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.9s",
+       "end_offset": "103.1s",
+       "speaker": "speaker_1",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.1s",
+       "end_offset": "103.2s",
+       "speaker": "speaker_1",
+       "text": "て"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.2s",
+       "end_offset": "103.3s",
+       "speaker": "speaker_1",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.3s",
+       "end_offset": "103.4s",
+       "speaker": "speaker_1",
+       "text": "だ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.9s",
+       "end_offset": "104.1s",
+       "speaker": "speaker_1",
+       "text": "さ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "104.2s",
+       "end_offset": "104.3s",
+       "speaker": "speaker_1",
+       "text": "い。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "104.5s",
+       "end_offset": "104.6s",
+       "speaker": "speaker_2",
+       "text": "見"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.2s",
+       "end_offset": "105.4s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.4s",
+       "end_offset": "105.6s",
+       "speaker": "speaker_2",
+       "text": "し"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.6s",
+       "end_offset": "105.8s",
+       "speaker": "speaker_2",
+       "text": "た！"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.8s",
+       "end_offset": "106.0s",
+       "speaker": "speaker_2",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.0s",
+       "end_offset": "106.1s",
+       "speaker": "speaker_2",
+       "text": "ご"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.2s",
+       "end_offset": "106.3s",
+       "speaker": "speaker_2",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.3s",
+       "end_offset": "106.5s",
+       "speaker": "speaker_2",
+       "text": "面"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.5s",
+       "end_offset": "106.7s",
+       "speaker": "speaker_2",
+       "text": "白"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.7s",
+       "end_offset": "106.9s",
+       "speaker": "speaker_2",
+       "text": "か"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.9s",
+       "end_offset": "107.0s",
+       "speaker": "speaker_2",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "107.1s",
+       "end_offset": "107.3s",
+       "speaker": "speaker_2",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "107.5s",
+       "end_offset": "107.6s",
+       "speaker": "speaker_2",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "107.7s",
+       "end_offset": "107.9s",
+       "speaker": "speaker_2",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "108.5s",
+       "end_offset": "108.7s",
+       "speaker": "speaker_1",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "108.7s",
+       "end_offset": "108.8s",
+       "speaker": "speaker_1",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "108.9s",
+       "end_offset": "109.0s",
+       "speaker": "speaker_1",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "109.0s",
+       "end_offset": "109.2s",
+       "speaker": "speaker_1",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "109.3s",
+       "end_offset": "109.4s",
+       "speaker": "speaker_1",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "109.4s",
+       "end_offset": "109.6s",
+       "speaker": "speaker_1",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "109.9s",
+       "end_offset": "110.0s",
+       "speaker": "speaker_1",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.0s",
+       "end_offset": "110.2s",
+       "speaker": "speaker_1",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.3s",
+       "end_offset": "110.5s",
+       "speaker": "speaker_1",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.5s",
+       "end_offset": "110.6s",
+       "speaker": "speaker_1",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.7s",
+       "end_offset": "110.8s",
+       "speaker": "speaker_1",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.8s",
+       "end_offset": "111.0s",
+       "speaker": "speaker_1",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "111.8s",
+       "end_offset": "111.9s",
+       "speaker": "speaker_1",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "112.0s",
+       "end_offset": "112.1s",
+       "speaker": "speaker_1",
+       "text": "る"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "112.5s",
+       "end_offset": "112.7s",
+       "speaker": "speaker_1",
+       "text": "ほ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "112.7s",
+       "end_offset": "112.8s",
+       "speaker": "speaker_1",
+       "text": "ど、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "113.1s",
+       "end_offset": "113.2s",
+       "speaker": "speaker_1",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "113.2s",
+       "end_offset": "113.3s",
+       "speaker": "speaker_1",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "113.4s",
+       "end_offset": "113.5s",
+       "speaker": "speaker_1",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "114.0s",
+       "end_offset": "114.1s",
+       "speaker": "speaker_1",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "114.6s",
+       "end_offset": "114.7s",
+       "speaker": "speaker_1",
+       "text": "こ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "115.2s",
+       "end_offset": "115.4s",
+       "speaker": "speaker_1",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "115.4s",
+       "end_offset": "115.5s",
+       "speaker": "speaker_1",
+       "text": "か。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "115.2s",
+       "end_offset": "115.3s",
+       "speaker": "speaker_2",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "115.8s",
+       "end_offset": "116.0s",
+       "speaker": "speaker_2",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.0s",
+       "end_offset": "116.1s",
+       "speaker": "speaker_2",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.2s",
+       "end_offset": "116.3s",
+       "speaker": "speaker_2",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.4s",
+       "end_offset": "116.5s",
+       "speaker": "speaker_2",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.6s",
+       "end_offset": "116.7s",
+       "speaker": "speaker_2",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.8s",
+       "end_offset": "116.9s",
+       "speaker": "speaker_2",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "116.9s",
+       "end_offset": "117.1s",
+       "speaker": "speaker_2",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "117.2s",
+       "end_offset": "117.3s",
+       "speaker": "speaker_2",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "117.3s",
+       "end_offset": "117.5s",
+       "speaker": "speaker_2",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "117.5s",
+       "end_offset": "117.6s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "117.9s",
+       "end_offset": "118.1s",
+       "speaker": "speaker_2",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.2s",
+       "end_offset": "118.4s",
+       "speaker": "speaker_3",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.4s",
+       "end_offset": "118.6s",
+       "speaker": "speaker_3",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.6s",
+       "end_offset": "118.7s",
+       "speaker": "speaker_3",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.7s",
+       "end_offset": "118.9s",
+       "speaker": "speaker_3",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.9s",
+       "end_offset": "119.0s",
+       "speaker": "speaker_3",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "119.1s",
+       "end_offset": "119.2s",
+       "speaker": "speaker_3",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "119.3s",
+       "end_offset": "119.4s",
+       "speaker": "speaker_3",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "119.5s",
+       "end_offset": "119.6s",
+       "speaker": "speaker_3",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "119.6s",
+       "end_offset": "119.8s",
+       "speaker": "speaker_3",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.1s",
+       "end_offset": "120.3s",
+       "speaker": "speaker_3",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.3s",
+       "end_offset": "120.5s",
+       "speaker": "speaker_3",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.6s",
+       "end_offset": "120.7s",
+       "speaker": "speaker_3",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.9s",
+       "end_offset": "121.0s",
+       "speaker": "speaker_2",
+       "text": "見"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "121.0s",
+       "end_offset": "121.2s",
+       "speaker": "speaker_2",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "121.2s",
+       "end_offset": "121.4s",
+       "speaker": "speaker_2",
+       "text": "し"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "121.4s",
+       "end_offset": "121.5s",
+       "speaker": "speaker_2",
+       "text": "た！"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "122.1s",
+       "end_offset": "122.3s",
+       "speaker": "speaker_2",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "122.3s",
+       "end_offset": "122.4s",
+       "speaker": "speaker_2",
+       "text": "ご"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "122.5s",
+       "end_offset": "122.6s",
+       "speaker": "speaker_2",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "122.6s",
+       "end_offset": "122.8s",
+       "speaker": "speaker_2",
+       "text": "面"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "122.8s",
+       "end_offset": "123.0s",
+       "speaker": "speaker_2",
+       "text": "白"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "123.0s",
+       "end_offset": "123.2s",
+       "speaker": "speaker_2",
+       "text": "か"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "123.2s",
+       "end_offset": "123.4s",
+       "speaker": "speaker_2",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "123.4s",
+       "end_offset": "123.6s",
+       "speaker": "speaker_2",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "124.0s",
+       "end_offset": "124.1s",
+       "speaker": "speaker_2",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "124.2s",
+       "end_offset": "124.3s",
+       "speaker": "speaker_2",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "125.0s",
+       "end_offset": "125.2s",
+       "speaker": "speaker_1",
+       "text": "見"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "125.2s",
+       "end_offset": "125.3s",
+       "speaker": "speaker_1",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "125.7s",
+       "end_offset": "125.8s",
+       "speaker": "speaker_1",
+       "text": "し"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.1s",
+       "end_offset": "126.2s",
+       "speaker": "speaker_1",
+       "text": "た！"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.2s",
+       "end_offset": "126.4s",
+       "speaker": "speaker_1",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.4s",
+       "end_offset": "126.6s",
+       "speaker": "speaker_1",
+       "text": "ご"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.6s",
+       "end_offset": "126.7s",
+       "speaker": "speaker_1",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.7s",
+       "end_offset": "126.9s",
+       "speaker": "speaker_1",
+       "text": "面"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.9s",
+       "end_offset": "127.0s",
+       "speaker": "speaker_1",
+       "text": "白"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.1s",
+       "end_offset": "127.3s",
+       "speaker": "speaker_1",
+       "text": "か"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.3s",
+       "end_offset": "127.4s",
+       "speaker": "speaker_1",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.4s",
+       "end_offset": "127.6s",
+       "speaker": "speaker_1",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.7s",
+       "end_offset": "127.8s",
+       "speaker": "speaker_1",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.8s",
+       "end_offset": "128.0s",
+       "speaker": "speaker_1",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "128.3s",
+       "end_offset": "128.5s",
+       "speaker": "speaker_3",
+       "text": "え"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "128.6s",
+       "end_offset": "128.7s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "128.7s",
+       "end_offset": "128.9s",
+       "speaker": "speaker_3",
+       "text": "と、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "129.3s",
+       "end_offset": "129.4s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "129.4s",
+       "end_offset": "129.5s",
+       "speaker": "speaker_3",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "129.6s",
+       "end_offset": "129.7s",
+       "speaker": "speaker_3",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "130.1s",
+       "end_offset": "130.2s",
+       "speaker": "speaker_3",
+       "text": "ち"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "130.3s",
+       "end_offset": "130.4s",
+       "speaker": "speaker_3",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "130.9s",
+       "end_offset": "131.1s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.1s",
+       "end_offset": "131.3s",
+       "speaker": "speaker_3",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.3s",
+       "end_offset": "131.4s",
+       "speaker": "speaker_3",
+       "text": "待"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.5s",
+       "end_offset": "131.6s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.7s",
+       "end_offset": "131.9s",
+       "speaker": "speaker_3",
+       "text": "て"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.9s",
+       "end_offset": "132.0s",
+       "speaker": "speaker_3",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.1s",
+       "end_offset": "132.2s",
+       "speaker": "speaker_3",
+       "text": "だ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.2s",
+       "end_offset": "132.4s",
+       "speaker": "speaker_3",
+       "text": "さ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.4s",
+       "end_offset": "132.6s",
+       "speaker": "speaker_3",
+       "text": "い。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.0s",
+       "end_offset": "132.1s",
+       "speaker": "speaker_2",
+       "text": "今"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.2s",
+       "end_offset": "132.3s",
+       "speaker": "speaker_2",
+       "text": "日"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.4s",
+       "end_offset": "132.5s",
+       "speaker": "speaker_2",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.6s",
+       "end_offset": "132.7s",
+       "speaker": "speaker_2",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.7s",
+       "end_offset": "132.9s",
+       "speaker": "speaker_2",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.1s",
+       "end_offset": "133.2s",
+       "speaker": "speaker_2",
+       "text": "天"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.3s",
+       "end_offset": "133.5s",
+       "speaker": "speaker_2",
+       "text": "気"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.5s",
+       "end_offset": "133.7s",
+       "speaker": "speaker_2",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.7s",
+       "end_offset": "133.8s",
+       "speaker": "speaker_2",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.8s",
+       "end_offset": "134.0s",
+       "speaker": "speaker_2",
+       "text": "ね。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "135.8s",
+       "end_offset": "135.9s",
+       "speaker": "speaker_3",
+       "text": "え"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.0s",
+       "end_offset": "136.2s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.2s",
+       "end_offset": "136.3s",
+       "speaker": "speaker_3",
+       "text": "と、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.4s",
+       "end_offset": "136.5s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.6s",
+       "end_offset": "136.7s",
+       "speaker": "speaker_3",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.7s",
+       "end_offset": "136.9s",
+       "speaker": "speaker_3",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.9s",
+       "end_offset": "137.0s",
+       "speaker": "speaker_3",
+       "text": "ち"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.1s",
+       "end_offset": "137.2s",
+       "speaker": "speaker_3",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.3s",
+       "end_offset": "137.4s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.5s",
+       "end_offset": "137.6s",
+       "speaker": "speaker_3",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.6s",
+       "end_offset": "137.7s",
+       "speaker": "speaker_3",
+       "text": "待"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.8s",
+       "end_offset": "137.9s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "137.9s",
+       "end_offset": "138.0s",
+       "speaker": "speaker_3",
+       "text": "て"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.1s",
+       "end_offset": "138.3s",
+       "speaker": "speaker_3",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.3s",
+       "end_offset": "138.5s",
+       "speaker": "speaker_3",
+       "text": "だ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.5s",
+       "end_offset": "138.7s",
+       "speaker": "speaker_3",
+       "text": "さ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.9s",
+       "end_offset": "139.0s",
+       "speaker": "speaker_3",
+       "text": "い。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "139.4s",
+       "end_offset": "139.5s",
+       "speaker": "speaker_1",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "139.9s",
+       "end_offset": "140.0s",
+       "speaker": "speaker_1",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "140.0s",
+       "end_offset": "140.2s",
+       "speaker": "speaker_1",
+       "text": "で、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "140.7s",
+       "end_offset": "140.8s",
+       "speaker": "speaker_1",
+       "text": "最"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "140.9s",
+       "end_offset": "141.0s",
+       "speaker": "speaker_1",
+       "text": "後"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "141.0s",
+       "end_offset": "141.2s",
+       "speaker": "speaker_1",
+       "text": "ど"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "141.7s",
+       "end_offset": "141.8s",
+       "speaker": "speaker_1",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "141.9s",
+       "end_offset": "142.0s",
+       "speaker": "speaker_1",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.0s",
+       "end_offset": "142.2s",
+       "speaker": "speaker_1",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.2s",
+       "end_offset": "142.3s",
+       "speaker": "speaker_1",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.4s",
+       "end_offset": "142.5s",
+       "speaker": "speaker_1",
+       "text": "ん"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.5s",
+       "end_offset": "142.6s",
+       "speaker": "speaker_1",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.7s",
+       "end_offset": "142.9s",
+       "speaker": "speaker_1",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.9s",
+       "end_offset": "143.0s",
+       "speaker": "speaker_1",
+       "text": "か？"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.1s",
+       "end_offset": "145.3s",
+       "speaker": "speaker_2",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.3s",
+       "end_offset": "145.5s",
+       "speaker": "speaker_2",
+       "text": "ん、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.5s",
+       "end_offset": "145.7s",
+       "speaker": "speaker_2",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.7s",
+       "end_offset": "145.9s",
+       "speaker": "speaker_2",
+       "text": "ん。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.4s",
+       "end_offset": "145.5s",
+       "speaker": "speaker_3",
+       "text": "あ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.6s",
+       "end_offset": "145.7s",
+       "speaker": "speaker_3",
+       "text": "の、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.7s",
+       "end_offset": "145.9s",
+       "speaker": "speaker_3",
+       "text": "ゲ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.9s",
+       "end_offset": "146.0s",
+       "speaker": "speaker_3",
+       "text": "ー"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "146.5s",
+       "end_offset": "146.6s",
+       "speaker": "speaker_3",
+       "text": "ム"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "146.9s",
+       "end_offset": "147.1s",
+       "speaker": "speaker_3",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "147.6s",
+       "end_offset": "147.7s",
+       "speaker": "speaker_3",
+       "text": "話"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "147.8s",
+       "end_offset": "148.0s",
+       "speaker": "speaker_3",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "148.0s",
+       "end_offset": "148.2s",
+       "speaker": "speaker_3",
+       "text": "ん"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "148.6s",
+       "end_offset": "148.8s",
+       "speaker": "speaker_3",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "148.8s",
+       "end_offset": "148.9s",
+       "speaker": "speaker_3",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "148.9s",
+       "end_offset": "149.1s",
+       "speaker": "speaker_3",
+       "text": "け"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.1s",
+       "end_offset": "149.2s",
+       "speaker": "speaker_3",
+       "text": "ど。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.5s",
+       "end_offset": "149.6s",
+       "speaker": "speaker_3",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.7s",
+       "end_offset": "149.8s",
+       "speaker": "speaker_3",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.8s",
+       "end_offset": "149.9s",
+       "speaker": "speaker_3",
+       "text": "で、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "150.0s",
+       "end_offset": "150.1s",
+       "speaker": "speaker_3",
+       "text": "最"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "150.2s",
+       "end_offset": "150.3s",
+       "speaker": "speaker_3",
+       "text": "後"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "150.3s",
+       "end_offset": "150.4s",
+       "speaker": "speaker_3",
+       "text": "ど"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "150.5s",
+       "end_offset": "150.6s",
+       "speaker": "speaker_3",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "151.1s",
+       "end_offset": "151.2s",
+       "speaker": "speaker_3",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "151.3s",
+       "end_offset": "151.4s",
+       "speaker": "speaker_3",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "151.5s",
+       "end_offset": "151.6s",
+       "speaker": "speaker_3",
+       "text": "た"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "152.2s",
+       "end_offset": "152.3s",
+       "speaker": "speaker_3",
+       "text": "ん"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "152.4s",
+       "end_offset": "152.5s",
+       "speaker": "speaker_3",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "152.5s",
+       "end_offset": "152.6s",
+       "speaker": "speaker_3",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "153.2s",
+       "end_offset": "153.4s",
+       "speaker": "speaker_3",
+       "text": "か？"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "155.6s",
+       "end_offset": "155.7s",
+       "speaker": "speaker_2",
+       "text": "今"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "155.8s",
+       "end_offset": "155.9s",
+       "speaker": "speaker_2",
+       "text": "日"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.0s",
+       "end_offset": "156.1s",
+       "speaker": "speaker_2",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.5s",
+       "end_offset": "156.6s",
+       "speaker": "speaker_2",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.6s",
+       "end_offset": "156.7s",
+       "speaker": "speaker_2",
+       "text": "い"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.8s",
+       "end_offset": "157.0s",
+       "speaker": "speaker_2",
+       "text": "天"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "157.0s",
+       "end_offset": "157.1s",
+       "speaker": "speaker_2",
+       "text": "気"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "157.4s",
+       "end_offset": "157.6s",
+       "speaker": "speaker_2",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "157.6s",
+       "end_offset": "157.8s",
+       "speaker": "speaker_2",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "157.8s",
+       "end_offset": "157.9s",
+       "speaker": "speaker_2",
+       "text": "ね。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "158.8s",
+       "end_offset": "158.9s",
+       "speaker": "speaker_3",
+       "text": "じ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "159.1s",
+       "end_offset": "159.2s",
+       "speaker": "speaker_3",
+       "text": "ゃ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "159.3s",
+       "end_offset": "159.5s",
+       "speaker": "speaker_3",
+       "text": "あ、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "159.5s",
+       "end_offset": "159.6s",
+       "speaker": "speaker_3",
+       "text": "次"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "160.0s",
+       "end_offset": "160.1s",
+       "speaker": "speaker_3",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "160.4s",
+       "end_offset": "160.5s",
+       "speaker": "speaker_3",
+       "text": "質"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "160.9s",
+       "end_offset": "161.0s",
+       "speaker": "speaker_3",
+       "text": "問"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.1s",
+       "end_offset": "161.2s",
+       "speaker": "speaker_3",
+       "text": "に"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.7s",
+       "end_offset": "161.8s",
+       "speaker": "speaker_3",
+       "text": "行"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.9s",
+       "end_offset": "162.0s",
+       "speaker": "speaker_3",
+       "text": "き"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.1s",
+       "end_offset": "162.2s",
+       "speaker": "speaker_3",
+       "text": "ま"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.2s",
+       "end_offset": "162.3s",
+       "speaker": "speaker_3",
+       "text": "す。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.4s",
+       "end_offset": "161.6s",
+       "speaker": "speaker_2",
+       "text": "え"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.6s",
+       "end_offset": "161.7s",
+       "speaker": "speaker_2",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.2s",
+       "end_offset": "162.3s",
+       "speaker": "speaker_2",
+       "text": "と、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.3s",
+       "end_offset": "162.4s",
+       "speaker": "speaker_2",
+       "text": "そ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.5s",
+       "end_offset": "162.6s",
+       "speaker": "speaker_2",
+       "text": "れ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.6s",
+       "end_offset": "162.8s",
+       "speaker": "speaker_2",
+       "text": "は"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.8s",
+       "end_offset": "163.0s",
+       "speaker": "speaker_2",
+       "text": "ち"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.0s",
+       "end_offset": "163.1s",
+       "speaker": "speaker_2",
+       "text": "ょ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.2s",
+       "end_offset": "163.3s",
+       "speaker": "speaker_2",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.4s",
+       "end_offset": "163.6s",
+       "speaker": "speaker_2",
+       "text": "と"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.6s",
+       "end_offset": "163.7s",
+       "speaker": "speaker_2",
+       "text": "待"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.7s",
+       "end_offset": "163.8s",
+       "speaker": "speaker_2",
+       "text": "っ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.9s",
+       "end_offset": "164.0s",
+       "speaker": "speaker_2",
+       "text": "て"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "164.0s",
+       "end_offset": "164.1s",
+       "speaker": "speaker_2",
+       "text": "く"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "164.1s",
+       "end_offset": "164.3s",
+       "speaker": "speaker_2",
+       "text": "だ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "164.4s",
+       "end_offset": "164.5s",
+       "speaker": "speaker_2",
+       "text": "さ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "164.5s",
+       "end_offset": "164.6s",
+       "speaker": "speaker_2",
+       "text": "い。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "165.7s",
+       "end_offset": "165.8s",
+       "speaker": "speaker_1",
+       "text": "あ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "165.8s",
+       "end_offset": "166.0s",
+       "speaker": "speaker_1",
+       "text": "の、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.0s",
+       "end_offset": "166.2s",
+       "speaker": "speaker_1",
+       "text": "ゲ"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.2s",
+       "end_offset": "166.3s",
+       "speaker": "speaker_1",
+       "text": "ー"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.3s",
+       "end_offset": "166.4s",
+       "speaker": "speaker_1",
+       "text": "ム"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.4s",
+       "end_offset": "166.6s",
+       "speaker": "speaker_1",
+       "text": "の"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.7s",
+       "end_offset": "166.8s",
+       "speaker": "speaker_1",
+       "text": "話"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.9s",
+       "end_offset": "167.0s",
+       "speaker": "speaker_1",
+       "text": "な"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "167.0s",
+       "end_offset": "167.1s",
+       "speaker": "speaker_1",
+       "text": "ん"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "167.6s",
+       "end_offset": "167.8s",
+       "speaker": "speaker_1",
+       "text": "で"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "167.8s",
+       "end_offset": "167.9s",
+       "speaker": "speaker_1",
+       "text": "す"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "168.0s",
+       "end_offset": "168.1s",
+       "speaker": "speaker_1",
+       "text": "け"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "168.2s",
+       "end_offset": "168.3s",
+       "speaker": "speaker_1",
+       "text": "ど。"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "170.4s",
+       "end_offset": "170.6s",
+       "speaker": "speaker_1",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "170.8s",
+       "end_offset": "170.9s",
+       "speaker": "speaker_1",
+       "text": "ん、"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "171.4s",
+       "end_offset": "171.5s",
+       "speaker": "speaker_1",
+       "text": "う"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "171.6s",
+       "end_offset": "171.7s",
+       "speaker": "speaker_1",
+       "text": "ん。"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

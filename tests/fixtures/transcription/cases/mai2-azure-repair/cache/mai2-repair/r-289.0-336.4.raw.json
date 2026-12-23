@@ -1,0 +1,367 @@
+{
+ "durationMilliseconds": 47399,
+ "phrases": [
+  {
+   "speaker": 1,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Good",
+     "offsetMilliseconds": 440,
+     "durationMilliseconds": 368
+    },
+    {
+     "text": "morning,",
+     "offsetMilliseconds": 841,
+     "durationMilliseconds": 883
+    },
+    {
+     "text": "everyone.",
+     "offsetMilliseconds": 1749,
+     "durationMilliseconds": 921
+    }
+   ]
+  },
+  {
+   "speaker": 0,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "That's",
+     "offsetMilliseconds": 3487,
+     "durationMilliseconds": 678
+    },
+    {
+     "text": "a",
+     "offsetMilliseconds": 4174,
+     "durationMilliseconds": 431
+    },
+    {
+     "text": "great",
+     "offsetMilliseconds": 4625,
+     "durationMilliseconds": 482
+    },
+    {
+     "text": "point,",
+     "offsetMilliseconds": 5143,
+     "durationMilliseconds": 734
+    },
+    {
+     "text": "actually.",
+     "offsetMilliseconds": 5900,
+     "durationMilliseconds": 869
+    }
+   ]
+  },
+  {
+   "speaker": 1,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Sure.",
+     "offsetMilliseconds": 6959,
+     "durationMilliseconds": 675
+    }
+   ]
+  },
+  {
+   "speaker": 0,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Let's",
+     "offsetMilliseconds": 8526,
+     "durationMilliseconds": 640
+    },
+    {
+     "text": "move",
+     "offsetMilliseconds": 9186,
+     "durationMilliseconds": 588
+    },
+    {
+     "text": "on",
+     "offsetMilliseconds": 9836,
+     "durationMilliseconds": 500
+    },
+    {
+     "text": "to",
+     "offsetMilliseconds": 10408,
+     "durationMilliseconds": 453
+    },
+    {
+     "text": "the",
+     "offsetMilliseconds": 10903,
+     "durationMilliseconds": 469
+    },
+    {
+     "text": "next",
+     "offsetMilliseconds": 11402,
+     "durationMilliseconds": 462
+    },
+    {
+     "text": "question.",
+     "offsetMilliseconds": 11921,
+     "durationMilliseconds": 768
+    }
+   ]
+  },
+  {
+   "speaker": 1,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Well,",
+     "offsetMilliseconds": 12880,
+     "durationMilliseconds": 460
+    },
+    {
+     "text": "it",
+     "offsetMilliseconds": 13403,
+     "durationMilliseconds": 450
+    },
+    {
+     "text": "depends",
+     "offsetMilliseconds": 13894,
+     "durationMilliseconds": 618
+    },
+    {
+     "text": "on",
+     "offsetMilliseconds": 14528,
+     "durationMilliseconds": 531
+    },
+    {
+     "text": "the",
+     "offsetMilliseconds": 15078,
+     "durationMilliseconds": 502
+    },
+    {
+     "text": "budget.",
+     "offsetMilliseconds": 15659,
+     "durationMilliseconds": 509
+    }
+   ]
+  },
+  {
+   "speaker": 2,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "So",
+     "offsetMilliseconds": 16515,
+     "durationMilliseconds": 443
+    },
+    {
+     "text": "what",
+     "offsetMilliseconds": 16981,
+     "durationMilliseconds": 472
+    },
+    {
+     "text": "happened",
+     "offsetMilliseconds": 17473,
+     "durationMilliseconds": 816
+    },
+    {
+     "text": "next?",
+     "offsetMilliseconds": 18301,
+     "durationMilliseconds": 476
+    }
+   ]
+  },
+  {
+   "speaker": 2,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "I",
+     "offsetMilliseconds": 23836,
+     "durationMilliseconds": 383
+    },
+    {
+     "text": "honestly",
+     "offsetMilliseconds": 24297,
+     "durationMilliseconds": 609
+    },
+    {
+     "text": "have",
+     "offsetMilliseconds": 24986,
+     "durationMilliseconds": 372
+    },
+    {
+     "text": "no",
+     "offsetMilliseconds": 25425,
+     "durationMilliseconds": 495
+    },
+    {
+     "text": "idea,",
+     "offsetMilliseconds": 25960,
+     "durationMilliseconds": 653
+    },
+    {
+     "text": "it",
+     "offsetMilliseconds": 26631,
+     "durationMilliseconds": 434
+    },
+    {
+     "text": "was",
+     "offsetMilliseconds": 27079,
+     "durationMilliseconds": 466
+    },
+    {
+     "text": "a",
+     "offsetMilliseconds": 27553,
+     "durationMilliseconds": 316
+    },
+    {
+     "text": "mess.",
+     "offsetMilliseconds": 27890,
+     "durationMilliseconds": 552
+    }
+   ]
+  },
+  {
+   "speaker": 0,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "I",
+     "offsetMilliseconds": 29051,
+     "durationMilliseconds": 470
+    },
+    {
+     "text": "honestly",
+     "offsetMilliseconds": 29545,
+     "durationMilliseconds": 819
+    },
+    {
+     "text": "have",
+     "offsetMilliseconds": 30785,
+     "durationMilliseconds": 591
+    },
+    {
+     "text": "no",
+     "offsetMilliseconds": 31377,
+     "durationMilliseconds": 369
+    },
+    {
+     "text": "idea,",
+     "offsetMilliseconds": 32342,
+     "durationMilliseconds": 549
+    },
+    {
+     "text": "it",
+     "offsetMilliseconds": 33278,
+     "durationMilliseconds": 486
+    },
+    {
+     "text": "was",
+     "offsetMilliseconds": 34025,
+     "durationMilliseconds": 534
+    },
+    {
+     "text": "a",
+     "offsetMilliseconds": 34587,
+     "durationMilliseconds": 442
+    },
+    {
+     "text": "mess.",
+     "offsetMilliseconds": 35081,
+     "durationMilliseconds": 466
+    }
+   ]
+  },
+  {
+   "speaker": 2,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Sure.",
+     "offsetMilliseconds": 36222,
+     "durationMilliseconds": 517
+    }
+   ]
+  },
+  {
+   "speaker": 1,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Well,",
+     "offsetMilliseconds": 37704,
+     "durationMilliseconds": 631
+    },
+    {
+     "text": "it",
+     "offsetMilliseconds": 38382,
+     "durationMilliseconds": 422
+    },
+    {
+     "text": "depends",
+     "offsetMilliseconds": 38833,
+     "durationMilliseconds": 832
+    },
+    {
+     "text": "on",
+     "offsetMilliseconds": 39737,
+     "durationMilliseconds": 433
+    },
+    {
+     "text": "the",
+     "offsetMilliseconds": 40761,
+     "durationMilliseconds": 527
+    },
+    {
+     "text": "budget.",
+     "offsetMilliseconds": 41293,
+     "durationMilliseconds": 523
+    }
+   ]
+  },
+  {
+   "speaker": 2,
+   "offsetMilliseconds": 0,
+   "durationMilliseconds": 0,
+   "words": [
+    {
+     "text": "Well,",
+     "offsetMilliseconds": 42610,
+     "durationMilliseconds": 664
+    },
+    {
+     "text": "it",
+     "offsetMilliseconds": 43319,
+     "durationMilliseconds": 292
+    },
+    {
+     "text": "depends",
+     "offsetMilliseconds": 44049,
+     "durationMilliseconds": 788
+    },
+    {
+     "text": "on",
+     "offsetMilliseconds": 44900,
+     "durationMilliseconds": 503
+    },
+    {
+     "text": "the",
+     "offsetMilliseconds": 45630,
+     "durationMilliseconds": 415
+    },
+    {
+     "text": "budget.",
+     "offsetMilliseconds": 46092,
+     "durationMilliseconds": 835
+    }
+   ]
+  }
+ ]
+}

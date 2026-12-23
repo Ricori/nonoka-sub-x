@@ -12,10 +12,11 @@ The research behind it is `docs/joint-asr.md`「设计取舍」: across parts, w
 matching re-requests one-to-one by voice and clustering windows with a same-window ban, since it also merges the
 labels one call split a person into.
 
-35t, MAI2 and Scribe are not merged: at no cosine were their merges right often enough (owner 2026-11-21,
-`docs/joint-asr.md`「设计取舍」); the speaker judge merges them, the close pairs shown as a hint (`voices`).
+MAI2 and Scribe are not merged: at no cosine were their merges right often enough (owner 2026-11-21,
+`docs/joint-asr.md`「设计取舍」); the speaker judge merges them, the close pairs shown as a hint (`voices`). Gemini
+Transcribe 1 merges its windows' labels from its own cosine (`engines.gemini.MERGE_THETA`, owner 2026-12-14).
 
-`Voices` serves the word-level backends' repairs (35t, MAI2, Scribe).
+`Voices` serves the word-level backends' repairs (Gemini, MAI2, Scribe).
 """
 
 from __future__ import annotations
@@ -102,7 +103,7 @@ class Voiceprints:
 
 
 def _wespeaker(device: str) -> Embed:
-    """On CUDA, as the default diarization embeds: TorchScript fusion and TF32 off (`diarizen_runtime`)."""
+    """On CUDA, as the default diarization embeds: TorchScript fusion and TF32 off (`device`)."""
     import contextlib
 
     import numpy as np
@@ -290,8 +291,9 @@ def merge_by_voice(segs: list[dict], audio: Callable[[], np.ndarray], voiceprint
         return [], []
     embed = voiceprints.embed()
     if embed is None:
-        current_reporter().warning(
-            "joint-voice-merge", f"声纹模型拿不到（{voiceprints.error}）：{backend} 的说话人不按声音合并{unmerged}")
+        if not getattr(voiceprints, "quiet", False):
+            current_reporter().warning(
+                "joint-voice-merge", f"声纹模型拿不到（{voiceprints.error}）：{backend} 的说话人不按声音合并{unmerged}")
         return [], []
     prints = Prints(audio(), embed)
     unknown: list[tuple[str, float]] = []
@@ -320,45 +322,8 @@ def linked(parts: Sequence[tuple[float, float, list[dict]]], *, segments: bool, 
     return units, merges, unknown
 
 
-class Relinker:
-    """Relabels each re-request's segments against everything heard before it in the transcript: FineSub 0.7.0's
-    MOSS Pro relink, kept for `moss_pro.transcribe`'s path with a speech gate (unreached from the launcher-only
-    engine). Upstream 0.7.1 replaced it with `renumber` plus `merge_by_voice`; Nonoka's MOSS Pro has not followed."""
-
-    def __init__(self, audio: Callable[[], np.ndarray], voiceprints: Voiceprints):
-        self._audio = audio
-        self._voiceprints = voiceprints
-        self._prints: Prints | None = None
-        self._warned = False
-        self.calls = 0
-
-    def __call__(self, segs: Sequence[dict], extra: Sequence[dict]) -> dict[str, str]:
-        """Relabels `extra` in place onto `segs`' labels (or prefixed as new people); returns the map."""
-        self.calls += 1
-        labels = sorted({s["speaker"] for s in extra if s["speaker"] is not None})
-        mapping = {lab: f"c{self.calls}:{lab}" for lab in labels}
-        embed = self._voiceprints.embed() if labels else None
-        if labels and embed is None and not self._warned:  # once per transcript: each batch item's report says it
-            self._warned = True
-            current_reporter().warning(
-                "moss-relink",
-                f"声纹模型拿不到（{self._voiceprints.error}）：MOSS Pro 续调、补调回来的说话人都当新人")
-        if embed is not None:
-            if self._prints is None:
-                self._prints = Prints(self._audio(), embed)
-            every = [*segs, *extra]
-            try:
-                mapping.update(_match(centroids(segs, every, self._prints), centroids(extra, every, self._prints)))
-            except Exception as error:  # noqa: BLE001 - as for a model that cannot be had
-                current_reporter().warning(
-                    "moss-relink", f"声纹比对失败（{error}）：这次续调 / 补调回来的说话人都当新人")
-        for s in extra:
-            s["speaker"] = mapping.get(s["speaker"], s["speaker"])
-        return mapping
-
-
 class Voices:
-    """Speakers by voice for the repairs of a word-level transcript (35t, MAI2, Scribe; `repair.py`), against the labels of
+    """Speakers by voice for the repairs of a word-level transcript (Gemini, MAI2, Scribe; `repair.py`), against the labels of
     `known` -- blocks (`repair.blocks`) of the speech already heard. `nearest` is not one-to-one:
     each piece takes the closest label at THETA or above, so several pieces can go to one person. Without the model
     (or if comparing fails) nothing is matched, said once per transcript."""

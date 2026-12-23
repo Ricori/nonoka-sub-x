@@ -1,0 +1,1939 @@
+{
+ "status": "completed",
+ "steps": [
+  {
+   "content": [
+    {
+     "type": "text",
+     "annotations": [
+      {
+       "type": "word_info",
+       "start_offset": "0.4s",
+       "end_offset": "0.9s",
+       "speaker": "speaker_1",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "1.2s",
+       "end_offset": "1.7s",
+       "speaker": "speaker_1",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "1.7s",
+       "end_offset": "2.4s",
+       "speaker": "speaker_1",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "2.5s",
+       "end_offset": "2.9s",
+       "speaker": "speaker_1",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "3.0s",
+       "end_offset": "3.4s",
+       "speaker": "speaker_1",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "3.5s",
+       "end_offset": "4.2s",
+       "speaker": "speaker_1",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "6.6s",
+       "end_offset": "7.3s",
+       "speaker": "speaker_1",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "7.7s",
+       "end_offset": "8.2s",
+       "speaker": "speaker_1",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "8.6s",
+       "end_offset": "9.0s",
+       "speaker": "speaker_1",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "9.2s",
+       "end_offset": "9.9s",
+       "speaker": "speaker_1",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "9.9s",
+       "end_offset": "10.4s",
+       "speaker": "speaker_1",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "11.2s",
+       "end_offset": "11.6s",
+       "speaker": "speaker_1",
+       "text": "No"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "11.7s",
+       "end_offset": "12.3s",
+       "speaker": "speaker_1",
+       "text": "way,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "12.4s",
+       "end_offset": "12.8s",
+       "speaker": "speaker_1",
+       "text": "that's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "13.1s",
+       "end_offset": "14.1s",
+       "speaker": "speaker_1",
+       "text": "incredible!"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "14.6s",
+       "end_offset": "15.4s",
+       "speaker": "speaker_2",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "15.4s",
+       "end_offset": "16.0s",
+       "speaker": "speaker_2",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "16.5s",
+       "end_offset": "17.1s",
+       "speaker": "speaker_1",
+       "text": "Let's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "17.1s",
+       "end_offset": "17.6s",
+       "speaker": "speaker_1",
+       "text": "move"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.2s",
+       "end_offset": "18.6s",
+       "speaker": "speaker_1",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "18.6s",
+       "end_offset": "19.0s",
+       "speaker": "speaker_1",
+       "text": "to"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "19.3s",
+       "end_offset": "19.6s",
+       "speaker": "speaker_1",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "19.7s",
+       "end_offset": "20.0s",
+       "speaker": "speaker_1",
+       "text": "next"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "20.1s",
+       "end_offset": "20.8s",
+       "speaker": "speaker_1",
+       "text": "question."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "21.1s",
+       "end_offset": "21.8s",
+       "speaker": "speaker_2",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "22.1s",
+       "end_offset": "22.6s",
+       "speaker": "speaker_2",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "22.6s",
+       "end_offset": "23.4s",
+       "speaker": "speaker_2",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.5s",
+       "end_offset": "23.9s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "23.9s",
+       "end_offset": "24.4s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "24.5s",
+       "end_offset": "25.3s",
+       "speaker": "speaker_2",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "25.6s",
+       "end_offset": "26.2s",
+       "speaker": "speaker_2",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "26.2s",
+       "end_offset": "26.7s",
+       "speaker": "speaker_2",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "27.3s",
+       "end_offset": "27.8s",
+       "speaker": "speaker_2",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "27.8s",
+       "end_offset": "28.3s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "28.7s",
+       "end_offset": "29.1s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "29.1s",
+       "end_offset": "29.6s",
+       "speaker": "speaker_2",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "30.1s",
+       "end_offset": "30.8s",
+       "speaker": "speaker_2",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "30.8s",
+       "end_offset": "31.3s",
+       "speaker": "speaker_2",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "31.9s",
+       "end_offset": "32.5s",
+       "speaker": "speaker_2",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "32.6s",
+       "end_offset": "32.9s",
+       "speaker": "speaker_2",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "33.0s",
+       "end_offset": "33.6s",
+       "speaker": "speaker_2",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "34.0s",
+       "end_offset": "34.5s",
+       "speaker": "speaker_2",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "35.1s",
+       "end_offset": "35.8s",
+       "speaker": "speaker_2",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "36.9s",
+       "end_offset": "37.5s",
+       "speaker": "speaker_2",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "38.0s",
+       "end_offset": "38.5s",
+       "speaker": "speaker_2",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.0s",
+       "end_offset": "39.8s",
+       "speaker": "speaker_2",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.8s",
+       "end_offset": "40.2s",
+       "speaker": "speaker_2",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "40.3s",
+       "end_offset": "40.9s",
+       "speaker": "speaker_2",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "39.5s",
+       "end_offset": "39.9s",
+       "speaker": "speaker_1",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "40.3s",
+       "end_offset": "40.8s",
+       "speaker": "speaker_1",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "40.9s",
+       "end_offset": "41.5s",
+       "speaker": "speaker_1",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "41.5s",
+       "end_offset": "42.0s",
+       "speaker": "speaker_1",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "42.3s",
+       "end_offset": "42.8s",
+       "speaker": "speaker_1",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "42.9s",
+       "end_offset": "43.6s",
+       "speaker": "speaker_1",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "46.2s",
+       "end_offset": "46.7s",
+       "speaker": "speaker_2",
+       "text": "So"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "46.8s",
+       "end_offset": "47.4s",
+       "speaker": "speaker_2",
+       "text": "what"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "47.5s",
+       "end_offset": "48.3s",
+       "speaker": "speaker_2",
+       "text": "happened"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "48.4s",
+       "end_offset": "48.9s",
+       "speaker": "speaker_2",
+       "text": "next?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "49.5s",
+       "end_offset": "50.2s",
+       "speaker": "speaker_2",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "50.3s",
+       "end_offset": "50.8s",
+       "speaker": "speaker_2",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "51.1s",
+       "end_offset": "51.6s",
+       "speaker": "speaker_2",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "51.6s",
+       "end_offset": "52.1s",
+       "speaker": "speaker_2",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "52.1s",
+       "end_offset": "52.5s",
+       "speaker": "speaker_2",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "52.6s",
+       "end_offset": "53.3s",
+       "speaker": "speaker_2",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "53.9s",
+       "end_offset": "54.3s",
+       "speaker": "speaker_2",
+       "text": "Sure."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "55.4s",
+       "end_offset": "56.0s",
+       "speaker": "speaker_2",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "56.3s",
+       "end_offset": "56.7s",
+       "speaker": "speaker_2",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "56.7s",
+       "end_offset": "57.4s",
+       "speaker": "speaker_2",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "57.9s",
+       "end_offset": "58.3s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "58.3s",
+       "end_offset": "58.6s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "59.0s",
+       "end_offset": "59.6s",
+       "speaker": "speaker_2",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "60.8s",
+       "end_offset": "61.4s",
+       "speaker": "speaker_2",
+       "text": "Sure."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "61.8s",
+       "end_offset": "62.3s",
+       "speaker": "speaker_1",
+       "text": "Good"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "62.3s",
+       "end_offset": "62.9s",
+       "speaker": "speaker_1",
+       "text": "morning,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "62.9s",
+       "end_offset": "63.8s",
+       "speaker": "speaker_1",
+       "text": "everyone."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "64.6s",
+       "end_offset": "65.1s",
+       "speaker": "speaker_1",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "65.4s",
+       "end_offset": "65.8s",
+       "speaker": "speaker_1",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "65.9s",
+       "end_offset": "66.5s",
+       "speaker": "speaker_1",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "66.8s",
+       "end_offset": "67.4s",
+       "speaker": "speaker_1",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "67.4s",
+       "end_offset": "68.1s",
+       "speaker": "speaker_1",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "68.2s",
+       "end_offset": "68.7s",
+       "speaker": "speaker_1",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "69.6s",
+       "end_offset": "70.3s",
+       "speaker": "speaker_2",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "70.4s",
+       "end_offset": "70.7s",
+       "speaker": "speaker_2",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "71.2s",
+       "end_offset": "72.0s",
+       "speaker": "speaker_2",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "72.1s",
+       "end_offset": "72.4s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "72.4s",
+       "end_offset": "73.0s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "73.1s",
+       "end_offset": "73.8s",
+       "speaker": "speaker_2",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "77.6s",
+       "end_offset": "78.2s",
+       "speaker": "speaker_1",
+       "text": "Let's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "78.8s",
+       "end_offset": "79.4s",
+       "speaker": "speaker_1",
+       "text": "move"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "79.4s",
+       "end_offset": "79.8s",
+       "speaker": "speaker_1",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "79.8s",
+       "end_offset": "80.3s",
+       "speaker": "speaker_1",
+       "text": "to"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "80.3s",
+       "end_offset": "80.8s",
+       "speaker": "speaker_1",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "80.9s",
+       "end_offset": "81.2s",
+       "speaker": "speaker_1",
+       "text": "next"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "81.8s",
+       "end_offset": "82.4s",
+       "speaker": "speaker_1",
+       "text": "question."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "83.4s",
+       "end_offset": "83.9s",
+       "speaker": "speaker_2",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "83.9s",
+       "end_offset": "84.3s",
+       "speaker": "speaker_2",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "84.4s",
+       "end_offset": "84.9s",
+       "speaker": "speaker_2",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "85.0s",
+       "end_offset": "85.6s",
+       "speaker": "speaker_2",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "85.6s",
+       "end_offset": "86.3s",
+       "speaker": "speaker_2",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "86.3s",
+       "end_offset": "86.7s",
+       "speaker": "speaker_2",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "87.0s",
+       "end_offset": "87.5s",
+       "speaker": "speaker_2",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "87.5s",
+       "end_offset": "87.8s",
+       "speaker": "speaker_2",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "87.9s",
+       "end_offset": "88.3s",
+       "speaker": "speaker_2",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "88.4s",
+       "end_offset": "88.9s",
+       "speaker": "speaker_2",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "89.2s",
+       "end_offset": "90.1s",
+       "speaker": "speaker_2",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "90.8s",
+       "end_offset": "91.4s",
+       "speaker": "speaker_2",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "91.4s",
+       "end_offset": "92.0s",
+       "speaker": "speaker_2",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "93.1s",
+       "end_offset": "93.7s",
+       "speaker": "speaker_2",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "93.7s",
+       "end_offset": "94.0s",
+       "speaker": "speaker_2",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "94.1s",
+       "end_offset": "94.6s",
+       "speaker": "speaker_2",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "95.1s",
+       "end_offset": "95.4s",
+       "speaker": "speaker_2",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "95.5s",
+       "end_offset": "95.9s",
+       "speaker": "speaker_2",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "96.0s",
+       "end_offset": "96.7s",
+       "speaker": "speaker_2",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "97.5s",
+       "end_offset": "98.1s",
+       "speaker": "speaker_1",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "98.2s",
+       "end_offset": "98.6s",
+       "speaker": "speaker_1",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "98.6s",
+       "end_offset": "99.0s",
+       "speaker": "speaker_1",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.1s",
+       "end_offset": "99.6s",
+       "speaker": "speaker_1",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "99.6s",
+       "end_offset": "100.1s",
+       "speaker": "speaker_1",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "100.2s",
+       "end_offset": "100.8s",
+       "speaker": "speaker_1",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "101.1s",
+       "end_offset": "101.7s",
+       "speaker": "speaker_2",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.0s",
+       "end_offset": "102.3s",
+       "speaker": "speaker_2",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "102.3s",
+       "end_offset": "103.0s",
+       "speaker": "speaker_2",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.0s",
+       "end_offset": "103.7s",
+       "speaker": "speaker_2",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "103.7s",
+       "end_offset": "104.4s",
+       "speaker": "speaker_2",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "104.7s",
+       "end_offset": "105.4s",
+       "speaker": "speaker_2",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.4s",
+       "end_offset": "105.8s",
+       "speaker": "speaker_2",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "105.8s",
+       "end_offset": "106.4s",
+       "speaker": "speaker_2",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "106.5s",
+       "end_offset": "107.0s",
+       "speaker": "speaker_2",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "107.1s",
+       "end_offset": "107.7s",
+       "speaker": "speaker_2",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "107.7s",
+       "end_offset": "108.3s",
+       "speaker": "speaker_2",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "108.9s",
+       "end_offset": "109.5s",
+       "speaker": "speaker_2",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "109.6s",
+       "end_offset": "110.0s",
+       "speaker": "speaker_2",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.0s",
+       "end_offset": "110.6s",
+       "speaker": "speaker_2",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "110.6s",
+       "end_offset": "111.0s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "111.0s",
+       "end_offset": "111.6s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "111.6s",
+       "end_offset": "112.4s",
+       "speaker": "speaker_2",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "117.8s",
+       "end_offset": "118.4s",
+       "speaker": "speaker_1",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "118.9s",
+       "end_offset": "119.2s",
+       "speaker": "speaker_1",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "119.3s",
+       "end_offset": "119.7s",
+       "speaker": "speaker_1",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.1s",
+       "end_offset": "120.7s",
+       "speaker": "speaker_1",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "120.8s",
+       "end_offset": "121.2s",
+       "speaker": "speaker_1",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "121.3s",
+       "end_offset": "121.9s",
+       "speaker": "speaker_1",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "123.1s",
+       "end_offset": "123.5s",
+       "speaker": "speaker_2",
+       "text": "Good"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "123.6s",
+       "end_offset": "124.4s",
+       "speaker": "speaker_2",
+       "text": "morning,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "124.5s",
+       "end_offset": "125.3s",
+       "speaker": "speaker_2",
+       "text": "everyone."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "126.1s",
+       "end_offset": "126.8s",
+       "speaker": "speaker_1",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.1s",
+       "end_offset": "127.5s",
+       "speaker": "speaker_1",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "127.6s",
+       "end_offset": "128.2s",
+       "speaker": "speaker_1",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "128.2s",
+       "end_offset": "128.6s",
+       "speaker": "speaker_1",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "128.6s",
+       "end_offset": "129.0s",
+       "speaker": "speaker_1",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "129.1s",
+       "end_offset": "129.6s",
+       "speaker": "speaker_1",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "130.2s",
+       "end_offset": "130.9s",
+       "speaker": "speaker_2",
+       "text": "Let's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "130.9s",
+       "end_offset": "131.4s",
+       "speaker": "speaker_2",
+       "text": "move"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.4s",
+       "end_offset": "131.8s",
+       "speaker": "speaker_2",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "131.8s",
+       "end_offset": "132.1s",
+       "speaker": "speaker_2",
+       "text": "to"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.2s",
+       "end_offset": "132.6s",
+       "speaker": "speaker_2",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.6s",
+       "end_offset": "133.1s",
+       "speaker": "speaker_2",
+       "text": "next"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.2s",
+       "end_offset": "133.9s",
+       "speaker": "speaker_2",
+       "text": "question."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "132.5s",
+       "end_offset": "133.1s",
+       "speaker": "speaker_1",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "133.2s",
+       "end_offset": "133.9s",
+       "speaker": "speaker_1",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "134.8s",
+       "end_offset": "135.4s",
+       "speaker": "speaker_1",
+       "text": "So"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "135.4s",
+       "end_offset": "135.9s",
+       "speaker": "speaker_1",
+       "text": "what"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "135.9s",
+       "end_offset": "136.4s",
+       "speaker": "speaker_1",
+       "text": "happened"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "136.5s",
+       "end_offset": "137.2s",
+       "speaker": "speaker_1",
+       "text": "next?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.1s",
+       "end_offset": "138.6s",
+       "speaker": "speaker_2",
+       "text": "So"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "138.7s",
+       "end_offset": "139.1s",
+       "speaker": "speaker_2",
+       "text": "what"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "139.2s",
+       "end_offset": "140.0s",
+       "speaker": "speaker_2",
+       "text": "happened"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "140.0s",
+       "end_offset": "140.6s",
+       "speaker": "speaker_2",
+       "text": "next?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "141.4s",
+       "end_offset": "141.8s",
+       "speaker": "speaker_2",
+       "text": "No"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "141.9s",
+       "end_offset": "142.4s",
+       "speaker": "speaker_2",
+       "text": "way,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "142.4s",
+       "end_offset": "143.0s",
+       "speaker": "speaker_2",
+       "text": "that's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "143.0s",
+       "end_offset": "144.1s",
+       "speaker": "speaker_2",
+       "text": "incredible!"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.0s",
+       "end_offset": "145.4s",
+       "speaker": "speaker_1",
+       "text": "So"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "145.5s",
+       "end_offset": "146.1s",
+       "speaker": "speaker_1",
+       "text": "what"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "146.1s",
+       "end_offset": "146.9s",
+       "speaker": "speaker_1",
+       "text": "happened"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "147.0s",
+       "end_offset": "147.6s",
+       "speaker": "speaker_1",
+       "text": "next?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "147.9s",
+       "end_offset": "148.5s",
+       "speaker": "speaker_2",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "148.6s",
+       "end_offset": "149.0s",
+       "speaker": "speaker_2",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.0s",
+       "end_offset": "149.5s",
+       "speaker": "speaker_2",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "149.6s",
+       "end_offset": "149.9s",
+       "speaker": "speaker_2",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "150.4s",
+       "end_offset": "151.0s",
+       "speaker": "speaker_2",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "151.3s",
+       "end_offset": "152.0s",
+       "speaker": "speaker_2",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "152.0s",
+       "end_offset": "152.6s",
+       "speaker": "speaker_2",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "152.6s",
+       "end_offset": "153.1s",
+       "speaker": "speaker_2",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "153.2s",
+       "end_offset": "153.5s",
+       "speaker": "speaker_2",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "153.6s",
+       "end_offset": "154.4s",
+       "speaker": "speaker_2",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "154.9s",
+       "end_offset": "155.4s",
+       "speaker": "speaker_1",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "155.4s",
+       "end_offset": "155.8s",
+       "speaker": "speaker_1",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "155.8s",
+       "end_offset": "156.4s",
+       "speaker": "speaker_1",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.5s",
+       "end_offset": "156.9s",
+       "speaker": "speaker_1",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "156.9s",
+       "end_offset": "157.6s",
+       "speaker": "speaker_1",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "158.1s",
+       "end_offset": "158.6s",
+       "speaker": "speaker_1",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "159.6s",
+       "end_offset": "160.2s",
+       "speaker": "speaker_1",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "160.5s",
+       "end_offset": "160.9s",
+       "speaker": "speaker_1",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.0s",
+       "end_offset": "161.3s",
+       "speaker": "speaker_1",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "161.4s",
+       "end_offset": "162.0s",
+       "speaker": "speaker_1",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "162.6s",
+       "end_offset": "163.0s",
+       "speaker": "speaker_1",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "163.5s",
+       "end_offset": "164.3s",
+       "speaker": "speaker_1",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "164.6s",
+       "end_offset": "165.0s",
+       "speaker": "speaker_1",
+       "text": "No"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "165.5s",
+       "end_offset": "166.1s",
+       "speaker": "speaker_1",
+       "text": "way,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "166.1s",
+       "end_offset": "166.7s",
+       "speaker": "speaker_1",
+       "text": "that's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "167.0s",
+       "end_offset": "167.9s",
+       "speaker": "speaker_1",
+       "text": "incredible!"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "168.6s",
+       "end_offset": "169.1s",
+       "speaker": "speaker_1",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "169.3s",
+       "end_offset": "169.7s",
+       "speaker": "speaker_1",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "169.8s",
+       "end_offset": "170.4s",
+       "speaker": "speaker_1",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "170.9s",
+       "end_offset": "171.5s",
+       "speaker": "speaker_1",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "171.5s",
+       "end_offset": "172.4s",
+       "speaker": "speaker_1",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "173.1s",
+       "end_offset": "173.6s",
+       "speaker": "speaker_1",
+       "text": "Sure."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "174.3s",
+       "end_offset": "174.8s",
+       "speaker": "speaker_2",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "174.9s",
+       "end_offset": "175.2s",
+       "speaker": "speaker_2",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "175.3s",
+       "end_offset": "175.9s",
+       "speaker": "speaker_2",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "175.9s",
+       "end_offset": "176.6s",
+       "speaker": "speaker_2",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "176.7s",
+       "end_offset": "177.4s",
+       "speaker": "speaker_2",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "177.8s",
+       "end_offset": "178.5s",
+       "speaker": "speaker_1",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "179.0s",
+       "end_offset": "179.7s",
+       "speaker": "speaker_1",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "180.0s",
+       "end_offset": "180.5s",
+       "speaker": "speaker_2",
+       "text": "So"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "180.5s",
+       "end_offset": "180.9s",
+       "speaker": "speaker_2",
+       "text": "what"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "181.0s",
+       "end_offset": "181.7s",
+       "speaker": "speaker_2",
+       "text": "happened"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "181.7s",
+       "end_offset": "182.4s",
+       "speaker": "speaker_2",
+       "text": "next?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "183.3s",
+       "end_offset": "183.9s",
+       "speaker": "speaker_2",
+       "text": "Okay,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "183.9s",
+       "end_offset": "184.3s",
+       "speaker": "speaker_2",
+       "text": "I"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "184.3s",
+       "end_offset": "185.0s",
+       "speaker": "speaker_2",
+       "text": "think"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "185.1s",
+       "end_offset": "185.7s",
+       "speaker": "speaker_2",
+       "text": "we're"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "185.7s",
+       "end_offset": "186.3s",
+       "speaker": "speaker_2",
+       "text": "done"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "186.4s",
+       "end_offset": "187.0s",
+       "speaker": "speaker_2",
+       "text": "here."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "187.6s",
+       "end_offset": "188.1s",
+       "speaker": "speaker_1",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "188.1s",
+       "end_offset": "188.5s",
+       "speaker": "speaker_1",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "189.1s",
+       "end_offset": "189.5s",
+       "speaker": "speaker_1",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "189.6s",
+       "end_offset": "189.9s",
+       "speaker": "speaker_1",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "189.9s",
+       "end_offset": "190.5s",
+       "speaker": "speaker_1",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "191.2s",
+       "end_offset": "191.6s",
+       "speaker": "speaker_1",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "191.7s",
+       "end_offset": "192.0s",
+       "speaker": "speaker_1",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "192.0s",
+       "end_offset": "192.5s",
+       "speaker": "speaker_1",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "192.5s",
+       "end_offset": "193.0s",
+       "speaker": "speaker_1",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "193.0s",
+       "end_offset": "193.8s",
+       "speaker": "speaker_1",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "194.9s",
+       "end_offset": "195.5s",
+       "speaker": "speaker_2",
+       "text": "Good"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "195.6s",
+       "end_offset": "196.3s",
+       "speaker": "speaker_2",
+       "text": "morning,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "196.3s",
+       "end_offset": "197.1s",
+       "speaker": "speaker_2",
+       "text": "everyone."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "198.2s",
+       "end_offset": "198.9s",
+       "speaker": "speaker_1",
+       "text": "Thanks"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "198.9s",
+       "end_offset": "199.5s",
+       "speaker": "speaker_1",
+       "text": "for"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "199.5s",
+       "end_offset": "200.3s",
+       "speaker": "speaker_1",
+       "text": "having"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "200.3s",
+       "end_offset": "200.6s",
+       "speaker": "speaker_1",
+       "text": "me"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "200.6s",
+       "end_offset": "201.2s",
+       "speaker": "speaker_1",
+       "text": "today."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "201.4s",
+       "end_offset": "201.8s",
+       "speaker": "speaker_1",
+       "text": "No"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "201.9s",
+       "end_offset": "202.2s",
+       "speaker": "speaker_1",
+       "text": "way,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "202.2s",
+       "end_offset": "202.9s",
+       "speaker": "speaker_1",
+       "text": "that's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "203.0s",
+       "end_offset": "203.8s",
+       "speaker": "speaker_1",
+       "text": "incredible!"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "204.4s",
+       "end_offset": "205.1s",
+       "speaker": "speaker_1",
+       "text": "Well,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "205.6s",
+       "end_offset": "205.9s",
+       "speaker": "speaker_1",
+       "text": "it"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "205.9s",
+       "end_offset": "206.6s",
+       "speaker": "speaker_1",
+       "text": "depends"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "206.6s",
+       "end_offset": "207.0s",
+       "speaker": "speaker_1",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "207.0s",
+       "end_offset": "207.5s",
+       "speaker": "speaker_1",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "208.0s",
+       "end_offset": "208.5s",
+       "speaker": "speaker_1",
+       "text": "budget."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "209.3s",
+       "end_offset": "210.0s",
+       "speaker": "speaker_2",
+       "text": "That's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "210.1s",
+       "end_offset": "210.4s",
+       "speaker": "speaker_2",
+       "text": "a"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "210.5s",
+       "end_offset": "210.9s",
+       "speaker": "speaker_2",
+       "text": "great"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "210.9s",
+       "end_offset": "211.7s",
+       "speaker": "speaker_2",
+       "text": "point,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "211.9s",
+       "end_offset": "212.5s",
+       "speaker": "speaker_2",
+       "text": "actually."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "211.9s",
+       "end_offset": "212.3s",
+       "speaker": "speaker_1",
+       "text": "Let's"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "212.3s",
+       "end_offset": "212.8s",
+       "speaker": "speaker_1",
+       "text": "move"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "212.9s",
+       "end_offset": "213.2s",
+       "speaker": "speaker_1",
+       "text": "on"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "213.3s",
+       "end_offset": "213.6s",
+       "speaker": "speaker_1",
+       "text": "to"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "213.6s",
+       "end_offset": "214.1s",
+       "speaker": "speaker_1",
+       "text": "the"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "214.2s",
+       "end_offset": "214.6s",
+       "speaker": "speaker_1",
+       "text": "next"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "214.7s",
+       "end_offset": "215.3s",
+       "speaker": "speaker_1",
+       "text": "question."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "216.1s",
+       "end_offset": "216.6s",
+       "speaker": "speaker_2",
+       "text": "Wait,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "217.0s",
+       "end_offset": "217.4s",
+       "speaker": "speaker_2",
+       "text": "can"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "217.5s",
+       "end_offset": "218.1s",
+       "speaker": "speaker_2",
+       "text": "you"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "218.1s",
+       "end_offset": "218.4s",
+       "speaker": "speaker_2",
+       "text": "say"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "218.8s",
+       "end_offset": "219.4s",
+       "speaker": "speaker_2",
+       "text": "that"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "220.0s",
+       "end_offset": "220.5s",
+       "speaker": "speaker_2",
+       "text": "again?"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "221.1s",
+       "end_offset": "221.6s",
+       "speaker": "speaker_1",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "221.9s",
+       "end_offset": "222.4s",
+       "speaker": "speaker_1",
+       "text": "right."
+      },
+      {
+       "type": "word_info",
+       "start_offset": "223.4s",
+       "end_offset": "223.8s",
+       "speaker": "speaker_2",
+       "text": "Right,"
+      },
+      {
+       "type": "word_info",
+       "start_offset": "224.1s",
+       "end_offset": "224.5s",
+       "speaker": "speaker_2",
+       "text": "right."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

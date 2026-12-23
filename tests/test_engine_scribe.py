@@ -22,8 +22,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from nonoka_x.transcription import ReadinessContext, TranscriptionEngine, TranscriptionJob, audio, keys, read_transcript  # noqa: E402
 from nonoka_x.transcription import lines as L  # noqa: E402
-from nonoka_x.transcription.engines import scribe  # noqa: E402
+from nonoka_x.transcription.engines import moss_pro, scribe  # noqa: E402
 from nonoka_x.transcription.reporting import reporting_to  # noqa: E402
+from tests.joint_support import launcher_only  # noqa: E402
 from test_engine_mai2 import Recorder, Runtime, Store  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "transcription" / "scribe"
@@ -55,6 +56,7 @@ def offline(monkeypatch):
     """ffprobe answers the fixture's duration; ffmpeg writes an empty FLAC; no balance can be read; the call
     answers the fixture (and counts itself)."""
 
+    launcher_only(monkeypatch)
     calls: list[dict] = []
     monkeypatch.setattr(audio, "probe_media_duration", lambda path, **k: EXPECTED["duration"])
     monkeypatch.setattr(scribe, "upload_flac", lambda source, out, span=None: (out.write_bytes(b""), out)[1])
@@ -127,7 +129,7 @@ def test_the_engine_writes_finesub_0_7_1_s_lines(tmp_path: Path, offline) -> Non
              "words": [{"text": w["word"], "start": w["start"], "end": w["end"]} for w in s["words"]]}
             for s in EXPECTED["lines"]]
     assert got == want
-    assert document.metadata["repair"] == "off" and document.metadata["edge_pad"] == [scribe.START_PAD, 0.0]
+    assert document.metadata["repair"] == "unavailable" and document.metadata["edge_pad"] == [scribe.START_PAD, 0.0]
     assert document.metadata["log"] == [{"audio_events_dropped": 1},
                                         {"glued": EXPECTED["glued"][0][:2], "chars": EXPECTED["glued"][0][2],
                                          "via": "split"}]
@@ -162,7 +164,8 @@ def test_a_source_over_fifteen_hours_is_cut_into_pieces(tmp_path: Path) -> None:
     original = scribe.upload_flac
     scribe.upload_flac = lambda source, out, span=None: (asked.append(span), out.write_bytes(b""), out)[2]
     try:
-        transcript = scribe.transcribe(source, cache_root=tmp_path, language="ja", caller=caller, duration=total)
+        transcript = scribe.transcribe(source, cache_root=tmp_path, language="ja", repair="off", caller=caller, duration=total,
+                                       speech=moss_pro.NoSpeech(source), voiceprints=moss_pro.NoVoiceprints())
     finally:
         scribe.upload_flac = original
     first, second = (0.0, scribe.LONGEST), (scribe.LONGEST - 60.0, total)
@@ -257,7 +260,7 @@ def test_a_refused_key_is_left_out_and_warned_about_once(tmp_path: Path) -> None
 
 def test_the_last_key_refused_stops_the_run(tmp_path: Path) -> None:
     keys_pool, _ = pool(tmp_path, ["a"], Balances({}), {"xi-a": scribe.ScribeRefused(402, "no credits")})
-    with reporting_to(Recorder()), pytest.raises(scribe.ScribeError, match="passed over or refused"):
+    with reporting_to(Recorder()), pytest.raises(scribe.ScribeError, match="key 都用不了"):
         keys_pool(Path("x.flac"), language="ja", seconds=60.0)
 
 

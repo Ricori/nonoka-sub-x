@@ -1,57 +1,55 @@
-"""What the three cloud API engines share: readiness, the run around a backend, `transcript.json`.
+"""What the joint-ASR engines share: readiness, and where a run happens.
 
-`docs/transcription-engines-plan.md` WP3 (4.1 items 4, 6). MAI-Transcribe-2.5 (`mai2`), Gemini 3.5 Transcribe
-(`gemini`) and MOSS Pro (`moss_pro`) each wrap their backend as a `TranscriptionEngine` on top of `CloudEngine`.
-They run in the launcher's environment only -- httpx and the managed ffmpeg/ffprobe (the `media` tools) -- and
-import nothing of `enhance/`, torch, numpy or FineSub: the first version wires no enhancement (4.1 item 6).
+MAI-Transcribe-2.5 (`mai2`), Gemini Transcribe 1 (`gemini`), MOSS Pro (`moss_pro`), ElevenLabs Scribe (`scribe`) and
+Qwen-Audio 3.1 ASR (`qwen`) each wrap their backend as a `TranscriptionEngine` on top of `CloudEngine`; so do the
+local MOSS engines (`moss_local`). What a run does is `..joint.run`: the backend's transcript, every provider call
+cached under `job.cache_dir` (`cache.CallCache`) so a rerun spends no quota, lines, `transcript.json`. The cache is
+keyed by the audio's fingerprint and **discards the answers of another recording**, so the directory must be the
+task's own (one per task, never shared).
 
-One run (`CloudEngine.transcribe`):
+Where it happens (`CloudEngine.transcribe`): the repairs, the cuts at pauses and the times inside a segment need numpy,
+torch and the models of the Python environment layer, which the launcher does not have. With that layer installed
+the run goes to a process of it (`child`); without it, a cloud engine runs here, without those repairs. The launcher
+needs httpx and the managed ffmpeg/ffprobe (the `media` tools) alone.
 
-1. the source's duration (ffprobe);
-2. the backend's transcript, every provider call cached under `job.cache_dir` (`cache.CallCache`), so a rerun
-   spends no quota. The cache is keyed by the audio's fingerprint and **discards the answers of another
-   recording**, so the directory must be the task's own (one per task, never shared);
-3. lines through `lines.py` (production's DP), then `transcript.json` in the task directory.
-
-Before the first upload the run says once that the audio leaves this machine; before every call it asks the
-reporter whether the task was cancelled.
-
-Lines in `transcript.json` (owner 2026-11-12, WP3 question 8): one per line `lines.py` built, in its order,
-`id` the 1-based position; `start`, `end`, `text` as built; `words` with their `text`, `start`, `end`;
-`speaker` the line's `line_speaker` -- the provider's own label as the stitching left it (`S0`, `w0:S1`,
-`c1:S01`, ...), `unknown` for a line without one -- exactly what FineSub's joint-ASR stage wrote into
-`-aligned.json`, so finesub correction gets the same line labels as before.
+Before the first upload the run says once that the audio leaves this machine; before every request it asks the
+reporter whether the task was cancelled (`..joint.Uploads`; a run in the layer's process is ended instead).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping
 
 from .. import (
-    TRANSCRIPT_FILENAME,
+    EngineEnvironment,
     EngineSpec,
     Issue,
     Readiness,
     ReadinessContext,
     Reporter,
-    TranscriptDocument,
-    TranscriptLine,
-    TranscriptWord,
     TranscriptionJob,
     TranscriptionResult,
-    write_transcript,
+    audio,
+    keys,
 )
-from .. import audio, keys
-from .. import lines as L
-from ..reporting import current_reporter, reporting_to
-from ..segmentation import dp as seg
-from ..units import Transcript
+from ..enhance import missing_modules
+from ..reporting import reporting_to
 
 #: The runtime facade's id of ffmpeg + ffprobe (`nonoka_x.runtime.MEDIA`).
 MEDIA = "media"
-#: `job.options` keys every cloud engine reads.
-OPTION_LENGTH_SCALE = "split_length_scale"
+#: The Python environment layer (`nonoka_x.runtime.ASR_RUNTIME`).
+LAYER = "asr-runtime"
+#: The optional `models-joint` layer's models (`enhance.MODELS`): sentence ends, the forced aligner, singing.
+JOINT_MODELS = ("sentence-boundary", "qwen-aligner", "fireredvad-aed")
+#: What a cloud engine needs, and what its repairs use when it is there.
+CLOUD_ENVIRONMENT = EngineEnvironment(
+    components=(MEDIA,),
+    optional_components=(LAYER,),
+    optional_models=("speaker-embedding", *JOINT_MODELS),
+)
+#: What decoding the source, Silero and the line timing take: without them here, a run goes to the layer's process.
+LAYER_MODULES = ("numpy", "torch", "silero_vad")
 
 
 class EngineCancelled(RuntimeError):
@@ -59,7 +57,7 @@ class EngineCancelled(RuntimeError):
 
 
 class CloudEngineError(RuntimeError):
-    """A cloud engine cannot run as asked (no key, a bad option)."""
+    """An engine cannot run as asked (no key, a bad option)."""
 
 
 # --- readiness ---------------------------------------------------------------------------------------------
@@ -81,63 +79,22 @@ def has_key(store: Any, name: str) -> bool:
     return bool(keys.pool(name, store=store))
 
 
-# --- the run -----------------------------------------------------------------------------------------------
-
-
-def length_scale(options: Mapping[str, Any]) -> seg.SplitParams:
-    """The DP's split parameters for `options["split_length_scale"]` (FineSub's `[segmentation] length_scale`,
-    default 1.0, 0.6-1.6)."""
-
-    value = options.get(OPTION_LENGTH_SCALE)
-    try:
-        scale = seg.LENGTH_SCALE_DEFAULT if value is None else seg.check_length_scale(value)
-    except ValueError as error:
-        raise CloudEngineError(str(error)) from None
-    return seg.split_params_for_length_scale(scale)
-
-
-def guarded(caller: Callable[..., Any], *, label: str, report: Reporter) -> Callable[..., Any]:
-    """`caller` asking `report.cancelled()` before every call, and saying before the first one that the audio
-    goes to `label` (FineSub's joint stage said it the same way, once per run)."""
-
-    said = False
-
-    def call(*args: Any, **kwargs: Any) -> Any:
-        nonlocal said
-        if report.cancelled():
-            raise EngineCancelled("task cancelled during transcription")
-        if not said:
-            said = True
-            current_reporter().warning("cloud-asr-upload", f"音频发给 {label} 转写", impact="音频离开本机")
-        return caller(*args, **kwargs)
-
-    return call
-
-
-def document(*, engine: str, model: str, language: str, duration: float, lines: Sequence[Mapping[str, Any]],
-             metadata: Mapping[str, Any]) -> TranscriptDocument:
-    """`transcript.json` from the lines `lines.py` built (module docstring)."""
-
-    out = []
-    for index, line in enumerate(lines):
-        words = tuple(TranscriptWord(text=w["word"], start=w["start"], end=w["end"]) for w in line.get("words") or ())
-        out.append(TranscriptLine(id=str(index + 1), start=line["start"], end=line["end"], text=line["text"],
-                                  speaker=line.get(L.LINE_SPEAKER) or None, words=words or None))
-    return TranscriptDocument(engine=engine, model=model, language=language, duration=duration, lines=tuple(out),
-                              metadata=dict(metadata))
+# --- the engine --------------------------------------------------------------------------------------------
 
 
 class CloudEngine:
-    """The `TranscriptionEngine` around one cloud backend; subclasses give `spec`, `label`, `key_issues`,
-    `run` and `build_lines`.
+    """The `TranscriptionEngine` around one backend (`spec.id` is its name); subclasses give `spec`, `label` and
+    `key_issues`.
 
     `store` is Nonoka's key store (a `nonoka_x.config.ConfigStore`: `key_pool`, `state_file`), `runtime` the
-    runtime facade (`nonoka_x.runtime.RuntimeManager`: `component_ready`, `tool_path`).
+    runtime facade (`nonoka_x.runtime.RuntimeManager`: `component_ready`, `tool_path`, `model_dir`, `worker_python`).
     """
 
     spec: EngineSpec
     #: The provider's name as the user sees it (the upload notice, the log).
     label: str
+    #: Whether the backend decodes on this machine and needs no key of its own.
+    local = False
 
     def __init__(self, store: Any | None = None, runtime: Any | None = None) -> None:
         self._store = store
@@ -150,56 +107,52 @@ class CloudEngine:
         if self._store is None:
             issues.append(Issue("config_unavailable", f"无法读取密钥，{self.spec.label} 不可用"))
         else:
-            issues.extend(self.key_issues(self._store))
+            issues.extend(self.key_issues(self._store, context.options or {}))
         return Readiness(tuple(issues))
 
-    def key_issues(self, store: Any) -> list[Issue]:
+    def key_issues(self, store: Any, options: Mapping[str, Any]) -> list[Issue]:
+        """What the saved keys lack for a run with these options (`job.options`)."""
         raise NotImplementedError
 
     # transcription
 
     def transcribe(self, job: TranscriptionJob, report: Reporter) -> TranscriptionResult:
+        from .. import joint
+
         if report.cancelled():
             raise EngineCancelled("task cancelled before transcription started")
-        if self._store is None:
+        options = joint.read_options(job.options, self.spec.id)  # a bad option fails before a process is started
+        names = joint.key_names(self.spec.id, options)
+        if self._store is None and names:
             raise CloudEngineError(f"{self.spec.label}: no key store")
-        params = length_scale(job.options)
-        # `auto` (or none): the provider detects it, as `--language` left out did; transcript.json says `auto`.
-        language = None if (job.language or "auto").strip().lower() == "auto" else job.language
+        python = self._layer_python()
+        if python is not None:
+            from .child import run_in_layer
+
+            return run_in_layer(python, self.spec.id, job, report, label=self.label, key_names=names,
+                                store=self._store, runtime=self._runtime)
         keys.use_store(self._store)
         audio.use_runtime(self._runtime)
         with reporting_to(report):
-            duration = audio.probe_media_duration(job.source)
-            transcript, record = self.run(job, report, duration=duration, language=language)
-            lines = self.build_lines(transcript, duration=duration, params=params, language=language)
-        metadata: dict[str, Any] = {**record, "segment_split": seg.split_params_metadata(params)}
-        if transcript.log:
-            metadata["log"] = transcript.log
-        target = Path(job.task_dir) / TRANSCRIPT_FILENAME
-        write_transcript(document(engine=self.spec.id, model=transcript.model, language=language or "auto",
-                                  duration=duration, lines=lines, metadata=metadata), target)
-        report.log(f"{self.label} 转写完成", L.summary(lines))
-        return TranscriptionResult(transcript_json=target, metadata={"stage": "transcript", "transcript": True})
+            return joint.run(job, report, backend=self.spec.id, label=self.label)
 
-    def run(self, job: TranscriptionJob, report: Reporter, *, duration: float,
-            language: str | None) -> tuple[Transcript, dict[str, Any]]:
-        """The backend's transcript and what `transcript.json`'s metadata records about the route."""
-        raise NotImplementedError
+    def _layer_python(self) -> Path | None:
+        """The Python of the environment layer, when it is installed and this interpreter is not it."""
 
-    def build_lines(self, transcript: Transcript, *, duration: float, params: seg.SplitParams,
-                    language: str | None) -> list[dict]:
-        raise NotImplementedError
+        if self._runtime is None or not missing_modules(*LAYER_MODULES):
+            return None
+        worker_python = getattr(self._runtime, "worker_python", None)
+        python = worker_python() if callable(worker_python) else None
+        return Path(python) if python is not None and Path(python).is_file() else None
 
 
 __all__ = [
+    "CLOUD_ENVIRONMENT",
+    "JOINT_MODELS",
     "MEDIA",
-    "OPTION_LENGTH_SCALE",
     "CloudEngine",
     "CloudEngineError",
     "EngineCancelled",
-    "document",
-    "guarded",
     "has_key",
-    "length_scale",
     "media_issues",
 ]

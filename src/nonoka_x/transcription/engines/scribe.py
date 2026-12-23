@@ -1,22 +1,26 @@
-"""ElevenLabs Scribe v3, ported from FineSub 0.7.1's `speech/joint/scribe.py` and `scribe_keys.py`.
+"""ElevenLabs Scribe v3.
 
-One multipart call per source (Scribe takes up to 15 h a file and splits anything over 8 minutes into up to four
-parallel parts itself, which is trusted), the source as 16 kHz mono FLAC. Only a source longer than LIMIT is cut
-here (FineSub 0.7.2), into pieces of at most LONGEST (`p-<start>-<end>`, at nominal points: no Silero here),
-stitched as MAI2's windows are, each piece's labels kept apart for the speaker judge (`stitch`). The answer times every word -- in Japanese and Chinese every
-character -- and labels it with a speaker; `spacing` tokens are dropped (the line builder joins words by language)
+One multipart call per source, the source as 16 kHz mono FLAC: Scribe takes up to 15 h and 5 GB a file (15 h of this
+FLAC is about 1 GB) and transcribes anything over 8 minutes in up to four parallel parts itself, which is trusted
+(owner 2026-11-21: 「可以相信服务器上的切分的处理已经是他们优化过了的了」). Only a source longer than LIMIT is cut
+here, at Silero pauses (`cuts.window`; a piece's start where the previous piece's words break too) into pieces of at
+most LONGEST: each piece is one call (`p-<start>-<end>`), stitched as MAI2's windows are (each piece's labels kept
+apart, `stitch`); each piece is repaired on its own words before the stitch, so a repair never replaces another
+piece's. The answer times every word -- in Japanese and Chinese every character -- and labels it with a speaker; `spacing` tokens are dropped (the line builder joins words by language)
 and so are `audio_event` tokens (laughter, applause), counted in the log. Keys: the `ELEVENLABS` pool, front to back
 (`KeyPool`; a key needs the speech_to_text permission, and user_read to have its balance checked).
 
 What the adapter fixes in the answer: a stretch of talk returned as one word token is split into words of its
 own characters (`unglued`); a mark's time is not the word's (`_closing_marks`), a bracketed note for what Scribe
-could not make out is dropped (`without_notes`; both in `answer_units`).
+could not make out is dropped (`without_notes`; both in `answer_units`). Repair (FineSub's
+`docs/joint-asr.md`「退化的修补」): a timestamp collapse (`collapses`) and a glued word are asked of Scribe again for
+their span only (`reask`), `repair.REASK_PAD` s of audio either side out to a Silero pause (`cuts.padded`); the span's words are replaced by what the re-ask hears
+between the words either side, its speakers matched by voice as MAI2's re-asks are (a glued word's label matched
+to no one but with RESCUE_MIN s of voice is a new person, `c<k>:`). A glued word not re-asked keeps the split
+and its one speaker label, with a warning. Then, over the stitched words, a gap a voice is heard in (a miss, a song
+above all) is asked again as MAI2's are (`repair.reask`), at most a piece (LONGEST) a span.
 
-The engine (`ScribeEngine`) runs without FineSub's repair, like `Mai2Engine`: re-asking a timestamp collapse or a
-glued word needs Silero and voiceprints (`enhance/`), which the launcher's environment does not have (plan 4.1
-item 6). So a collapse is only recorded in the log, and a glued word keeps its split and its one speaker label,
-with a warning. Lines are FineSub's for Scribe without the sentence-boundary model (not wired either): one DP over
-the words by start, every line START_PAD s earlier.
+Follows FineSub 0.9.0's `speech/joint/scribe.py` and `scribe_keys.py`.
 """
 
 from __future__ import annotations
@@ -29,39 +33,47 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
-from .. import cuts, keys
-from .. import lines as L
-from .. import repair as R
-from ..audio import _clip_duration, _format_seconds, _run_ffmpeg, probe_media_duration, tool
-from ..cache import CallCache, audio_fingerprint
 from ..http import CONNECT_TIMEOUT_SECONDS, RETRYABLE_TRANSPORT, api_http_client, retryable_status
+from ..audio import _clip_duration, _format_seconds, _run_ffmpeg, probe_media_duration, tool
 from ..reporting import current_reporter
-from ..stitch import stitch
-from ..units import Transcript, Unit, turns_from_units
-from . import SCRIBE
 
-from .. import DIARIZATION_LEVELS, EngineEnvironment, EngineFeatures, EngineSpec, Issue, Reporter, TranscriptionJob
-from .cloud import MEDIA, CloudEngine, CloudEngineError, guarded
+from . import SCRIBE
+from .. import cuts, keys
+from .. import repair as R
+from ..cache import CacheMiss, CallCache, audio_fingerprint
+from ..units import Transcript, Unit, turns_from_units
+from .moss_pro import SpeechSpans
+from ..enhance.relink import VOICEPRINTS, Voiceprints, Voices
+from ..stitch import stitch
+
+from .. import DIARIZATION_LEVELS, EngineFeatures, EngineSpec, Issue
+from .cloud import CLOUD_ENVIRONMENT, CloudEngine
 
 MODEL = "scribe_v3"
 API = "https://api.elevenlabs.io/v1/speech-to-text"
-KEY_ENV = keys.ELEVENLABS
+KEY_ENV = "ELEVENLABS"
 #: The single call's cache name: the whole source.
 CALL = "full"
-#: The longest file ElevenLabs takes (docs, 2026-11-21): a source up to it is sent whole (FineSub 0.7.2).
+#: The longest file ElevenLabs takes (docs, 2026-11-21): a source up to it is sent whole.
 LIMIT = 15 * 3600.0
 #: A longer one is cut into pieces of at most this: a minute under LIMIT.
 LONGEST = LIMIT - 60.0
+#: The cache directory of the repair's re-asks, beside the call's.
+REPAIR_CACHE = f"{SCRIBE}-repair"
+#: How far a re-asked word's start may be off the same word in the first answer (hina-73: up to 0.08 s).
+EDGE_SLACK = 0.1
 #: Scribe's own segmentation (`additional_formats`), kept in the cached answer for comparison only.
 SEGMENT_EXPORT = {"format": "segmented_json", "segment_on_silence_longer_than_s": 0.5, "max_segment_duration_s": 7}
 RETRY_WAITS = (30.0, 60.0, 120.0)
 MAX_RETRY_AFTER = 300.0
 #: Lines start this much earlier (`lines.widened`): against the human word times, Scribe's line starts are 0.17 s
-#: later than production's (median); its ends are not late (FineSub's 2026-11-11 report, arm E1st).
+#: later than production's (median); its ends are not late (2026-11-11 report, arm E1st).
 START_PAD = 0.17
-#: Scribe v3's price per audio hour, pay-as-you-go (ElevenLabs' price list, 2026-11-11), for the estimate.
+
+
+#: Scribe v3's price per audio hour, pay-as-you-go (ElevenLabs' price list, 2026-11-11), for the estimate it prints.
 USD_PER_HOUR = 0.20
 
 
@@ -77,8 +89,6 @@ class ScribeRefused(ScribeError):
         super().__init__(f"HTTP {status}: {text[:2000]}")
         self.status = status
 
-
-# --- reading an answer ------------------------------------------------------------------------------------
 
 #: Scribe writes a stretch it could not make out as ordinary words in brackets (「（聞き取り不能）」, character by
 #: character in Japanese): a bracketed run of at most this many words is dropped, brackets included.
@@ -228,13 +238,24 @@ def unglued(words: list[dict]) -> tuple[list[dict], list[Glued]]:
     return out, found
 
 
+def shifted(words: list[dict], offset: float) -> list[dict]:
+    """An answer's `words` (and their characters) moved `offset` s on: a piece's times as the source's."""
+
+    def moved(x: dict) -> dict:
+        return {**x, **{k: float(x[k]) + offset for k in ("start", "end") if x.get(k) is not None}}
+
+    return [{**moved(w), "characters": [moved(c) for c in w["characters"]]} if w.get("characters") else moved(w)
+            for w in words]
+
+
 def answer_units(words: list[dict], offset: float = 0.0) -> tuple[list[dict], int]:
     """(word units in output order, how many audio_event tokens were dropped) of an answer's `words`; bracketed
-    notes dropped too (`without_notes`)."""
+    notes dropped too (`without_notes`). An entry without `type` is a word: Scribe always sends one, a transcript
+    file written by hand in its shape may not."""
     units, events = [], 0
     words, _ = without_notes(words)
     for w in words:
-        kind = w.get("type")
+        kind = w.get("type", "word")
         if kind == "audio_event":
             events += 1
             continue
@@ -275,9 +296,6 @@ def _leading_marks(text: str) -> int:
     while n < len(text) and unicodedata.category(text[n])[0] == "P":
         n += 1
     return n
-
-
-# --- calling ----------------------------------------------------------------------------------------------
 
 
 def form(language: str | None, seed: int) -> dict:
@@ -458,21 +476,21 @@ class KeyPool:
             last = i == len(self._entries) - 1
             with _lock(entry.key_id):  # the checks too: a call that waited here sees what the one before it found
                 if entry.key_id in _REFUSED:
-                    passed.append(f"{entry.label}: refused earlier in this run")
+                    passed.append(f"{entry.label}：这次运行里已经被拒过")
                     continue
                 held = None if last else self.frozen_until(entry)
                 if held is not None:
-                    passed.append(f"{entry.label}: frozen until {held:%Y-%m-%d %H:%M} UTC")
+                    passed.append(f"{entry.label}：额度用完，{held:%Y-%m-%d %H:%M} UTC 后再用")
                     continue
                 state, balance = self._fetch(entry.key)
                 if balance is not None and not last:
                     left = self.left_seconds(entry, balance)
                     if left < SPENT_BELOW:
                         self._freeze(entry, balance)
-                        passed.append(f"{entry.label}: spent, frozen until its credits refresh")
+                        passed.append(f"{entry.label}：额度用完，等它恢复")
                         continue
                     if left < seconds:
-                        passed.append(f"{entry.label}: about {left / 3600:.2f} h left, short of {seconds / 3600:.2f} h")
+                        passed.append(f"{entry.label}：约剩 {left / 3600:.2f} 小时，不够这次的 {seconds / 3600:.2f} 小时")
                         continue
                 if whole:
                     self._say_cost(entry, balance, seconds)
@@ -489,13 +507,12 @@ class KeyPool:
                         current_reporter().warning("scribe-key-refused", f"Scribe：{said}",
                                                    impact="这次上传换下一把 key（或停下）")
                     if last:
-                        raise ScribeError(f"Scribe: every {KEY_ENV} key was passed over or refused: "
-                                          + "; ".join(passed) + self._refresh(balance)) from None
+                        raise ScribeError("Scribe 的 key 都用不了：" + "；".join(passed) + self._refresh(balance)) from None
                     continue
                 if balance is not None and seconds >= LEARN_MIN_SECONDS:
                     self._learn(entry, balance, seconds)
                 return answer
-        raise ScribeError(f"Scribe: every {KEY_ENV} key was passed over or refused: " + "; ".join(passed))
+        raise ScribeError("Scribe 的 key 都用不了：" + "；".join(passed))
 
     def _freeze(self, entry: keys.ApiKey, balance: Balance) -> None:
         reset = balance.reset if balance.reset and balance.reset > self._now() else None
@@ -521,7 +538,7 @@ class KeyPool:
     def _refresh(balance: Balance | None) -> str:
         if balance is None or balance.reset is None:
             return ""
-        return f"; the last key's credits refresh {balance.reset:%Y-%m-%d %H:%M} UTC"
+        return f"；最后一把的额度 {balance.reset:%Y-%m-%d %H:%M} UTC 恢复"
 
     def _say_cost(self, entry: keys.ApiKey, balance: Balance | None, seconds: float) -> None:
         hours = seconds / 3600
@@ -554,95 +571,216 @@ class KeyPool:
             rows[self._row(entry)] = row
 
 
-# --- the transcript ---------------------------------------------------------------------------------------
-
-
 def identity(source: Path, language: str | None) -> dict:
     return {"provider": SCRIBE, "model": MODEL, "language": language, "audio": audio_fingerprint(source)}
 
 
-def shifted(words: list[dict], offset: float) -> list[dict]:
-    """An answer's `words` (and their characters) moved `offset` s on: a piece's times as the source's."""
-
-    def moved(x: dict) -> dict:
-        return {**x, **{k: float(x[k]) + offset for k in ("start", "end") if x.get(k) is not None}}
-
-    return [{**moved(w), "characters": [moved(c) for c in w["characters"]]} if w.get("characters") else moved(w)
-            for w in words]
-
-
-def transcribe(source: str | Path, *, cache_root: str | Path, language: str | None,
-               caller: Callable[..., dict] | None = None, offline: bool = False,
-               duration: float | None = None) -> Transcript:
-    """The source's Scribe transcript, words in output order; the call cached under `cache_root/scribe/` (the
-    same name as FineSub's, so an answer cached there is read back). A source over LIMIT is cut into pieces of at
-    most LONGEST (`p-<start>-<end>`, FineSub 0.7.2), at nominal points (no Silero here), stitched as MAI2's windows
-    are, each piece's labels kept apart."""
+def transcribe(source: str | Path, *, cache_root: str | Path, language: str | None, repair: str,
+               caller: Callable[..., dict] | None = None, offline: bool = False, duration: float | None = None,
+               speech: SpeechSpans | None = None, voiceprints: Voiceprints | None = None,
+               answer: dict | None = None) -> Transcript:
+    """The source's Scribe transcript, words in output order; the call cached under `cache_root/scribe/`, the
+    repair's under `cache_root/scribe-repair/`. `repair` is the task's repair mode (`repair.MODES`; `quota` is `on`).
+    `answer`: one answer over the whole source from 0 s (a transcript file), read as the whole-
+    source call's: no cache, no call, no repair (that would call)."""
+    if answer is not None:
+        repair = "off"
     src = Path(source)
     cache = CallCache(cache_root, SCRIBE, identity=identity(src, language), offline=offline)
     total = duration if duration is not None else probe_media_duration(src)
 
-    def call(span: tuple[float, float] | None) -> dict:
+    def call(span: tuple[float, float] | None, whole: bool) -> dict:
+        """Scribe's answer for `span` (None: the whole source); `whole` for a main call, whose cost the pool says."""
         if caller is None:
             raise ScribeError(f"Scribe needs a key in the {KEY_ENV} pool")
         lo, hi = span or (0.0, total)
         current_reporter().debug("scribe call", {"span": [round(lo, 1), round(hi, 1)]})
         with tempfile.TemporaryDirectory(prefix="nonoka-scribe-") as tmp:
             return caller(upload_flac(src, Path(tmp) / "audio.flac", span), language=language, seconds=hi - lo,
-                          whole=True)
+                          whole=whole)
 
     log: list[dict] = []
-    if total <= LIMIT:
-        words, glued = unglued(cache.fetch(CALL, lambda: call(None)).get("words") or [])
+    on = R.mode(repair) != "off"
+    repair_cache = CallCache(cache_root, REPAIR_CACHE, offline=offline,
+                             identity=dict(identity(src, language), provider=REPAIR_CACHE, pad=R.REASK_PAD))
+    voiceprints = voiceprints or VOICEPRINTS
+
+    # Named to 0.1 s: a detection change that moves `lo` by less reuses the answer, offset by the new `lo`.
+    def ask(lo: float, hi: float) -> list[dict]:
+        got = repair_cache.fetch(f"r-{lo:.1f}-{hi:.1f}", lambda: call((lo, hi), False),
+                                 seconds=hi - lo).get("words") or []
+        if any(is_glued(w) for w in got):
+            raise ScribeError("the re-ask glued a stretch of talk into one word again")
+        return answer_units(got, lo)[0]
+
+    def repaired(units: list[dict], found: list[tuple[float, float]], glued: list[Glued]) -> list[dict]:
+        """`units` with their collapses and glued words asked again (`reask`), or as they are, logged."""
+        nonlocal speech
+        if not (found or glued) or not on:
+            if found:
+                log.append({"collapses": [[round(a, 2), round(b, 2)] for a, b in found]})
+            log.extend({"glued": [round(g.first, 2), round(g.last, 2)], "chars": g.chars, "via": "split"} for g in glued)
+            return units
+        speech = speech or SpeechSpans(src)
+        units, fixes = reask(units, found, glued, total=total, ask=ask, speech=speech, voiceprints=voiceprints,
+                             known=cuts.spans_named(repair_cache.names(), "r"))
+        log.extend(fixes)
+        return units
+
+    if total <= LIMIT or answer is not None:
+        raw = answer if answer is not None else cache.fetch(CALL, lambda: call(None, True), seconds=total)
+        words, glued = unglued(raw.get("words") or [])
         units, events = answer_units(words)
-        found = collapses(words)
+        if events:
+            log.append({"audio_events_dropped": events})
+        units = repaired(units, collapses(words), glued)
     else:
-        known = cuts.spans_named(cache.names(), "p")
-        read, events, found, glued, after, breaks = [], 0, [], [], None, []
-        while True:  # each answer kept as units and defects only
-            (lo, hi), last = cuts.window(0.0, total, LONGEST, (), after, breaks=breaks, known=known,
-                                         cached_reach=cuts.CACHED_REACH)
-            raw = cache.fetch(f"p-{lo:.1f}-{hi:.1f}", lambda: call((lo, hi)))
-            words, piece_glued = unglued(shifted(raw.get("words") or [], lo))
+        speech = speech or SpeechSpans(src)
+        pauses, known = cuts.pauses_of(speech.spans()), cuts.spans_named(cache.names(), "p")
+        read, events, after, breaks = [], 0, None, []
+        while True:  # every main call before any repair, each answer kept as units and defects only
+            (lo, hi), last = cuts.window(0.0, total, LONGEST, pauses, after, breaks=breaks, known=known,
+                                             cached_reach=cuts.CACHED_REACH)
+            raw = cache.fetch(f"p-{lo:.1f}-{hi:.1f}", lambda: call((lo, hi), True), seconds=hi - lo)
+            words, glued = unglued(shifted(raw.get("words") or [], lo))
             got, dropped = answer_units(words)
             events += dropped
-            found += collapses(words)
-            glued += piece_glued
-            read.append((lo, hi, got))
+            read.append((lo, hi, got, collapses(words), glued))
             del raw, words
             if last:
                 break
-            after, breaks = hi, cuts.word_breaks(got)
-        log.append({"pieces": [[round(lo, 1), round(hi, 1)] for lo, hi, _ in read]})
-        units = stitch(read, segments=False)
-    if events:
-        log.append({"audio_events_dropped": events})
-    if found:
-        log.append({"collapses": [[round(a, 2), round(b, 2)] for a, b in found]})
-    log += [{"glued": [round(g.first, 2), round(g.last, 2)], "chars": g.chars, "via": "split"} for g in glued]
-    _warn(log)
+            after, breaks = hi, cuts.word_breaks(got)  # the next piece starts where this one's words break too
+        log.append({"pieces": [[round(lo, 1), round(hi, 1)] for lo, hi, *_ in read]})
+        if events:
+            log.append({"audio_events_dropped": events})
+        # repaired on its own words: a repair across a seam replaces none of the other piece's
+        units = stitch([(lo, hi, repaired(got, found, glued)) for lo, hi, got, found, glued in read], segments=False)
+    # after the collapses (before, the stretch a collapse moved its words out of looks like a miss); over the
+    # stitched words, as a miss replaces none
+    if on:
+        speech = speech or SpeechSpans(src)
+        units, fixes = R.reask(units, via=SCRIBE, name="Scribe", total=total, ask=ask, speech=speech,
+                               voiceprints=voiceprints, window=LONGEST, known=cuts.spans_named(repair_cache.names(), "r"))
+        log.extend(fixes)
+    _warn_split(log)
     return Transcript(SCRIBE, MODEL, total, "word", turns_from_units(Unit.from_dict(u) for u in units), log)
 
 
-def _warn(log: list[dict]) -> None:
-    """One warning for the glued words left split (their speakers are one label), one for the collapses."""
-    split = [e for e in log if "glued" in e]
-    if split:
-        where = "、".join(f"{e['glued'][0]:.0f}–{e['glued'][1]:.0f} 秒（{e['chars']} 字）" for e in split)
-        current_reporter().warning(
-            "scribe-glued", f"Scribe 把 {len(split)} 段话粘成了一个词（{where}），已按逐字时间拆开",
-            impact="这几段的说话人都记成了同一个人，不可信")
-    spans = [span for e in log for span in e.get("collapses", ())]
-    if spans:
-        where = "、".join(f"{a:.0f}–{b:.0f} 秒" for a, b in spans)
-        current_reporter().warning(
-            "scribe-collapse", f"Scribe 有 {len(spans)} 处时间戳挤在了一起（{where}）",
-            impact="这几处的台词时间不准，可能挪到了别处")
+def _warn_split(log: list[dict]) -> None:
+    """One warning for the glued words left split (`split_glued`): their speakers are one label."""
+    split = [e for e in log if "glued" in e and e.get("via") == "split"]
+    if not split:
+        return
+    where = "、".join(f"{e['glued'][0]:.0f}–{e['glued'][1]:.0f} s（{e['chars']} 字）" for e in split)
+    why = f"重转失败：{split[0]['failed']}" if split[0].get("failed") else "修补已关闭或缺少本地环境，没有重转"
+    current_reporter().warning(
+        "scribe-glued", f"Scribe 把 {len(split)} 段话粘成了一个词（{where}），按逐字时间拆开了（{why}）",
+        impact="这几段的说话人只是原来那一个标签（整段算成同一个人），不可信；metadata 的 log 里记了是哪几段")
+
+
+# --- repair -----------------------------------------------------------------------------------------------
+
+
+def _spans(found: list[tuple[float, float]], glued: list[Glued]) -> list[tuple[float, float, list[Glued]]]:
+    """The collapses and glued words as (first, last, the glued words in it), by start; spots closer than
+    `repair.MERGE_WITHIN` are one span."""
+    spots = sorted([(a, b, []) for a, b in found] + [(g.first, g.last, [g]) for g in glued], key=lambda s: s[0])
+    out: list[tuple[float, float, list[Glued]]] = []
+    for first, last, gs in spots:
+        if out and first - out[-1][1] < R.MERGE_WITHIN:
+            out[-1] = (out[-1][0], max(out[-1][1], last), out[-1][2] + gs)
+        else:
+            out.append((first, last, gs))
+    return out
+
+
+def _entry(first: float, last: float, glued: list[Glued], lo: float, hi: float) -> dict:
+    kind = "glued" if glued else "collapse"
+    entry = {"repair": kind, "via": "scribe", "span": [round(lo, 2), round(hi, 2)],
+             kind: [round(first, 2), round(last, 2)]}
+    if glued:
+        entry["chars"] = sum(g.chars for g in glued)
+    return entry
+
+
+def reask(units: list[dict], found: list[tuple[float, float]], glued: list[Glued], *, total: float,
+          ask: Callable[[float, float], list[dict]], speech: SpeechSpans,
+          voiceprints: Voiceprints, known: Sequence[tuple[float, float]] = ()) -> tuple[list[dict], list[dict]]:
+    """`units` with every collapse's and glued word's units replaced by a re-ask of its span, and one log entry per
+    span. `found` is `collapses`' (first start, last start) runs, `glued` `unglued`'s words; spots closer than
+    `repair.MERGE_WITHIN` are one span. `ask(lo, hi)` is Scribe's units for [lo, hi], absolute times. The span's
+    words go; the re-ask's words between the kept words either side come in, less an edge that repeats them
+    (`repair.trim_echo`). A failed glued span keeps its split units (`via: split`). Each span is padded out to a
+    Silero pause (`cuts.padded`); `known` holds the spans already asked (cached), taken where they fall in its ranges."""
+    spans = _spans(found, glued)
+    # a glued word's one label is not a voice: its units do not teach the voices
+    suspect = [(g.first, g.last) for g in glued]
+    voices = Voices(speech.pcm, voiceprints, R.blocks([u for u in units
+                                                       if not any(a <= u["start"] <= b for a, b in suspect)]))
+    log, failed = [], []
+    pauses = cuts.pauses_of(speech.spans()) if spans else []
+    breaks = cuts.word_breaks(units) if spans else []
+    for k, (first, last, gs) in enumerate(spans, 1):
+        lo, hi = cuts.padded(first, last, R.REASK_PAD, pauses, total, known, breaks=breaks)
+        entry = _entry(first, last, gs, lo, hi)
+        log.append(entry)
+        try:
+            words = ask(lo, hi)
+        except CacheMiss:
+            entry["failed"] = "not cached (calls off)"
+        except Exception as error:  # noqa: BLE001 -- a failed spot is given up, the task goes on (owner 2026-11-02)
+            entry["failed"] = f"{type(error).__name__}: {error}"[:300]
+        else:
+            units = _splice(units, words, entry, first, last, lo, hi, voices, apart=f"c{k}" if gs else None)
+        if "failed" in entry:
+            if gs:
+                entry["via"] = "split"
+            elif entry["failed"] != "not cached (calls off)":
+                failed.append(entry)
+    if failed:
+        current_reporter().warning("cloud-repair-failed",
+                                   f"Scribe 重转 {len(failed)} 处时间戳坍缩失败（{failed[0]['failed']}）",
+                                   impact="这几处的台词照原样留着（时间挪到了别处）；metadata 里记了是哪几处")
+    return units, log
+
+
+def _splice(units: list[dict], words: list[dict], entry: dict, first: float, last: float, lo: float, hi: float,
+            voices: Voices, *, apart: str | None) -> list[dict]:
+    """`units` with those starting in [first, last] replaced by the re-ask's `words` in the hole, `entry` updated;
+    unchanged, with `entry["failed"]`, when nothing comes back for the hole. The re-ask's speakers are matched to the
+    transcript's by voice (`repair.relabel`); with `apart`, one matched to no one with `relink.RESCUE_MIN` s of voice
+    is a new person `<apart>:<label>` (the judge reads `c<k>:` as a re-asked piece's), else unknown; with no
+    voiceprints to tell, every label with a block (`repair.blocks`) is a new person."""
+    kept = [u for u in units if not first <= u["start"] <= last]
+    edge = max((u for u in kept if u["start"] < first), key=lambda u: u["end"], default=None)
+    a = edge["end"] if edge else lo
+    b = min((u["start"] for u in kept if u["start"] > last), default=hi)
+    # the hole only: the re-ask's words either side of it are the kept words again, a few ms off; a kept
+    # one-character word ends within EDGE_SLACK of its start (hina-73's 60 ms 「は」), so its copy is told by start
+    floor = max(a - EDGE_SLACK, edge["start"] + EDGE_SLACK) if edge else lo
+    inside = [w for w in words if floor <= w["start"] < b - EDGE_SLACK]
+    left, right = R.neighbours(kept, a, b)
+    start, end = R.trim_echo([w["text"] for w in inside], left, right)
+    got = inside[start:end]
+    if not got:  # the hole's words are replaced, not added to: keep them rather than lose the lines
+        entry["failed"] = "the re-ask heard nothing in the hole"
+        return units
+    mapping = R.relabel(words, voices)
+    if apart is not None:
+        blocks = R.blocks(words)
+        voiced = voices.voiced(blocks)
+        voiced = {block["speaker"] for block in blocks} if voiced is None else voiced
+        mapping.update({s: f"{apart}:{s}" for s in sorted(voiced - set(mapping))})
+    for w in got:
+        w["speaker"] = mapping.get(w["speaker"])
+    entry.update(dropped=len(units) - len(kept), inserted=len(got), speakers=mapping)
+    at = R.insert_at(kept, a)
+    return [*kept[:at], *got, *kept[at:]]
 
 
 # --- the engine -------------------------------------------------------------------------------------------
 
-ENGINE_ID = "scribe"
+ENGINE_ID = SCRIBE
 LABEL = "ElevenLabs Scribe"
 
 SPEC = EngineSpec(
@@ -652,61 +790,18 @@ SPEC = EngineSpec(
     features=EngineFeatures(speakers=True, word_timestamps=True, separate=False,
                             diarization_levels=DIARIZATION_LEVELS),
     keys=(keys.ELEVENLABS,),
-    environment=EngineEnvironment(components=(MEDIA,)),
+    environment=CLOUD_ENVIRONMENT,
     billing=f"免费档每月约 4.5 小时，之后约 ${USD_PER_HOUR:.2f}/小时",
 )
 
 
 class ScribeEngine(CloudEngine):
-    """ElevenLabs Scribe v3 as a `TranscriptionEngine`. No re-asks: they need Silero and voiceprints (module
-    docstring)."""
+    """ElevenLabs Scribe v3 as a `TranscriptionEngine` (`..joint` runs it)."""
 
     spec = SPEC
     label = LABEL
 
-    def key_issues(self, store: Any) -> list[Issue]:
+    def key_issues(self, store: Any, options: Mapping[str, Any]) -> list[Issue]:
         if keys.pool(keys.ELEVENLABS, store=store):
             return []
         return [Issue("missing_key", "缺少 ElevenLabs 的 key")]
-
-    def caller(self, report: Reporter) -> KeyPool:
-        """The pool's keys and the state file beside the store, read once per run."""
-        return KeyPool(keys.pool(keys.ELEVENLABS, store=self._store),
-                       state_path=self._store.state_file(STATE_NAME),
-                       announce=guarded(lambda: None, label=LABEL, report=report))
-
-    def run(self, job: TranscriptionJob, report: Reporter, *, duration: float,
-            language: str | None) -> tuple[Transcript, dict[str, Any]]:
-        if not keys.pool(keys.ELEVENLABS, store=self._store):
-            raise CloudEngineError(self.key_issues(self._store)[0].message)
-        transcript = transcribe(job.source, cache_root=job.cache_dir, language=language,
-                                caller=self.caller(report), duration=duration)
-        return transcript, {"repair": "off", "edge_pad": [START_PAD, 0.0]}
-
-    def build_lines(self, transcript: Transcript, *, duration: float, params, language: str | None) -> list[dict]:
-        """FineSub's joint stage for Scribe, less the sentence-boundary model: one DP over the words by start,
-        then every start START_PAD s earlier."""
-        units = [u.as_dict() for u in transcript.units()]
-        segments, _ = L.word_lines(units, duration=duration, params=params, language=language)
-        return L.widened(segments, pad=START_PAD, end_pad=0.0, duration=duration)
-
-
-__all__ = [
-    "API",
-    "MODEL",
-    "SPEC",
-    "Balance",
-    "Caller",
-    "KeyPool",
-    "ScribeEngine",
-    "ScribeError",
-    "ScribeRefused",
-    "answer_units",
-    "collapses",
-    "is_glued",
-    "split_glued",
-    "subscription",
-    "transcribe",
-    "unglued",
-    "without_notes",
-]

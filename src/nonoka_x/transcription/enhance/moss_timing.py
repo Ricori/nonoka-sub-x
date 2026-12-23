@@ -5,22 +5,24 @@ are shared out by weighted character count, so a pause Silero hears becomes a ga
 it, and the punctuation mark nearest a pause is moved onto it. Segment edges are trimmed to Silero's speech, a
 start by at most TRIM_MAX_START and an end by at most TRIM_MAX_END, and a last run shorter than EDGE_BLIP after a
 pause is not speech: Silero misses quiet onsets, tails and lines under music, and an unbounded trim cut them
-off. Silero only decides times; every unit comes from MOSS Pro, whatever Silero hears. A segment Silero hears
-less than MIN_VOICED of falls back to plain interpolation.
+off. Silero's off edges lag the speech end and are moved back by OFF_LAG, except at a segment end Silero hears
+speech right up to: there the segment's own end stays. Silero only decides times; every unit comes from MOSS
+Pro, whatever Silero hears. A segment Silero hears less than MIN_VOICED of falls back to plain interpolation.
 
-S6b (`--asr-aligner`): the same, but a segment over the splitter's ok limits takes its unit times from the
+S6b (the forced aligner): the same, but a segment over the splitter's ok limits takes its unit times from the
 forced aligner (`aligner.py`) where the aligner gives them.
 """
 
 from __future__ import annotations
 
-from typing import Callable, Sequence
+from typing import TYPE_CHECKING, Callable, Sequence
 
-import numpy as np
-
-from ..lines import interpolated, unit_weight, units_of
 from ..segmentation import dp as seg
 from ..segmentation.metrics import weighted_char_count
+from ..lines import interpolated, unit_weight, units_of
+
+if TYPE_CHECKING:
+    import numpy as np
 
 SR = 16000
 HOP = 512  # Silero's frame at 16 kHz: 32 ms
@@ -37,7 +39,9 @@ SNAP_SHARE = 0.15
 #: A trimmed segment edge goes to Silero's speech edge plus these pads (its off edge already lags the speech).
 TRIM_PAD_START = 0.1
 TRIM_PAD_END = 0.0
-#: How far every Silero off edge is moved back (its lag behind the speech end).
+#: How far a Silero off edge is moved back (its lag behind the speech end): a run end at a pause inside the
+#: segment, and the segment end when Silero's speech stops before it. Not the segment end when Silero hears
+#: speech right up to it: that end was already on time (`docs/joint-asr.md`, the S5b edges row).
 OFF_LAG = 0.1
 #: Bounds on the trim, asymmetric because the edges fail differently: MOSS Pro's starts are already on time,
 #: its ends run late (the readout and the reasons: `docs/joint-asr.md`).
@@ -48,23 +52,19 @@ EDGE_BLIP = 0.1
 
 
 def frame_probabilities(pcm16k: np.ndarray, *, tail: bool = False) -> np.ndarray:
-    """Silero's speech probability per HOP-sample frame of 16 kHz mono int16 samples (production's model). A last
-    partial frame is dropped, or with `tail` zero-padded and scored, as Silero's `get_speech_timestamps` scores it.
-    Nonoka keeps FineSub 0.7.0's per-frame loop: 0.7.1's batched `SileroProbStream` is a speed-up only."""
+    """Silero's speech probability per HOP-sample frame of 16 kHz mono int16 samples (production's model), on the
+    CPU. `silero_ghost.SileroProbStream`, the Whisper path's: the frame-independent half batched, the LSTM over the
+    whole file in one call; the per-frame calls it replaces took ~23 s per 30 minutes, this ~1 s. A last partial
+    frame is dropped, or with `tail` zero-padded and scored, as Silero's `get_speech_timestamps` scores it."""
+    import numpy as np
     import torch
 
-    from .silero import silero_exclusive
+    from .silero import SileroProbStream
 
     wav = torch.from_numpy(pcm16k.astype(np.float32) / 32768)
     if tail and len(wav) % HOP:
         wav = torch.nn.functional.pad(wav, (0, HOP - len(wav) % HOP))
-    out = np.empty(len(wav) // HOP, np.float32)
-    with silero_exclusive() as model, torch.inference_mode():
-        model.reset_states()
-        for k in range(len(out)):
-            out[k] = model(wav[k * HOP:(k + 1) * HOP], SR).item()
-        model.reset_states()
-    return out
+    return SileroProbStream("cpu").feed(wav)
 
 
 def speech_spans(p: np.ndarray, thr: float = 0.5, min_gap: float = 0.1,
@@ -102,6 +102,8 @@ def _punct_rank(unit: str) -> int | None:
 
 def warp(segment: dict, spans: Sequence[tuple[float, float]]) -> list[dict]:
     """S5b: a segment's units timed by the speech Silero hears inside it (module docstring)."""
+    import numpy as np
+
     us = units_of(segment["text"])
     a, b = segment["start"], segment["end"]
     inside = _clip(spans, a, b)
@@ -120,7 +122,8 @@ def warp(segment: dict, spans: Sequence[tuple[float, float]]) -> list[dict]:
         inside = [(x, y) for x, y in inside if y <= runs[-2][1]]
         runs.pop()
     na = min(max(a, inside[0][0] - TRIM_PAD_START), a + TRIM_MAX_START)
-    nb = max(min(b, inside[-1][1] + TRIM_PAD_END - OFF_LAG), b - TRIM_MAX_END)
+    heard_to_end = inside[-1][1] >= b  # `_clip` caps a run that goes on past the segment at `b`
+    nb = b if heard_to_end else max(min(b, inside[-1][1] + TRIM_PAD_END - OFF_LAG), b - TRIM_MAX_END)
     a, b = na, nb  # a bound only widens [na, nb], so Silero's first run still starts in it
     for r in runs[:-1]:  # an end inside the segment is Silero's off edge, which lags the speech
         r[1] = max(r[0] + 0.01, r[1] - OFF_LAG)
@@ -152,6 +155,8 @@ def warp(segment: dict, spans: Sequence[tuple[float, float]]) -> list[dict]:
 
 def _spread(units: list[str], weights: list[float], runs: list[list[float]], speaker) -> list[dict]:
     """Units over speech runs by weight; a unit that would straddle a pause keeps its larger part."""
+    import numpy as np
+
     if not units:
         return []
     speech = [y - x for x, y in runs]

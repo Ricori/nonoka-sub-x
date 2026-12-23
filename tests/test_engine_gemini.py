@@ -1,10 +1,10 @@
-"""Gemini 3.5 Transcribe as a transcription engine (`docs/transcription-engines-plan.md` WP3b).
+"""Gemini Transcribe 1 as a transcription engine.
 
-Offline: WP1's recorded answers (`tests/fixtures/transcription/cases/gemini-*`, recorded through FineSub's
-unmodified `speech/joint/` with repair off, as the first version runs) replayed through the engine, whose lines
-must be WP1's line baselines (`plain`: the first version has no sentence-boundary model). The time repair, the
-repetition check (a window split in halves), the early-stop continuation and the key switch on a spent day are
-each tested on their own as well. Free keys only: the paid pool is never read.
+Offline: the recorded answers (`tests/fixtures/transcription/cases/gemini-*`) replayed through the engine as the
+launcher runs it (`launcher_only`: no repair, no re-timing). The time repair, the repetition check (a window split in
+halves), the early-stop continuation and the key switch on a spent day are each tested on their own as well; the
+repairs that listen to the source are `test_joint_backends.py`'s and `test_joint_retime.py`'s. The paid pool is read
+only with `options["paid"]`.
 """
 
 from __future__ import annotations
@@ -22,13 +22,13 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from nonoka_x.transcription import ReadinessContext, TranscriptionEngine, audio, keys, read_transcript  # noqa: E402
-from nonoka_x.transcription.engines import cloud, gemini  # noqa: E402
+from nonoka_x.transcription.engines import cloud, gemini, moss_pro  # noqa: E402
+from tests.joint_support import launcher_only  # noqa: E402
 from test_engine_mai2 import (  # noqa: E402
     SOURCE,
     Recorder,
     Runtime,
     Store,
-    baseline_lines,
     job_for,
     load,
     run_in_launcher,
@@ -38,7 +38,8 @@ FREE = [("one", "k1"), ("two", "k2"), ("three", "k3")]
 
 
 @pytest.fixture
-def store(tmp_path: Path):
+def store(tmp_path: Path, monkeypatch):
+    launcher_only(monkeypatch)
     yield Store(tmp_path, {keys.GEMINI_FREE: list(FREE), "GEMINI_PAID": [("", "paid")]})
     keys.use_store(None)
     audio.use_runtime(None)
@@ -60,17 +61,19 @@ def replay(tmp_path: Path, store, monkeypatch, name: str, *, options=None):
 # --- spec and readiness -------------------------------------------------------------------------------------
 
 
-def test_the_spec_asks_for_the_free_pool_only() -> None:
+def test_the_spec_names_both_pools() -> None:
     spec = gemini.SPEC
     assert isinstance(gemini.GeminiEngine(), TranscriptionEngine)
-    assert (spec.id, spec.kind, spec.keys) == ("gemini-transcribe", "cloud-api", ("GEMINI_FREE",))
+    assert (spec.id, spec.kind, spec.keys) == ("gemini-transcribe", "cloud-api", ("GEMINI_FREE", "GEMINI_PAID"))
     assert spec.environment.components == ("media",) and not spec.environment.models
 
 
-def test_readiness_wants_a_free_key_and_ignores_the_paid_pool(tmp_path: Path) -> None:
+def test_readiness_wants_a_free_key_or_the_paid_one_with_the_switch_on(tmp_path: Path) -> None:
     paid_only = Store(tmp_path, {"GEMINI_PAID": [("", "paid")]})
     issues = gemini.GeminiEngine(paid_only, Runtime()).readiness(ReadinessContext()).issues
     assert [i.code for i in issues] == ["missing_key"]
+    assert "免费额度用完后付费继续" in issues[0].message
+    assert gemini.GeminiEngine(paid_only, Runtime()).readiness(ReadinessContext(options={"paid": True})).ready
     assert gemini.GeminiEngine(Store(tmp_path, {keys.GEMINI_FREE: FREE}), Runtime()).readiness(
         ReadinessContext()).ready
     assert [i.code for i in gemini.GeminiEngine(Store(tmp_path, {keys.GEMINI_FREE: FREE}),
@@ -79,41 +82,48 @@ def test_readiness_wants_a_free_key_and_ignores_the_paid_pool(tmp_path: Path) ->
 
 
 def test_without_a_free_key_the_run_stops_before_any_call(tmp_path: Path, monkeypatch) -> None:
+    launcher_only(monkeypatch)
     monkeypatch.setattr(audio, "probe_media_duration", lambda path, **k: 700.0)
-    with pytest.raises(cloud.CloudEngineError):
+    monkeypatch.setattr(gemini, "extract_upload_mp3", lambda src, start, end, out, **k: Path(out))
+    monkeypatch.setattr(gemini, "_client", lambda: pytest.fail("called"))
+    with pytest.raises(keys.NoKeyConfigured, match="GEMINI_PAID keys transcribe only when"):
         gemini.GeminiEngine(Store(tmp_path, {"GEMINI_PAID": [("", "paid")]}), Runtime()).transcribe(
-            job_for(tmp_path, "gemini-windows"), Recorder())
+            job_for(tmp_path, "gemini-windows", cached=False), Recorder())
     keys.use_store(None)
 
 
 # --- runs against the baselines -----------------------------------------------------------------------------
 
 
-def test_early_stops_continue_and_the_lines_are_the_baselines(tmp_path: Path, store, monkeypatch) -> None:
-    """A 25-min source in 9-min windows; two windows stop early and are continued from 10 s before their last
-    word; one bad time is fixed. Lines: FineSub's joint stage for 35t, without the sentence-boundary model."""
+def words_of(document) -> list[str]:
+    return ["".join(line.text.split()) for line in document.lines]
+
+
+def test_early_stops_continue_and_every_word_is_there(tmp_path: Path, store, monkeypatch) -> None:
+    """A 25-min source in 9-min windows; one window stops early and is continued from before its last word; one run of
+    bad times is fixed. The words are the baseline's; their times are the provider's, which the baseline re-timed."""
     document, expected, report = replay(tmp_path, store, monkeypatch, "gemini-windows")
-    assert (document.engine, document.model, document.language) == ("gemini-transcribe", "gemini-3.5-transcribe", "ja")
-    assert [line.to_dict() for line in document.lines] == baseline_lines(expected, "scale-1.0-plain")
-    assert document.metadata["log"] == expected["transcript"]["log"]
-    assert [e for e in document.metadata["log"] if "early_stop" in e] == [
-        {"early_stop": [480.0, 1020.0], "last_word": 864.6, "next": 854.6},
-        {"early_stop": [854.6, 1394.6], "last_word": 1360.3, "next": 1350.3}]
-    assert document.metadata["repair"] == "off" and document.metadata["sentence_boundary_model"] is False
+    assert (document.engine, document.model, document.language) == ("gemini-transcribe", "gemini-transcribe-1", "ja")
+    want = "".join(u["text"] for turn in expected["transcript"]["turns"] for u in turn["units"])
+    assert sorted("".join(words_of(document))) == sorted("".join(want.split()))
+    log, whole = document.metadata["log"], expected["transcript"]["log"]
+    assert [e for e in log if "early_stop" not in e] == [
+        e for e in whole if "early_stop" not in e and e.get("repair") != "retimed" and "timing" not in e]
+    (stop,) = [e for e in log if "early_stop" in e]
+    assert stop["next"] == pytest.approx(stop["last_word"] - 10.0)  # no pause to go on from
+    assert document.metadata["repair"] == "unavailable" and document.metadata["sentence_boundary_model"] is False
     assert report.warnings == []  # every window cached: nothing uploaded
 
 
 @pytest.mark.parametrize("scale", [1.0, 1.3])
-def test_a_repeating_window_is_split_and_the_lines_are_the_baselines(tmp_path: Path, store, monkeypatch,
-                                                                     scale) -> None:
-    """A window repeating one word 25 times is asked again as two halves; a window without speakers keeps its
-    words unlabelled (`unknown`). Both length scales the baseline was recorded with."""
-    document, expected, _ = replay(tmp_path, store, monkeypatch, "gemini-split-speakerless",
-                                   options={"split_length_scale": scale})
-    assert [line.to_dict() for line in document.lines] == baseline_lines(expected, f"scale-{scale}-plain")
+def test_a_repeating_window_is_split_and_a_window_without_speakers_stays_unlabelled(tmp_path: Path, store, monkeypatch,
+                                                                                    scale) -> None:
+    """A window repeating one word 25 times is asked again as two halves; a window without speakers keeps its words
+    unlabelled (`unknown`)."""
+    document, _, _ = replay(tmp_path, store, monkeypatch, "gemini-split-speakerless",
+                            options={"split_length_scale": scale})
     log = document.metadata["log"]
-    assert log == expected["transcript"]["log"]
-    assert log[0]["split"] == [0.0, 540.0] and log[0]["repeat"] == 25
+    assert log[0]["split"] == [0.0, 532.2] and log[0]["repeat"] == 25
     assert {"no_speaker_windows": 1} in log
     assert "unknown" in {line.speaker for line in document.lines}
     assert document.metadata["segment_split"]["length_scale"] == scale
@@ -152,7 +162,7 @@ def test_repetition_is_counted_over_one_to_four_words() -> None:
 
 
 def test_the_window_plan_splits_continues_and_finishes_the_tail(tmp_path: Path) -> None:
-    """A fake 35t: the first window repeats itself (split in halves), the second stops early (continued from 10 s
+    """A fake Gemini: the first window repeats itself (split in halves), the second stops early (continued from 10 s
     before its last word), and the last leaves a tail it is asked once more for."""
     asked: list[tuple[float, float]] = []
 
@@ -184,6 +194,7 @@ def test_the_window_plan_splits_continues_and_finishes_the_tail(tmp_path: Path) 
     gemini.extract_upload_mp3 = clip
     try:
         transcript = gemini.transcribe(SOURCE, cache_root=tmp_path, language="ja", repair="off", caller=caller,
+                                       speech=moss_pro.NoSpeech(SOURCE),
                                        duration=1600.0)
     finally:
         gemini.extract_upload_mp3 = original
@@ -229,6 +240,7 @@ def test_a_tail_never_reads_a_split_window_again(tmp_path: Path) -> None:
     gemini.extract_upload_mp3 = clip
     try:
         transcript = gemini.transcribe(SOURCE, cache_root=tmp_path, language="ja", repair="off", caller=caller,
+                                       speech=moss_pro.NoSpeech(SOURCE),
                                        duration=400.0)
     finally:
         gemini.extract_upload_mp3 = original
@@ -258,7 +270,8 @@ def test_a_spent_day_moves_to_the_next_free_key_and_stays_spent(store, monkeypat
         return httpx.Response(200, json={"status": "completed", "steps": []})
 
     monkeypatch.setattr(gemini, "_client", lambda: httpx.Client(transport=httpx.MockTransport(handler)))
-    caller = gemini.GeminiEngine(store, Runtime()).caller()
+    keys.use_store(store)
+    caller = gemini.Caller()
     assert [e.key for e in caller.entries()] == ["k1", "k2"]  # the pool's first two, never the paid pool
     assert caller.ledger.path == store.state_file("cloud-asr-quota")
     caller.ledger._clock = _clock(11)
@@ -269,8 +282,8 @@ def test_a_spent_day_moves_to_the_next_free_key_and_stays_spent(store, monkeypat
     assert caller(clip, language="ja-JP", seconds=540.0) == {"status": "completed", "steps": []}
     assert used == ["k1", "k2", "k2"]  # spent once, not asked again that day
     rows = json.loads(store.state_file("cloud-asr-quota").read_text(encoding="utf-8"))["keys"]
-    assert rows["gemini-35t/gemini-3.5-transcribe/one"]["exhausted"] is True
-    assert rows["gemini-35t/gemini-3.5-transcribe/two"]["calls"] == 2
+    assert rows["gemini-transcribe/gemini-transcribe-1/one"]["exhausted"] is True
+    assert rows["gemini-transcribe/gemini-transcribe-1/two"]["calls"] == 2
 
     used.clear()
 

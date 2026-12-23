@@ -3,11 +3,15 @@
 Moved out of FineSub's `speech/joint/` (WP1; plan 2.2, third group, and 4.1 item 6):
 
 - `silero`: the Silero VAD model, one stateful pass at a time (copied from FineSub's `silero_ghost`);
-- `moss_timing`: MOSS Pro's unit times inside a segment from Silero's frame probabilities (S5b/S6b);
-- `relink` with `voiceprint`: the speakers of a re-ask relinked by voice (WeSpeaker + PLDA);
-- `sbd`: 35t's sentence-boundary model (ONNX);
-- `aligner`: Qwen3-ForcedAligner unit times (S6b);
-- `live`: Gemini Live, 35t's repair (a WebSocket);
+- `moss_timing`: unit times inside a segment from Silero's frame probabilities (S5b/S6b);
+- `retime`: Gemini's words timed turn by turn, and its collapsed stretches moved back into their holes;
+- `relink` with `voiceprint`: speakers merged and matched by voice (WeSpeaker + PLDA);
+- `sbd`: the sentence-boundary model that tells the line splitter where a sentence ends (ONNX);
+- `aligner` with `whisper_align` and `fw_refine`: Qwen3-ForcedAligner unit times (S6b), Whisper re-timing the
+  boundaries it is unsure of on a GPU;
+- `singing` with `dfsmn`: where the source is sung (FireRedVAD's audio-event model), for the songs a backend misses;
+- `live`: Gemini Live, Gemini Transcribe's repair (a WebSocket);
+- `gpu_stage_gate`, `thread_budget`, `resources`: who is on the card, and what each may use;
 - `device`: the few device helpers they need (copied from FineSub's `speech/runtime/device.py`).
 
 Nothing here is imported by this package: each module is imported where it is used, after `unavailable(feature)`
@@ -32,15 +36,33 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "silero": ("numpy", "torch", "silero_vad"),
     "moss-timing": ("numpy", "torch", "silero_vad"),
     "voiceprint": ("numpy", "torch", "torchaudio", "scipy"),
-    "sbd": ("numpy", "onnx", "onnxruntime", "sentencepiece", "huggingface_hub"),
+    "sbd": ("numpy", "onnx", "onnxruntime", "sentencepiece"),
     "aligner": ("numpy", "torch", "transformers"),
+    "whisper": ("numpy", "torch", "scipy", "faster_whisper"),
+    "singing": ("numpy", "torch", "torchaudio"),
     "live": ("websocket",),
 }
 
-#: The models each repair needs, by model-manifest id (`nonoka_x.runtime.RuntimeManager.model_dir`). The sentence
-#: boundary model and the forced aligner are not in the manifest yet: they still come through `huggingface_hub`
-#: (where they go is WP-E1's, plan appendix C item 6).
-MODELS: dict[str, tuple[str, ...]] = {"voiceprint": ("speaker-embedding",)}
+#: The models each repair needs, by model-manifest id (`nonoka_x.runtime.RuntimeManager.model_dir`). `sbd`,
+#: `aligner` and `singing` come with the optional `models-joint` layer.
+MODELS: dict[str, tuple[str, ...]] = {
+    "voiceprint": ("speaker-embedding",),
+    "sbd": ("sentence-boundary",),
+    "aligner": ("qwen-aligner",),
+    "whisper": ("whisper",),
+    "singing": ("fireredvad-aed",),
+}
+
+#: What a transcript goes without when a repair cannot run, for the task log and the engine cards.
+LABELS: dict[str, str] = {
+    "sbd": "分句模型（断句）",
+    "aligner": "强制对齐（逐字时间）",
+    "singing": "唱歌检测（补回漏掉的歌）",
+    "voiceprint": "声纹（跨段合并说话人）",
+    "silero": "人声检测（查漏与切点）",
+    "live": "Gemini Live 修补",
+    "whisper": "Whisper 修切点",
+}
 
 
 def missing_modules(*modules: str) -> list[str]:
@@ -87,4 +109,4 @@ def model_dir(model_id: str) -> Path | None:
     return None if manager is None else manager.model_dir(model_id)
 
 
-__all__ = ["FEATURES", "GPU_LOCK", "MODELS", "layer_available", "missing_modules", "model_dir", "unavailable"]
+__all__ = ["FEATURES", "GPU_LOCK", "LABELS", "MODELS", "layer_available", "missing_modules", "model_dir", "unavailable"]
