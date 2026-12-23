@@ -45,9 +45,19 @@ MOSS_MODELS = ("moss-transcribe-diarize", "speaker-embedding")
 #: The on-screen text layer (FlowOCR's interpreter and models), an add-on of the editor.
 SCREEN_TEXT_LAYER = lm.SCREEN_TEXT_LAYER
 SCREEN_TEXT_TARGET = SCREEN_TEXT_LAYER
-USER_REMOVABLE_LAYERS = ("models", "models-moss", SCREEN_TEXT_LAYER)
+#: The repair models of the cloud and local MOSS engines, and the Japanese readings: optional both. An
+#: engine is ready without them, and a run says what it went without.
+MODELS_JOINT_LAYER = lm.MODELS_JOINT_LAYER
+READINGS_LAYER = lm.READINGS_LAYER
+USER_REMOVABLE_LAYERS = ("models", "models-moss", MODELS_JOINT_LAYER, SCREEN_TEXT_LAYER, READINGS_LAYER)
+#: Install targets that are one layer a build may not publish yet: what to say then.
+UNPUBLISHED = {
+    SCREEN_TEXT_LAYER: "当前版本没有文字识别层",
+    MODELS_JOINT_LAYER: "当前版本没有转写增强模型层",
+    READINGS_LAYER: "当前版本没有日语读音库",
+}
 REPAIR_TARGET = "repair"
-TARGETS = {"media", "runtime", "models", MODELS_MOSS_TARGET, SCREEN_TEXT_TARGET, "all", OPTIONAL_MODELS_TARGET, REPAIR_TARGET,
+TARGETS = {"media", "runtime", "models", MODELS_MOSS_TARGET, MODELS_JOINT_LAYER, SCREEN_TEXT_TARGET, READINGS_LAYER, "all", OPTIONAL_MODELS_TARGET, REPAIR_TARGET,
            *OPTIONAL_TOOLS, *REQUIRED_TOOLS, *TOOL_GROUPS}
 PIPELINE_MODELS = ("separator", "whisper", "qwen-referee")
 
@@ -57,7 +67,9 @@ START_MESSAGES = {
     "runtime": "正在准备安装运行时（不含模型）",
     "models": "正在准备下载模型层",
     MODELS_MOSS_TARGET: "正在准备下载 MOSS 模型层",
+    MODELS_JOINT_LAYER: "正在准备下载转写增强模型",
     SCREEN_TEXT_TARGET: "正在准备下载文字识别层",
+    READINGS_LAYER: "正在准备下载日语读音库",
     "all": "正在准备安装运行时并下载模型",
     OPTIONAL_MODELS_TARGET: "正在准备下载模型层（含说话人分离模型）",
     REPAIR_TARGET: "正在准备完整核对运行环境",
@@ -73,7 +85,9 @@ DONE_MESSAGES = {
     "runtime": "运行时已就绪；模型仍需单独下载",
     "models": "模型层已下载并核对完成",
     MODELS_MOSS_TARGET: "MOSS 模型层已下载并核对完成",
+    MODELS_JOINT_LAYER: "转写增强模型已下载并核对完成",
     SCREEN_TEXT_TARGET: "文字识别层已就绪",
+    READINGS_LAYER: "日语读音库已就绪",
     "all": "运行时与模型已全部准备就绪",
     OPTIONAL_MODELS_TARGET: "模型层已下载并核对完成（含说话人分离模型）",
     REPAIR_TARGET: "运行环境已完整核对，有问题的层已重新安装",
@@ -346,7 +360,7 @@ class RuntimeProvisioner:
         available = by_layer is not None and self.layers is not None and SCREEN_TEXT_LAYER in self.layers.index.layers
         if not available:
             return {"id": SCREEN_TEXT_LAYER, "available": False, "state": "missing",
-                    "detail": "当前版本没有文字识别层" if self._runtime_supported else "只支持 Windows"}
+                    "detail": UNPUBLISHED[SCREEN_TEXT_LAYER] if self._runtime_supported else "只支持 Windows"}
         return {"id": SCREEN_TEXT_LAYER, "available": True, **self._item_state(SCREEN_TEXT_LAYER, by_layer)}
 
     def _item_state(self, layer: str, by_layer: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -405,7 +419,7 @@ class RuntimeProvisioner:
 
         if target not in TARGETS:
             raise RuntimeProvisionError(
-                f"target must be one of: media, runtime, models, {MODELS_MOSS_TARGET}, {SCREEN_TEXT_TARGET}, all, {OPTIONAL_MODELS_TARGET}, {REPAIR_TARGET}, "
+                f"target must be one of: media, runtime, models, {MODELS_MOSS_TARGET}, {MODELS_JOINT_LAYER}, {SCREEN_TEXT_TARGET}, {READINGS_LAYER}, all, {OPTIONAL_MODELS_TARGET}, {REPAIR_TARGET}, "
                 + ", ".join((*OPTIONAL_TOOLS, *REQUIRED_TOOLS, *TOOL_GROUPS))
             )
         target_layers = layers_for(target)
@@ -421,8 +435,8 @@ class RuntimeProvisioner:
             raise RuntimeProvisionError(f"运行环境层不可用：{self._bootstrap_error}")
         if not target_layers and not self.standalone:
             raise RuntimeProvisionError(f"{target} 在 {self.platform} 上不可用")
-        if target == SCREEN_TEXT_TARGET and SCREEN_TEXT_LAYER not in self.layers.index.layers:
-            raise RuntimeProvisionError("当前版本没有文字识别层")
+        if target in UNPUBLISHED and target not in self.layers.index.layers:
+            raise RuntimeProvisionError(UNPUBLISHED[target])
         with self._lock:
             if self._job["state"] == "running":
                 raise RuntimeProvisionError("FineSub runtime installation is already running")
@@ -633,6 +647,12 @@ class RuntimeProvisioner:
     def screen_text_python(self) -> Path | None:
         return self.layers.python_executable(SCREEN_TEXT_LAYER) if self.layers is not None else None
 
+    def readings_site(self) -> Path | None:
+        """The Japanese readings layer's packages, for the correction process's path; None when not installed."""
+
+        root = self.layers.root(READINGS_LAYER) if self.layers is not None else None
+        return root / lm.READINGS_SITE_DIR if root is not None else None
+
     def tool_path(self, name: str) -> Path | None:
         if self.layers is None or name not in {"ffmpeg", "ffprobe", "tokcount"}:
             return None
@@ -714,7 +734,7 @@ class RuntimeProvisioner:
         return self.status()
 
     def remove_layer(self, layer: str) -> dict[str, Any]:
-        """Remove one user-removable layer (`models`, `models-moss` or `screen-text`); default layers stay."""
+        """Remove one user-removable layer (`USER_REMOVABLE_LAYERS`); default layers stay."""
 
         from nonoka_x.runtime.layers import LABELS
 

@@ -6,7 +6,7 @@ correction package needs go only when the user ticks them (2026-11-19). A layer 
 may still use is never deleted.
 
 An engine names what it needs as runtime components and models (`EngineEnvironment`, plan 4.2
-item 15); here they become the three layers (`runtime.layer_manifest.LAYERS`). The tool layer is
+item 15); here they become the layers (`runtime.layer_manifest.LAYERS`). The tool layer is
 always kept: the core's own media tier probes with its ffmpeg and ffprobe, whatever engine is current
 (appendix B question 94).
 """
@@ -17,12 +17,15 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from nonoka_x.runtime import ASR_RUNTIME, LAYERS, MEDIA, TOOLS
+from nonoka_x.runtime.layer_manifest import JOINT_MODEL_LAYER_IDS, MODELS_JOINT_LAYER
 from nonoka_x.runtime_install import INSTALL_ORDER
 
 #: Kept whatever engine is current: tools and python are default base layers installed on first launch.
 CORE_LAYERS = ("tools", "python")
 #: Add-on layers no engine names: kept until the user removes them from their own row.
-ADDON_LAYERS = ("screen-text",)
+ADDON_LAYERS = ("screen-text", "readings")
+#: The repair models of the cloud and MOSS engines, which only the `models-joint` layer holds.
+_JOINT_MODELS = tuple(item for item in JOINT_MODEL_LAYER_IDS if item != "speaker-embedding")
 #: The other managed tools; each lives in the tool layer like ffmpeg (plan 4.2 item 14).
 _OTHER_TOOLS = ("yt-dlp", "aria2c", "node", "pot-provider")
 
@@ -51,11 +54,15 @@ def component_layers(component: str) -> tuple[str, ...]:
     return tuple(LAYERS)
 
 
-def _layers_for_models(model_ids: Iterable[str], *, moss_scope: bool) -> set[str]:
+def _layers_for_models(model_ids: Iterable[str], *, moss_scope: bool, joint_scope: bool) -> set[str]:
+    """`speaker-embedding` is in every model layer: the one it counts for is the one its engine brings anyway."""
+
     found: set[str] = set()
     for model_id in model_ids:
         if model_id == "moss-transcribe-diarize" or (moss_scope and model_id == "speaker-embedding"):
             found.add("models-moss")
+        elif model_id in _JOINT_MODELS or (joint_scope and model_id == "speaker-embedding"):
+            found.add(MODELS_JOINT_LAYER)
         else:
             found.add("models")
     return found
@@ -74,17 +81,18 @@ def environment_layers(environment: Any) -> dict[str, list[str]]:
     req_models = field("models")
     opt_models = field("optional_models")
     moss_scope = "moss-transcribe-diarize" in (*req_models, *opt_models)
+    joint_scope = any(item in _JOINT_MODELS for item in (*req_models, *opt_models))
 
     required: set[str] = set()
     for component in field("components"):
         required.update(component_layers(component))
     if req_models:
-        required.update(_layers_for_models(req_models, moss_scope=moss_scope))
+        required.update(_layers_for_models(req_models, moss_scope=moss_scope, joint_scope=joint_scope))
     optional: set[str] = set()
     for component in field("optional_components"):
         optional.update(component_layers(component))
     if opt_models:
-        optional.update(_layers_for_models(opt_models, moss_scope=moss_scope))
+        optional.update(_layers_for_models(opt_models, moss_scope=moss_scope, joint_scope=joint_scope))
     return {"required": ordered(required), "optional": ordered(optional - required)}
 
 

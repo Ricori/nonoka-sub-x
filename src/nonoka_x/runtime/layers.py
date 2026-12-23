@@ -104,7 +104,7 @@ SYSTEM_TAR = _default_tar()
 QUICK_CHECK_SECONDS = 30.0
 
 LABELS = {"python": "Python 运行环境", "models": "模型", "models-moss": "MOSS 模型", "tools": "工具",
-          "screen-text": "文字识别层"}
+          "screen-text": "文字识别层", "models-joint": "转写增强模型", "readings": "日语读音库"}
 
 
 class LayerIndexError(lm.LayerError):

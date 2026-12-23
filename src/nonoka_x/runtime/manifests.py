@@ -31,6 +31,8 @@ RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 RUNTIME_LOCK = RESOURCES / "pylock.win-py312.toml"
 #: The on-screen text layer's packages: FlowOCR's runtime (`scripts/screen-text-requirements.txt`).
 SCREEN_TEXT_LOCK = RESOURCES / "pylock.screen-text-win-py312.toml"
+#: The Japanese readings layer's packages: FineSub's `kb-phonetic` add-on and numpy.
+READINGS_LOCK = RESOURCES / "pylock.readings-win-py312.toml"
 TOOL_MANIFEST = RESOURCES / "runtime-manifest.windows-x64.json"
 MODEL_MANIFEST = RESOURCES / "model-manifest.json"
 
@@ -45,6 +47,12 @@ def screen_text_lock() -> dict[str, Any]:
     """The on-screen text layer's lock, as parsed TOML (PEP 751 `pylock.toml`)."""
 
     return tomllib.loads(SCREEN_TEXT_LOCK.read_text(encoding="utf-8"))
+
+
+def readings_lock() -> dict[str, Any]:
+    """The Japanese readings layer's lock, as parsed TOML (PEP 751 `pylock.toml`)."""
+
+    return tomllib.loads(READINGS_LOCK.read_text(encoding="utf-8"))
 
 
 def tool_manifest() -> dict[str, Any]:

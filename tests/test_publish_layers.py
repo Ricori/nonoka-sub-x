@@ -340,7 +340,7 @@ class PublishFlowTests(TempCase):
         self.assertEqual((index["schema"], index["platform"], index["baseUrl"]), (1, "windows-x64", pl.BASE_URL))
         # The model files are not hosted one by one (owner 2026-11-13): the key stays, the list is empty.
         self.assertEqual(index["files"], {"layers": [], "path": "v1/files/{sha256}"})
-        self.assertEqual(list(index["layers"]), ["python", "models", "models-moss", "tools", "screen-text"])
+        self.assertEqual(list(index["layers"]), list(lm.LAYERS))
         for layer, entry in index["layers"].items():
             directory = self.dist / layer / entry["version"]
             data = (directory / "manifest.json").read_bytes()

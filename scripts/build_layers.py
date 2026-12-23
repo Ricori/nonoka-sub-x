@@ -37,6 +37,9 @@ and `huggingface\\hub\\models--*\\snapshots\\<revision>\\` -- as real files: no 
 The tool layer: every tool of the tool manifest but uv, unpacked flat as `<directory>\\<archive
 contents>` (owner's choice 2026-11-12).
 
+The Japanese readings layer (`readings`): the wheels of `pylock.readings-win-py312.toml` unpacked under
+`site-packages\\` and compiled, no interpreter; the correction package's process puts it on its path.
+
 Reproducible: every file's time is `FIXED_MTIME`, the archive lists files in sorted order. The same
 inputs built in the same place give the same manifests; `compare` checks two builds. The Python layer
 is always staged at the same path under the build directory, because the entry-point launchers write
@@ -148,7 +151,7 @@ def check_inputs(pins: dict[str, Any]) -> list[str]:
                                                         record.get("sha256"), record.get("required_files", [])):
             problems.append(f"tool differs from RUNTIME_PINS.json: {resource['id']}")
     models = manifests.model_manifest()["models"]
-    for model_id in dict.fromkeys((*lm.MODEL_LAYER_IDS, *lm.MOSS_MODEL_LAYER_IDS)):
+    for model_id in dict.fromkeys(model_id for ids in lm.MODEL_LAYERS.values() for model_id in ids):
         spec, record = models.get(model_id), pins["models"].get(model_id)
         if spec is None or record is None:
             problems.append(f"model not in the manifest and the pins: {model_id}")
@@ -481,17 +484,13 @@ class Build:
     def build_python(self) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
         return self._build_interpreter("python", manifests.runtime_lock())
 
-    def _build_interpreter(self, layer: str, lock: dict[str, Any]) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
-        """The pinned interpreter at `work/<layer>`, `lock`'s packages installed into its own site-packages."""
+    def _interpreter_at(self, layer: str, root: Path) -> None:
+        """The pinned interpreter's own files at `root`, as the archive ships them."""
 
-        root = self.work / layer
-        timings: dict[str, float] = {}
-        started = time.perf_counter()
         interpreter = manifests.interpreter()
         asset = interpreter["asset"]
         archive = download(asset["url"], self.cache / "pbs" / wheel_filename(asset["url"]), asset["sha256"], asset["size"])
         remove_tree(root)
-        members: list[dict[str, Any]] = []
         with tarfile.open(archive, "r:gz") as bundle:
             for member in bundle.getmembers():
                 name = member.name
@@ -511,7 +510,31 @@ class Build:
                     raise
                 time.sleep(0.5)
         remove_tree(staging)
+
+    def _wheels(self, lock: dict[str, Any]) -> dict[str, Path]:
+        """Every artefact of `lock` downloaded and checked against it: address -> file."""
+
+        local: dict[str, Path] = {}
+        for package, artefact in lock_artefacts(lock):
+            filename = wheel_filename(artefact["url"])
+            local[artefact["url"]] = download(artefact["url"], self.cache / "wheels" / filename,
+                                              artefact["hashes"]["sha256"], artefact.get("size"))
+            # uv records a local file's modification time in the dist-info it installs
+            # (`uv_cache.json`, listed in RECORD); a download time there would differ per build.
+            os.utime(local[artefact["url"]], (lm.FIXED_MTIME, lm.FIXED_MTIME))
+        return local
+
+    def _build_interpreter(self, layer: str, lock: dict[str, Any]) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
+        """The pinned interpreter at `work/<layer>`, `lock`'s packages installed into its own site-packages."""
+
+        root = self.work / layer
+        timings: dict[str, float] = {}
+        started = time.perf_counter()
+        interpreter = manifests.interpreter()
+        asset = interpreter["asset"]
+        self._interpreter_at(layer, root)
         bundled = interpreter_packages(root)
+        members: list[dict[str, Any]] = []
         for path in sorted(root.rglob("*")):
             if path.is_file():
                 name = lm.relative(root, path)
@@ -528,14 +551,7 @@ class Build:
         timings["interpreter"] = time.perf_counter() - started
 
         started = time.perf_counter()
-        local: dict[str, Path] = {}
-        for package, artefact in lock_artefacts(lock):
-            filename = wheel_filename(artefact["url"])
-            local[artefact["url"]] = download(artefact["url"], self.cache / "wheels" / filename,
-                                              artefact["hashes"]["sha256"], artefact.get("size"))
-            # uv records a local file's modification time in the dist-info it installs
-            # (`uv_cache.json`, listed in RECORD); a download time there would differ per build.
-            os.utime(local[artefact["url"]], (lm.FIXED_MTIME, lm.FIXED_MTIME))
+        local = self._wheels(lock)
         timings["wheels_download"] = time.perf_counter() - started
 
         started = time.perf_counter()
@@ -713,6 +729,49 @@ class Build:
 
     def build_models_moss(self) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
         return self._build_model_layer("models-moss", lm.MOSS_MODEL_LAYER_IDS)
+
+    def build_models_joint(self) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
+        return self._build_model_layer(lm.MODELS_JOINT_LAYER, lm.JOINT_MODEL_LAYER_IDS)
+
+    # -- the Japanese readings layer --------------------------------------------------------------------
+
+    def build_readings(self) -> tuple[Path, dict[str, Any], list[dict[str, str]]]:
+        """The readings lock's wheels unpacked under `site-packages/`, and compiled by the pinned interpreter.
+
+        No interpreter in the layer and no installer: the correction process adds the directory to its own
+        path, so nothing a wheel puts outside site-packages (`<name>.data/`, entry-point launchers) is wanted.
+        """
+
+        lock = manifests.readings_lock()
+        root = self.work / lm.READINGS_LAYER
+        site = root / lm.READINGS_SITE_DIR
+        timings: dict[str, float] = {}
+        started = time.perf_counter()
+        local = self._wheels(lock)
+        remove_tree(root)
+        packages = []
+        for package, artefact in lock_artefacts(lock):
+            names = unzip(local[artefact["url"]], site)
+            outside = [name for name in names if name.split("/", 1)[0].endswith(".data")]
+            if outside:
+                raise BuildError(f"{package['name']}: the wheel installs outside site-packages: {outside[0]}")
+            packages.append({"name": package["name"], "version": package["version"], "url": artefact["url"],
+                             "wheel": wheel_filename(artefact["url"]), "sha256": artefact["hashes"]["sha256"]})
+        timings["wheels"] = time.perf_counter() - started
+        started = time.perf_counter()
+        interpreter = self.work / f".{lm.READINGS_LAYER}-python"
+        self._interpreter_at(lm.READINGS_LAYER, interpreter)
+        run(self, [str(interpreter / "python.exe"), "-I", "-B", "-m", "compileall", "-f", "-q", "-j", "1",
+                   "--invalidation-mode", "unchecked-hash", "-s", str(root), str(root)],
+            log_name="compileall-readings.log", check=False)
+        remove_tree(interpreter)
+        timings["compile"] = time.perf_counter() - started
+        problems = readings_problems(root)
+        if problems:
+            raise BuildError("the readings layer is not its wheels:\n  " + "\n  ".join(problems[:40]))
+        if self.absolute_path_files(root):
+            raise BuildError("a build-machine path in the readings layer")
+        return root, {"sources": {"packages": sorted(packages, key=lambda item: item["name"])}, "timings": timings}, []
 
     # -- the on-screen text layer -----------------------------------------------------------------------
 
@@ -907,6 +966,31 @@ class Build:
         return summary
 
 
+def readings_problems(root: Path) -> list[str]:
+    """How a readings layer's files depart from its packages' RECORDs (bytecode compiled from a source is fine)."""
+
+    site = root / lm.READINGS_SITE_DIR
+    problems: list[str] = []
+    owned: set[str] = set()
+    for dist_info in sorted(site.glob("*.dist-info")):
+        for entry, digest, size in read_record(site, dist_info):
+            target = record_target(site, root, entry)
+            owned.add(target)
+            path = root / target
+            if not path.is_file():
+                problems.append(f"{dist_info.name}: RECORD names a missing file {entry}")
+            elif digest and (record_hash(lm.sha256_file(path)) != digest or (size and int(size) != path.stat().st_size)):
+                problems.append(f"{dist_info.name}: {entry} differs from RECORD")
+    for path in sorted(root.rglob("*")):
+        name = lm.relative(root, path)
+        if not path.is_file() or name in owned or name == lm.MANIFEST_NAME:
+            continue
+        source = compiled_source(name)
+        if source is None or not (root / source).is_file():
+            problems.append(f"file of no package: {name}")
+    return problems
+
+
 def interpreter_packages(root: Path) -> dict[str, str]:
     """Layer path -> distribution, for the files the interpreter archive's own `*.dist-info` RECORDs list."""
 
@@ -963,21 +1047,29 @@ MARKER_ENVIRONMENT = {
 
 
 def marker_applies(marker: str | None) -> bool:
-    """Whether a lock marker holds on Windows x64 CPython 3.12 (the operators the lock uses: ==, !=, and, or)."""
+    """Whether a lock marker holds on Windows x64 CPython 3.12 (the operators the lock uses: ==, !=, and, or;
+    <, <=, >, >= between Python versions)."""
 
     if not marker:
         return True
-    tokens = re.findall(r"\(|\)|and|or|[a-z_]+\s*(?:==|!=)\s*'[^']*'", marker)
+    tokens = re.findall(r"\(|\)|and|or|[a-z_]+\s*(?:==|!=|<=|>=|<|>)\s*'[^']*'", marker)
     if "".join(tokens).replace(" ", "") != marker.replace(" ", ""):
         raise BuildError(f"marker not understood: {marker}")
 
     def comparison(token: str) -> str:
         if token in ("(", ")", "and", "or"):
             return token
-        name, operator, value = re.fullmatch(r"([a-z_]+)\s*(==|!=)\s*'([^']*)'", token).groups()
+        name, operator, value = re.fullmatch(r"([a-z_]+)\s*(==|!=|<=|>=|<|>)\s*'([^']*)'", token).groups()
         if name not in MARKER_ENVIRONMENT:
             raise BuildError(f"marker variable not known: {name}")
-        return str((MARKER_ENVIRONMENT[name] == value) == (operator == "=="))
+        have = MARKER_ENVIRONMENT[name]
+        if operator in ("==", "!="):
+            return str((have == value) == (operator == "=="))
+        if name not in ("python_version", "python_full_version") or not re.fullmatch(r"\d+(\.\d+)*", value):
+            raise BuildError(f"marker not understood: {marker}")
+        width = max(have.count("."), value.count(".")) + 1
+        left, right = ([*map(int, version.split(".")), *[0] * width][:width] for version in (have, value))
+        return str({"<": left < right, "<=": left <= right, ">": left > right, ">=": left >= right}[operator])
 
     return bool(eval(" ".join(comparison(token) for token in tokens), {"__builtins__": {}}, {}))  # noqa: S307
 
@@ -986,8 +1078,10 @@ BUILDERS = {
     "python": Build.build_python,
     "models": Build.build_models,
     "models-moss": Build.build_models_moss,
+    lm.MODELS_JOINT_LAYER: Build.build_models_joint,
     "tools": Build.build_tools,
     "screen-text": Build.build_screen_text,
+    lm.READINGS_LAYER: Build.build_readings,
 }
 
 #: The vendored FlowOCR whose models and code the screen-text layer is built for.

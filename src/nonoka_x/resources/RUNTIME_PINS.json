@@ -34,6 +34,8 @@
       ],
       "RECORD_SUFFIXES": [
         "-stable.json",
+        "-side-tracks.json",
+        "-chat-condensed.json",
         "-annotated.csv",
         "-diar.json",
         "-diar-rows.json",
@@ -48,6 +50,7 @@
         "-aligned.json",
         "-moss-diar.json",
         "-raw.srt",
+        "-raw.ass",
         "-translated.srt",
         "-metadata.json",
         "-decoded.flac",
@@ -60,9 +63,7 @@
       "RESOLVED_SWITCHES_FILENAME": "resolved-switches.json"
     },
     "finesub_bootstrap.model_caches": {
-      "DIARIZEN_CACHE_DIR": "models--BUT-FIT--diarizen-wavlm-large-s80-md-v2",
-      "DIARIZEN_TS_CPU_CACHE_DIR": "models--spurtcarl--finesub-diarizen-cpu",
-      "DIARIZEN_TS_CUDA_CACHE_DIR": "models--spurtcarl--finesub-diarizen-cuda",
+      "FIREREDVAD_CACHE_DIR": "models--FireRedTeam--FireRedVAD",
       "HF_CACHE_VARS": [
         "HF_HUB_CACHE",
         "HUGGINGFACE_HUB_CACHE",
@@ -71,17 +72,14 @@
       "HF_REPO_DIRS": [
         "models--Qwen--Qwen3-ASR-0.6B-hf",
         "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
-        "models--Systran--faster-whisper-large-v3",
-        "models--TransWithAI--whisper-ja-1.5B-ct2",
-        "models--BUT-FIT--diarizen-wavlm-large-s80-md-v2",
-        "models--pyannote--wespeaker-voxceleb-resnet34-LM",
-        "models--spurtcarl--finesub-diarizen-cuda",
-        "models--spurtcarl--finesub-diarizen-cpu",
+        "models--mlx-community--whisper-large-v3-turbo",
         "models--nvidia--Nemotron-3-Diarization",
         "models--spurtcarl--finesub-speaker-embedding",
-        "models--OpenMOSS-Team--MOSS-Transcribe-Diarize"
+        "models--OpenMOSS-Team--MOSS-Transcribe-Diarize",
+        "models--Qwen--Qwen3-ForcedAligner-0.6B-hf",
+        "models--1-800-BAD-CODE--xlm-roberta_punctuation_fullstop_truecase",
+        "models--FireRedTeam--FireRedVAD"
       ],
-      "LEGACY_WHISPER_CACHE_DIR": "models--Systran--faster-whisper-large-v3",
       "MOSS_LOCAL_CACHE_DIR": "models--OpenMOSS-Team--MOSS-Transcribe-Diarize",
       "NEMOTRON3_CACHE_DIR": "models--nvidia--Nemotron-3-Diarization",
       "PIPELINE_MODEL_IDS": [
@@ -89,13 +87,14 @@
         "whisper",
         "qwen-referee"
       ],
+      "QWEN_ALIGNER_CACHE_DIR": "models--Qwen--Qwen3-ForcedAligner-0.6B-hf",
       "QWEN_REFEREE_CACHE_DIR": "models--Qwen--Qwen3-ASR-0.6B-hf",
+      "SBD_CACHE_DIR": "models--1-800-BAD-CODE--xlm-roberta_punctuation_fullstop_truecase",
       "SEPARATOR_CHECKPOINT": "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
       "SPEAKER_EMBEDDING_CACHE_DIR": "models--spurtcarl--finesub-speaker-embedding",
-      "WESPEAKER_CACHE_DIR": "models--pyannote--wespeaker-voxceleb-resnet34-LM",
       "WHISPER_CACHE_DIR": "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo",
-      "WHISPER_JA_CACHE_DIR": "models--TransWithAI--whisper-ja-1.5B-ct2",
-      "WHISPER_JA_REPO_ID": "TransWithAI/whisper-ja-1.5B-ct2",
+      "WHISPER_MLX_CACHE_DIR": "models--mlx-community--whisper-large-v3-turbo",
+      "WHISPER_MLX_REPO_ID": "mlx-community/whisper-large-v3-turbo",
       "WHISPER_REPO_ID": "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
     }
   },
@@ -109,101 +108,24 @@
     "version": "3.12.1"
   },
   "models": {
-    "diarizen": {
+    "fireredvad-aed": {
       "files": [
         {
-          "name": "config.json",
-          "sha256": "633e7186b0040f09a929161607dce933fb956e738b78b31dcb18fdb159f219d9",
-          "size": 37,
-          "url": "https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md-v2/resolve/027b3e221b9d81dce2be794084f1dbd3ba2da403/config.json"
+          "name": "AED/model.pth.tar",
+          "sha256": "ad08a4e05b58ca328154e158d24cff57a2fe796ceabb63bb701544c3f7d4f7ad",
+          "size": 2370097,
+          "url": "https://huggingface.co/FireRedTeam/FireRedVAD/resolve/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/AED/model.pth.tar"
         },
         {
-          "name": "config.toml",
-          "sha256": "6eb3dab9c3892efc4a271ef5f88b5453e6e96789961084a15e88ca352de98503",
-          "size": 657,
-          "url": "https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md-v2/resolve/027b3e221b9d81dce2be794084f1dbd3ba2da403/config.toml"
-        },
-        {
-          "name": "plda/plda.npz",
-          "sha256": "9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255",
-          "size": 133852,
-          "url": "https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md-v2/resolve/027b3e221b9d81dce2be794084f1dbd3ba2da403/plda/plda.npz"
-        },
-        {
-          "name": "plda/xvec_transform.npz",
-          "sha256": "325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f",
-          "size": 134376,
-          "url": "https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md-v2/resolve/027b3e221b9d81dce2be794084f1dbd3ba2da403/plda/xvec_transform.npz"
-        },
-        {
-          "name": "pytorch_model.bin",
-          "sha256": "689a10f0cbde6345b4bf9b1670cf3196488634b34e5b07bea0fe40d508e1196b",
-          "size": 278071526,
-          "url": "https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md-v2/resolve/027b3e221b9d81dce2be794084f1dbd3ba2da403/pytorch_model.bin"
+          "name": "AED/cmvn.ark",
+          "sha256": "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473",
+          "size": 1311,
+          "url": "https://huggingface.co/FireRedTeam/FireRedVAD/resolve/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/AED/cmvn.ark"
         }
       ],
-      "repo": "BUT-FIT/diarizen-wavlm-large-s80-md-v2",
-      "revision": "027b3e221b9d81dce2be794084f1dbd3ba2da403"
-    },
-    "diarizen-ts-cpu": {
-      "files": [
-        {
-          "name": "diarizen_segmentation.ts",
-          "sha256": "46c52d47a0b7755e715e5ef0cc3633e32ed561b863548a0fe079fcb5df06e95f",
-          "size": 278863909,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cpu/resolve/5b6014b682fd75b9cd9caf366a2a692a8d73654d/diarizen_segmentation.ts"
-        },
-        {
-          "name": "diarizen_embedding.ts",
-          "sha256": "0a3e9baaa186ffffb6b5a7e5d4899549f3beafb1e87724638b449eda623e86da",
-          "size": 26810488,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cpu/resolve/5b6014b682fd75b9cd9caf366a2a692a8d73654d/diarizen_embedding.ts"
-        },
-        {
-          "name": "plda/plda.npz",
-          "sha256": "9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255",
-          "size": 133852,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cpu/resolve/5b6014b682fd75b9cd9caf366a2a692a8d73654d/plda/plda.npz"
-        },
-        {
-          "name": "plda/xvec_transform.npz",
-          "sha256": "325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f",
-          "size": 134376,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cpu/resolve/5b6014b682fd75b9cd9caf366a2a692a8d73654d/plda/xvec_transform.npz"
-        }
-      ],
-      "repo": "spurtcarl/finesub-diarizen-cpu",
-      "revision": "5b6014b682fd75b9cd9caf366a2a692a8d73654d"
-    },
-    "diarizen-ts-cuda": {
-      "files": [
-        {
-          "name": "diarizen_segmentation.ts",
-          "sha256": "77da8135a8868013520fbe3ab68c234df18e8560d3b4b4a70f0b15118b5d0c55",
-          "size": 278871333,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cuda/resolve/bc0cf6e316658713bceac6db3183cd667f21c4b6/diarizen_segmentation.ts"
-        },
-        {
-          "name": "diarizen_embedding.ts",
-          "sha256": "0e1bdd0f81a368f2e47ec7951937278c83a55de4cd29d5dfffb2c5b12ef51a96",
-          "size": 26811768,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cuda/resolve/bc0cf6e316658713bceac6db3183cd667f21c4b6/diarizen_embedding.ts"
-        },
-        {
-          "name": "plda/plda.npz",
-          "sha256": "9b77bcd840692710dd3496f62ecfeed8d8e5f002fd991b785079b244eab7d255",
-          "size": 133852,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cuda/resolve/bc0cf6e316658713bceac6db3183cd667f21c4b6/plda/plda.npz"
-        },
-        {
-          "name": "plda/xvec_transform.npz",
-          "sha256": "325f1ce8e48f7e55e9c8aa47e05d2766b7c48c4b25b8de8dd751e7a4cc5fbe8f",
-          "size": 134376,
-          "url": "https://huggingface.co/spurtcarl/finesub-diarizen-cuda/resolve/bc0cf6e316658713bceac6db3183cd667f21c4b6/plda/xvec_transform.npz"
-        }
-      ],
-      "repo": "spurtcarl/finesub-diarizen-cuda",
-      "revision": "bc0cf6e316658713bceac6db3183cd667f21c4b6"
+      "listedOnly": true,
+      "repo": "FireRedTeam/FireRedVAD",
+      "revision": "7990aaccc6b7aec1e527743bd30201f2c4a03b8c"
     },
     "moss-transcribe-diarize": {
       "files": [
@@ -327,6 +249,24 @@
       "repo": "nvidia/Nemotron-3-Diarization",
       "revision": "f667ed73aee57d40cc39428eb768b4fd87a0a29e"
     },
+    "qwen-aligner": {
+      "files": [
+        {
+          "name": "model.safetensors",
+          "sha256": "00568245ceca5af1991d28562a75fe1ddc9bfeb041c27fda66947ea05c47fb86",
+          "size": 1835545960,
+          "url": "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf/resolve/c07281df297b9905d24a508279258cccf987a064/model.safetensors"
+        },
+        {
+          "name": "tokenizer.json",
+          "sha256": "cadfb9cbd9ff8f4e309075ec6a71b063295ff796afb4b5dbc0fd2873fbb301f2",
+          "size": 11429842,
+          "url": "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf/resolve/c07281df297b9905d24a508279258cccf987a064/tokenizer.json"
+        }
+      ],
+      "repo": "Qwen/Qwen3-ForcedAligner-0.6B-hf",
+      "revision": "c07281df297b9905d24a508279258cccf987a064"
+    },
     "qwen-referee": {
       "files": [
         {
@@ -344,6 +284,25 @@
       ],
       "repo": "Qwen/Qwen3-ASR-0.6B-hf",
       "revision": "7f1569a48a89f3e3f4dc3a5c9d28bddd903bc76c"
+    },
+    "sentence-boundary": {
+      "files": [
+        {
+          "name": "model.onnx",
+          "sha256": "c43ca686dabc237c3b06be834b9423c07580fef7e2b1a6c09976f7d60caa5d89",
+          "size": 1112481438,
+          "url": "https://huggingface.co/1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase/resolve/d1769a597ce8dfaa070d436bc67d4ee761f58884/model.onnx"
+        },
+        {
+          "name": "sp.model",
+          "sha256": "7f944d0be93b275f62e1913fd409f378ddbba108e57fe4a9cb47e8c047f6bef1",
+          "size": 5069059,
+          "url": "https://huggingface.co/1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase/resolve/d1769a597ce8dfaa070d436bc67d4ee761f58884/sp.model"
+        }
+      ],
+      "listedOnly": true,
+      "repo": "1-800-BAD-CODE/xlm-roberta_punctuation_fullstop_truecase",
+      "revision": "d1769a597ce8dfaa070d436bc67d4ee761f58884"
     },
     "separator": {
       "files": [
@@ -397,18 +356,6 @@
       "repo": "spurtcarl/finesub-speaker-embedding",
       "revision": "92e0ffb2cf50cdedd7f9b5e3849eeca4c0c54598"
     },
-    "wespeaker": {
-      "files": [
-        {
-          "name": "pytorch_model.bin",
-          "sha256": "366edf44f4c80889a3eb7a9d7bdf02c4aede3127f7dd15e274dcdb826b143c56",
-          "size": 26645418,
-          "url": "https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM/resolve/837717ddb9ff5507820346191109dc79c958d614/pytorch_model.bin"
-        }
-      ],
-      "repo": "pyannote/wespeaker-voxceleb-resnet34-LM",
-      "revision": "837717ddb9ff5507820346191109dc79c958d614"
-    },
     "whisper": {
       "files": [
         {
@@ -421,17 +368,17 @@
       "repo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
       "revision": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
     },
-    "whisper-ja": {
+    "whisper-mlx": {
       "files": [
         {
-          "name": "model.bin",
-          "sha256": "01041dbc312122f6f0f5ef6dd89f2ad7dc0bba7b746e8e1bc3c4f04f0af0befd",
-          "size": 3087284237,
-          "url": "https://huggingface.co/TransWithAI/whisper-ja-1.5B-ct2/resolve/1527314b14da5bdf0d14e7328649d4fa26840188/model.bin"
+          "name": "weights.safetensors",
+          "sha256": "951ed3fc1203e6a62467abb2144a96ce7eafca8fa77e3704fdb8635ff3e7f8a6",
+          "size": 1613977612,
+          "url": "https://huggingface.co/mlx-community/whisper-large-v3-turbo/resolve/a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb/weights.safetensors"
         }
       ],
-      "repo": "TransWithAI/whisper-ja-1.5B-ct2",
-      "revision": "1527314b14da5bdf0d14e7328649d4fa26840188"
+      "repo": "mlx-community/whisper-large-v3-turbo",
+      "revision": "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb"
     }
   },
   "python": {
@@ -704,16 +651,16 @@
       {
         "archive": {
           "hashes": {
-            "sha256": "7567ef160cccea178c4b0accdb18ff35812b7a198b60419208ce8567b392c63b"
+            "sha256": "aa1559a65e93453d6c93e31016765a0de0d9144461ab7f808fd558fb4eb5e4f8"
           },
-          "url": "https://github.com/caca2331/finesub/releases/download/ct2-4.8.1%2Bfinesub0.6.0/ctranslate2-4.8.1+finesub0.6.0.cu128-cp312-cp312-win_amd64.whl"
+          "url": "https://github.com/caca2331/finesub/releases/download/ct2-4.8.1%2Bfinesub0.8.0/ctranslate2-4.8.1+finesub0.8.0.cu130-cp312-cp312-win_amd64.whl"
         },
         "name": "ctranslate2",
-        "version": "4.8.1+finesub0.6.0.cu128",
+        "version": "4.8.1+finesub0.8.0.cu130",
         "wheels": []
       },
       {
-        "marker": "sys_platform == 'win32'",
+        "marker": "python_full_version < '3.15' or sys_platform == 'win32'",
         "name": "cython",
         "sdist": {
           "file": "cython-3.2.9.tar.gz",
@@ -789,6 +736,19 @@
             "sha256": "81087279979db570723ca0911265635d7c3132cc8b74bc52bdea94881440ce96",
             "size": 106205,
             "url": "https://pypi.tuna.tsinghua.edu.cn/packages/33/14/94327d99f551136ac95bdc9697a1738f78ab3bb63afe8ce58b2b9854cd3a/diffq_fixed-0.2.4-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
+        "marker": "python_full_version < '3.15'",
+        "name": "dynet38",
+        "version": "2.2",
+        "wheels": [
+          {
+            "file": "dynet38-2.2-cp312-cp312-win_amd64.whl",
+            "sha256": "fd9967ed3ec071cc4c0c084d758ab44dac34cb37beb625ea9fcf2221c2085975",
+            "size": 1299414,
+            "url": "https://pypi.tuna.tsinghua.edu.cn/packages/ff/4f/a5b22e11549f0a5dc6feccdb50414aaf3c05decf0d8ca29288984a21fc5a/dynet38-2.2-cp312-cp312-win_amd64.whl"
           }
         ]
       },
@@ -1232,6 +1192,24 @@
         ]
       },
       {
+        "name": "nagisa",
+        "sdist": {
+          "file": "nagisa-0.3.2.tar.gz",
+          "sha256": "82485a04f292c322664ea438068d10f6eb0eb65ef17a5830ec2ccffd3976377f",
+          "size": 21097549,
+          "url": "https://pypi.tuna.tsinghua.edu.cn/packages/8c/56/6927d15fb658e45ed8ce34c09d7b6cc7b1395fb083825cfa486538c7ebc0/nagisa-0.3.2.tar.gz"
+        },
+        "version": "0.3.2",
+        "wheels": [
+          {
+            "file": "nagisa-0.3.2-cp312-cp312-win_amd64.whl",
+            "sha256": "69e903c3f465e5356a94d17ef8732196a259964b950e4b07b2e5f1b48e275247",
+            "size": 21588758,
+            "url": "https://pypi.tuna.tsinghua.edu.cn/packages/12/e9/e111d108172a3e3f32bbc4761b965ed3369b81201b302c56c2cda85b9bb4/nagisa-0.3.2-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
         "name": "narwhals",
         "sdist": {
           "file": "narwhals-2.24.0.tar.gz",
@@ -1300,6 +1278,24 @@
             "sha256": "d8e8286dd7cea7895157318d1b91cdacac64c479f3cbc8dce548331728484751",
             "size": 12321687,
             "url": "https://pypi.tuna.tsinghua.edu.cn/packages/ab/ca/feab00bd44aa5fe1ad2c18f08b4d3bb92e26484b0b1d1443897809ed528c/numpy-2.4.6-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
+        "name": "onnx",
+        "sdist": {
+          "file": "onnx-1.23.2.tar.gz",
+          "sha256": "008cb0467b2bbee41448acc7da8b6f4e704624cb0d327a2d5adafc7ce19bc5b8",
+          "size": 6023090,
+          "url": "https://pypi.tuna.tsinghua.edu.cn/packages/3f/62/bc2dfadb63ecf04cb2d65a6b17751863039d36c65de51d6a3128ab35f1e7/onnx-1.23.2.tar.gz"
+        },
+        "version": "1.23.2",
+        "wheels": [
+          {
+            "file": "onnx-1.23.2-cp312-abi3-win_amd64.whl",
+            "sha256": "9b382ba898a7c142a0801d03cf04ecabced96c1543c7b643a86f0928143802de",
+            "size": 7872489,
+            "url": "https://pypi.tuna.tsinghua.edu.cn/packages/38/ce/102fd4a0b2a6d111a9c86745e084c4c68c0ee020eaa359a03a8d43e4646f/onnx-1.23.2-cp312-abi3-win_amd64.whl"
           }
         ]
       },
@@ -1960,37 +1956,37 @@
       },
       {
         "name": "torch",
-        "version": "2.11.0+cu128",
+        "version": "2.11.0+cu130",
         "wheels": [
           {
-            "file": "torch-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "7c78215c3af4f62e63f2b2e360f1722fc719b0853c7ac22666483d9810613a4c",
+            "file": "torch-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "ef8beae16d781c3244ef28dc7bee6d8871c26bbde65d5bf66e902cb61972c4ab",
             "size": null,
-            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu128/torch-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu130/torch-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },
       {
         "name": "torchaudio",
-        "version": "2.11.0+cu128",
+        "version": "2.11.0+cu130",
         "wheels": [
           {
-            "file": "torchaudio-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "e0203d44b6dcf4c59f2ce38f997616e663b2a23a9e0b20ebb90ea0c787b5e86a",
+            "file": "torchaudio-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "f74949f9ace1e4a6cf9468bdb3211b9cfa0af6ea348125471ac71c8621d6c77d",
             "size": null,
-            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu128/torchaudio-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu130/torchaudio-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },
       {
         "name": "torchvision",
-        "version": "0.26.0+cu128",
+        "version": "0.26.0+cu130",
         "wheels": [
           {
-            "file": "torchvision-0.26.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "8c0d1c4fbb2c9a4d5d41d0aaa87da20e525bcb2a154ce405725b0be59456804b",
+            "file": "torchvision-0.26.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "a3578f7c8e8a2724306c68c56873a1675fa7ce45471e18235c720a2ed242fe44",
             "size": null,
-            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu128/torchvision-0.26.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://mirror.sjtu.edu.cn/pytorch-wheels/cu130/torchvision-0.26.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },
@@ -2446,16 +2442,16 @@
       {
         "archive": {
           "hashes": {
-            "sha256": "7567ef160cccea178c4b0accdb18ff35812b7a198b60419208ce8567b392c63b"
+            "sha256": "aa1559a65e93453d6c93e31016765a0de0d9144461ab7f808fd558fb4eb5e4f8"
           },
-          "url": "https://github.com/caca2331/finesub/releases/download/ct2-4.8.1%2Bfinesub0.6.0/ctranslate2-4.8.1+finesub0.6.0.cu128-cp312-cp312-win_amd64.whl"
+          "url": "https://github.com/caca2331/finesub/releases/download/ct2-4.8.1%2Bfinesub0.8.0/ctranslate2-4.8.1+finesub0.8.0.cu130-cp312-cp312-win_amd64.whl"
         },
         "name": "ctranslate2",
-        "version": "4.8.1+finesub0.6.0.cu128",
+        "version": "4.8.1+finesub0.8.0.cu130",
         "wheels": []
       },
       {
-        "marker": "sys_platform == 'win32'",
+        "marker": "python_full_version < '3.15' or sys_platform == 'win32'",
         "name": "cython",
         "sdist": {
           "file": "cython-3.2.9.tar.gz",
@@ -2531,6 +2527,19 @@
             "sha256": "81087279979db570723ca0911265635d7c3132cc8b74bc52bdea94881440ce96",
             "size": 106205,
             "url": "https://files.pythonhosted.org/packages/33/14/94327d99f551136ac95bdc9697a1738f78ab3bb63afe8ce58b2b9854cd3a/diffq_fixed-0.2.4-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
+        "marker": "python_full_version < '3.15'",
+        "name": "dynet38",
+        "version": "2.2",
+        "wheels": [
+          {
+            "file": "dynet38-2.2-cp312-cp312-win_amd64.whl",
+            "sha256": "fd9967ed3ec071cc4c0c084d758ab44dac34cb37beb625ea9fcf2221c2085975",
+            "size": 1299414,
+            "url": "https://files.pythonhosted.org/packages/ff/4f/a5b22e11549f0a5dc6feccdb50414aaf3c05decf0d8ca29288984a21fc5a/dynet38-2.2-cp312-cp312-win_amd64.whl"
           }
         ]
       },
@@ -2974,6 +2983,24 @@
         ]
       },
       {
+        "name": "nagisa",
+        "sdist": {
+          "file": "nagisa-0.3.2.tar.gz",
+          "sha256": "82485a04f292c322664ea438068d10f6eb0eb65ef17a5830ec2ccffd3976377f",
+          "size": 21097549,
+          "url": "https://files.pythonhosted.org/packages/8c/56/6927d15fb658e45ed8ce34c09d7b6cc7b1395fb083825cfa486538c7ebc0/nagisa-0.3.2.tar.gz"
+        },
+        "version": "0.3.2",
+        "wheels": [
+          {
+            "file": "nagisa-0.3.2-cp312-cp312-win_amd64.whl",
+            "sha256": "69e903c3f465e5356a94d17ef8732196a259964b950e4b07b2e5f1b48e275247",
+            "size": 21588758,
+            "url": "https://files.pythonhosted.org/packages/12/e9/e111d108172a3e3f32bbc4761b965ed3369b81201b302c56c2cda85b9bb4/nagisa-0.3.2-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
         "name": "narwhals",
         "sdist": {
           "file": "narwhals-2.24.0.tar.gz",
@@ -3042,6 +3069,24 @@
             "sha256": "d8e8286dd7cea7895157318d1b91cdacac64c479f3cbc8dce548331728484751",
             "size": 12321687,
             "url": "https://files.pythonhosted.org/packages/ab/ca/feab00bd44aa5fe1ad2c18f08b4d3bb92e26484b0b1d1443897809ed528c/numpy-2.4.6-cp312-cp312-win_amd64.whl"
+          }
+        ]
+      },
+      {
+        "name": "onnx",
+        "sdist": {
+          "file": "onnx-1.23.2.tar.gz",
+          "sha256": "008cb0467b2bbee41448acc7da8b6f4e704624cb0d327a2d5adafc7ce19bc5b8",
+          "size": 6023090,
+          "url": "https://files.pythonhosted.org/packages/3f/62/bc2dfadb63ecf04cb2d65a6b17751863039d36c65de51d6a3128ab35f1e7/onnx-1.23.2.tar.gz"
+        },
+        "version": "1.23.2",
+        "wheels": [
+          {
+            "file": "onnx-1.23.2-cp312-abi3-win_amd64.whl",
+            "sha256": "9b382ba898a7c142a0801d03cf04ecabced96c1543c7b643a86f0928143802de",
+            "size": 7872489,
+            "url": "https://files.pythonhosted.org/packages/38/ce/102fd4a0b2a6d111a9c86745e084c4c68c0ee020eaa359a03a8d43e4646f/onnx-1.23.2-cp312-abi3-win_amd64.whl"
           }
         ]
       },
@@ -3702,37 +3747,37 @@
       },
       {
         "name": "torch",
-        "version": "2.11.0+cu128",
+        "version": "2.11.0+cu130",
         "wheels": [
           {
-            "file": "torch-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "7c78215c3af4f62e63f2b2e360f1722fc719b0853c7ac22666483d9810613a4c",
+            "file": "torch-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "ef8beae16d781c3244ef28dc7bee6d8871c26bbde65d5bf66e902cb61972c4ab",
             "size": null,
-            "url": "https://download-r2.pytorch.org/whl/cu128/torch-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://download-r2.pytorch.org/whl/cu130/torch-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },
       {
         "name": "torchaudio",
-        "version": "2.11.0+cu128",
+        "version": "2.11.0+cu130",
         "wheels": [
           {
-            "file": "torchaudio-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "e0203d44b6dcf4c59f2ce38f997616e663b2a23a9e0b20ebb90ea0c787b5e86a",
+            "file": "torchaudio-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "f74949f9ace1e4a6cf9468bdb3211b9cfa0af6ea348125471ac71c8621d6c77d",
             "size": null,
-            "url": "https://download-r2.pytorch.org/whl/cu128/torchaudio-2.11.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://download-r2.pytorch.org/whl/cu130/torchaudio-2.11.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },
       {
         "name": "torchvision",
-        "version": "0.26.0+cu128",
+        "version": "0.26.0+cu130",
         "wheels": [
           {
-            "file": "torchvision-0.26.0%2Bcu128-cp312-cp312-win_amd64.whl",
-            "sha256": "8c0d1c4fbb2c9a4d5d41d0aaa87da20e525bcb2a154ce405725b0be59456804b",
+            "file": "torchvision-0.26.0%2Bcu130-cp312-cp312-win_amd64.whl",
+            "sha256": "a3578f7c8e8a2724306c68c56873a1675fa7ce45471e18235c720a2ed242fe44",
             "size": null,
-            "url": "https://download-r2.pytorch.org/whl/cu128/torchvision-0.26.0%2Bcu128-cp312-cp312-win_amd64.whl"
+            "url": "https://download-r2.pytorch.org/whl/cu130/torchvision-0.26.0%2Bcu130-cp312-cp312-win_amd64.whl"
           }
         ]
       },

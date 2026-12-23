@@ -1,5 +1,4 @@
 [
-  "finesub_bootstrap.agy_records:agy_project_records_dir",
   "finesub_bootstrap.artifacts:ARTIFACT_DIR_SUFFIX",
   "finesub_bootstrap.artifacts:RESOLVED_SWITCHES_FILENAME",
   "finesub_bootstrap.download_routes:resolve_region",
@@ -22,7 +21,7 @@
   "finesub_bootstrap.logs:log_directory",
   "finesub_bootstrap.logs:prune",
   "finesub_bootstrap.model_caches:SEPARATOR_CHECKPOINT",
-  "finesub_bootstrap.model_caches:WHISPER_JA_REPO_ID",
+  "finesub_bootstrap.model_caches:WHISPER_MLX_REPO_ID",
   "finesub_bootstrap.model_caches:WHISPER_REPO_ID",
   "finesub_bootstrap.model_caches:existing_separator_dir",
   "finesub_bootstrap.model_ensure:ensure_hf_model",

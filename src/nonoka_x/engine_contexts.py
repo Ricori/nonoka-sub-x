@@ -210,7 +210,9 @@ def package_context(
             **({"python": str(python)} if python else {}),
         }
     else:
-        context["runtime"] = {"tools": tools}
+        readings_site = getattr(provisioner, "readings_site", None)
+        readings = readings_site() if readings_site is not None else None
+        context["runtime"] = {"tools": tools, **({"readings": str(readings)} if readings else {})}
         context["agent_cli"] = {"path": agent_cli_directories()}
     return context
 

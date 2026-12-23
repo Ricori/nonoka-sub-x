@@ -130,7 +130,7 @@ class BuildHelperTests(TempCase):
         problems = build_layers.check_inputs(changed)
         self.assertIn("interpreter differs from RUNTIME_PINS.json", problems)
         self.assertIn("model differs from RUNTIME_PINS.json: whisper", problems)
-        self.assertIn("package not pinned as locked: torch 2.11.0+cu128", problems)
+        self.assertIn("package not pinned as locked: torch 2.11.0+cu130", problems)
 
     def test_the_model_layer_holds_the_default_path_models(self) -> None:
         self.assertEqual(lm.MODEL_LAYER_IDS, ("separator", "whisper", "qwen-referee", "nemotron3", "speaker-embedding"))
@@ -138,6 +138,11 @@ class BuildHelperTests(TempCase):
         models = manifests.model_manifest()["models"]
         self.assertTrue(set(lm.MODEL_LAYER_IDS) <= set(models))
         self.assertTrue(set(lm.MOSS_MODEL_LAYER_IDS) <= set(models))
+        self.assertEqual(lm.JOINT_MODEL_LAYER_IDS,
+                         ("qwen-aligner", "sentence-boundary", "fireredvad-aed", "speaker-embedding"))
+        self.assertTrue(set(lm.JOINT_MODEL_LAYER_IDS) <= set(models))
+        self.assertEqual(lm.layer_model_spec("models-joint", "speaker-embedding", models["speaker-embedding"]),
+                         lm.layer_model_spec("models-moss", "speaker-embedding", models["speaker-embedding"]))
         trimmed = lm.layer_model_spec("models-moss", "speaker-embedding", models["speaker-embedding"])
         self.assertTrue(trimmed.get("listedOnly"))
         self.assertEqual(
@@ -174,8 +179,11 @@ class BuildHelperTests(TempCase):
         self.assertFalse(build_layers.marker_applies("sys_platform == 'linux'"))
         self.assertTrue(build_layers.marker_applies("sys_platform == 'linux' or os_name == 'nt'"))
         self.assertFalse(build_layers.marker_applies("(sys_platform == 'win32') and implementation_name != 'cpython'"))
+        self.assertTrue(build_layers.marker_applies("python_version >= '3.12'"))
+        self.assertTrue(build_layers.marker_applies("python_full_version < '3.15'"))
+        self.assertFalse(build_layers.marker_applies("python_version > '3.12' or python_full_version <= '3.12'"))
         with self.assertRaises(build_layers.BuildError):
-            build_layers.marker_applies("python_version >= '3.12'")
+            build_layers.marker_applies("sys_platform < 'win32'")
         with self.assertRaises(build_layers.BuildError):
             build_layers.marker_applies("extra == 'x'")
 
@@ -236,6 +244,45 @@ class BuildHelperTests(TempCase):
         write(root / "Lib" / "site-packages" / "bad.pth", str(root).replace("\\", "/").lower().encode("utf-16-le"))
         with self.assertRaises(build_layers.BuildError):
             builder.absolute_path_files(root)
+
+
+class ReadingsLayerTests(TempCase):
+    """The Japanese readings layer: FineSub's add-on lock, unpacked wheels, the gate's check."""
+
+    def test_the_lock_is_finesubs_add_on_and_the_runtime_locks_numpy(self) -> None:
+        def packages(lock: dict) -> dict[str, dict]:
+            return {item["name"]: item for item in lock["packages"]}
+
+        ours = packages(manifests.readings_lock())
+        add_on = VENDOR_SOURCE / "finesub_bootstrap" / "pylock.win-py312.kb-phonetic.toml"
+        self.assertEqual(ours, {**packages(tomllib.loads(add_on.read_text(encoding="utf-8"))),
+                                "numpy": packages(manifests.runtime_lock())["numpy"]})
+        for package in ours.values():
+            self.assertEqual(len(package["wheels"]), 1, package["name"])
+
+    def layer(self) -> tuple[Path, lm.LayerManifest]:
+        root = self.dir / "readings"
+        site = root / lm.READINGS_SITE_DIR
+        module = write(site / "demo" / "__init__.py", "y = 2\n")
+        write(site / "demo" / "__pycache__" / "__init__.cpython-312.pyc", b"pyc")
+        write(site / "demo-1.0.dist-info" / "RECORD",
+              f"demo/__init__.py,{build_layers.record_hash(sha(module.read_bytes()))},{module.stat().st_size}\n"
+              "demo-1.0.dist-info/RECORD,,\n")
+        packages = [{"name": item["name"], "version": item["version"], "url": wheel["url"],
+                     "sha256": wheel["hashes"]["sha256"]}
+                    for item, wheel in build_layers.lock_artefacts(manifests.readings_lock())]
+        return root, lm.LayerManifest(lm.READINGS_LAYER, lm.scan(root)[0], sources={"packages": packages})
+
+    def test_the_gate_passes_a_good_one_and_names_every_departure(self) -> None:
+        root, manifest = self.layer()
+        self.assertEqual(layers.check_readings(manifest, root, {}), [])
+        write(root / lm.READINGS_SITE_DIR / "demo" / "__init__.py", "y = 3\n")
+        write(root / lm.READINGS_SITE_DIR / "stray.py", "z\n")
+        gone = manifest.sources["packages"].pop(0)
+        problems = layers.check_readings(manifest, root, {})
+        self.assertIn(f"locked package not in the layer: {gone['name']} {gone['version']}", problems)
+        self.assertIn("demo-1.0.dist-info: demo/__init__.py differs from RECORD", problems)
+        self.assertIn("file of no package: site-packages/stray.py", problems)
 
 
 class EngineMarkerTests(TempCase):

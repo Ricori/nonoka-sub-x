@@ -36,16 +36,22 @@ SCHEMA = 1
 #: The manifest's name inside the layer's own root directory.
 MANIFEST_NAME = ".nonoka-layer.json"
 
-#: The layers (4.2 item 14, plus the optional local-MOSS model layer and the optional on-screen
-#: text layer). Windows only for now.
-LAYERS = ("python", "models", "models-moss", "tools", "screen-text")
-#: The three layers every `layers.json` since v0.7 carries; `models-moss` and `screen-text` may be
-#: added once built.
+#: The layers (4.2 item 14, plus the optional ones: the local-MOSS models, the cloud and MOSS
+#: engines' repair models, on-screen text, Japanese readings). Windows only for now.
+LAYERS = ("python", "models", "models-moss", "models-joint", "tools", "screen-text", "readings")
+#: The three layers every `layers.json` since v0.7 carries; the others may be added once built.
 REQUIRED_INDEX_LAYERS = ("python", "models", "tools")
 #: The on-screen text layer: its own interpreter with FlowOCR's libraries at the root (as the Python
 #: layer), and the OCR and inpainting models, with their derived graphs, under `models\`.
 SCREEN_TEXT_LAYER = "screen-text"
 SCREEN_TEXT_MODELS_DIR = "models"
+#: The Japanese readings layer: packages unpacked under `READINGS_SITE_DIR`, no interpreter. The
+#: correction package's process, which runs in the launcher's Python 3.12, puts it on its path.
+READINGS_LAYER = "readings"
+READINGS_SITE_DIR = "site-packages"
+#: The repair models of the cloud and local MOSS engines (`transcription.enhance.MODELS`): never
+#: needed for a run, which then says what it goes without (owner 2026-12-24).
+MODELS_JOINT_LAYER = "models-joint"
 PLATFORM = "windows-x64"
 
 
@@ -76,18 +82,24 @@ MODEL_LAYER_IDS = ("separator", "whisper", "qwen-referee", "nemotron3", "speaker
 #: `speaker-embedding` trimmed to the ~26 MB CPU WeSpeaker + PLDA files `relink` opens.
 MOSS_MODEL_LAYER_IDS = ("moss-transcribe-diarize", "speaker-embedding")
 MOSS_SPEAKER_EMBEDDING_FILES = ("wespeaker-cpu.ts", "plda/plda.npz", "plda/xvec_transform.npz")
+#: What `models-joint` holds: the forced aligner, the sentence-boundary model, the singing detector, and
+#: the same trimmed `speaker-embedding`, so a cloud engine compares voices without either other model layer.
+JOINT_MODEL_LAYER_IDS = ("qwen-aligner", "sentence-boundary", "fireredvad-aed", "speaker-embedding")
 MODEL_LAYERS: dict[str, tuple[str, ...]] = {
     "models": MODEL_LAYER_IDS,
     "models-moss": MOSS_MODEL_LAYER_IDS,
+    MODELS_JOINT_LAYER: JOINT_MODEL_LAYER_IDS,
 }
+#: The layers that carry `speaker-embedding` trimmed to `MOSS_SPEAKER_EMBEDDING_FILES`.
+TRIMMED_SPEAKER_LAYERS = ("models-moss", MODELS_JOINT_LAYER)
 
 
 def layer_model_spec(layer: str, model_id: str, spec: dict[str, Any]) -> dict[str, Any]:
-    """The model-manifest entry as `layer` builds and verifies it (`models-moss` trims `speaker-embedding`)."""
+    """The model-manifest entry as `layer` builds and verifies it (`TRIMMED_SPEAKER_LAYERS` trim `speaker-embedding`)."""
 
     copied = dict(spec)
     files = [dict(item) for item in spec.get("files", [])]
-    if layer == "models-moss" and model_id == "speaker-embedding":
+    if layer in TRIMMED_SPEAKER_LAYERS and model_id == "speaker-embedding":
         copied["listedOnly"] = True
         files = [item for item in files if item.get("name") in MOSS_SPEAKER_EMBEDDING_FILES]
     copied["files"] = files

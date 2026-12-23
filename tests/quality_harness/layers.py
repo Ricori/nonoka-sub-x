@@ -341,12 +341,30 @@ def check_screen_text(manifest: Any, root: Path | None, recorded: dict[str, Any]
     return problems
 
 
+def check_readings(manifest: Any, root: Path | None, recorded: dict[str, Any]) -> list[str]:
+    """The Japanese readings layer: exactly its lock's packages, every file one of theirs."""
+
+    _, build_layers = _modules()
+    from nonoka_x.runtime import manifests
+
+    locked = {(package["name"], package["version"], wheel["url"], wheel["hashes"]["sha256"])
+              for package, wheel in build_layers.lock_artefacts(manifests.readings_lock())}
+    built = {(item.get("name"), item.get("version"), item.get("url"), item.get("sha256"))
+             for item in manifest.sources.get("packages", [])}
+    problems = [f"locked package not in the layer: {item[0]} {item[1]}" for item in sorted(locked - built)]
+    problems += [f"package not as locked: {item[0]} {item[1]}" for item in sorted(built - locked, key=str)]
+    problems += [f"exception in the readings layer: {item['path']}" for item in manifest.exceptions]
+    return problems + (build_layers.readings_problems(root) if root is not None else [])
+
+
 CHECKERS = {
     "python": check_python,
     "models": check_models,
     "models-moss": check_models,
+    "models-joint": check_models,
     "tools": check_tools,
     "screen-text": check_screen_text,
+    "readings": check_readings,
 }
 
 
