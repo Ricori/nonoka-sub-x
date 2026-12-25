@@ -14,6 +14,31 @@
     {
       "CUDA_VISIBLE_DEVICES": null,
       "arguments": {
+        "artifact_dir": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/llm-artifacts"
+        },
+        "final": true,
+        "out": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/节目.srt"
+        },
+        "profile": {
+          "__type__": "TranslationProfile",
+          "continuity": "serial",
+          "correct_only": false,
+          "correction_media": "text",
+          "difficulty": "intermediate",
+          "output_coefficient": 4.5,
+          "output_scale": 1.0,
+          "retrieval": "local"
+        },
+        "resume": true,
+        "speaker_judge": "off"
+      },
+      "entry": "correction_translation.refuse_unservable"
+    },
+    {
+      "CUDA_VISIBLE_DEVICES": null,
+      "arguments": {
         "batch_size": null,
         "block_seconds": 600.0,
         "device": "cuda",
@@ -39,6 +64,9 @@
       "arguments": {
         "asr_context": "",
         "asr_decode_batch": null,
+        "checkpoint_path": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/节目-aligned.partial.json"
+        },
         "device": "cuda",
         "gap_sec": 0.3,
         "gpu_tier": "auto",
@@ -72,6 +100,7 @@
         "audio_path": {
           "path": "$ROOT/data/tasks/gate-task/workspace/节目-vocal.ogg"
         },
+        "backend": "<callable>",
         "devices": "<callable>",
         "gap": "auto",
         "qwen_verify": "auto",
@@ -138,6 +167,31 @@
     {
       "CUDA_VISIBLE_DEVICES": null,
       "arguments": {
+        "artifact_dir": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/llm-artifacts"
+        },
+        "final": true,
+        "out": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/节目.srt"
+        },
+        "profile": {
+          "__type__": "TranslationProfile",
+          "continuity": "serial",
+          "correct_only": false,
+          "correction_media": "text",
+          "difficulty": "intermediate",
+          "output_coefficient": 4.5,
+          "output_scale": 1.0,
+          "retrieval": "local"
+        },
+        "resume": true,
+        "speaker_judge": "off"
+      },
+      "entry": "correction_translation.refuse_unservable"
+    },
+    {
+      "CUDA_VISIBLE_DEVICES": null,
+      "arguments": {
         "empty_cues": false,
         "input_path": {
           "path": "$ROOT/data/tasks/gate-task/workspace/节目-stable.json"
@@ -185,14 +239,17 @@
       "arguments": {
         "request": {
           "__type__": "CorrectionRequest",
+          "accept_flawed": false,
           "audio_path": {
             "path": "$ROOT/media/节目.m4a"
           },
+          "chat_condense": "auto",
           "collect_feedback": null,
           "context_file": null,
           "extra_info": "",
           "extra_style": "",
           "fast": "auto",
+          "filler_tier": null,
           "inline_proofread": "auto",
           "knowledge": "none",
           "knowledge_root": null,
@@ -220,6 +277,7 @@
           "proofread": "auto",
           "refined_srt": null,
           "resume": true,
+          "side_track": null,
           "speaker_judge": "off",
           "split_length_scale": null,
           "stable_json": {
@@ -331,7 +389,7 @@
         "sha256": "032d78d2d34b73fe50502f2bdfa3f15b4e267885545e62bba48368a700212ff5"
       }
     },
-    "engine_commit": "889cb7e1908680f2ecab58af7306935159aa581e"
+    "engine_commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468"
   },
   "request": {
     "cleanup_intermediate": false,

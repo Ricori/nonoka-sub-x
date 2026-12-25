@@ -12,12 +12,15 @@
       "arguments": {
         "request": {
           "__type__": "CorrectionRequest",
+          "accept_flawed": null,
           "audio_path": null,
+          "chat_condense": null,
           "collect_feedback": null,
           "context_file": null,
           "extra_info": "",
           "extra_style": "",
           "fast": "auto",
+          "filler_tier": null,
           "inline_proofread": "auto",
           "knowledge": "none",
           "knowledge_root": null,
@@ -45,6 +48,7 @@
           "proofread": "auto",
           "refined_srt": null,
           "resume": true,
+          "side_track": null,
           "speaker_judge": "off",
           "split_length_scale": null,
           "stable_json": {
@@ -147,7 +151,7 @@
         "sha256": "fc9d97db829272a8b05dbbb04a7a322cd2f838122fb6c7c45c2fdd9fc6a1e782"
       }
     },
-    "engine_commit": "889cb7e1908680f2ecab58af7306935159aa581e"
+    "engine_commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468"
   },
   "request": {
     "axis": {

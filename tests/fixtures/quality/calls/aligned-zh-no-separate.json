@@ -27,6 +27,9 @@
       "arguments": {
         "asr_context": "",
         "asr_decode_batch": null,
+        "checkpoint_path": {
+          "path": "$ROOT/data/tasks/gate-task/workspace/节目-aligned.partial.json"
+        },
         "device": "cuda",
         "gap_sec": 0.3,
         "gpu_tier": "auto",
@@ -84,7 +87,7 @@
         "sha256": "7dd541a8d0d2fb3630951811bf7258f9f7067bf571d4a8b804ea1f83b6eaa004"
       }
     },
-    "engine_commit": "889cb7e1908680f2ecab58af7306935159aa581e"
+    "engine_commit": "c9aa3b2fabbe2be6901adcac7eabac9d660d0468"
   },
   "request": {
     "cleanup_intermediate": false,
