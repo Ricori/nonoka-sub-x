@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -41,7 +42,9 @@ for entry in (ROOT, ROOT / "src"):
     if str(entry) not in sys.path:
         sys.path.insert(0, str(entry))
 
-from nonoka_x.runtime import manifests  # noqa: E402
+from nonoka_x.runtime import layer_manifest as lm, manifests  # noqa: E402
+from nonoka_x.runtime.paths import NonokaPaths  # noqa: E402
+from nonoka_x.runtime.standalone_tools import StandaloneTool  # noqa: E402
 from tests.quality_harness import pins  # noqa: E402
 
 BOOTSTRAP_SECTIONS = pins.BOOTSTRAP_SECTIONS
@@ -163,6 +166,55 @@ class BootstrapSurfaceTests(unittest.TestCase):
     def test_every_name_the_engine_uses_resolves_without_the_asr_stack(self) -> None:
         recorded = json.loads(pins.SURFACE_FILE.read_text(encoding="utf-8"))
         self.assertEqual(pins.unresolvable(recorded), [])
+
+
+class InstalledStandaloneToolTests(unittest.TestCase):
+    """`pins.measure` looks at the yt-dlp the app runs, not at a copy an old tool layer still holds."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.paths = NonokaPaths.for_roots(self.root / "data")
+        self.tool = StandaloneTool(self.paths, {
+            "id": "yt-dlp", "version": "2.0", "required_files": ["yt_dlp/__init__.py"],
+            "asset": {"url": "https://example.invalid/yt.whl", "size": 1, "sha256": "0" * 64}})
+        # The tool layer as published before yt-dlp left it: 1.0 inside.
+        self.layer = self.root / "tools"
+        (self.layer / "yt-dlp/yt_dlp").mkdir(parents=True)
+        (self.layer / "yt-dlp/yt_dlp/__init__.py").write_text("# 1.0\n", encoding="utf-8")
+        (self.layer / lm.MANIFEST_NAME).write_text(json.dumps(
+            {"sources": {"tools": [{"id": "yt-dlp", "directory": "yt-dlp", "version": "1.0"}]}}), encoding="utf-8")
+
+    def install(self, version: str) -> Path:
+        directory = self.paths.layer_version("yt-dlp", version)
+        (directory / "yt_dlp").mkdir(parents=True)
+        (directory / "yt_dlp/__init__.py").write_text(f"# {version}\n", encoding="utf-8")
+        files, empty = lm.scan(directory)
+        (directory / lm.MANIFEST_NAME).write_bytes(lm.render(lm.LayerManifest("yt-dlp", files, empty_dirs=empty)))
+        self.paths.layer_pointer("yt-dlp").write_text(
+            json.dumps({"schema": 1, "layer": "yt-dlp", "version": version}), encoding="utf-8")
+        return directory
+
+    def problems(self) -> list[str]:
+        pinned = {"python": {"global": []}, "models": {}, "tools": {"resources": [
+            {"id": "yt-dlp", "version": "2.0", "required_files": ["yt_dlp/__init__.py"]}]}}
+        result = pins.measure(Path(sys.executable), self.root / "models", self.layer, pinned,
+                              standalone={"yt-dlp": self.tool})
+        return [line for line in pins.measured_problems(result) if line.startswith("tool ")]
+
+    def test_the_pinned_version_passes_whatever_the_tool_layer_holds(self) -> None:
+        self.install("2.0")
+        self.assertEqual(self.problems(), [])
+
+    def test_another_version_a_changed_file_and_no_install_are_departures(self) -> None:
+        self.assertEqual(self.problems(), ["tool yt-dlp: pinned 2.0, installed []"])
+        self.install("1.0")
+        self.assertEqual(self.problems(), ["tool yt-dlp: pinned 2.0, installed ['1.0']"])
+        directory = self.install("2.0")
+        (directory / "yt_dlp/__init__.py").write_text("# 2.1\n", encoding="utf-8")  # the same size
+        [line] = self.problems()
+        self.assertRegex(line, r"pinned 2\.0, installed \['2\.0'\]; .*yt_dlp/__init__\.py")
 
 
 if __name__ == "__main__":

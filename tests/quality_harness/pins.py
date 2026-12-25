@@ -18,8 +18,8 @@ at run time -- both locks included -- so they are held to the record too
 (`problems()`, `scripts/quality_gate.py`, `tests/test_runtime_pins.py`).
 
 `measure()` looks at an installed runtime on this machine -- the interpreter's
-installed distributions, the model files on disk, the tool directories -- and
-compares it with the record. It reads only; nothing is installed or fixed.
+installed distributions, the model files on disk, the tool layer and the tools
+installed on their own (yt-dlp) -- and compares it with the record. It reads only; nothing is installed or fixed.
 """
 
 from __future__ import annotations
@@ -358,8 +358,26 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def measure(python: Path, models_dir: Path, runtime_dir: Path, pins: dict[str, Any] | None = None) -> dict[str, Any]:
-    """An installed runtime against the pins. Reads only."""
+def _standalone(tool: Any, pinned: str) -> dict[str, Any]:
+    """A tool installed on its own, the copy the app runs: the pinned version, every file hashed.
+
+    Not installed counts as a departure too: every base install brings it (`runtime_install.TARGET_TOOLS`)."""
+
+    state = tool.state(full=True)
+    return {
+        "pinned": pinned,
+        "installed_versions": [state.current] if state.current else [],
+        "status": "match" if state.ready and state.current == pinned else "differs",
+        "problems": list(state.problems),
+    }
+
+
+def measure(python: Path, models_dir: Path, runtime_dir: Path, pins: dict[str, Any] | None = None,
+            standalone: dict[str, Any] | None = None) -> dict[str, Any]:
+    """An installed runtime against the pins. Reads only.
+
+    `standalone`: the managers of the tools outside the tool layer, by id; an old layer may still hold a copy
+    of one, which nothing runs."""
 
     pins = pins or json.loads(PINS_FILE.read_text(encoding="utf-8"))
     listing = subprocess.run(
@@ -430,6 +448,9 @@ def measure(python: Path, models_dir: Path, runtime_dir: Path, pins: dict[str, A
         layer = json.loads((runtime_dir / ".nonoka-layer.json").read_text(encoding="utf-8"))
         layer_tools = {item["id"]: item for item in layer.get("sources", {}).get("tools", [])}
     for tool in pins["tools"]["resources"]:
+        if tool["id"] in (standalone or {}):
+            tools[tool["id"]] = _standalone(standalone[tool["id"]], tool["version"])
+            continue
         if layer_tools:
             item = layer_tools.get(tool["id"])
             directory = runtime_dir / (item["directory"] if item else tool["id"])
@@ -477,7 +498,7 @@ def measure_installed() -> dict[str, Any]:
     models, tools = provisioner.model_root(), layers.root("tools") if layers is not None else None
     if models is None or tools is None:
         return {"skipped": f"the model or tool layer is not ready under {provisioner.install_root}"}
-    result = measure(Path(python), Path(models), Path(tools))
+    result = measure(Path(python), Path(models), Path(tools), standalone=provisioner.standalone)
     MEASURED_FILE.parent.mkdir(parents=True, exist_ok=True)
     MEASURED_FILE.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return result
@@ -499,7 +520,8 @@ def measured_problems(result: dict[str, Any]) -> list[str]:
                 problems.append(f"model {model_id}: {item['name']} hash differs")
     for tool_id, tool in result["tools"].items():
         if tool["status"] == "differs":
-            problems.append(f"tool {tool_id}: pinned {tool['pinned']}, installed {tool['installed_versions']}")
+            problems.append(f"tool {tool_id}: pinned {tool['pinned']}, installed {tool['installed_versions']}"
+                            + "".join(f"; {line}" for line in tool.get("problems", [])[:3]))
     return problems
 
 
