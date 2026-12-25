@@ -15,6 +15,7 @@ from finesub.llm import token_budget
 from finesub_correct.token_counter import (
     API_COUNTER_RETRY_SECONDS,
     LOCAL_COUNTER_TIMEOUT_SECONDS,
+    _INSTALLED_ATTRIBUTE,
     heuristic_token_counting,
     install_token_counter_policy,
     reset_api_counter_rest,
@@ -24,6 +25,8 @@ from finesub_correct.token_counter import (
 @pytest.fixture(autouse=True)
 def restore_token_budget(monkeypatch):
     monkeypatch.setattr(token_budget, "default_token_counter", token_budget.default_token_counter)
+    # An earlier test may have installed the policy already; without this mark the install below is not skipped.
+    monkeypatch.delattr(token_budget.default_token_counter, _INSTALLED_ATTRIBUTE, raising=False)
     monkeypatch.setattr(
         token_budget.GeminiCountTokensCounter,
         "_count_parts_api",
