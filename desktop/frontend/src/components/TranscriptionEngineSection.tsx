@@ -32,7 +32,6 @@ const WHISPER_NOTE = "来自 FineSub，由 Whisper、Qwen 等多个模型配合�
 
 const BOOST_TIP = [
   "台词仍由你选的引擎转写，按它的价格计费；每句话是谁说的，改由本机的 MOSS 0.9B 判断。",
-  "新建任务时还要打开「说话人分离」，字幕里才会标出说话人。",
   "需要 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。转写会多花一点时间。",
 ].join("\n");
 

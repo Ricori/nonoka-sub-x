@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { engineOptionFields, engineOptions } from "../src/home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions } from "../src/home/engineOptions.ts";
 import { baseEngine, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue } from "../src/components/engineChoices.ts";
 import { needsJudge, newSideTrack, parseOffset, sideTrackProblem, sideTrackRequest } from "../src/home/sideTracks.ts";
 import { defaultTaskRequest, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
@@ -49,6 +49,12 @@ test("a side track says what is missing, then becomes the request's", () => {
   });
   assert.match(first.reliability, /官方/);
   assert.deepEqual(second, { kind: "chat", path: chat.path, language: "ja", label: "直播间观众的实时弹幕", offset: -600 });
+});
+
+test("only the Whisper engines need speaker separation chosen; the others label speakers themselves", () => {
+  for (const engine of ["finesub", "finesub-cloud"]) assert.equal(engineLabelsSpeakers(engine, { features: { speakers: true } }), false);
+  for (const engine of ["mai2", "scribe", "gemini-transcribe", "qwen-asr", "moss-pro", "moss-local", "moss-diarization-aligner"]) assert.equal(engineLabelsSpeakers(engine), true);
+  assert.equal(engineLabelsSpeakers("other", { features: { speakers: false } }), false);
 });
 
 test("an engine's setting shows its default until one is saved, and the default is not kept", () => {

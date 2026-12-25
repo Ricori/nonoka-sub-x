@@ -1,3 +1,5 @@
+import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, type TranscriptionEngineInfo } from "../providers/types.ts";
+
 /**
  * 任务设置里「更多选项」给各转写引擎的那几项。取值与缺省都跟引擎（`nonoka_x.transcription.joint.Options`），
  * 只把改动过的发出去：缺省值以引擎为准，不在这里再写一份。
@@ -51,6 +53,10 @@ const FIELDS: Record<string, EngineOptionField[]> = {
   "moss-local": [LENGTH, SONG, ALIGNER, OVERLAP],
   "moss-diarization-aligner": [LENGTH, REPAIR, SONG, OVERLAP],
 };
+
+/** 引擎转写时自己就标出说话人，不用另选「说话人分离」。Whisper 工程（本机与云端）要单独跑一步，不算。 */
+export const engineLabelsSpeakers = (engine: string, info?: TranscriptionEngineInfo | null): boolean =>
+  engine !== DEFAULT_TRANSCRIPTION_ENGINE && engine !== CLOUD_TRANSCRIPTION_ENGINE && (info?.features.speakers ?? true);
 
 /** 这个引擎能调的项；Whisper 工程（本机与云端）没有。 */
 export const engineOptionFields = (engine: string): EngineOptionField[] => FIELDS[engine] ?? [];

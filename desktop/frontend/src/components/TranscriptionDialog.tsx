@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Service } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/provider/index.js";
 import type { MediaEntry } from "../bridge/library.ts";
 import { defaultTaskRequest, rebindRequest, requestForTranscriptionEngine } from "../home/defaultRequest.ts";
-import { engineOptionFields, engineOptions, type EngineOptionValues } from "../home/engineOptions.ts";
+import { engineLabelsSpeakers, engineOptionFields, engineOptions, type EngineOptionValues } from "../home/engineOptions.ts";
 import { cloudAcceptsDuration } from "../home/executionAvailability.ts";
 import { needsJudge, sideTrackProblem, sideTrackRequest, type SideTrackDraft } from "../home/sideTracks.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE, GPU_TIERS } from "../providers/types.ts";
@@ -394,11 +394,15 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   // 所以两种引擎都能复核。
   const judgeTextAllowed = finalOutput && levelOffered("judge-text");
   const judgeAudioAllowed = finalOutput && limits.audio && levelOffered("judge-audio");
+  // 引擎自带说话人时不显示「说话人分离」，直接用它的标注；复核移到「纠错与翻译」的更多选项。
+  const ownSpeakers = engineLabelsSpeakers(transcriptionEngine, engineInfo);
   const diarization: DiarizationLevel = !diarizationSelectable ? "off"
     : diarizationChoice === "judge-audio" && !judgeAudioAllowed ? (judgeTextAllowed ? "judge-text" : "acoustics")
       : diarizationChoice === "judge-text" && !judgeTextAllowed ? "acoustics"
-        : diarizationChoice;
-  const diarizationOnCpu = localGpuEngine && (cpuOnly || request.device === "cpu");
+        : ownSpeakers && diarizationChoice === "off" ? "acoustics"
+          : diarizationChoice;
+  const judging = diarization === "judge-text" || diarization === "judge-audio";
+  const diarizationOnCpu = localGpuEngine && !ownSpeakers && (cpuOnly || request.device === "cpu");
   const diarizationNote = diarizationAvailable && diarizationModelsMissing ? "说话人分离要用的模型还没装，请先在「设置 → 运行环境」下载 Whisper 模型层"
     : diarization === "off" ? ""
       : diarizationOnCpu ? "本次在 CPU 上运行，约为音频时长的五分之一" : "";
@@ -567,7 +571,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const sideTracksOffered = finalOutput && !chineseSource && !inPage;
   const activeSideTracks = sideTracksOffered ? sideTracks : [];
   // 录像里听得到作品的声音，就要有复核来分清哪些是作品台词。
-  const judgeMissing = needsJudge(activeSideTracks) && diarization !== "judge-text" && diarization !== "judge-audio";
+  const judgeMissing = needsJudge(activeSideTracks) && !judging;
   const optionFields = translateOnly ? [] : engineOptionFields(transcriptionEngine);
   const runsOn: ExecutionMode = translateOnly ? "local" : engine;
   const startBlocked = busy
@@ -612,6 +616,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const llmFoldSummary = [
     MEDIA_SHORT[request.correction.media],
     RETRIEVAL_SHORT[request.correction.retrieval],
+    ownSpeakers && judging && "复核说话人",
     !chineseSource && request.correction.extra_style.trim() && "已填翻译风格",
   ].filter(Boolean).join(" · ");
   const correctionTitle = chineseSource ? "纠错与润色" : "纠错与翻译";
@@ -643,14 +648,14 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
 
           <ChoiceRow label="原始语言" value={request.language} options={languageOptions.map(([value, label]) => ({ value, label, disabled: !languageOffered(value), hint: languageOffered(value) ? undefined : `${engineLabel} 不支持这种语言` }))} onChange={(language) => setRequest((current) => ({ ...current, language }))} />
 
-          <div className="form-grid transcription-block-fields">
+          {!ownSpeakers && <div className="form-grid transcription-block-fields">
             <label>说话人分离<CustomSelect value={diarization} disabled={!diarizationSelectable} options={[
               { value: "off" as const, label: "关闭" },
-              { value: "acoustics" as const, label: localGpuEngine || engine === "cloud" ? "按声音区分说话人" : "按引擎标注区分说话人", disabled: !levelOffered("acoustics") },
+              { value: "acoustics" as const, label: "按声音区分说话人", disabled: !levelOffered("acoustics") },
               { value: "judge-text" as const, label: "声音 + 文本复核（实验）", disabled: !judgeTextAllowed, hint: DIARIZATION_JUDGE_HINT },
               { value: "judge-audio" as const, label: "声音 + 音频复核（实验）", disabled: !judgeAudioAllowed, hint: finalOutput && !limits.audio ? mediaHint("supportsAudio") : DIARIZATION_JUDGE_HINT },
             ]} onChange={setDiarizationChoice} /></label>
-          </div>
+          </div>}
           {diarizationNote && <p className="transcription-note">{diarizationNote}{diarizationModelsMissing && <button type="button" className="inline-link" onClick={onOpenRuntime}>前往下载</button>}</p>}
 
           {(localGpuEngine || separationOffered || optionFields.length > 0) && <Fold id="asr" summary={asrFoldSummary}>
@@ -740,7 +745,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
             onChange={(tier) => setRequest((current) => ({ ...current, correction: { ...current.correction, filler_tier: tier || undefined } }))} />}
 
           {sideTracksOffered && <SideTracksField tracks={sideTracks} language={request.language} onChange={setSideTracks} />}
-          {judgeMissing && <p className="option-unavailable">录像里听得到作品的声音时，要开启说话人分离的复核，才分得清哪些是作品台词。
+          {judgeMissing && <p className="option-unavailable">录像里听得到作品的声音时，要开启说话人复核，才分得清哪些是作品台词。
             {diarizationSelectable && judgeTextAllowed
               ? <button onClick={() => setDiarizationChoice("judge-text")}>开启文本复核</button>
               : diarizationModelsMissing ? <button onClick={onOpenRuntime}>下载说话人模型</button> : "当前引擎或轴不支持，请移除这条字幕。"}</p>}
@@ -749,6 +754,11 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
             <div className="form-grid">
               <label>纠错参考<CustomSelect value={request.correction.media} options={[{ value: "text", label: "仅识别文本" }, { value: "audio" as const, label: "音频", disabled: !limits.audio, hint: limits.audio ? undefined : mediaHint("supportsAudio") }, ...(supportsVideo ? [{ value: "video" as const, label: "视频多模态", disabled: !limits.video, hint: limits.video ? undefined : entry.audioOnly ? "纯音频素材没有画面" : mediaHint("supportsVideo") }] : [])]} onChange={(media) => setRequest((current) => ({ ...current, correction: { ...current.correction, media } }))} /></label>
               <label>资料检索<CustomSelect value={request.correction.retrieval} options={RETRIEVAL_OPTIONS.map((option) => option.value === "local" ? { ...option, disabled: !limits.retrieval, hint: limits.retrieval ? undefined : RETRIEVAL_KEY_HINT } : option.value === "native" ? { ...option, disabled: !limits.nativeSearch, hint: limits.nativeSearch ? undefined : NATIVE_SEARCH_HINT } : option)} onChange={(retrieval) => setRequest((current) => ({ ...current, correction: { ...current.correction, retrieval } }))} /></label>
+              {ownSpeakers && diarizationSelectable && <label>说话人复核<CustomSelect value={judging ? diarization : "off"} options={[
+                { value: "off" as const, label: "关闭" },
+                { value: "judge-text" as const, label: "文本复核（实验）", disabled: !judgeTextAllowed, hint: DIARIZATION_JUDGE_HINT },
+                { value: "judge-audio" as const, label: "音频复核（实验）", disabled: !judgeAudioAllowed, hint: limits.audio ? DIARIZATION_JUDGE_HINT : mediaHint("supportsAudio") },
+              ]} onChange={setDiarizationChoice} /></label>}
             </div>
             {!chineseSource && <div className="prompt-grid single-column transcription-block-fields">
               <label>翻译风格<textarea rows={2} maxLength={4000} placeholder="例如：简洁自然，保留角色名英文（可选）" value={request.correction.extra_style} onChange={(event) => setRequest((current) => ({ ...current, correction: { ...current.correction, extra_style: event.target.value } }))} /></label>

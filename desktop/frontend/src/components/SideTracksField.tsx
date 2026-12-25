@@ -8,8 +8,8 @@ import { InfoTip } from "./InfoTip.tsx";
 const LANGUAGES = [{ value: "ja", label: "日语" }, { value: "zh", label: "中文" }, { value: "en", label: "英语" }, { value: "ko", label: "韩语" }];
 const AUDIO = [
   { value: "" as const, label: "请选择", disabled: true },
-  { value: "present" as const, label: "听得到", hint: "需要开启说话人分离的复核，才分得清哪些是作品台词" },
-  { value: "partial" as const, label: "消过声，可能有残留", hint: "同样需要说话人分离的复核" },
+  { value: "present" as const, label: "听得到", hint: "需要开启说话人复核，才分得清哪些是作品台词" },
+  { value: "partial" as const, label: "消过声，可能有残留", hint: "同样需要说话人复核" },
   { value: "absent" as const, label: "完全听不到" },
 ];
 const SOURCES = [{ value: "" as const, label: "请选择", disabled: true }, ...(["official", "fansub", "machine"] as const).map((value) => ({ value, label: RELIABILITY[value].label }))];
