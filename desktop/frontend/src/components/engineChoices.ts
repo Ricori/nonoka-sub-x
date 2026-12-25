@@ -78,7 +78,7 @@ export function engineBoostView(choices: EngineChoice[], current: string, saved:
   const moss = choices.find((item) => item.id === MOSS_ENGINE);
   if (!moss?.ready) {
     if (moss?.issues.some((issue) => issue.code === "unsupported_platform")) return blocked("只能在有 NVIDIA 显卡的 Windows 电脑上使用。");
-    return blocked(on ? "MOSS 模型层还没装好。先装好它，或者关掉增强，才能开始转写。" : "先在下方「运行环境」装好 MOSS 模型层，就能打开。它用来分清每句话是谁说的。", true);
+    return blocked(on ? "MOSS 模型层还没装。装好或者关掉增强才能开始。" : "先在下方「运行环境」装好 MOSS 模型层才能打开。", true);
   }
   return { on, usable: true, installable: false, note: `${on ? "已打开：" : "打开后，"}由本机的 MOSS 做说话人分离，台词仍由 ${base.label} 转写。` };
 }
