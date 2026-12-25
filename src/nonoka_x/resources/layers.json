@@ -4,16 +4,16 @@
   "baseUrl": "https://objectstorage.ap-tokyo-1.oraclecloud.com/n/nriptw7vli6a/b/nonoka-x-layers/o/",
   "layers": {
     "python": {
-      "version": "8cc0ee612a5db785",
+      "version": "3b45b0b07adb4250",
       "manifest": {
-        "path": "v1/python/8cc0ee612a5db78589e870f8963e36c179b06c9618bcbec376677c493f85ab76.json",
-        "size": 9067779,
-        "sha256": "8cc0ee612a5db78589e870f8963e36c179b06c9618bcbec376677c493f85ab76"
+        "path": "v1/python/3b45b0b07adb4250295b434c81dc707203a37c86906c9b1d3de283ff5148c73b.json",
+        "size": 9077466,
+        "sha256": "3b45b0b07adb4250295b434c81dc707203a37c86906c9b1d3de283ff5148c73b"
       },
       "archive": {
-        "path": "v1/python/23ab9e58bf7ceb6c6633d960368732fd32f972f66032f43a7ec9ccb5990b0e32.tar.zst",
-        "size": 2681919360,
-        "sha256": "23ab9e58bf7ceb6c6633d960368732fd32f972f66032f43a7ec9ccb5990b0e32"
+        "path": "v1/python/1cdc4b777dce15b99ee22fb6e46ea76d59f756420cbbfda8a7d592ca9f66d88e.tar.zst",
+        "size": 2196380593,
+        "sha256": "1cdc4b777dce15b99ee22fb6e46ea76d59f756420cbbfda8a7d592ca9f66d88e"
       }
     },
     "models": {
@@ -42,6 +42,19 @@
         "sha256": "0477c160f42e9dd5a8f5164a248860054a1162081efba25599cd96d2416c5f09"
       }
     },
+    "models-joint": {
+      "version": "ec2dc1f5dca594c1",
+      "manifest": {
+        "path": "v1/models-joint/ec2dc1f5dca594c1014cf8e32132be31c4343fd3f796cf058e07046a24271e79.json",
+        "size": 8932,
+        "sha256": "ec2dc1f5dca594c1014cf8e32132be31c4343fd3f796cf058e07046a24271e79"
+      },
+      "archive": {
+        "path": "v1/models-joint/5b0afc3260e3beac3b0410f8e9e9096f69e2ee016e2c6daead8614d63cdd5ae7.tar.zst",
+        "size": 2425471891,
+        "sha256": "5b0afc3260e3beac3b0410f8e9e9096f69e2ee016e2c6daead8614d63cdd5ae7"
+      }
+    },
     "tools": {
       "version": "b2e46916329ea7c4",
       "manifest": {
@@ -56,16 +69,32 @@
       }
     },
     "screen-text": {
-      "version": "a967bb5725b9b3f7",
+      "version": "69c73d40d238bbac",
       "manifest": {
-        "path": "v1/screen-text/a967bb5725b9b3f7707d10a1b64fcdebd9d7fc48c4c9b880bd78dc6889521137.json",
-        "size": 3049610,
-        "sha256": "a967bb5725b9b3f7707d10a1b64fcdebd9d7fc48c4c9b880bd78dc6889521137"
+        "path": "v1/screen-text/69c73d40d238bbac9c190d1d01b832e6fc37f2718576100172b64df42158d46f.json",
+        "size": 3015299,
+        "sha256": "69c73d40d238bbac9c190d1d01b832e6fc37f2718576100172b64df42158d46f"
       },
       "archive": {
-        "path": "v1/screen-text/bc68f4afb91ef538d3c46ec6a76ce6c88d50f654366529d386affc4448a98926.tar.zst",
-        "size": 2071076270,
-        "sha256": "bc68f4afb91ef538d3c46ec6a76ce6c88d50f654366529d386affc4448a98926"
+        "path": "v1/screen-text/2b811759855f3dab0c53ea097b23118c83d86091a75435f16eef3c1a9d928302.tar.zst",
+        "size": 987612370,
+        "sha256": "2b811759855f3dab0c53ea097b23118c83d86091a75435f16eef3c1a9d928302"
+      },
+      "needs": [
+        "python"
+      ]
+    },
+    "readings": {
+      "version": "4c6949f879a9c326",
+      "manifest": {
+        "path": "v1/readings/4c6949f879a9c326182ab15811542d08f74fc5400c6cc5ba3c1e9b938fe2ac23.json",
+        "size": 278139,
+        "sha256": "4c6949f879a9c326182ab15811542d08f74fc5400c6cc5ba3c1e9b938fe2ac23"
+      },
+      "archive": {
+        "path": "v1/readings/effaa67770a5bbd85ec55358c2c2a62285d46f85483ac312fd71c893449247ad.tar.zst",
+        "size": 124364502,
+        "sha256": "effaa67770a5bbd85ec55358c2c2a62285d46f85483ac312fd71c893449247ad"
       }
     }
   },
