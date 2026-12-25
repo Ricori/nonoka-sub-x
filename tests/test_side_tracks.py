@@ -82,7 +82,7 @@ def test_a_request_with_side_tracks_is_normalized(files) -> None:
     ({"track": {"offset": "12"}}, "offset"),
     ({"track": {"language": ""}}, "language"),
     ({"track": {"kind": "lyrics"}}, "kind"),
-    ({"track": {"path": "/no/such/file.srt"}}, "does not exist"),
+    ({"track": {"path": str(Path(__file__).with_name("no-such-file.srt"))}}, "does not exist"),
 ])
 def test_what_the_engine_could_not_use_is_refused_before_anything_runs(files, change, said) -> None:
     change = dict(change)
