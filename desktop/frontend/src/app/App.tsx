@@ -34,6 +34,7 @@ import { TranscriptionDialog } from "../components/TranscriptionDialog.tsx";
 import { AXIS_FILE_ACCEPT, AssImportDialog, pickFile, readAxisSource, type AxisSource } from "../components/AssImportDialog.tsx";
 import { UpdateButton, UpdateOverlay, useSelfUpdate } from "../components/UpdateCenter.tsx";
 import { WindowDropOverlay } from "../components/WindowDropOverlay.tsx";
+import type { DroppedFiles } from "./droppedFiles.ts";
 import { AccountPage } from "../pages/AccountPage.tsx";
 import { AboutPage } from "../pages/AboutPage.tsx";
 import { AdminKeysPage } from "../pages/AdminKeysPage.tsx";
@@ -215,6 +216,13 @@ export default function App() {
   const [assImport, setAssImport] = useState<AxisSource | null>(null);
   const [assImportBusy, setAssImportBusy] = useState(false);
   const [assImportError, setAssImportError] = useState("");
+  // Bumped per opened file, so one dropped over the open dialog starts it afresh
+  const assImportKey = useRef(0);
+  const assImportOpen = useRef(false);
+  assImportOpen.current = assImport !== null;
+  // Another dialog, or an import being written, would hide or lose a dropped subtitle
+  const subtitleDropBlocked = useRef(false);
+  subtitleDropBlocked.current = transcriptionMedia !== null || dialog !== null || assImportBusy;
   const [transcriptionAxis, setTranscriptionAxis] = useState<AxisSource | null>(null);
   const [batchSelected, setBatchSelected] = useState<ReadonlySet<string>>(() => new Set());
   // Mounted on the first visit and kept, so the batch settings survive a trip to another page.
@@ -953,18 +961,39 @@ export default function App() {
     setBatchSelected((current) => new Set([...current, ...added, ...dropped.filter((entry) => !entry.documentAvailable).map((entry) => entry.id)]));
   }, [importMedia]);
 
-  const handleDroppedFiles = useCallback((paths: string[], ignored: number) => {
+  const addLibraryWarning = useCallback((text: string) => {
+    setLibraryMessage((current) => warnNotice(current.text ? `${current.text}；${text}` : text));
+  }, []);
+
+  const openSubtitle = useCallback(async (read: () => Promise<AxisSource>) => {
+    try {
+      const source = await read();
+      assImportKey.current += 1;
+      setAssImportError("");
+      setAssImport(source);
+    } catch (value) {
+      const issue = `读取失败：${value instanceof Error ? value.message : String(value)}`;
+      if (assImportOpen.current) setAssImportError(issue);
+      else addLibraryWarning(issue);
+    }
+  }, [addLibraryWarning]);
+
+  const handleDroppedFiles = useCallback(async ({ media: paths, subtitles, ignored }: DroppedFiles) => {
     const onBatchPage = sectionRef.current === "batch";
     if (!onBatchPage) setSection("library");
-    const warning = ignored > 0 ? `已忽略 ${ignored} 个不支持的文件；支持视频 MP4 / M4V / MOV / MKV / WebM 与音频 MP3 / M4A / AAC / FLAC / WAV / OGG / Opus。` : "";
-    if (paths.length > 0) {
-      void (onBatchPage ? addBatchFiles(paths) : importMedia(paths)).then(() => {
-        if (warning) setLibraryMessage((current) => warnNotice(current.text ? `${current.text}；${warning}` : warning));
-      });
-    } else if (warning) {
-      setLibraryMessage(warnNotice(warning));
+    if (paths.length > 0) await (onBatchPage ? addBatchFiles(paths) : importMedia(paths));
+    else setLibraryMessage(noNotice);
+    if (ignored > 0) {
+      addLibraryWarning(`已忽略 ${ignored} 个不支持的文件；支持视频 MP4 / M4V / MOV / MKV / WebM 与音频 MP3 / M4A / AAC / FLAC / WAV / OGG / Opus${onBatchPage ? "" : "，以及字幕 ASS / SSA / SRT"}`);
     }
-  }, [addBatchFiles, importMedia]);
+    // Without FFmpeg importMedia has moved on to the settings page
+    if (subtitles.length === 0 || (paths.length > 0 && mediaDependencyMissing)) return;
+    if (onBatchPage) addLibraryWarning("字幕文件请拖到媒体库页导入");
+    else if (subtitles.length > 1) addLibraryWarning("一次只能导入一份字幕，请单独拖进来");
+    else if (subtitleDropBlocked.current) addLibraryWarning("请先关掉打开的窗口，再拖入字幕");
+    // The media is in the library by now, so the dialog can match the subtitle to it
+    else await openSubtitle(async () => readAxisSource(await mediaLibrary.readSubtitle(subtitles[0]!)));
+  }, [addBatchFiles, addLibraryWarning, importMedia, mediaDependencyMissing, openSubtitle]);
 
   const rememberTask = useCallback((snapshot: TaskSnapshot, entry: MediaEntry) => {
     setTaskHistory((current) => [{
@@ -1300,15 +1329,9 @@ export default function App() {
   const openAssImport = useCallback(async () => {
     const file = await pickFile(AXIS_FILE_ACCEPT);
     if (!file) return;
-    try {
-      const source = await readAxisSource(file);
-      setLibraryMessage(noNotice);
-      setAssImportError("");
-      setAssImport(source);
-    } catch (value) {
-      setLibraryMessage(warnNotice(`读取失败：${value instanceof Error ? value.message : String(value)}`));
-    }
-  }, []);
+    setLibraryMessage(noNotice);
+    await openSubtitle(() => readAxisSource(file));
+  }, [openSubtitle]);
 
   // Adds media from inside the import dialog and hands back the new entry
   const addMediaForImport = useCallback(async (): Promise<MediaEntry | null> => {
@@ -2089,7 +2112,7 @@ export default function App() {
   };
   return (
     <div className="app-shell" data-file-drop-target>
-      <WindowDropOverlay onFilesDropped={handleDroppedFiles} />
+      <WindowDropOverlay subtitles={section !== "batch"} onFilesDropped={handleDroppedFiles} />
       <UpdateOverlay update={selfUpdate} />
       <aside className="sidebar">
         <div className="brand">
@@ -2256,7 +2279,7 @@ export default function App() {
               <UpdateButton update={selfUpdate} />
               {section === "library" ? (
                 <>
-                <button className="quiet-button" disabled={libraryBusy} title="导入已有的 ASS / SRT 字幕，再选它对应的媒体" onClick={() => void openAssImport()}>导入字幕文件</button>
+                <button className="quiet-button" disabled={libraryBusy} title="导入已有的 ASS / SRT 字幕，再选它对应的媒体；也可以直接拖进来" onClick={() => void openAssImport()}>导入字幕文件</button>
                 <button className="primary-button" disabled={libraryBusy} onClick={() => void importMedia()}>
                   {!libraryBusy && (
                     <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -2480,6 +2503,7 @@ export default function App() {
 
       {dialog && <MediaDialog dialog={dialog} busy={dialogBusy} setDialog={setDialog} onSubmit={submitDialog} />}
       {assImport && <AssImportDialog
+        key={assImportKey.current}
         source={assImport}
         media={media}
         runningMedia={activeTaskByMedia}

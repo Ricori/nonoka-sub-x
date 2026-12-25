@@ -1,12 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
+import { sortDroppedFiles, type DroppedFiles } from "../app/droppedFiles.ts";
 import "./WindowDropOverlay.css";
-
-// Mirrors supportedExtensions in desktop/internal/library/service.go.
-const mediaExtensions = new Set([
-  "mp4", "m4v", "mov", "mkv", "webm",
-  "mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus",
-]);
 
 function isFileDrag(event: DragEvent): boolean {
   return Array.from(event.dataTransfer?.types ?? []).includes("Files");
@@ -20,16 +15,13 @@ function payloadPaths(payload: unknown): string[] {
   return Array.isArray(paths) ? paths.filter((item): item is string => typeof item === "string") : [];
 }
 
-function acceptedMedia(paths: string[]): { accepted: string[]; ignored: number } {
-  const accepted = paths.filter((path) => mediaExtensions.has(path.split(".").pop()?.toLocaleLowerCase() ?? ""));
-  return { accepted, ignored: paths.length - accepted.length };
-}
-
 interface WindowDropOverlayProps {
-  onFilesDropped: (paths: string[], ignored: number) => void;
+  /** Whether the page underneath takes subtitle files too */
+  subtitles: boolean;
+  onFilesDropped: (files: DroppedFiles) => void;
 }
 
-export function WindowDropOverlay({ onFilesDropped }: WindowDropOverlayProps) {
+export function WindowDropOverlay({ subtitles, onFilesDropped }: WindowDropOverlayProps) {
   const [active, setActive] = useState(false);
   const depth = useRef(0);
 
@@ -81,14 +73,18 @@ export function WindowDropOverlay({ onFilesDropped }: WindowDropOverlayProps) {
   useEffect(() => Events.On("files:dropped", (event) => {
     const paths = payloadPaths(event.data);
     if (!paths.length) return;
-    const result = acceptedMedia(paths);
-    if (result.accepted.length || result.ignored) onFilesDropped(result.accepted, result.ignored);
+    onFilesDropped(sortDroppedFiles(paths));
     setActive(false);
   }), [onFilesDropped]);
 
   return (
     <div className={`drop-overlay ${active ? "active" : ""}`} data-file-drop-target aria-hidden={!active}>
-      <div className="drop-overlay-card"><span>＋</span><strong>松手即可导入视频或音频</strong><small>MP4 / MOV / MKV / WebM · MP3 / M4A / FLAC / WAV / Opus</small></div>
+      <div className="drop-overlay-card">
+        <span>＋</span>
+        <strong>{subtitles ? "松手即可导入视频、音频或字幕" : "松手即可导入视频或音频"}</strong>
+        <small>MP4 / MOV / MKV / WebM · MP3 / M4A / FLAC / WAV / Opus</small>
+        {subtitles && <small>ASS / SSA / SRT</small>}
+      </div>
     </div>
   );
 }

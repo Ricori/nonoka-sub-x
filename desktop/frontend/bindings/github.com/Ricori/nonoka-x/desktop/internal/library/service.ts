@@ -182,6 +182,14 @@ export function PreviewURL(id: string, original: boolean): $CancellablePromise<$
     return $Call.ByID(2396912167, id, original);
 }
 
+/**
+ * ReadSubtitle returns the raw bytes of a subtitle file dropped on the window,
+ * which reaches the page only as a path. The page works out the encoding.
+ */
+export function ReadSubtitle(path: string): $CancellablePromise<string | null> {
+    return $Call.ByID(328103638, path);
+}
+
 export function Relink(id: string, path: string): $CancellablePromise<$models.Entry> {
     return $Call.ByID(1738990267, id, path);
 }

@@ -23,6 +23,11 @@ export const mediaLibrary = {
   /** 编辑器播放器要挂的地址：重素材的预览代理做好后给代理，original 强制原片 */
   previewURL: LibraryService.PreviewURL,
   buildProxy: LibraryService.BuildProxy,
+  /** 读拖进窗口的字幕文件：拖放只给路径，这里换成和文件选择框一样的 File */
+  async readSubtitle(path: string): Promise<File> {
+    const bytes = Uint8Array.from(atob((await LibraryService.ReadSubtitle(path)) ?? ""), (char) => char.charCodeAt(0));
+    return new File([bytes], path.split(/[\\/]/).pop() ?? path);
+  },
   saveSubtitle: LibraryService.SaveSubtitle,
   /** 按打开时的编码另存（GBK / UTF-16 / UTF-8 与 BOM）；GBK 装不下的字退回 UTF-8 BOM，结果里说明 */
   async saveSubtitleAs(name: string, content: string, encoding: string, bom: boolean): Promise<{ path: string; encoding: string } | null> {
