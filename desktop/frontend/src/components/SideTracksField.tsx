@@ -14,7 +14,7 @@ const AUDIO = [
 ];
 const SOURCES = [{ value: "" as const, label: "请选择", disabled: true }, ...(["official", "fansub", "machine"] as const).map((value) => ({ value, label: RELIABILITY[value].label }))];
 const MAX_TRACKS = 8;
-const HINT = "陪看动画、电影时，把作品的字幕交给 AI 对照，它能分清哪些是作品台词，也能写准人名；直播弹幕能帮它听懂主播在念哪条、接哪个梗。只作参考，不会写进成品字幕。";
+const HINT = "主播看动画、电影时，把作品的字幕交给 AI 对照，它能分清哪些是作品台词，也能写准人名；直播弹幕能帮助听懂主播在念哪条、接哪个梗。";
 
 export function SideTracksField({ tracks, language, onChange }: { tracks: SideTrackDraft[]; language: string; onChange: (tracks: SideTrackDraft[]) => void }) {
   const counter = useRef(0);
