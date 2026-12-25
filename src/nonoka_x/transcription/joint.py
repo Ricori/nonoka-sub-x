@@ -500,12 +500,13 @@ def run(job: TranscriptionJob, report: Reporter, *, backend: str, label: str) ->
 
         if (reason := moss_local.unusable_reason(backend, options.gpu_tier, options.device)) is not None:
             raise JointAsrError(reason)
+        label = f"{PROVIDER_NAMES[words_from]}增强"  # as the desktop's task list names it
     report.stage("asr", f"正在使用 {label} 识别")
     duration = probe_media_duration(src)
     missing = missing_repairs(options, words_from, language)
     if missing:
-        report.log("这次没有用上的增强：" + "、".join(enhance.LABELS[name] for name in missing)
-                   + "；在「设置 → 运行环境」装好 Python 环境层和「云端与 MOSS 增强」模型层（推荐）后就会用上")
+        report.log("这次没有用上：" + "、".join(enhance.LABELS[name] for name in missing)
+                   + "；在「设置 → 运行环境」装好 Python 环境层和转写增强模型后就能用上")
     aligner = uses_aligner(options.aligner, words_from, language, gpu_tier=options.gpu_tier, device=options.device)
     song = options.song and "singing" not in missing
     # Decoded once, on first use: the backend's repairs, the parts' cuts and the line timing read the same samples.

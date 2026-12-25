@@ -103,7 +103,8 @@ SYSTEM_TAR = _default_tar()
 #: How long a quick check's answer is reused within one process.
 QUICK_CHECK_SECONDS = 30.0
 
-LABELS = {"python": "Python 运行环境", "models": "模型", "models-moss": "MOSS 模型", "tools": "工具",
+#: The names of the settings page (`engineLayers.ts`, LAYER_LABELS).
+LABELS = {"python": "Python 环境层", "models": "Whisper 模型层", "models-moss": "MOSS 模型层", "tools": "工具层",
           "screen-text": "文字识别层", "models-joint": "转写增强模型", "readings": "日语读音库"}
 
 
@@ -1338,7 +1339,7 @@ class LayerManager:
         if layer not in lm.LAYERS:
             raise ValueError(f"no layer {layer!r}")
         if self._installing(layer):
-            raise LayerBusy(f"{LABELS.get(layer, layer)}层正在安装，等安装结束后再清理")
+            raise LayerBusy(f"{LABELS.get(layer, layer)}正在安装，等安装结束后再清理")
         removed, kept, freed = [], [], 0
         for item in self.versions(layer):
             try:

@@ -139,7 +139,7 @@ def test_parts_and_a_continuation_without_gap_reasks(tmp_path: Path, store, monk
         for i, s in enumerate(L.overlap_cues(lines, params=seg.DEFAULT_SPLIT_PARAMS)[0])]
     assert {line.speaker.split(":")[0] for line in document.lines} >= {"w0", "w1"}
     assert report.warnings == []  # every piece cached; without a voiceprint model nothing is said twice
-    assert any("没有用上的增强" in message for message, _ in report.logs)
+    assert any("没有用上" in message for message, _ in report.logs)
 
 
 def test_a_wrong_script_is_asked_again_in_halves(tmp_path: Path, store, monkeypatch) -> None:

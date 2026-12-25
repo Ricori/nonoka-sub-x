@@ -165,7 +165,7 @@ def sung_spans(pcm: Callable[[], Any]) -> list[tuple[float, float]]:
     found = detector()
     if found is None:
         current_reporter().warning(
-            "joint-singing", f"唱歌检测模型加载失败（{_FAILED}），这份素材的修补只听混音上的 Silero（本进程不再重试）",
-            impact="伴奏下的歌声漏转了不会补", action="在设置里安装「云端与 MOSS 增强」模型层后重跑")
+            "joint-singing", f"唱歌检测模型没能加载，这次不专门找漏掉的歌（{_FAILED}）",
+            impact="有伴奏的歌漏转了可能补不回来", action="在「设置 → 运行环境」安装或修复转写增强模型后重试")
         return []
     return spans_of(found.probabilities(pcm()))

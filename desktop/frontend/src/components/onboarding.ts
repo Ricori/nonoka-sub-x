@@ -45,19 +45,19 @@ export interface FriendlyError {
 const LAYER_META: Record<RuntimeLayerId, { label: string; description: string }> = {
   tools: {
     label: "工具层",
-    description: "FFmpeg、FFprobe 与视频处理工具（基础必需）",
+    description: "导入、处理和导出视频要用的工具（必需）",
   },
   python: {
     label: "Python 环境层",
-    description: "隔离的 Python 3.12 / PyTorch / CUDA 推理环境（本机必需）",
+    description: "在本机转写要用的 Python 和显卡组件（本机转写必需）",
   },
   models: {
-    label: "Whisper 工程模型层",
-    description: "人声分离、Whisper 转写、Qwen 复核与说话人分离模型",
+    label: "Whisper 模型层",
+    description: "Whisper 工程要用的模型：人声分离、语音识别、复核、说话人分离",
   },
   "models-moss": {
-    label: "MOSS 0.9B 模型层",
-    description: "MOSS-Transcribe-Diarize 语音识别与说话人声纹模型",
+    label: "MOSS 模型层",
+    description: "MOSS 0.9B 和「引擎增强」要用的模型：语音识别、分清说话人",
   },
   "models-joint": {
     label: "转写增强模型",

@@ -490,7 +490,7 @@ def test_install_from_single_layer_offline_archive_uses_no_network(tmp_path, bui
 def test_install_from_offline_archive_rejects_wrong_layer_and_corrupt_file(tmp_path, built, origin):
     mgr = manager(tmp_path, built, origin)
     # Passing python's archive to tools should identify the wrong layer clearly.
-    with pytest.raises(L.LayerMismatch, match="Python 运行环境"):
+    with pytest.raises(L.LayerMismatch, match="Python 环境层"):
         mgr.install("tools", archive_path=built["python"].archive)
 
     # Corrupt file of identical size should fail sha256 verification.
@@ -582,7 +582,7 @@ def test_a_damaged_shared_file_is_refused_and_names_the_layer_to_repair(tmp_path
     layers = manager(tmp_path, sharing, origin)
     layers.install("python")
     (layers.root("python") / CUDA).write_bytes(b"x" * 5000)
-    with pytest.raises(L.LayerMismatch, match="请先修复 Python 运行环境"):
+    with pytest.raises(L.LayerMismatch, match="请先修复 Python 环境层"):
         layers.install("screen-text")
     assert layers.state("screen-text").state == "missing"
     layers.repair("python")

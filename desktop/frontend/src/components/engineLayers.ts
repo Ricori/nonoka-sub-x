@@ -6,7 +6,7 @@ export const LAYER_ORDER = ["tools", "python", "models", "models-moss", "models-
 
 export const LAYER_LABELS: Record<string, string> = {
   python: "Python 环境层",
-  models: "模型层",
+  models: "Whisper 模型层",
   "models-moss": "MOSS 模型层",
   "models-joint": "转写增强模型",
   tools: "工具层",
@@ -117,7 +117,7 @@ export function engineInstallView(choice: { kind: string; layers?: EngineLayers 
   const blocked = provision.bootstrap_error
     ? `运行环境层不可用：${provision.bootstrap_error}`
     : needsRuntime && !provision.runtime_supported
-      ? `${provision.platform} 上没有预制的 Python 环境层与模型层`
+      ? `${provision.platform} 上不能在本机转写，请改用云 API 或 Whisper 工程（云端）`
       : status.missing.includes("tools") && !provision.media_supported
         ? `${provision.platform} 上还没有工具层`
         : "";

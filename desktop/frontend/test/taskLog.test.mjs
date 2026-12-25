@@ -155,7 +155,7 @@ test("local MOSS keeps one progress line per part and says when acceleration is 
     minutes(7, 9, 2),
   ];
   assert.deepEqual(friendlyTaskLog(input, "local").map(({ text }) => text), [
-    "MOSS 显卡加速未启用，识别会慢约一倍；原因见「原始日志」",
+    "MOSS 0.9B 显卡加速未启用，识别会慢约一倍；原因见「原始日志」",
     "语音识别 · 已完成 9/20 分钟 · 正在识别第 1 段",
     "语音识别 · 已完成 9/20 分钟 · 正在识别第 2 段",
   ]);

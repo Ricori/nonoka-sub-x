@@ -343,8 +343,8 @@ def emit_request_notices(request: Mapping[str, Any], models_dir: str | Path | No
 #: Said before a run that asks for diarization without the model layer's diarization models. The
 #: engine no longer fetches anything itself (WP-R7), whatever its own first-use line says.
 DIARIZATION_MODELS_MISSING = (
-    "说话人分离模型尚未安装（约 450MB）：引擎不会自行下载，本次说话人分离可能无法进行；"
-    "请到「设置 → 运行环境」的「AI模型」下载"
+    "说话人分离要用的模型还没装，这次可能分不出说话人；"
+    "请到「设置 → 运行环境」下载 Whisper 模型层"
 )
 
 

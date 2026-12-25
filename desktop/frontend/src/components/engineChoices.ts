@@ -17,10 +17,10 @@ export interface EngineChoice {
 
 /** What the settings page keeps for an engine (`nonoka_x.settings.ENGINE_OPTIONS`), beside its keys. */
 export interface EngineSetting {
-  name: "paid" | "rows";
+  name: "paid";
   label: string;
   hint: string;
-  /** Used while nothing is saved; "" when the user has to choose. */
+  /** Used while nothing is saved. */
   initial: string;
   options: Array<{ value: string; label: string }>;
 }
@@ -32,10 +32,6 @@ const paidSetting = (initial: "on" | "off", hint: string): EngineSetting => ({
 const ENGINE_SETTINGS: Record<string, EngineSetting[]> = {
   "gemini-transcribe": [paidSetting("off", "免费 Key 当天的次数用完后，接着用 Gemini 付费 Key 转写。只配了付费 Key 时，要打开它才能转写。")],
   "moss-pro": [paidSetting("on", "免费时长用完后，最后一把 Key 按余额付费继续。")],
-  "moss-diarization-aligner": [{
-    name: "rows", label: "台词来源", hint: "台词和时间由这一家云端引擎转写，说话人由本机的 MOSS 判断。它的 Key 在它自己那一行配置。", initial: "",
-    options: [{ value: "mai2", label: "MAI-Transcribe-2.5" }, { value: "scribe", label: "ElevenLabs Scribe" }, { value: "gemini-transcribe", label: "Gemini Transcribe 1" }],
-  }],
 };
 
 export const engineSettings = (engine: string): EngineSetting[] => ENGINE_SETTINGS[engine] ?? [];
@@ -47,8 +43,45 @@ export function engineSettingValue(setting: EngineSetting, saved: Record<string,
 }
 
 /** The control's value as the sidecar keeps it; null for the default, which is not kept. */
-export const engineSettingUpdate = (setting: EngineSetting, value: string): boolean | string | null =>
-  value === setting.initial ? null : setting.name === "paid" ? value === "on" : value;
+export const engineSettingUpdate = (setting: EngineSetting, value: string): boolean | null =>
+  value === setting.initial ? null : value === "on";
+
+/** 「引擎增强」打开时实际运行的引擎：台词由选中的云端引擎转写（选项 `rows`），说话人由本机 MOSS 判断。 */
+export const BOOST_ENGINE = "moss-diarization-aligner";
+/** 能增强的云端引擎，同 `nonoka_x.transcription.engines.ROWS_BACKENDS`。 */
+const BOOSTABLE = ["mai2", "scribe", "gemini-transcribe"];
+const MOSS_ENGINE = "moss-local";
+
+type SavedEngineOptions = Record<string, Record<string, boolean | string>> | undefined;
+
+/** 列表里显示为选中的引擎：增强打开时是出台词的那一家，读不到时为空。 */
+export function baseEngine(current: string, saved: SavedEngineOptions): string {
+  return current === BOOST_ENGINE ? String(saved?.[BOOST_ENGINE]?.rows ?? "") : current;
+}
+
+export interface EngineBoostView {
+  on: boolean;
+  /** 选中的云端引擎能增强，本机的 MOSS 也装好了。 */
+  usable: boolean;
+  note: string;
+  /** 装好 MOSS 就能用：给出去安装的入口。 */
+  installable: boolean;
+}
+
+/** 「引擎增强」卡片；选中的不是云端引擎、或本机服务没有这项增强时为 null。 */
+export function engineBoostView(choices: EngineChoice[], current: string, saved: SavedEngineOptions): EngineBoostView | null {
+  const base = choices.find((item) => item.id === baseEngine(current, saved));
+  if (!base || base.kind === "local-gpu" || !choices.some((item) => item.id === BOOST_ENGINE)) return null;
+  const on = current === BOOST_ENGINE;
+  const blocked = (note: string, installable = false): EngineBoostView => ({ on, usable: false, note, installable });
+  if (!BOOSTABLE.includes(base.id)) return blocked(`${base.label} 不支持增强。换成 MAI、Scribe 或 Gemini 后就能打开。`);
+  const moss = choices.find((item) => item.id === MOSS_ENGINE);
+  if (!moss?.ready) {
+    if (moss?.issues.some((issue) => issue.code === "unsupported_platform")) return blocked("只能在有 NVIDIA 显卡的 Windows 电脑上使用。");
+    return blocked(on ? "MOSS 模型层还没装好。先装好它，或者关掉增强，才能开始转写。" : "先在下方「运行环境」装好 MOSS 模型层，就能打开。它用来分清每句话是谁说的。", true);
+  }
+  return { on, usable: true, installable: false, note: `${on ? "已打开：" : "打开后，"}由本机的 MOSS 做说话人分离，台词仍由 ${base.label} 转写。` };
+}
 
 /**
  * What the list offers: the local provider's engines (FineSub first, as

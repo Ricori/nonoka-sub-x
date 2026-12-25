@@ -52,6 +52,7 @@ interface SettingsPageProps {
   engines: EngineChoice[];
   transcriptionEngine: string;
   onSelectEngine: (engine: string) => void;
+  onBoostEngine: (engine: string) => Promise<void>;
   onOpenAccount: () => void;
   runtime: Omit<Parameters<typeof RuntimeSection>[0], "storage" | "storageProgress" | "storageBusy" | "storageMessage" | "onDismissStorageMessage" | "onChooseStorage" | "onRelocateStorage" | "onResetStorage" | "onCancelStorage" | "onOpenStorage" | "runtimeCache">;
   anchor: { target: SettingsAnchor; seq: number } | null;
@@ -97,6 +98,7 @@ export function SettingsPage(props: SettingsPageProps) {
     engines,
     transcriptionEngine,
     onSelectEngine,
+    onBoostEngine,
     onOpenAccount,
     runtime,
     anchor,
@@ -147,6 +149,11 @@ export function SettingsPage(props: SettingsPageProps) {
           }}
           provision={runtime.provision}
           onSelect={onSelectEngine}
+          onBoost={(engine) => {
+            setMessageSource("engine");
+            return onBoostEngine(engine);
+          }}
+          onOpenRuntime={() => document.getElementById(settingsAnchorId("runtime"))?.scrollIntoView({ block: "start", behavior: "smooth" })}
           onOpenAccount={onOpenAccount}
         />
       </Group>

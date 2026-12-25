@@ -468,7 +468,7 @@ class MossLocalEngine(CloudEngine):
     def readiness(self, context: ReadinessContext) -> Readiness:
         issues: list[Issue] = []
         if sys.platform != "win32":
-            issues.append(Issue("unsupported_platform", f"{self.label} 本地推理当前仅支持 Windows x64 / NVIDIA 显卡"))
+            issues.append(Issue("unsupported_platform", f"{self.label} 只能在有 NVIDIA 显卡的 Windows 电脑上使用"))
             return Readiness(tuple(issues))
         issues.extend(media_issues(self._runtime))
         if self._runtime is None:
@@ -479,9 +479,9 @@ class MossLocalEngine(CloudEngine):
             except LookupError:
                 asr_ready = False
             if not asr_ready:
-                issues.append(Issue("missing_component", "缺少运行环境组件：asr-runtime（Python 环境层）"))
+                issues.append(Issue("missing_component", "还没装好 Python 环境层，请到「设置 → 运行环境」安装"))
             if not _model_ready(self._runtime, MODEL_NAME):
-                issues.append(Issue("missing_model", "尚未安装 MOSS 0.9B 模型层（models-moss）"))
+                issues.append(Issue("missing_model", "还没装好 MOSS 模型层，请到「设置 → 运行环境」下载"))
         device = str(context.device or "").strip().lower()
         tier = str((context.options or {}).get("gpu_tier") or "").strip().lower()
         if device == "cpu" or tier == "cpu":
@@ -498,13 +498,13 @@ class MossLocalEngine(CloudEngine):
 
 DIAR_ALIGNER_SPEC = EngineSpec(
     id=MOSS_DIAR_ALIGNER,
-    label="云端台词 + MOSS 判说话人",
+    label="引擎增强",
     kind="local-gpu",
     features=EngineFeatures(speakers=True, word_timestamps=True, separate=False,
                             diarization_levels=DIARIZATION_LEVELS),
     keys=(),
     environment=SPEC.environment,
-    billing="台词由所选的云端引擎转写，按它的价格计费",
+    billing="台词由选中的云 API 引擎转写，按它的价格计费",
 )
 
 
@@ -523,7 +523,7 @@ class MossDiarizationAlignerEngine(MossLocalEngine):
         except ValueError:
             rows = value
         if rows not in ROWS_BACKENDS:
-            return [Issue("missing_option", "请选择台词来源（MAI、Scribe 或 Gemini）")]
+            return [Issue("missing_option", "请在设置里重新选择转写引擎（MAI、Scribe 或 Gemini），再打开「引擎增强」")]
         if self._store is None:
             return [Issue("config_unavailable", f"无法读取密钥，{self.label} 不可用")]
         return engine_class(rows)(store=self._store, runtime=self._runtime).key_issues(self._store, options)

@@ -55,11 +55,11 @@ MODELS: dict[str, tuple[str, ...]] = {
 
 #: What a transcript goes without when a repair cannot run, for the task log and the engine cards.
 LABELS: dict[str, str] = {
-    "sbd": "分句模型（断句）",
-    "aligner": "强制对齐（逐字时间）",
+    "sbd": "断句模型（断句更自然）",
+    "aligner": "强制对齐（逐字时间更准）",
     "singing": "唱歌检测（补回漏掉的歌）",
-    "voiceprint": "声纹（跨段合并说话人）",
-    "silero": "人声检测（查漏与切点）",
+    "voiceprint": "声纹（认出前后是同一个人）",
+    "silero": "人声检测（补回漏掉的话）",
     "live": "Gemini Live 修补",
     "whisper": "Whisper 修切点",
 }

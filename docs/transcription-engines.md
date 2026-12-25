@@ -52,7 +52,7 @@ TaskRequest
 | :--- | :--- | :--- | :--- | :--- |
 | `finesub` | FineSub | `local-gpu` | 转写包 `engines/finesub-transcribe/` 的独立进程，沙箱里 | Python 环境层、模型层、工具层；显卡可选（没有只是警告）；`HF_TOKEN` 可选 |
 | `moss-local` | MOSS 0.9B | `local-gpu` | Python 环境层子进程（或当前已带 ASR 依赖的进程），核心自带 | Python 环境层、MOSS 模型层（`models-moss`）、工具层；必须有 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存），驱动 580 或更新；`models-joint` 可选 |
-| `moss-diarization-aligner` | 云端台词 + MOSS 判说话人 | `local-gpu` | 同上 | 同上，加上台词来源那个云 API 引擎的 Key（选项 `rows`，设置页里选） |
+| `moss-diarization-aligner` | 引擎增强（任务里显示为「引擎名增强」） | `local-gpu` | 同上 | 同上，加上台词来源那个云 API 引擎的 Key（选项 `rows`）。设置页不单独列出它，选中 `rows` 支持的云端引擎后，打开「引擎增强」就是用它 |
 | `mai2` | MAI-Transcribe-2.5 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；Python 环境层与 `models-joint` 可选；`VERCEL_STT_KEY`、`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT`（按这个顺序选线路） |
 | `scribe` | ElevenLabs Scribe | `cloud-api` | 同上 | 同上的层；`ELEVENLABS` 池里至少一个 Key |
 | `gemini-transcribe` | Gemini Transcribe 1 | `cloud-api` | 同上 | 同上的层；`GEMINI_FREE` 池里至少一个免费 Key。打开「免费额度用完后付费继续」后也用 `GEMINI_PAID` |
@@ -73,7 +73,7 @@ TaskRequest
   | 声纹 | `enhance/relink.py`、`voices.py` | 任一模型层（都带裁剪后的 `speaker-embedding`） | 分段之间认出同一个人；声纹比较作为附件交给说话人裁判 |
   | 换一家 | `wrongscript.py`、`fallback.py`、`langfix.py` | 备用引擎的 Key | 一段写成别的语言时重问，仍不行就交给备用引擎或停下 |
 
-- 各引擎接受的选项见 [provider-spec.md](provider-spec.md) 4.2.4；界面在任务设置的「更多选项」里，免费额度用完后付费继续、台词来源两项在设置页的引擎卡片里。
+- 各引擎接受的选项见 [provider-spec.md](provider-spec.md) 4.2.4；界面在任务设置的「更多选项」里，免费额度用完后付费继续在设置页的引擎卡片里，台词来源跟着「引擎增强」打开时选中的云端引擎走。
 - 本地 MOSS 的进度都在 `asr` 阶段：准备步骤（读音频、加载模型、检测人声、准备显卡加速）发 `stage`，识别按已完成的分钟数发 `progress`。加载模型前把 `nvidia-smi` 报的空闲显存记进日志，不到约 5 GB 时在任务卡片上提醒关闭其他程序；Triton 缓存目录在 Python 里设置（它读不了含中文的 `TRITON_CACHE_DIR`）。
 - 用户在设置页全局选定一个已就绪的转写引擎（未配置或未就绪的引擎在配置完凭据/环境前不可选中），新建任务时从全局设置填入请求；重试与续跑沿用请求里记的引擎（换引擎等于新任务）。
 

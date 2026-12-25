@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { engineOptionFields, engineOptions } from "../src/home/engineOptions.ts";
-import { engineSettings, engineSettingUpdate, engineSettingValue } from "../src/components/engineChoices.ts";
+import { baseEngine, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue } from "../src/components/engineChoices.ts";
 import { needsJudge, newSideTrack, parseOffset, sideTrackProblem, sideTrackRequest } from "../src/home/sideTracks.ts";
 import { defaultTaskRequest, requestForTranscriptionEngine } from "../src/home/defaultRequest.ts";
 
@@ -54,10 +54,36 @@ test("a side track says what is missing, then becomes the request's", () => {
 test("an engine's setting shows its default until one is saved, and the default is not kept", () => {
   const [gemini] = engineSettings("gemini-transcribe");
   const [moss] = engineSettings("moss-pro");
-  const [rows] = engineSettings("moss-diarization-aligner");
-  assert.deepEqual([engineSettingValue(gemini, undefined), engineSettingValue(moss, {}), engineSettingValue(rows, {})], ["off", "on", ""]);
+  assert.deepEqual([engineSettingValue(gemini, undefined), engineSettingValue(moss, {})], ["off", "on"]);
   assert.equal(engineSettingValue(moss, { paid: false }), "off");
   assert.deepEqual([engineSettingUpdate(gemini, "on"), engineSettingUpdate(gemini, "off"), engineSettingUpdate(moss, "off")], [true, null, false]);
-  assert.equal(engineSettingUpdate(rows, "scribe"), "scribe");
   assert.deepEqual(engineSettings("mai2"), []);
+});
+
+test("the engine boost is offered beside a cloud engine and needs local MOSS", () => {
+  const boost = "moss-diarization-aligner";
+  const choice = (id, kind, ready = true, issues = []) => ({ id, label: id, kind, ready, issues, billing: "", keys: [] });
+  const listed = (moss) => [choice("finesub", "local-gpu"), choice("mai2", "cloud-api"), choice("moss-pro", "cloud-api"), moss,
+    choice(boost, "local-gpu", false), choice("finesub-cloud", "cloud-service")];
+  const ready = listed(choice("moss-local", "local-gpu"));
+  const saved = { [boost]: { rows: "mai2" } };
+
+  assert.equal(baseEngine("scribe", saved), "scribe");
+  assert.equal(baseEngine(boost, saved), "mai2");
+  assert.equal(baseEngine(boost, undefined), "");
+
+  const flags = (view) => view && [view.on, view.usable, view.installable];
+  assert.deepEqual(flags(engineBoostView(ready, "mai2", saved)), [false, true, false]);
+  assert.deepEqual(flags(engineBoostView(ready, boost, saved)), [true, true, false]);
+  assert.equal(engineBoostView(ready, "finesub", saved), null);
+  assert.equal(engineBoostView(ready, "moss-local", saved), null);
+  assert.equal(engineBoostView(ready.filter((item) => item.id !== boost), "mai2", saved), null);
+  for (const engine of ["moss-pro", "finesub-cloud"]) assert.deepEqual(flags(engineBoostView(ready, engine, saved)), [false, false, false]);
+
+  // MOSS not installed: nothing to turn on, but one that is on can still be turned off
+  const missing = listed(choice("moss-local", "local-gpu", false, [{ code: "missing_model", message: "" }]));
+  assert.deepEqual(flags(engineBoostView(missing, "mai2", saved)), [false, false, true]);
+  assert.deepEqual(flags(engineBoostView(missing, boost, saved)), [true, false, true]);
+  const mac = listed(choice("moss-local", "local-gpu", false, [{ code: "unsupported_platform", message: "" }]));
+  assert.deepEqual(flags(engineBoostView(mac, "mai2", saved)), [false, false, false]);
 });

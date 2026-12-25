@@ -256,6 +256,8 @@ export interface TaskSnapshot {
   engine: Pick<EngineIdentity, "version" | "commit">;
   /** 任务所用的转写引擎 ID。旧任务没有：本机的是 `finesub`，云端的是 `finesub-cloud`。 */
   transcription_engine?: string;
+  /** 引擎增强的任务才有：台词由哪个云端引擎转写。 */
+  transcription_rows?: string;
   requested_capabilities: Record<string, unknown>;
   effective_capabilities: Record<string, unknown>;
   error: TaskError | null;

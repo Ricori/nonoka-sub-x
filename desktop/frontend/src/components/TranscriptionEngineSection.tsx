@@ -5,13 +5,15 @@ import type { RuntimeProvisionState } from "../bridge/runtime.ts";
 import type { FineSubKeyState, FineSubSettingsState } from "../bridge/settings.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
-import { engineSettings, engineSettingUpdate, engineSettingValue, type EngineChoice } from "./engineChoices.ts";
+import { baseEngine, BOOST_ENGINE, engineBoostView, engineSettings, engineSettingUpdate, engineSettingValue, type EngineChoice } from "./engineChoices.ts";
 import { CustomSelect } from "./CustomSelect.tsx";
-import { engineLayerStatus, recommendedLayerNote } from "./engineLayers.ts";
+import { engineLayerStatus, layerLabel, recommendedLayerNote } from "./engineLayers.ts";
 import { InfoTip } from "./InfoTip.tsx";
 import { Mark } from "./Mark.tsx";
 import { Notice, type NoticeTone } from "./Notice.tsx";
 import { formatStorageBytes } from "./StorageRelocation.tsx";
+// 开关的样式（.block-switch）在这里
+import "./TranscriptionDialog.css";
 import "./TranscriptionEngineSection.css";
 
 const KIND_TAGS: Record<EngineChoice["kind"], string> = {
@@ -21,12 +23,18 @@ const KIND_TAGS: Record<EngineChoice["kind"], string> = {
 };
 
 const KIND_NOTES: Record<EngineChoice["kind"], string> = {
-  "local-gpu": "在本机完成语音识别。需要安装基础环境与 AI 模型。",
-  "cloud-api": "在本机调用第三方语音识别接口。需要配置 API Key。",
-  "cloud-service": "交给 Nonoka Cloud 运行，纠错与翻译在本机完成。需要登录云端账户。",
+  "local-gpu": "在你的电脑上识别语音。需要先装好基础环境和对应的模型。",
+  "cloud-api": "音频发给第三方语音识别服务来转写。需要配置 API Key。",
+  "cloud-service": "音频交给 Nonoka Cloud 识别，纠错与翻译在本机完成。需要登录云端账户。",
 };
 
-const WHISPER_NOTE = "来源于 finesub，是 whisper + qwen 等模型组合而成的最佳实践方案。";
+const WHISPER_NOTE = "来自 FineSub，由 Whisper、Qwen 等多个模型配合完成，综合推荐。";
+
+const BOOST_TIP = [
+  "台词仍由你选的引擎转写，按它的价格计费；每句话是谁说的，改由本机的 MOSS 0.9B 判断。",
+  "新建任务时还要打开「说话人分离」，字幕里才会标出说话人。",
+  "需要 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。转写会多花一点时间。",
+].join("\n");
 
 const FREE_QUOTA_GUIDE_URL = "https://github.com/Ricori/nonoka-sub-x/blob/main/docs/api-free-quota-guide.md";
 
@@ -52,6 +60,9 @@ interface TranscriptionEngineSectionProps {
   onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
   onSaveOption: (engine: string, options: Record<string, boolean | string | null>, name: string) => Promise<void>;
   onSelect: (engine: string) => void;
+  /** 打开「引擎增强」，台词由这个云端引擎转写。 */
+  onBoost: (engine: string) => Promise<void>;
+  onOpenRuntime: () => void;
   onOpenAccount: () => void;
 }
 
@@ -63,16 +74,16 @@ function keyState(settings: FineSubSettingsState | null, name: string): FineSubK
 function tooltipFor(item: EngineChoice, provision: RuntimeProvisionState | null): string {
   const parts = [KIND_NOTES[item.kind]];
   if (item.id === DEFAULT_TRANSCRIPTION_ENGINE || item.id === CLOUD_TRANSCRIPTION_ENGINE) parts.unshift(WHISPER_NOTE);
-  if (item.id === "moss-local" || item.id === "moss-diarization-aligner") {
-    parts.push("需要 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存）。");
+  if (item.id === "moss-local") {
+    parts.push("需要 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。");
   }
-  if (item.kind === "local-gpu") parts.push("NVIDIA 驱动须 580 或更新。");
+  if (item.kind === "local-gpu") parts.push("NVIDIA 驱动要 580 或更新。");
   if (item.billing) parts.push(item.billing);
   if (item.kind === "local-gpu") {
     const status = engineLayerStatus(item.layers, provision);
     if (status.known && status.missing.length) {
       const missingBase = status.missing.some((layer) => layer !== "models" && layer !== "models-moss");
-      parts.push(missingBase ? "需先在下方「运行环境」完成基础环境初始化。" : `需在下方「运行环境」下载 AI 模型（约 ${formatStorageBytes(status.downloadBytes)}）。`);
+      parts.push(missingBase ? "先在下方「运行环境」安装基础环境。" : `先在下方「运行环境」下载 ${status.missing.map(layerLabel).join("、")}（约 ${formatStorageBytes(status.downloadBytes)}）。`);
     }
   }
   const recommended = recommendedLayerNote(item.layers, provision);
@@ -112,6 +123,8 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
     onSaveKey,
     onSaveOption,
     onSelect,
+    onBoost,
+    onOpenRuntime,
     onOpenAccount,
   } = props;
 
@@ -120,7 +133,15 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
     setModalEngineId(null);
     if (message) onDismissMessage?.();
   };
-  const chosen = choices.find((item) => item.id === current) ?? null;
+  const base = baseEngine(current, settings?.engineOptions);
+  const chosen = choices.find((item) => item.id === base) ?? null;
+  const boost = engineBoostView(choices, current, settings?.engineOptions);
+  // 增强开着时换到另一家也能增强的云端引擎，增强跟着走；换到别的引擎就关掉。
+  const choose = (engine: string) => {
+    if (busy || engine === base) return;
+    if (current === BOOST_ENGINE && engineBoostView(choices, engine, undefined)?.usable) void onBoost(engine);
+    else onSelect(engine);
+  };
   const editingEngine = modalEngineId ? choices.find((item) => item.id === modalEngineId) ?? null : null;
   const editingEngineKeyLink = editingEngine ? ENGINE_KEY_LINKS[editingEngine.id] ?? null : null;
 
@@ -155,8 +176,8 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
         </p>
       )}
       <div className="engine-list panel" role="radiogroup" aria-label="转写引擎">
-        {choices.map((item) => {
-          const selected = item.id === current;
+        {choices.filter((item) => item.id !== BOOST_ENGINE).map((item) => {
+          const selected = item.id === base;
           const selectable = item.ready;
           const tip = tooltipFor(item, provision);
           return (
@@ -168,12 +189,12 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
                 aria-disabled={!selectable}
                 className="engine-row-main"
                 onClick={() => {
-                  if (selectable) onSelect(item.id);
+                  if (selectable) choose(item.id);
                 }}
                 onKeyDown={(event) => {
                   if (selectable && (event.key === " " || event.key === "Enter")) {
                     event.preventDefault();
-                    onSelect(item.id);
+                    choose(item.id);
                   }
                 }}
               >
@@ -206,6 +227,38 @@ export function TranscriptionEngineSection(props: TranscriptionEngineSectionProp
           );
         })}
       </div>
+
+      {boost && (
+        <div className={`engine-boost panel ${boost.on ? "on" : ""}`.trim()}>
+          <div className="engine-boost-copy">
+            <div className="engine-row-title">
+              <strong>引擎增强</strong>
+              <InfoTip text={BOOST_TIP} label="引擎增强" />
+            </div>
+            <p className={boost.on && !boost.usable ? "warn" : ""}>{boost.note}</p>
+          </div>
+          <div className="engine-row-actions">
+            {boost.installable && (
+              <button type="button" className="quiet-button engine-action-btn" onClick={onOpenRuntime}>去安装</button>
+            )}
+            <label className="block-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="引擎增强"
+                checked={boost.on}
+                disabled={busy || (!boost.on && !boost.usable)}
+                onChange={(event) => {
+                  if (event.target.checked) void onBoost(base);
+                  else onSelect(base);
+                }}
+              />
+              <i aria-hidden="true" />
+            </label>
+          </div>
+          {message && !editingEngine && <Notice className="engine-boost-notice" message={message} tone={messageTone} onDismiss={onDismissMessage} />}
+        </div>
+      )}
 
       {editingEngine && (
         <div

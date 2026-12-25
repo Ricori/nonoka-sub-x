@@ -72,7 +72,7 @@ def media_issues(runtime: Any | None) -> list[Issue]:
         ready = bool(runtime.component_ready(MEDIA))
     except LookupError:
         ready = False
-    return [] if ready else [Issue("missing_component", "缺少运行环境组件：media（ffmpeg / ffprobe）")]
+    return [] if ready else [Issue("missing_component", "还没装好工具层（FFmpeg、FFprobe），请到「设置 → 运行环境」安装")]
 
 
 def has_key(store: Any, name: str) -> bool:

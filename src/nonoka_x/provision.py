@@ -53,7 +53,7 @@ USER_REMOVABLE_LAYERS = ("models", "models-moss", MODELS_JOINT_LAYER, SCREEN_TEX
 #: Install targets that are one layer a build may not publish yet: what to say then.
 UNPUBLISHED = {
     SCREEN_TEXT_LAYER: "当前版本没有文字识别层",
-    MODELS_JOINT_LAYER: "当前版本没有转写增强模型层",
+    MODELS_JOINT_LAYER: "当前版本没有转写增强模型",
     READINGS_LAYER: "当前版本没有日语读音库",
 }
 REPAIR_TARGET = "repair"
@@ -64,14 +64,14 @@ PIPELINE_MODELS = ("separator", "whisper", "qwen-referee")
 # The two runtime buttons differ only in how far they go, so each target says so in its own words.
 START_MESSAGES = {
     "media": "正在准备下载工具层（FFmpeg 等）",
-    "runtime": "正在准备安装运行时（不含模型）",
-    "models": "正在准备下载模型层",
+    "runtime": "正在准备安装基础环境（不含模型）",
+    "models": "正在准备下载 Whisper 模型层",
     MODELS_MOSS_TARGET: "正在准备下载 MOSS 模型层",
     MODELS_JOINT_LAYER: "正在准备下载转写增强模型",
     SCREEN_TEXT_TARGET: "正在准备下载文字识别层",
     READINGS_LAYER: "正在准备下载日语读音库",
-    "all": "正在准备安装运行时并下载模型",
-    OPTIONAL_MODELS_TARGET: "正在准备下载模型层（含说话人分离模型）",
+    "all": "正在准备安装基础环境并下载模型",
+    OPTIONAL_MODELS_TARGET: "正在准备下载 Whisper 模型层（含说话人分离模型）",
     REPAIR_TARGET: "正在准备完整核对运行环境",
     "yt-dlp": "正在准备下载 yt-dlp",
     "tokcount": "正在准备安装工具层（含 tokcount）",
@@ -82,14 +82,14 @@ START_MESSAGES = {
 }
 DONE_MESSAGES = {
     "media": "工具层已就绪（FFmpeg 与 FFprobe 可用）",
-    "runtime": "运行时已就绪；模型仍需单独下载",
-    "models": "模型层已下载并核对完成",
+    "runtime": "基础环境已就绪；模型仍需单独下载",
+    "models": "Whisper 模型层已下载并核对完成",
     MODELS_MOSS_TARGET: "MOSS 模型层已下载并核对完成",
     MODELS_JOINT_LAYER: "转写增强模型已下载并核对完成",
     SCREEN_TEXT_TARGET: "文字识别层已就绪",
     READINGS_LAYER: "日语读音库已就绪",
-    "all": "运行时与模型已全部准备就绪",
-    OPTIONAL_MODELS_TARGET: "模型层已下载并核对完成（含说话人分离模型）",
+    "all": "基础环境与模型已全部就绪",
+    OPTIONAL_MODELS_TARGET: "Whisper 模型层已下载并核对完成（含说话人分离模型）",
     REPAIR_TARGET: "运行环境已完整核对，有问题的层已重新安装",
     "yt-dlp": "yt-dlp 已就绪",
     "tokcount": "工具层已安装并核对完成（含 tokcount）",
@@ -305,7 +305,7 @@ class RuntimeProvisioner:
         }
         if self.layers is None:
             detail = (f"运行环境层不可用：{self._bootstrap_error}" if self._bootstrap_error
-                      else "本地 GPU 运行时当前仅支持 Windows x64/NVIDIA")
+                      else "本机 GPU 转写目前只支持有 NVIDIA 显卡的 Windows x64")
             return {
                 **base,
                 "media_ready": False,
@@ -334,7 +334,7 @@ class RuntimeProvisioner:
                 "id": "python",
                 "version": "3.12",
                 "state": "missing",
-                "detail": "本地 GPU 运行时当前仅支持 Windows x64/NVIDIA",
+                "detail": "本机 GPU 转写目前只支持有 NVIDIA 显卡的 Windows x64",
             }
             models = [{"id": model_id, "state": "missing"} for model_id in PIPELINE_MODELS]
             optional_models = [{"id": model_id, "state": "missing"} for model_id in OPTIONAL_MODELS]
@@ -737,7 +737,7 @@ class RuntimeProvisioner:
                          progress=None, error={"code": "remove_failed", "message": detail})
             raise RuntimeProvisionError(detail)
         self._update(state="completed", target="remove-all", resource="", stage="completed",
-                     message="运行时、模型、工具与下载缓存已全部删除；任务、字幕和设置已保留",
+                     message="基础环境、模型与下载缓存已全部删除；任务、字幕和设置已保留",
                      progress=None, error=None)
         return self.status()
 
@@ -752,16 +752,16 @@ class RuntimeProvisioner:
             raise RuntimeProvisionError("仅允许删除模型层；工具层与 Python 环境层为默认基础环境")
         label = LABELS.get(layer, layer)
         target_name = f"remove-{layer}"
-        self._refuse_while_busy(f"删除{label}层")
+        self._refuse_while_busy(f"删除{label}")
         result = self.layers.remove_layer(layer)
         if result["kept"]:
             reasons = "、".join(f"{item['name']}（{item['reason']}）" for item in result["kept"])
-            detail = f"{label}层未能完全删除，可能有文件正在被占用：{reasons}"
+            detail = f"{label}未能完全删除，可能有文件正在被占用：{reasons}"
             self._update(state="failed", target=target_name, resource="", stage="failed", message=detail,
                          progress=None, error={"code": "remove_failed", "message": detail})
             raise RuntimeProvisionError(detail)
         self._update(state="completed", target=target_name, resource="", stage="completed",
-                     message=f"{label}层已删除；工具层、Python 环境层与用户数据已保留",
+                     message=f"{label}已删除；基础环境和你的数据都还在",
                      progress=None, error=None)
         return self.status()
 

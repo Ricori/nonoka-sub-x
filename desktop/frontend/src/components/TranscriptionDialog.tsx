@@ -10,6 +10,7 @@ import type { Capabilities, DiarizationLevel, GpuTier, KnowledgeSubject, TaskAxi
 import type { FineSubSettingsState } from "../bridge/settings.ts";
 import type { ExecutionMode } from "../app/types.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { baseEngine, BOOST_ENGINE } from "./engineChoices.ts";
 import type { SettingsAnchor } from "../pages/SettingsPage.tsx";
 import { CustomSelect } from "./CustomSelect.tsx";
 import { SideTracksField } from "./SideTracksField.tsx";
@@ -278,8 +279,10 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const engineInfo = engine === "local" ? listedEngines?.find((item) => item.id === transcriptionEngine) ?? null : null;
   // 本机 GPU 引擎（FineSub）才有计算设备、显卡档位和说话人模型这些事。
   const localGpuEngine = engine === "local" && (engineInfo ? engineInfo.kind === "local-gpu" : transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE);
-  const remoteAudio = engine === "cloud" || engineInfo?.kind === "cloud-api";
-  const engineLabel = engineInfo?.label ?? (engine === "cloud" ? "Whisper 工程（云端）" : transcriptionEngineLabel(transcriptionEngine));
+  // 引擎增强：台词由哪家云端引擎转写。
+  const boostRows = transcriptionEngine === BOOST_ENGINE ? baseEngine(transcriptionEngine, settings?.engineOptions) : "";
+  const remoteAudio = engine === "cloud" || engineInfo?.kind === "cloud-api" || transcriptionEngine === BOOST_ENGINE;
+  const engineLabel = boostRows ? transcriptionEngineLabel(transcriptionEngine, boostRows) : engineInfo?.label ?? (engine === "cloud" ? "Whisper 工程（云端）" : transcriptionEngineLabel(transcriptionEngine));
   const fineSubLocalUnavailable = !localCapabilities
     ? "本地服务尚未启动"
     : localReady ? "" : localIssue || "本地运行环境尚未就绪";
@@ -381,10 +384,10 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   const languageOffered = (language: string) => !engineInfo || engineInfo.features.languages.length === 0 || engineInfo.features.languages.includes(language);
   // 人声分离：云端 FineSub 与本机 FineSub 都做；其他引擎按声明。
   const separationOffered = engine === "cloud" || (engineInfo?.features.separate ?? localGpuEngine);
-  // 本地模型没下载时不让选：先到设置页「运行环境」的「AI模型」下载。云端的模型在云端。
+  // 本地模型没下载时不让选：先到设置页「运行环境」下载 Whisper 模型层。只有本机的 Whisper 工程要这两个模型。
   // 没报 optional_models（服务未连接）时无从判断，按已安装处理，不在这里拦。
   const optionalModels = localCapabilities?.runtime?.managed?.optional_models ?? [];
-  const diarizationModelsMissing = localGpuEngine && optionalModels.length > 0
+  const diarizationModelsMissing = transcriptionEngine === DEFAULT_TRANSCRIPTION_ENGINE && optionalModels.length > 0
     && DIARIZATION_MODEL_IDS.some((id) => optionalModels.find((item) => item.id === id)?.state !== "ready");
   const diarizationSelectable = diarizationAvailable && !diarizationModelsMissing;
   // 裁判在 LLM 纠错阶段运行，要读说话人时间线；云端转写会把时间线连同 stable.json 一起交回本机，
@@ -396,7 +399,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       : diarizationChoice === "judge-text" && !judgeTextAllowed ? "acoustics"
         : diarizationChoice;
   const diarizationOnCpu = localGpuEngine && (cpuOnly || request.device === "cpu");
-  const diarizationNote = diarizationAvailable && diarizationModelsMissing ? "说话人分离模型尚未安装（约 450MB），需要先在「设置 → 运行环境」的「AI模型」中下载"
+  const diarizationNote = diarizationAvailable && diarizationModelsMissing ? "说话人分离要用的模型还没装，请先在「设置 → 运行环境」下载 Whisper 模型层"
     : diarization === "off" ? ""
       : diarizationOnCpu ? "本次在 CPU 上运行，约为音频时长的五分之一" : "";
 
@@ -584,7 +587,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       ...(activeSideTracks.length ? { side_tracks: sideTrackRequest(activeSideTracks) } : {}),
     },
     ...(diarization !== "off" ? { diarization: { level: diarization } } : {}),
-  }, entry, translateOnly, engineOptions(transcriptionEngine, asrOptions));
+  }, entry, translateOnly, { ...engineOptions(transcriptionEngine, asrOptions), ...(boostRows ? { rows: boostRows } : {}) });
   const uploadingCloudAudio = busy && runsOn === "cloud";
 
   const enqueue = () => {

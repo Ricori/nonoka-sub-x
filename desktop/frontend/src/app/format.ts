@@ -58,7 +58,7 @@ const TRANSCRIPTION_ENGINE_LABELS: Record<string, string> = {
   "moss-pro": "MOSS Pro",
   scribe: "ElevenLabs Scribe",
   "qwen-asr": "Qwen-Audio 3.1 ASR",
-  "moss-diarization-aligner": "云端台词 + MOSS 判说话人",
+  "moss-diarization-aligner": "引擎增强",
 };
 
 /**
@@ -72,7 +72,9 @@ export function taskTranscriptionEngine(snapshot: TaskSnapshot, provider: TaskSn
   return provider === "cloud" ? CLOUD_TRANSCRIPTION_ENGINE : DEFAULT_TRANSCRIPTION_ENGINE;
 }
 
-export function transcriptionEngineLabel(engine: string): string {
+/** `rows`：引擎增强时出台词的云端引擎，名字写成「引擎名增强」。 */
+export function transcriptionEngineLabel(engine: string, rows = ""): string {
+  if (rows) return `${transcriptionEngineLabel(rows)}增强`;
   return TRANSCRIPTION_ENGINE_LABELS[engine] ?? engine;
 }
 

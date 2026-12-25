@@ -39,7 +39,7 @@ import { AboutPage } from "../pages/AboutPage.tsx";
 import { AdminKeysPage } from "../pages/AdminKeysPage.tsx";
 import { SettingsPage, type SettingsAnchor } from "../pages/SettingsPage.tsx";
 import { shouldAutoCompleteExistingUser } from "../components/onboarding.ts";
-import { engineChoices } from "../components/engineChoices.ts";
+import { BOOST_ENGINE, engineChoices } from "../components/engineChoices.ts";
 import { DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { KnowledgePage } from "../pages/KnowledgePage.tsx";
 import { TasksPage } from "../pages/TasksPage.tsx";
@@ -776,7 +776,7 @@ export default function App() {
   const importMedia = useCallback(async (paths?: string[]): Promise<string[]> => {
     if (mediaDependencyMissing) {
       openSettings("runtime");
-      setMessage("导入视频需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」完成基础环境初始化。");
+      setMessage("导入视频需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」安装基础环境。");
       return [];
     }
     setLibraryBusy(true);
@@ -1312,7 +1312,7 @@ export default function App() {
 
   // Adds media from inside the import dialog and hands back the new entry
   const addMediaForImport = useCallback(async (): Promise<MediaEntry | null> => {
-    if (mediaDependencyMissing) throw new Error("添加媒体需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」完成基础环境初始化。");
+    if (mediaDependencyMissing) throw new Error("添加媒体需要工具层（FFmpeg 与 FFprobe），请先在「设置 → 运行环境」安装基础环境。");
     const result = await mediaLibrary.pickAndImport();
     const failures = result.failed ?? [];
     await loadLibrary();
@@ -1921,6 +1921,21 @@ export default function App() {
     });
   }, []);
 
+  // 先记下台词由谁转写，再换过去：没存成就不打开。
+  const boostTranscriptionEngine = useCallback(async (engine: string) => {
+    setKeysBusy(true);
+    setKeysMessage("");
+    try {
+      setSettings(await fineSubSettings.saveEngineOptions(BOOST_ENGINE, { rows: engine }));
+      selectTranscriptionEngine(BOOST_ENGINE);
+      await refresh({ silent: true });
+    } catch (value) {
+      setKeysMessage(`引擎增强未能打开：${value instanceof Error ? value.message : String(value)}`);
+    } finally {
+      setKeysBusy(false);
+    }
+  }, [refresh, selectTranscriptionEngine]);
+
   const cancelRuntimeInstall = useCallback(async () => {
     setProvisionMessage("");
     setDismissedProvisionJobKey("");
@@ -2427,6 +2442,7 @@ export default function App() {
               engines={engines}
               transcriptionEngine={transcriptionEngine}
               onSelectEngine={selectTranscriptionEngine}
+              onBoostEngine={boostTranscriptionEngine}
               onOpenAccount={() => setSection("account")}
               runtime={{
                 provisionMessage,

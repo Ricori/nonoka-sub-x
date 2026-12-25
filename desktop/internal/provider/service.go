@@ -133,7 +133,7 @@ type OfflineArchivePick struct {
 var layerDialogLabels = map[string]string{
 	"tools":        "工具层",
 	"python":       "Python 环境层",
-	"models":       "AI 模型层",
+	"models":       "Whisper 模型层",
 	"models-moss":  "MOSS 模型层",
 	"models-joint": "转写增强模型",
 	"screen-text":  "文字识别层",

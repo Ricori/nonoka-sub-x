@@ -95,7 +95,7 @@ const OPTIONAL_LAYERS: Array<{ id: OptionalLayerId; recommended: boolean; tip: s
   {
     id: "models-joint",
     recommended: true,
-    tip: `给 MOSS 0.9B 和云 API 转写用：${JOINT_LAYER_PURPOSE}。\n不装也能转写，任务日志会写明少了哪些修补。云 API 转写要用上它，还需要 Python 环境层。\nWhisper 工程用不到。`,
+    tip: `给 MOSS 0.9B 和云 API 转写用：${JOINT_LAYER_PURPOSE}。\n不装也能转写。云 API 转写要用上它，还需要 Python 环境层。\nWhisper 工程用不到。它和「引擎增强」是两个独立的功能，可以只用其中一个。`,
   },
   {
     id: "readings",
@@ -213,20 +213,20 @@ function ProvisionProgress({
 
 function modelTooltip(models: RuntimeItem[], optionalModels: RuntimeItem[]): string {
   const names = [
-    "人声分离模型",
-    "Whisper 转写模型",
-    "Qwen 复核模型",
-    ...(optionalModels.length ? ["说话人分离模型（活动检测 + 声纹）"] : []),
+    "人声分离",
+    "语音识别（Whisper）",
+    "识别结果复核（Qwen）",
+    ...(optionalModels.length ? ["说话人分离"] : []),
   ];
   const ready = [...models, ...optionalModels].filter((item) => item.state === "ready").length;
   const total = models.length + optionalModels.length;
-  return `供本机 Whisper 工程转写使用，按需下载与删除。\n包含：${names.join("、")}${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
+  return `用 Whisper 工程在本机转写时需要，不用时可以删除。\n包含的模型：${names.join("、")}${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
 }
 
 function mossModelTooltip(mossModels: RuntimeItem[]): string {
   const ready = mossModels.filter((item) => item.state === "ready").length;
   const total = mossModels.length;
-  return `供本机 MOSS 0.9B 转写使用，按需下载与删除（需 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存）。\n包含：MOSS-Transcribe-Diarize（0.9B 语音识别与说话人分离）、说话人声纹模型（WeSpeaker CPU + PLDA，约 26 MB）${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
+  return `用 MOSS 0.9B 转写，或打开「引擎增强」时需要，不用时可以删除。\n要有 NVIDIA RTX 30 系及以上显卡，约 8 GB 显存。\n包含的模型：语音识别与说话人分离、声纹${total > 0 ? `\n当前就绪：${ready}/${total}` : ""}`;
 }
 
 export function RuntimeSection(props: RuntimeSectionProps) {
@@ -323,8 +323,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     : bootstrapBroken ? `运行环境层不可用：${provision.bootstrap_error}` : "";
   const platformNotice = provision && !provision.runtime_supported
     ? provision.media_supported
-      ? `${provision.platform} 上仅提供工具层；本机 GPU 转写仅支持 Windows x64，可使用云端 Whisper 工程或云 API 引擎。`
-      : `当前平台（${provision.platform}）暂不支持预制运行环境层；本机 GPU 转写仅支持 Windows x64，可使用云端 Whisper 工程。`
+      ? `${provision.platform} 上仅提供工具层；本机 GPU 转写仅支持 Windows x64，可改用云 API 或 Whisper 工程（云端）。`
+      : `当前平台（${provision.platform}）暂不支持安装运行环境；本机 GPU 转写仅支持 Windows x64，可改用 Whisper 工程（云端）。`
     : "";
   const jobBlocked = jobRunning ? "已有安装任务正在进行。" : "";
 
@@ -334,13 +334,13 @@ export function RuntimeSection(props: RuntimeSectionProps) {
     || (provision && !provision.runtime_supported ? `本地模型暂不支持 ${provision.platform}。` : "")
     || jobBlocked;
   const modelsBlocked = modelsOfflineBlocked
-    || (provision && pythonState !== "ready" ? "请先完成基础环境初始化后再下载模型。" : "");
-  const removeModelsBlocked = connectionBlocked || jobBlocked || (!modelsInstalled ? "模型层尚未安装。" : "");
+    || (provision && pythonState !== "ready" ? "请先安装基础环境，再下载模型。" : "");
+  const removeModelsBlocked = connectionBlocked || jobBlocked || (!modelsInstalled ? "Whisper 模型层还没安装。" : "");
   const modelsMossOfflineBlocked = modelsOfflineBlocked
-    || (provision && !modelsMossIndexed ? "当前版本尚未在 layers.json 中登记 MOSS 模型层。" : "");
+    || (provision && !modelsMossIndexed ? "这个版本还没有 MOSS 模型层。" : "");
   const modelsMossBlocked = modelsMossOfflineBlocked
-    || (provision && pythonState !== "ready" ? "请先完成基础环境初始化后再下载模型。" : "");
-  const removeModelsMossBlocked = connectionBlocked || jobBlocked || (!modelsMossInstalled ? "MOSS 模型层尚未安装。" : "");
+    || (provision && pythonState !== "ready" ? "请先安装基础环境，再下载模型。" : "");
+  const removeModelsMossBlocked = connectionBlocked || jobBlocked || (!modelsMossInstalled ? "MOSS 模型层还没安装。" : "");
 
   const screenText = provision?.screen_text;
   const screenTextAvailable = Boolean(screenTextLayer) || screenText?.available === true;
@@ -494,13 +494,13 @@ export function RuntimeSection(props: RuntimeSectionProps) {
           ) : (
             <div className={`runtime-wizard-banner ${tightDisk ? "tight" : ""}`} role="status">
               <div className="runtime-wizard-copy">
-                <strong>{baseInterrupted ? "基础运行环境安装未完成" : tightDisk ? "安装目录空间紧张，建议换盘后安装" : "基础运行环境尚未完整安装"}</strong>
+                <strong>{baseInterrupted ? "基础环境还没装完" : tightDisk ? "安装目录空间紧张，建议换盘后安装" : "还没装好基础环境"}</strong>
                 <span>
                   {baseInterrupted && job?.message
                     ? job.message
                     : pythonSupported
                       ? `工具层与 Python 环境层${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，可打开配置向导按使用方式一步步安装。`
-                      : `工具层（FFmpeg、FFprobe）与 yt-dlp ${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，安装后即可导入视频、导出字幕与使用云端引擎。`}
+                      : `工具层（FFmpeg、FFprobe）与 yt-dlp ${baseDownloadBytes > 0 ? `约 ${formatStorageBytes(baseDownloadBytes)}` : ""}，安装后即可导入视频、导出字幕，并用云 API 或 Whisper 工程（云端）转写。`}
                 </span>
               </div>
               <div className="runtime-wizard-actions">
@@ -588,7 +588,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
           />
         )}
 
-        {/* 拍平的核心层列表：工具层、Python 环境层、AI 模型层 */}
+        {/* 拍平的核心层列表：工具层、Python 环境层、Whisper 模型层 */}
         <div className="runtime-layer-list">
           <div className="runtime-layer-row">
             <div className="runtime-layer-info">
@@ -596,7 +596,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
               <strong>工具层</strong>
               <InfoTip
                 text={pythonSupported
-                  ? "默认安装，支持更新。包含 FFmpeg、FFprobe、tokcount 与在线视频下载用的 aria2c、Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"
+                  ? "导入、处理和导出视频都要用，必须安装。包含 FFmpeg、FFprobe、tokcount，以及下载在线视频用的 aria2c、Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"
                   : "包含 FFmpeg、FFprobe，用于视频导入、转码导出与云端转写，以及在线视频下载用的 Node.js、PO Token 生成器。yt-dlp 在下方「其他工具」单独更新。"}
                 label="工具层"
               />
@@ -636,7 +636,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
             <div className="runtime-layer-info">
               <span className={pythonState === "ready" ? "layer-dot ready" : "layer-dot"} aria-hidden="true">{pythonState === "ready" ? "✓" : pythonSupported ? "↓" : "—"}</span>
               <strong>Python 环境层</strong>
-              <InfoTip text="默认安装，支持更新。提供本机转写与推理所需的 Python 3.12 / PyTorch / CUDA 运行环境。" label="Python 环境层" />
+              <InfoTip text="在本机转写要用的 Python 和显卡组件，Whisper 工程和 MOSS 0.9B 都需要。\n用云 API 转写时可以不装；装了能补回漏掉的话。" label="Python 环境层" />
             </div>
             <div className="runtime-layer-actions">
               {pythonLayer && pythonLayer.bytes > 0 && <span className="runtime-layer-size">{formatStorageBytes(pythonLayer.bytes)}</span>}
@@ -672,8 +672,8 @@ export function RuntimeSection(props: RuntimeSectionProps) {
           <div className="runtime-layer-row">
             <div className="runtime-layer-info">
               <span className={modelsReady ? "layer-dot ready" : "layer-dot"} aria-hidden="true">{modelsReady ? "✓" : "↓"}</span>
-              <strong>AI 模型层</strong>
-              <InfoTip text={modelTooltip(requiredModels, optionalModels)} label="AI 模型层" />
+              <strong>Whisper 模型层</strong>
+              <InfoTip text={modelTooltip(requiredModels, optionalModels)} label="Whisper 模型层" />
             </div>
             <div className="runtime-layer-actions">
               {modelsSizeText && <span className="runtime-layer-size">{modelsSizeText}</span>}
@@ -690,7 +690,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                     setConfirmRemoveModels(false);
                     void onRemoveModels();
                   }}
-                  title={removeModelsBlocked || "仅删除 AI 模型层，基础环境与用户数据保持不变"}
+                  title={removeModelsBlocked || "只删除 Whisper 模型层，基础环境和你的数据不受影响"}
                   type="button"
                 >
                   {confirmRemoveModels ? "确认删除" : "删除模型"}
@@ -747,7 +747,7 @@ export function RuntimeSection(props: RuntimeSectionProps) {
                     setConfirmRemoveModelsMoss(false);
                     void onRemoveModelsMoss();
                   }}
-                  title={removeModelsMossBlocked || "仅删除 MOSS 模型层，基础环境与用户数据保持不变"}
+                  title={removeModelsMossBlocked || "只删除 MOSS 模型层，基础环境和你的数据不受影响"}
                   type="button"
                 >
                   {confirmRemoveModelsMoss ? "确认删除" : "删除模型"}

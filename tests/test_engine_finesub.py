@@ -151,7 +151,7 @@ class ReadinessTests(unittest.TestCase):
 
     def test_missing_models_are_named(self) -> None:
         issues = self.readiness(FakeRuntime(missing_models={"whisper", "qwen-referee"}))
-        self.assertEqual(issues, [{"code": "missing_model", "message": "ASR 所需模型尚未安装：whisper、qwen-referee"}])
+        self.assertEqual(issues, [{"code": "missing_model", "message": "还没装好 Whisper 模型层，请到「设置 → 运行环境」下载（缺少 whisper、qwen-referee）"}])
 
     def test_an_outdated_runtime_asks_for_an_update_instead_of_listing_modules(self) -> None:
         issues = self.readiness(FakeRuntime(state="outdated"), missing_modules={"torch"})
@@ -160,7 +160,7 @@ class ReadinessTests(unittest.TestCase):
 
     def test_a_missing_runtime_lists_the_modules_the_launcher_lacks(self) -> None:
         issues = self.readiness(FakeRuntime(state="missing"), missing_modules={"torch", "audio_separator"})
-        self.assertEqual(issues, [{"code": "missing_runtime", "message": "AI 运行时缺失：torch、audio_separator"}])
+        self.assertEqual(issues, [{"code": "missing_runtime", "message": "还没装好 Python 环境层，请到「设置 → 运行环境」安装（缺少 torch、audio_separator）"}])
 
     def test_media_tools_from_the_tool_layer_only(self) -> None:
         # WP-H (owner H7): the package's process finds its tools in the tool

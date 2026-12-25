@@ -174,6 +174,10 @@ class LocalProviderTests(ProviderFixture):
         self.assertEqual(options("gemini-transcribe", repair="off"), {"paid": True, "repair": "off"})
         self.assertEqual(options("gemini-transcribe", paid=False), {"paid": False})
         self.assertEqual(options("mai2"), {})
+        # the speakers by local MOSS: the lines' backend keeps its own choices
+        self.assertEqual(options("moss-diarization-aligner"), {"rows": "scribe"})
+        self.assertEqual(options("moss-diarization-aligner", rows="gemini-transcribe"),
+                         {"rows": "gemini-transcribe", "paid": True})
         self.assertEqual(with_engine_options({"target": "raw-srt"}, saved), {"target": "raw-srt"})
         settings.save_engine_options("gemini-transcribe", {"paid": None})
         self.assertNotIn("gemini-transcribe", settings.engine_options())
@@ -1433,6 +1437,12 @@ class EngineSelectionTests(ProviderFixture):
         wait_state(finesub, plain["task_id"], {"completed"})
         listed = {item["snapshot"]["task_id"]: item["snapshot"] for item in finesub.list_tasks()["tasks"]}
         self.assertEqual(listed[plain["task_id"]]["transcription_engine"], "finesub")
+        self.assertNotIn("transcription_rows", plain)
+        # A boosted cloud engine's task also says whose lines it has.
+        boosted = {**self.request(), "transcription": {"engine": "moss-diarization-aligner", "options": {"rows": "mai2"}}}
+        with patch.object(finesub, "_spawn"):
+            task = finesub.start(boosted)
+        self.assertEqual((task["transcription_engine"], task["transcription_rows"]), ("moss-diarization-aligner", "mai2"))
 
     def test_a_task_on_the_knowledge_base_needs_the_knowledge_package(self) -> None:
         from tests.test_worker_adapter import engines_without

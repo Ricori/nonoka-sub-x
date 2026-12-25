@@ -477,7 +477,7 @@ def capabilities(
         # transcription engine is asked whether it can run at all; the
         # correction engine whether it can take a task to `final-srt`.
         "transcription_engines": [
-            engine_capability(engine.spec, engine.readiness(ReadinessContext(options=engine_options.get(engine.spec.id) or {})))
+            engine_capability(engine.spec, engine.readiness(ReadinessContext(options=kept_engine_options(engine.spec.id, engine_options))))
             for engine in transcription_engines
         ],
         "correction_engines": [
@@ -497,14 +497,22 @@ def _saved_engine_options(settings: Any) -> Mapping[str, Mapping[str, Any]]:
     return read() if read is not None else {}
 
 
+def kept_engine_options(engine: str, saved: Mapping[str, Mapping[str, Any]], rows: Any = None) -> dict[str, Any]:
+    """The settings page's choices for `engine`, over those of the backend its lines come from (`rows`), if any."""
+
+    kept = dict(saved.get(engine) or {})
+    return {**(saved.get(str(rows or kept.get("rows") or "")) or {}), **kept}
+
+
 def with_engine_options(request: Mapping[str, Any], saved: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Any]:
     """The request with the settings page's choices for its engine under its own options, which win."""
 
     block = request.get("transcription")
-    kept = saved.get(str(block.get("engine") or "")) if isinstance(block, Mapping) else None
-    if not kept or not isinstance(block.get("options") or {}, Mapping):
+    given = (block.get("options") or {}) if isinstance(block, Mapping) else None
+    if not isinstance(given, Mapping):
         return request
-    return {**request, "transcription": {**block, "options": {**kept, **(block.get("options") or {})}}}
+    kept = kept_engine_options(str(block.get("engine") or ""), saved, given.get("rows"))
+    return {**request, "transcription": {**block, "options": {**kept, **given}}} if kept else request
 
 
 #: Mirrors the engine's `MAX_KNOWLEDGE_SUBJECTS`: every correction window
@@ -1464,8 +1472,8 @@ class LocalProvider:
         if not missing:
             return None
         return (
-            f"说话人分离要用的模型尚未安装（{'、'.join(missing)}，约 450MB）：引擎不会自行下载；"
-            "请到「设置 → 运行环境」的「AI模型」下载，或关闭说话人分离后重试"
+            f"说话人分离要用的模型还没装（{'、'.join(missing)}）。"
+            "请到「设置 → 运行环境」下载 Whisper 模型层，或关闭说话人分离后重试"
         )
 
     def _knowledge_problem(self, request: Mapping[str, Any], task_dir: Path | None = None) -> str | None:
@@ -1803,6 +1811,8 @@ class LocalProvider:
             # The transcription engine the task runs on, for the desktop's task
             # list (WP6). Tasks written before this field carry none: FineSub.
             "transcription_engine": requested_engine(validated),
+            # Whose lines a boosted cloud engine's task has, for its name in that list.
+            **({"transcription_rows": str(rows)} if (rows := requested_options(validated).get("rows")) else {}),
             "requested_capabilities": {
                 "video_multimodal": validated["correction"].get("media") == "video",
                 "target": validated["target"],

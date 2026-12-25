@@ -192,7 +192,7 @@ function formatWarningText(code: string, payload: Record<string, unknown>): stri
 
   if (code === "app_shutdown") return "应用关闭导致任务中断";
   if (code === "process_recovered") return "重启后检测到上次任务意外中断";
-  if (code === "moss-local-kernels") return "MOSS 显卡加速未启用，识别会慢约一倍；原因见「原始日志」";
+  if (code === "moss-local-kernels") return "MOSS 0.9B 显卡加速未启用，识别会慢约一倍；原因见「原始日志」";
 
   const parts = [
     message,

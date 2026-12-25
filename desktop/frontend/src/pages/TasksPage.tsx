@@ -96,7 +96,7 @@ export function TasksPage(props: TasksPageProps) {
     const logSource = logSources?.[item.provider];
     const logsAvailable = logSource !== undefined;
     const logsOpen = logsAvailable && openLogs.has(item.taskId);
-    const engineLabel = `${item.provider === "cloud" ? "☁ 云端" : "本机"} · ${transcriptionEngineLabel(taskTranscriptionEngine(snapshot, item.provider))}`;
+    const engineLabel = `${item.provider === "cloud" ? "☁ 云端" : "本机"} · ${transcriptionEngineLabel(taskTranscriptionEngine(snapshot, item.provider), snapshot.transcription_rows)}`;
     const matchedMedia = mediaById.get(item.mediaId);
     const canEditDirect = isCompleted && Boolean(onOpenEditor && matchedMedia?.documentAvailable);
 

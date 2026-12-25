@@ -1009,11 +1009,11 @@ def runtime_engine_readiness(package: Package, runtime: Any) -> Any:
             f"运行环境需要更新：引擎依赖有变化，请到{RUNTIME_SETTINGS}点击「更新」（只下载有变化的部分，约几分钟）",
         ))
     elif missing_modules and runtime_state != "ready":
-        issues.append(_issue("missing_runtime", "AI 运行时缺失：" + "、".join(missing_modules)))
+        issues.append(_issue("missing_runtime", f"还没装好 Python 环境层，请到{RUNTIME_SETTINGS}安装（缺少 {'、'.join(missing_modules)}）"))
     if managed is not None:
         missing_models = [str(item.get("id")) for item in managed.get("models", []) if item.get("state") != "ready"]
         if missing_models:
-            issues.append(_issue("missing_model", "ASR 所需模型尚未安装：" + "、".join(missing_models)))
+            issues.append(_issue("missing_model", f"还没装好 Whisper 模型层，请到{RUNTIME_SETTINGS}下载（缺少 {'、'.join(missing_models)}）"))
     return Readiness(tuple(issues))
 
 

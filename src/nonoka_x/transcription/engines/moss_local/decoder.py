@@ -188,7 +188,7 @@ def fused_kernels() -> bool:
         _probe("bf16")
     except Exception as e:  # noqa: BLE001 -- any compile or launch failure means: use the plain step
         current_reporter().warning("moss-local-kernels", f"MOSS fused kernels unavailable ({type(e).__name__}: {e}); "
-                                   "using the plain PyTorch step", impact="本地 MOSS 解码约慢一倍")
+                                   "using the plain PyTorch step", impact="MOSS 0.9B 识别约慢一倍")
         return False
     return True
 

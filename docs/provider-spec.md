@@ -306,7 +306,7 @@ interface SideTrack {
 | `paid` | `true` \| `false` | `gemini-transcribe` 关，`moss-pro` 开 | 免费额度用完后用付费 Key（或账户余额）继续 |
 | `rows` | `mai2` \| `scribe` \| `gemini-transcribe` | 必填 | `moss-diarization-aligner` 的台词由哪个引擎转写 |
 
-`paid` 与 `rows` 是用户在设置页存下的引擎选项（`PUT /v1/settings/engine-options`），新任务由 Local Provider 自动补上，请求里写了的以请求为准。
+`paid` 与 `rows` 是用户在设置页存下的引擎选项（`PUT /v1/settings/engine-options`），新任务由 Local Provider 自动补上，请求里写了的以请求为准。`moss-diarization-aligner` 还会带上 `rows` 那个引擎存下的选项（Gemini 的 `paid`）。
 
 #### 4.2.1 Source 变体
 
@@ -367,6 +367,7 @@ interface UploadedAudioSource {
   },
   "engine": { "version": "0.5.1", "commit": "b9b2f10c..." },
   "transcription_engine": "finesub",  // 可选，任务所用的转写引擎 ID（取自请求的 transcription.engine）
+  "transcription_rows": "mai2",       // 可选，只有 moss-diarization-aligner 的任务有：台词由哪个引擎转写（取自选项 rows）
   "requested_capabilities": { "target": "final-srt", "video_multimodal": false },
   "effective_capabilities": { "target": "final-srt", "video_multimodal": false },
   "error": null,                   // 或 { "code": "...", "message": "...", "can_accept_flawed"?: true }

@@ -137,8 +137,8 @@ def loaded() -> SbdModel | None:
             except Exception as error:  # noqa: BLE001 -- a fetch, a pinned digest, an ONNX load: the lines go on without it
                 _FAILED = str(error)[:300] or type(error).__name__
                 current_reporter().warning(
-                    "joint-sbd", f"分句模型加载失败（{_FAILED}），本次运行的行不带它（只试一次）",
-                    impact="行在句中切开的会多一些", action="在设置里安装「云端与 MOSS 增强」模型层后重跑")
+                    "joint-sbd", f"断句模型没能加载，这次断句不用它（{_FAILED}）",
+                    impact="字幕在一句话中间断开的情况会多一些", action="在「设置 → 运行环境」安装或修复转写增强模型后重试")
     return _MODEL
 
 

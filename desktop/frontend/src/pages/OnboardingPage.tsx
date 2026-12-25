@@ -207,7 +207,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
     transcriptionEngine === "moss-local" ? "moss-local" : "finesub",
   );
   const [cloudApiEngine, setCloudApiEngine] = useState<string>("moss-pro");
-  // 默认一起下载基础环境 + AI 模型层
+  // 默认一起下载基础环境和对应的模型层
   const [includeModels, setIncludeModels] = useState(true);
   // Step 3 明确询问用户有无离线包：默认在线下载，可选本地 .tar.zst 离线包导入
   const [installSource, setInstallSource] = useState<"online" | "offline">("online");
@@ -656,7 +656,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                           ? `检测到你的牛逼显卡：${hardware.gpuName}${hardware.gpuMemoryMb ? `（${formatVram(hardware.gpuMemoryMb)}）` : ""}，畅享 AI 加速！`
                           : hardware.runtimeSupported
                             ? "未检测到 NVIDIA 或 Intel 显卡，下一步可选云端转写或本机运行。"
-                            : `当前平台为 ${provision?.platform ?? "当前系统"}，支持轻量工具层搭配云端转写与云 API。`}
+                            : `当前平台为 ${provision?.platform ?? "当前系统"}，装好工具层就能用云端或云 API 转写。`}
                       </p>
                     </div>
                   </div>
@@ -764,7 +764,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                           onChange={(e) => setIncludeModels(e.target.checked)}
                         />
                         <span>
-                          同时下载对应 AI 模型层
+                          同时下载 {layerLabel(localEngine === "moss-local" ? "models-moss" : "models")}
                           {localSelectedModelBytes > 0 ? `（约 ${formatStorageBytes(localSelectedModelBytes)}）` : ""}
                           ，安装后即可直接转写
                         </span>
@@ -789,7 +789,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                       <Mark tone="neutral">免显卡</Mark>
                     </div>
                     <span className="onboarding-mode-size">
-                      {toolsBytes > 0 ? `仅约 ${formatStorageBytes(toolsBytes)}` : "轻量工具层"}
+                      {toolsBytes > 0 ? `仅约 ${formatStorageBytes(toolsBytes)}` : "只需工具层"}
                     </span>
                   </div>
                   <p className="onboarding-mode-desc">
@@ -856,11 +856,11 @@ export function OnboardingPage(props: OnboardingPageProps) {
                         <Mark tone="neutral">轻量免显卡</Mark>
                       </div>
                       <span className="onboarding-mode-size">
-                        {toolsBytes > 0 ? `仅约 ${formatStorageBytes(toolsBytes)}` : "轻量工具层"}
+                        {toolsBytes > 0 ? `仅约 ${formatStorageBytes(toolsBytes)}` : "只需工具层"}
                       </span>
                     </div>
                     <p className="onboarding-mode-desc">
-                      使用自己的 MOSS Pro、Gemini 等第三方语音接口完成识别，仅需下载轻量工具层。
+                      用你自己的 Key，由 MOSS Pro、Gemini 等第三方服务识别语音，只需下载工具层。
                     </p>
 
                     {mode === "cloud-api" && activeCloudApi && (
@@ -1414,7 +1414,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
             <>
               {jobRunning ? (
                 <span className="onboarding-footer-hint">
-                  {baseReady ? "基础环境已就绪，AI 模型正在后台继续下载" : "基础环境安装完成后即可继续"}
+                  {baseReady ? "基础环境已就绪，模型正在后台继续下载" : "基础环境安装完成后即可继续"}
                 </span>
               ) : (
                 <button type="button" className="quiet-button" onClick={() => setStep(2)}>
