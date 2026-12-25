@@ -16,11 +16,14 @@ them, stored with the baseline. Each run starts from the downloaded graph: the e
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BASELINE = HERE / "expected" / "sbd.json"
+MODEL = ("models--1-800-BAD-CODE--xlm-roberta_punctuation_fullstop_truecase/snapshots/"
+         "d1769a597ce8dfaa070d436bc67d4ee761f58884")
 
 
 def inputs(lines) -> list[dict]:
@@ -40,14 +43,20 @@ def main(impl: str, mode: str) -> int:
         from nonoka_x.transcription import lines
         from nonoka_x.transcription.enhance import sbd
 
-    original = Path(sbd._fetch("model.onnx"))
-    exposed = original.with_name(sbd.EXPOSED)
+    if impl == "original":
+        directory = Path(sbd._fetch("model.onnx")).parent
+        mark = sbd.sentence_ends
+    else:
+        directory = Path(os.environ["HF_HOME"], "hub", MODEL)
+        sbd._directory = lambda: directory
+        mark = lambda words: sbd.sentence_ends(sbd.loaded(), words)  # noqa: E731
+    exposed = directory / sbd.EXPOSED
     exposed.unlink(missing_ok=True)
     cases = inputs(lines) if mode == "record" else json.loads(BASELINE.read_text(encoding="utf-8"))["cases"]
     got = []
     for case in cases:
         words = [dict(w) for w in case["words"]]
-        sbd.sentence_ends(words)
+        mark(words)
         got.append({"case": case["case"], "words": case["words"],
                     "bonus": [w[sbd.SENTENCE_END_BONUS_KEY] for w in words]})
     if mode == "record":
