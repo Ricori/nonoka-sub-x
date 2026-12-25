@@ -72,6 +72,8 @@ def build(case: dict, units: list[dict]) -> dict:
                 out[f"scale-{scale}-{label}"] = cued(segments, params)
         else:
             np = pytest.importorskip("numpy")
+            if language == "ja":
+                pytest.importorskip("nagisa")  # Japanese lines split by word group
             from nonoka_x.transcription.enhance import moss_timing
 
             probs = np.concatenate([np.full(int(n), v, np.float32) for v, n in case["probabilities"]])
