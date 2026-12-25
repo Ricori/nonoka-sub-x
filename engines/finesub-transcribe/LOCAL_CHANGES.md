@@ -34,7 +34,7 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.9.0`，`c9aa3b2`）�
 
 **同步 0.7.2 / 0.7.3（2026-12-06）**：0.7.3 只把 FFmpeg 从 BtbN 删掉的 `n9.0-latest` 改成 `n9.1-latest`（上游新装时 404）。这里钉的是另一个仓库的月末 autobuild，链接 2026-12-06 仍能下载，所以不跟；`model_caches.py` 上游只改了联合 ASR 两个模型常量的注释，这里本来没有那两个常量，也不跟。`pylock*.toml` 上游为联合 ASR 加了 `nagisa`、`dynet38`，FineSub 在 Nonoka 里不跑联合 ASR，不跟，运行时不变
 
-**同步 0.9.0（2026-12-24）**：运行时锁换成上游的 CUDA 13 版（torch 2.11.0+cu130、`ct2-4.8.1+finesub0.8.0`，要 NVIDIA 驱动 580 或更新），两份 `pylock*.toml` 与上游逐字节相同，`nagisa`、`dynet38`、`onnx` 也随之进来：Nonoka 自己的转写引擎在同一个 Python 环境层里跑，断行和分句要用。上游新的 `ResolvableAsset`（按名字模式在安装时现查 FFmpeg）留在代码里但用不到，这里的 FFmpeg 仍是固定的 autobuild。模型清单与上游相同（去掉 `diarizen*`、`wespeaker`、`whisper-ja`，新增 `qwen-aligner`、`sentence-boundary`、`fireredvad-aed` 等），后三个装在 Nonoka 的可选层 `models-joint` 里。`kb-phonetic` 附加包（日语读音库）的锁照带，内容装在 Nonoka 的可选层 `readings` 里，不走上游的附加包安装器
+**同步 0.9.0（2026-12-24）**：运行时锁换成上游的 CUDA 13 版（torch 2.11.0+cu130、`ct2-4.8.1+finesub0.8.0`，要 NVIDIA 驱动 580 或更新），两份 `pylock*.toml` 与上游只差一处：去掉了 `onnx` 1.23.2（用户 2026-12-25 批准），它和 `onnx-weekly` 写同一个 `onnx/` 目录，互相覆盖，环境层构建不过；分句要的 `import onnx` 由 `onnx-weekly` 提供。`nagisa`、`dynet38` 随上游进来：Nonoka 自己的转写引擎在同一个 Python 环境层里跑，断行要用。上游新的 `ResolvableAsset`（按名字模式在安装时现查 FFmpeg）留在代码里但用不到，这里的 FFmpeg 仍是固定的 autobuild。模型清单与上游相同（去掉 `diarizen*`、`wespeaker`、`whisper-ja`，新增 `qwen-aligner`、`sentence-boundary`、`fireredvad-aed` 等），后三个装在 Nonoka 的可选层 `models-joint` 里。`kb-phonetic` 附加包（日语读音库）的锁照带，内容装在 Nonoka 的可选层 `readings` 里，不走上游的附加包安装器
 
 **文件**：
 - `src/finesub_bootstrap/environment.py`
