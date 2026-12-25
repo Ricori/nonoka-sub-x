@@ -500,7 +500,7 @@ def run(job: TranscriptionJob, report: Reporter, *, backend: str, label: str) ->
 
         if (reason := moss_local.unusable_reason(backend, options.gpu_tier, options.device)) is not None:
             raise JointAsrError(reason)
-        label = f"{PROVIDER_NAMES[words_from]}增强"  # as the desktop's task list names it
+        label = f"{PROVIDER_NAMES[words_from]}（增强）"  # as the desktop's task list names it
     report.stage("asr", f"正在使用 {label} 识别")
     duration = probe_media_duration(src)
     missing = missing_repairs(options, words_from, language)

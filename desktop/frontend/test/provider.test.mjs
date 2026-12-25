@@ -419,7 +419,7 @@ test("the task list names the engine, and old snapshots fall back by provider", 
   assert.equal(transcriptionEngineLabel("moss-pro"), "MOSS Pro");
   assert.equal(transcriptionEngineLabel("finesub-cloud"), "Whisper 工程");
   assert.equal(transcriptionEngineLabel("someday"), "someday");
-  assert.equal(transcriptionEngineLabel("moss-diarization-aligner", "mai2"), "MAI-Transcribe-2.5增强");
+  assert.equal(transcriptionEngineLabel("moss-diarization-aligner", "mai2"), "MAI-Transcribe-2.5（增强）");
   assert.equal(transcriptionEngineLabel("moss-diarization-aligner"), "引擎增强");
 });
 

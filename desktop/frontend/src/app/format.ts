@@ -72,9 +72,9 @@ export function taskTranscriptionEngine(snapshot: TaskSnapshot, provider: TaskSn
   return provider === "cloud" ? CLOUD_TRANSCRIPTION_ENGINE : DEFAULT_TRANSCRIPTION_ENGINE;
 }
 
-/** `rows`：引擎增强时出台词的云端引擎，名字写成「引擎名增强」。 */
+/** `rows`：引擎增强时出台词的云端引擎，名字写成「引擎名（增强）」。 */
 export function transcriptionEngineLabel(engine: string, rows = ""): string {
-  if (rows) return `${transcriptionEngineLabel(rows)}增强`;
+  if (rows) return `${transcriptionEngineLabel(rows)}（增强）`;
   return TRANSCRIPTION_ENGINE_LABELS[engine] ?? engine;
 }
 

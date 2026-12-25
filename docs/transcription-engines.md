@@ -52,7 +52,7 @@ TaskRequest
 | :--- | :--- | :--- | :--- | :--- |
 | `finesub` | FineSub | `local-gpu` | 转写包 `engines/finesub-transcribe/` 的独立进程，沙箱里 | Python 环境层、模型层、工具层；显卡可选（没有只是警告）；`HF_TOKEN` 可选 |
 | `moss-local` | MOSS 0.9B | `local-gpu` | Python 环境层子进程（或当前已带 ASR 依赖的进程），核心自带 | Python 环境层、MOSS 模型层（`models-moss`）、工具层；必须有 NVIDIA RTX 30 系及以上显卡（Compute Capability ≥ 8.0，约 8 GB 显存），驱动 580 或更新；`models-joint` 可选 |
-| `moss-diarization-aligner` | 引擎增强（任务里显示为「引擎名增强」） | `local-gpu` | 同上 | 同上，加上台词来源那个云 API 引擎的 Key（选项 `rows`）。设置页不单独列出它，选中 `rows` 支持的云端引擎后，打开「引擎增强」就是用它 |
+| `moss-diarization-aligner` | 引擎增强（任务里显示为「引擎名（增强）」） | `local-gpu` | 同上 | 同上，加上台词来源那个云 API 引擎的 Key（选项 `rows`）。设置页不单独列出它，选中 `rows` 支持的云端引擎后，打开「引擎增强」就是用它 |
 | `mai2` | MAI-Transcribe-2.5 | `cloud-api` | worker 进程内（核心自带） | 工具层的 ffmpeg / ffprobe；Python 环境层与 `models-joint` 可选；`VERCEL_STT_KEY`、`OPENROUTER_STT_KEY`，或 `AZURE_SPEECH_KEY` 加 `AZURE_SPEECH_ENDPOINT`（按这个顺序选线路） |
 | `scribe` | ElevenLabs Scribe | `cloud-api` | 同上 | 同上的层；`ELEVENLABS` 池里至少一个 Key |
 | `gemini-transcribe` | Gemini Transcribe 1 | `cloud-api` | 同上 | 同上的层；`GEMINI_FREE` 池里至少一个免费 Key。打开「免费额度用完后付费继续」后也用 `GEMINI_PAID` |
