@@ -125,7 +125,9 @@ class FakeLayer:
 
     def entry(self) -> dict[str, Any]:
         manifest_path, archive_path = self.object_paths()
+        needs = sorted({layer for layer, _ in self.manifest.shared().values()})
         return {
+            **({"needs": needs} if needs else {}),
             "version": self.version,
             "manifest": {"path": manifest_path, "size": len(self.data), "sha256": self.manifest_sha256},
             "archive": {"path": archive_path, "size": self.archive.stat().st_size, "sha256": self.archive_sha256},
@@ -133,8 +135,11 @@ class FakeLayer:
 
 
 def build_layer(work: Path, layer: str, files: dict[str, bytes] | None = None, *,
-                archive_files: dict[str, bytes] | None = None, big: int = 0, tag: str = "") -> FakeLayer:
-    """One fake layer under `work`. `archive_files`, when given, is what the archive really holds."""
+                archive_files: dict[str, bytes] | None = None, big: int = 0, tag: str = "",
+                shared: dict[str, tuple[str, str]] | None = None) -> FakeLayer:
+    """One fake layer under `work`. `archive_files`, when given, is what the archive really holds.
+
+    `shared`: the files left out of the archive, path -> (the layer that holds them, the path there)."""
 
     files = default_files(layer, big=big) if files is None else files
     if tag:
@@ -142,7 +147,10 @@ def build_layer(work: Path, layer: str, files: dict[str, bytes] | None = None, *
     root = work / f"{layer}-{tag or 'tree'}"
     _write_tree(root, files)
     listed, empty = lm.scan(root)
-    manifest = lm.LayerManifest(layer=layer, files=listed, empty_dirs=empty, sources=sources(layer))
+    manifest = lm.LayerManifest(layer=layer, files=listed, empty_dirs=empty, sources={
+        **sources(layer),
+        **({"shared": [{"path": path, "layer": other, "from": source}
+                       for path, (other, source) in sorted(shared.items())]} if shared else {})})
     data = lm.render(manifest)
     (root / lm.MANIFEST_NAME).write_bytes(data)
     os.utime(root / lm.MANIFEST_NAME, (lm.FIXED_MTIME, lm.FIXED_MTIME))
@@ -152,7 +160,7 @@ def build_layer(work: Path, layer: str, files: dict[str, bytes] | None = None, *
         _write_tree(packed, {**archive_files})
         (packed / lm.MANIFEST_NAME).write_bytes(data)
     archive = work / f"{layer}-{tag or 'tree'}.tar.zst"
-    names = [lm.MANIFEST_NAME, *sorted({*archive_files} if archive_files is not None else (item.path for item in listed))]
+    names = [lm.MANIFEST_NAME, *sorted({*archive_files} if archive_files is not None else (item.path for item in manifest.own().files))]
     listing = work / f"{layer}-{tag or 'tree'}.files.txt"
     listing.write_text("\n".join(names) + "\n", encoding="utf-8")
     subprocess.run([str(SYSTEM_TAR), "--zstd", "--no-recursion", "-c", "-f", str(archive), "-C", str(packed),

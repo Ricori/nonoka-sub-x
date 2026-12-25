@@ -317,9 +317,15 @@ def check_screen_text(manifest: Any, root: Path | None, recorded: dict[str, Any]
         ]},
     }
     prefix = f"{lm.SCREEN_TEXT_MODELS_DIR}/"
-    problems = check_python(manifest, root, pinned, other_files=(prefix,))
+    nvidia = f"{build_layers.SCREEN_TEXT_NVIDIA}/"
+    problems = check_python(manifest, root, pinned, other_files=(prefix, nvidia))
+    shared = manifest.shared()
+    if shared != {path: ("python", source) for path, source in build_layers.SCREEN_TEXT_SHARED.items()}:
+        problems.append("the CUDA libraries shared with the Python layer are not the ones the build names")
     models = build_layers._flowocr_models()
     files = _files(manifest)
+    problems += [f"CUDA file of no package and not shared: {path}" for path in sorted(files)
+                 if path.startswith(nvidia) and path not in shared]
     expected: set[str] = set()
     for key in build_layers.SCREEN_TEXT_MODELS:
         model = models.MODELS[key]
@@ -380,7 +386,10 @@ def unpack(archive: Path, scratch: Path) -> Path:
     return destination
 
 
-def check_target(target: Target, scratch: Path, recorded: dict[str, Any]) -> dict[str, Any]:
+def check_target(target: Target, scratch: Path, recorded: dict[str, Any],
+                 others: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`others`: the manifests given beside it, for the files an archive leaves to another layer."""
+
     lm, _ = _modules()
     manifest, data = lm.read(target.manifest_path)
     version = lm.version_of(data)
@@ -398,7 +407,9 @@ def check_target(target: Target, scratch: Path, recorded: dict[str, Any]) -> dic
             carried, carried_data = lm.manifest_in(root)
             if carried_data != data:
                 problems.append("the layer carries a different manifest")
-            problems += lm.compare(manifest, root, full=True)
+            problems += lm.compare(manifest if unpacked is None else manifest.own(), root, full=True)
+        if target.root is None:
+            problems += lm.shared_problems(manifest, others or {})
         problems += CHECKERS[manifest.layer](manifest, root, recorded)
     finally:
         if unpacked is not None:
@@ -415,13 +426,15 @@ def check_target(target: Target, scratch: Path, recorded: dict[str, Any]) -> dic
 
 
 def check(paths: list[Path], scratch: Path | None = None) -> list[dict[str, Any]]:
-    _, build_layers = _modules()
+    lm, build_layers = _modules()
     # In the main checkout even from a worktree: an unpacked Python layer is 5 GiB.
     scratch = Path(scratch) if scratch else build_layers.main_checkout() / ".tmp" / "layer-gate"
     recorded = pins()
     results = []
-    for target in targets(paths):
-        results.append(check_target(target, scratch, recorded))
+    given = targets(paths)
+    others = {manifest.layer: manifest for manifest in (lm.read(target.manifest_path)[0] for target in given)}
+    for target in given:
+        results.append(check_target(target, scratch, recorded, others))
     return results
 
 

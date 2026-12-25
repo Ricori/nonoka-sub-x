@@ -818,9 +818,36 @@ class Build:
         if strays:
             raise BuildError("derived graphs left half written: " + ", ".join(strays))
         timings["derive"] = time.perf_counter() - started
+        started = time.perf_counter()
+        built["sources"]["shared"] = self._take_torch_libraries(root)
+        timings["shared"] = time.perf_counter() - started
         built["sources"]["models"] = sources
         built["sources"]["flowocr"] = json.loads((FLOWOCR_PACKAGE / "UPSTREAM.json").read_text(encoding="utf-8"))
         return root, built, exceptions
+
+    def _take_torch_libraries(self, root: Path) -> list[dict[str, str]]:
+        """The CUDA libraries of the built Python layer, put where onnxruntime looks; the archive leaves them out."""
+
+        versions = sorted((self.out / "python").glob("*/manifest.json"))
+        if len(versions) != 1:
+            raise BuildError(f"the screen-text layer shares files with the Python layer: exactly one version of it "
+                             f"must be in {self.out / 'python'}, found {len(versions)}")
+        held = lm.read(versions[0])[0].by_path()
+        missing = sorted(set(SCREEN_TEXT_SHARED.values()) - held.keys())
+        if missing:
+            raise BuildError("not in the Python layer: " + ", ".join(missing))
+        scratch = self.tmp / "torch-libraries"
+        remove_tree(scratch)
+        scratch.mkdir(parents=True)
+        run(self, [str(SYSTEM_TAR), "-x", "-f", str(versions[0].parent / "layer.tar.zst"), "-C", str(scratch),
+                   *sorted(SCREEN_TEXT_SHARED.values())], log_name="untar-torch-libraries.log")
+        for path, source in SCREEN_TEXT_SHARED.items():
+            if lm.sha256_file(scratch / source) != held[source].sha256:
+                raise BuildError(f"{source}: the Python layer's archive departs from its manifest")
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(scratch / source, root / path)
+        remove_tree(scratch)
+        return [{"path": path, "layer": "python", "from": source} for path, source in sorted(SCREEN_TEXT_SHARED.items())]
 
     def fixed_model(self, model_id: str, spec: dict[str, Any], root: Path) -> dict[str, Any]:
         directory = root / lm.SEPARATOR_DIR
@@ -926,7 +953,7 @@ class Build:
         destination.mkdir(parents=True)
         archive = destination / "layer.tar.zst"
         listing = self.tmp / f"{layer}.files.txt"
-        listing.write_text("\n".join(lm.iter_paths(manifest)) + "\n", encoding="utf-8")
+        listing.write_text("\n".join(lm.iter_paths(manifest.own())) + "\n", encoding="utf-8")
         run(self, [str(SYSTEM_TAR), "--zstd", "--options", f"zstd:compression-level={ZSTD_LEVEL}", "--no-recursion",
                    "--no-acls", "--no-xattrs", "--no-fflags", "--numeric-owner", "--uid", "0", "--gid", "0",
                    "-c", "-f", str(archive), "-C", str(root), "-T", str(listing)],
@@ -941,7 +968,7 @@ class Build:
             check.mkdir(parents=True)
             run(self, [str(SYSTEM_TAR), "-x", "-f", str(archive), "-C", str(check)], log_name=f"untar-{layer}.log")
             unpacked, unpacked_data = lm.manifest_in(check)
-            problems = lm.compare(unpacked, check, full=True)
+            problems = lm.compare(unpacked.own(), check, full=True)
             if unpacked_data != data:
                 problems.append("the archive's manifest is not the one built")
             remove_tree(check)
@@ -1089,6 +1116,22 @@ FLOWOCR_PACKAGE = ROOT / "engines" / "flowocr"
 FLOWOCR_SRC = FLOWOCR_PACKAGE / "src"
 #: The models the layer carries, by `flowocr.models.MODELS` key: reading (det, rec) and erasing (lama).
 SCREEN_TEXT_MODELS = ("det", "rec", "lama")
+#: The CUDA 13 and cuDNN 9 libraries the layer shares with the Python layer's torch: where onnxruntime
+#: looks for them (`preload_dlls`) -> torch's. Same results as with NVIDIA's own wheels (docs/runtime-layers.md).
+_TORCH_LIB = "Lib/site-packages/torch/lib"
+SCREEN_TEXT_NVIDIA = "Lib/site-packages/nvidia"
+SCREEN_TEXT_SHARED = {
+    f"{SCREEN_TEXT_NVIDIA}/{directory}/{name}": f"{_TORCH_LIB}/{name}"
+    for directory, names in (
+        ("cu13/bin/x86_64", ("cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll", "cufft64_12.dll",
+                             "cufftw64_12.dll", "curand64_10.dll", "nvJitLink_130_0.dll",
+                             "nvrtc-builtins64_130.dll", "nvrtc64_130_0.alt.dll", "nvrtc64_130_0.dll")),
+        ("cudnn/bin", ("cudnn64_9.dll", "cudnn_adv64_9.dll", "cudnn_cnn64_9.dll", "cudnn_engines_precompiled64_9.dll",
+                       "cudnn_engines_runtime_compiled64_9.dll", "cudnn_graph64_9.dll", "cudnn_heuristic64_9.dll",
+                       "cudnn_ops64_9.dll")),
+    )
+    for name in names
+}
 
 
 def _flowocr_models() -> Any:
@@ -1220,6 +1263,8 @@ def stage(args: argparse.Namespace) -> int:
             if completed.returncode != 0:
                 raise BuildError(f"tar could not unpack {archive}: {completed.stderr[-400:]}")
             log(f"{layer}: unpacked into {target} in {time.perf_counter() - started:.1f}s")
+            shared = lm.manifest_in(target)[0]
+            lm.link_shared(shared, target, unpacked)
         manifest, data = lm.manifest_in(target)
         if data != manifest_path.read_bytes():
             raise BuildError(f"{target} carries another manifest than {manifest_path}")

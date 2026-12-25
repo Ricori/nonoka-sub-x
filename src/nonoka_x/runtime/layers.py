@@ -167,6 +167,8 @@ class LayerEntry:
     version: str
     manifest: ObjectRef
     archive: ObjectRef
+    #: The layers it shares files with; they are installed first.
+    needs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -221,7 +223,10 @@ def parse_index(data: bytes) -> LayerIndex:
             raise LayerIndexError(
                 f"layers.json {layer}: version {version!r} is not the first 16 digits of its manifest's sha256"
             )
-        layers[layer] = LayerEntry(layer, version, manifest, archive)
+        needs = tuple(str(name) for name in item.get("needs") or ())
+        if any(name not in raw_layers or name == layer for name in needs):
+            raise LayerIndexError(f"layers.json {layer}: needs a layer it does not list: {needs}")
+        layers[layer] = LayerEntry(layer, version, manifest, archive, needs)
     files = body.get("files") or {}
     if not isinstance(files, Mapping):
         raise LayerIndexError("layers.json files: not an object")
@@ -992,7 +997,7 @@ class LayerManager:
     def _free_space_check(self, layer: str, manifest: lm.LayerManifest, archive_needed: int) -> None:
         self.paths.layers.mkdir(parents=True, exist_ok=True)
         free = shutil.disk_usage(self.paths.layers).free
-        needed = manifest.total_size() + archive_needed + 256 * 1024 * 1024
+        needed = manifest.own().total_size() + archive_needed + 256 * 1024 * 1024
         if free < needed:
             raise lm.LayerError(
                 f"磁盘空间不足：安装{LABELS.get(layer, layer)}需要约 {needed / 2**30:.1f} GiB，"
@@ -1108,6 +1113,7 @@ class LayerManager:
                         state = self._switch(layer, entry, downloaded=None)
                         self._cleanup_partial_download(entry)
                         return state
+                shared = self._shared_roots(layer, manifest)
                 self._free_space_check(layer, manifest, 0)
                 archive, downloaded = source_archive, False
             else:
@@ -1121,6 +1127,7 @@ class LayerManager:
                     if not self._mismatch(target, manifest, data, full=True, layer=layer, report=report):
                         return self._switch(layer, entry, downloaded=None)
 
+                shared = self._shared_roots(layer, manifest)
                 partial = self.downloads / f"{entry.archive.sha256}.tar.zst"
                 have = partial.stat().st_size if partial.is_file() else 0
                 if self._offline_object(entry.archive) is None:
@@ -1130,11 +1137,14 @@ class LayerManager:
                 archive, downloaded = self.fetch_archive(layer, report, should_pause)
 
             remove_tree(staging)
-            sizes = {item.path: item.size for item in manifest.files}
-            total = manifest.total_size()
+            own = manifest.own()
+            sizes = {item.path: item.size for item in own.files}
+            total = own.total_size()
             report(LayerProgress(layer, "unpacking", f"正在解压{label}", 0, total))
             unpack(archive, staging, sizes=sizes, should_pause=should_pause, tar=self._tar,
                    report=lambda done: report(LayerProgress(layer, "unpacking", f"正在解压{label}", done, total)))
+            if shared:
+                self._link_shared(layer, manifest, staging, shared, report, should_pause)
             problems = self._mismatch(staging, manifest, data, full=full, layer=layer, report=report, exact=True)
             if problems:
                 remove_tree(staging)
@@ -1145,6 +1155,31 @@ class LayerManager:
             if archive_path is not None:
                 self._cleanup_partial_download(entry)
             return state
+
+    def _shared_roots(self, layer: str, manifest: lm.LayerManifest) -> dict[str, Path]:
+        """Where the layers `manifest` shares files with are installed; an error names the one to install first."""
+
+        roots: dict[str, Path] = {}
+        for other in sorted({name for name, _ in manifest.shared().values()}):
+            root = self.root(other) if self.state(other).ready else None
+            if root is None:
+                raise lm.LayerError(f"请先装好 {LABELS.get(other, other)}：{LABELS.get(layer, layer)}要共用它的显卡库")
+            roots[other] = root
+        return roots
+
+    def _link_shared(self, layer: str, manifest: lm.LayerManifest, staging: Path, roots: Mapping[str, Path],
+                     report: ProgressCallback, should_pause: PauseCheck | None) -> None:
+        def pause() -> None:
+            if should_pause is not None and should_pause():
+                raise DownloadPaused("Linking paused")
+
+        report(LayerProgress(layer, "checking", f"正在核对{LABELS.get(layer, layer)}共用的显卡库"))
+        try:
+            lm.link_shared(manifest, staging, roots, pause)
+        except lm.LayerError as error:
+            remove_tree(staging)
+            names = "、".join(LABELS.get(other, other) for other in roots)
+            raise LayerMismatch(f"{names}里的显卡库不完整，请先修复 {names}，再重试（{error}）") from error
 
     def _mismatch(self, root: Path, manifest: lm.LayerManifest, data: bytes, *, full: bool, layer: str,
                   report: ProgressCallback, exact: bool = False) -> list[str]:
@@ -1245,7 +1280,7 @@ class LayerManager:
                 return self._sizes[key]
         try:
             manifest, _ = lm.manifest_in(directory)
-            size = manifest.total_size()
+            size = manifest.own().total_size()  # a shared file takes no space of its own
         except (OSError, ValueError, lm.LayerError):
             size = _tree_bytes(directory)
         with self._lock:

@@ -260,6 +260,9 @@ def build_index(built: dict[str, Built], base_url: str = BASE_URL,
                 "archive": {"path": archive_key(layer, item.archive_sha256), "size": item.archive_size,
                             "sha256": item.archive_sha256},
             }
+            needs = sorted({other for other, _ in lm.parse(item.manifest_data).shared().values()})
+            if needs:
+                layers[layer]["needs"] = needs
         elif existing_layers and layer in existing_layers:
             layers[layer] = existing_layers[layer]
     return {
@@ -303,11 +306,30 @@ def check_index(index: Any) -> dict[str, Any]:
         _check_entry(item.get("archive"), f"{layer}.archive")
         if item.get("version") != item["manifest"]["sha256"][:16]:
             raise PublishError(f"layers.json: {layer}.version is not its manifest's sha256 prefix")
+        if not set(item.get("needs", ())) <= set(layers) - {layer}:
+            raise PublishError(f"layers.json: {layer}.needs names a layer it does not list")
     files = index.get("files")
     if not (isinstance(files, dict) and isinstance(files.get("path"), str) and "{sha256}" in files["path"]
             and isinstance(files.get("layers"), list) and set(files["layers"]) <= set(layers)):
         raise PublishError("layers.json: files needs layers and a path with {sha256}")
     return index
+
+
+def check_shared(index: dict[str, Any], source: Path) -> None:
+    """Every shared file is in the very version `index` names of the layer it comes from; read from `source`."""
+
+    def manifest_of(layer: str) -> lm.LayerManifest:
+        entry = index["layers"][layer]
+        path = Path(source) / layer / entry["version"] / "manifest.json"
+        if not path.is_file() or lm.digest_of(path.read_bytes()) != entry["manifest"]["sha256"]:
+            raise PublishError(f"{path} is needed to check the files {layer} shares (get it with `pull`)")
+        return lm.read(path)[0]
+
+    for layer, item in index["layers"].items():
+        if item.get("needs"):
+            problems = lm.shared_problems(manifest_of(layer), {other: manifest_of(other) for other in item["needs"]})
+            if problems:
+                raise PublishError(f"{layer} has to be built again:\n  " + "\n  ".join(problems[:10]))
 
 
 def load_index(path: Path = INDEX_FILE) -> dict[str, Any]:
@@ -331,6 +353,7 @@ def index_command(args: argparse.Namespace) -> int:
         elif layer in lm.REQUIRED_INDEX_LAYERS and layer not in existing_layers:
             built[layer] = find_built(source, layer, chosen.get(layer))
     index = check_index(build_index(built, args.base_url, existing_layers=existing_layers))
+    check_shared(index, source)
     data = render_index(index)
     if out.is_file() and out.read_bytes() == data:
         log(f"{out} is up to date")
@@ -368,12 +391,12 @@ def unpacked_layer(built: Built, work: Path) -> Path:
     target = Path(work) / built.layer / built.version
     if (target / lm.MANIFEST_NAME).is_file() and (target / lm.MANIFEST_NAME).read_bytes() == built.manifest_data:
         manifest = lm.parse(built.manifest_data)
-        if not lm.compare(manifest, target, full=False):
+        if not lm.compare(manifest.own(), target, full=False):
             return target
     log(f"{built.layer} {built.version}: unpacking into {target}")
     unpack(built.archive_path, target)
     manifest, data = lm.manifest_in(target)
-    problems = lm.compare(manifest, target, full=True)
+    problems = lm.compare(manifest.own(), target, full=True)
     if data != built.manifest_data or problems:
         raise PublishError(f"{target} does not match its manifest: {problems[:10]}")
     return target
@@ -905,7 +928,12 @@ def verify(index: dict[str, Any], route: fetch.NetworkRoute, work: Path, *, keep
                 carried, carried_data = lm.manifest_in(target)
                 if carried_data != data:
                     raise PublishError(f"{layer}: the archive carries another manifest")
-                problems = lm.compare(carried, target, full=True)
+                problems = lm.compare(carried.own(), target, full=True)
+                for other in {name for name, _ in carried.shared().values()} - manifests.keys():
+                    needed = index["layers"][other]["manifest"]
+                    manifests[other] = lm.parse(_fetch(base + needed["path"], needed["size"], needed["sha256"],
+                                                       work / other / "manifest.json", route).read_bytes())
+                problems += lm.shared_problems(carried, manifests)
                 if problems:
                     raise PublishError(f"{layer}: the unpacked archive departs from its manifest: {problems[:10]}")
                 if not keep:

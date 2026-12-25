@@ -15,6 +15,9 @@ inputs give the same bytes, and the layer's version is the first 16 hex digits o
 Not recorded: modification times. The build sets every file's to `FIXED_MTIME` and the separator's
 `.verified` stamps state it; whoever unpacks a layer keeps the times the archive carries (tar does).
 
+A layer may share files with another one (`sources.shared`): the manifest lists them like any other, the
+archive leaves them out, and whoever installs it hard-links them from that layer (`link_shared`).
+
 Symbolic links, junctions and other reparse points are refused everywhere: a layer holds only regular
 files (4.2 item 17).
 """
@@ -25,11 +28,12 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import stat
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 SCHEMA = 1
 
@@ -182,6 +186,24 @@ class LayerManifest:
     def total_size(self) -> int:
         return sum(item.size for item in self.files)
 
+    def shared(self) -> dict[str, tuple[str, str]]:
+        """Files the archive leaves out, held by another layer: path -> (that layer, the path there)."""
+
+        known = {item.path for item in self.files}
+        found: dict[str, tuple[str, str]] = {}
+        for item in self.sources.get("shared") or ():
+            path, layer = check_path(item["path"]), str(item["layer"])
+            if path not in known or layer not in LAYERS or layer == self.layer:
+                raise LayerError(f"{self.layer}: not a file it can share: {path} from {layer}")
+            found[path] = (layer, check_path(item["from"]))
+        return found
+
+    def own(self) -> "LayerManifest":
+        """The manifest without its shared files: what the archive unpacks to."""
+
+        shared = self.shared()
+        return replace(self, files=[item for item in self.files if item.path not in shared])
+
 
 # --- bytes ----------------------------------------------------------------------------------------
 
@@ -326,6 +348,38 @@ def compare(manifest: LayerManifest, root: Path, *, full: bool) -> list[str]:
     return problems
 
 
+def shared_problems(manifest: LayerManifest, others: Mapping[str, LayerManifest]) -> list[str]:
+    """Shared files the layers they come from do not hold with the same content."""
+
+    problems: list[str] = []
+    mine = manifest.by_path()
+    theirs = {layer: other.by_path() for layer, other in others.items()}
+    for path, (layer, source) in sorted(manifest.shared().items()):
+        held = theirs.get(layer, {}).get(source)
+        if held is None:
+            problems.append(f"shared file not in the {layer} layer: {source}")
+        elif (held.size, held.sha256) != (mine[path].size, mine[path].sha256):
+            problems.append(f"shared file differs in the {layer} layer: {source}")
+    return problems
+
+
+def link_shared(manifest: LayerManifest, root: Path, roots: Mapping[str, Path],
+                pause: Callable[[], None] = lambda: None) -> None:
+    """Put the shared files into the tree at `root`: hard links (copies where the disk has none), hashed first."""
+
+    mine = manifest.by_path()
+    for path, (layer, source) in sorted(manifest.shared().items()):
+        pause()
+        held, target = Path(roots[layer]) / source, Path(root) / path
+        if not held.is_file() or sha256_file(held) != mine[path].sha256:
+            raise LayerError(f"{layer}: {source} is not the file {manifest.layer} shares")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(held, target)
+        except OSError:
+            shutil.copy2(held, target)
+
+
 def manifest_in(root: Path) -> tuple[LayerManifest, bytes]:
     """The manifest a layer directory carries at its root."""
 
@@ -388,6 +442,7 @@ __all__ = [
     "is_link",
     "iter_paths",
     "layer_model_spec",
+    "link_shared",
     "manifest_in",
     "parse",
     "read",
@@ -395,6 +450,7 @@ __all__ = [
     "render",
     "scan",
     "sha256_file",
+    "shared_problems",
     "version_of",
     "walk",
 ]

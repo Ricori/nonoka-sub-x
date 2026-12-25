@@ -150,6 +150,24 @@ def test_all_installs_the_three_layers_and_workers_find_them(tmp_path, index, bu
 
 
 @WINDOWS
+def test_a_layer_that_shares_files_brings_the_layer_it_takes_them_from(tmp_path, tmp_path_factory, origin, monkeypatch):
+    monkeypatch.setattr(runtime_install, "msvc_runtime_problem", lambda **_: None)
+    work = tmp_path_factory.mktemp("sharing")
+    python = fakes.build_layer(work, "python")
+    layers = {"python": python, "screen-text": fakes.build_layer(
+        work, "screen-text", {"python.exe": b"MZ", "libs/shared.dll": b"MZ fake interpreter"},
+        shared={"libs/shared.dll": ("python", "python.exe")})}
+    fakes.publish(layers, origin.root)
+    path = tmp_path / "sharing.json"
+    path.write_bytes(fakes.index_bytes(layers, origin.base))
+    page = provisioner(tmp_path, path)
+
+    page.start("screen-text")
+    assert wait(page)["state"] == "completed"
+    assert page.layers.state("python").ready and page.layers.state("screen-text").ready
+
+
+@WINDOWS
 def test_media_installs_the_tool_layer_alone(tmp_path, index, origin):
     page = provisioner(tmp_path, index)
     page.start("media")

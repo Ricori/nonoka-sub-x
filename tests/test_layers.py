@@ -535,3 +535,60 @@ def test_unpack_corrupt_zstd_raises_layer_mismatch(tmp_path):
 
     with pytest.raises(L.LayerMismatch, match="zstd"):
         L.read_embedded_manifest(bad)
+
+
+# --- files shared with another layer --------------------------------------------------------------------------
+
+
+CUDA = "Lib/site-packages/torch/lib/cublas.dll"
+OCR_CUDA = "Lib/site-packages/nvidia/bin/cublas.dll"
+
+
+@pytest.fixture
+def sharing(tmp_path_factory, origin):
+    work = tmp_path_factory.mktemp("sharing")
+    library = fakes.noise(5000, 11)
+    layers = {
+        "python": fakes.build_layer(work, "python", {**fakes.default_files("python"), CUDA: library}),
+        "screen-text": fakes.build_layer(work, "screen-text", {"python.exe": b"MZ", OCR_CUDA: library},
+                                         shared={OCR_CUDA: ("python", CUDA)}),
+    }
+    fakes.publish(layers, origin.root)
+    return layers
+
+
+def test_shared_files_are_linked_from_the_other_layer(tmp_path, sharing, origin):
+    layers = manager(tmp_path, sharing, origin)
+    assert layers.index.entry("screen-text").needs == ("python",)
+    with pytest.raises(lm.LayerError, match="请先装好"):
+        layers.install("screen-text")
+    assert not [path for path, _ in origin.requests if path.endswith(".tar.zst")]
+
+    layers.install("python")
+    assert layers.install("screen-text").ready
+    held, linked = layers.root("python") / CUDA, layers.root("screen-text") / OCR_CUDA
+    assert os.path.samefile(held, linked)
+    assert layers.state("screen-text", full=True, fresh=True).ready
+    # Its size counts only what removing it frees.
+    size = next(item.bytes for item in layers.versions("screen-text"))
+    assert size == sharing["screen-text"].manifest.total_size() - 5000
+
+    # The content stays when the other layer goes.
+    held.unlink()
+    assert layers.state("screen-text", full=True, fresh=True).ready
+
+
+def test_a_damaged_shared_file_is_refused_and_names_the_layer_to_repair(tmp_path, sharing, origin):
+    layers = manager(tmp_path, sharing, origin)
+    layers.install("python")
+    (layers.root("python") / CUDA).write_bytes(b"x" * 5000)
+    with pytest.raises(L.LayerMismatch, match="请先修复 Python 运行环境"):
+        layers.install("screen-text")
+    assert layers.state("screen-text").state == "missing"
+    layers.repair("python")
+    assert layers.install("screen-text").ready
+
+
+def test_an_index_that_needs_an_unlisted_layer_is_refused(sharing, origin):
+    with pytest.raises(L.LayerIndexError, match="needs"):
+        L.parse_index(fakes.index_bytes({"screen-text": sharing["screen-text"]}, origin.base))

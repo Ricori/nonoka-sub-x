@@ -8,7 +8,7 @@
 
 - **仅在本机运行，不上云**：上传整段视频违背 Nonoka 云端「只传音频」的隐私原则，因此文字识别与 LaMa 抹字全部在本地完成。
 - **平台**：支持 **Windows**（推荐 NVIDIA 显卡 + 驱动 ≥ R580；无可用 GPU 时可退回 CPU，速度较慢）；macOS 暂不提供。
-- **独立可选层 `screen-text`**：FlowOCR 使用 ONNX Runtime GPU 1.29 + CUDA 13.0 + cuDNN 9.13 + OpenCV 4.10，与主 `python` 层依赖冲突，因此打包成完全独立的可选层（含解释器、依赖与 PP-OCRv6 / LaMa 模型及预生成派生图，约 3–3.5 GB）。
+- **独立可选层 `screen-text`**：FlowOCR 使用 ONNX Runtime GPU 1.29 + OpenCV 4.10，与主 `python` 层依赖冲突，因此单独打包成可选层（含解释器、依赖与 PP-OCRv6 / LaMa 模型及预生成派生图）。CUDA 13 和 cuDNN 9 的库与 `python` 层共用，所以要先装 `python` 层（见 [预制环境层构建手册](runtime-layers.md)「共用文件」）。
 - **唯一安装入口**：在主页面「**设置 → 运行环境**」的「文字识别层」一行下载、离线安装、修复或删除。编辑器内不提供安装入口。
 - **沙箱与密钥隔离**：`engines/flowocr/` 以 `kind: "ocr"` 运行在密闭沙箱进程中，严禁注入任何 LLM API Key；翻译统一由核心经纠错包的 `llm.complete` 路由完成。适配器启动前绑定带 `KILL_ON_JOB_CLOSE` 的 Windows Job Object，防止多进程残留。
 

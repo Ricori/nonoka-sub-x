@@ -550,13 +550,21 @@ class RuntimeProvisioner:
                         "unit": "bytes", "bytes_per_second": float(value.bytes_per_second)}
         self._update(resource=value.layer, stage=value.stage, message=value.message, progress=progress)
 
+    def _with_needs(self, target: str, layers: tuple[str, ...]) -> set[str]:
+        """`layers` and the ones they share files with; a repair only looks at what is installed."""
+
+        if self.layers is None or target == REPAIR_TARGET:
+            return set(layers)
+        entries = self.layers.index.layers
+        return {*layers, *(name for layer in layers if layer in entries for name in entries[layer].needs)}
+
     def _run(self, target: str) -> None:
         from nonoka_x.runtime.layers import LayerBusy, PathTooDeep
         from nonoka_x.runtime_install import layers_for, ordered, tools_for, vc_runtime_problem
 
         try:
             self._stop_if_cancelled()
-            needed = ordered(layers_for(target))
+            needed = ordered(self._with_needs(target, layers_for(target)))
             if not needed:
                 pass
             elif target == REPAIR_TARGET:

@@ -88,7 +88,7 @@ const stageOrder: Record<string, number> = {
 const KNOWN_LAYER_IDS = new Set<string>(LAYER_ORDER);
 
 /** 文字识别层的说明（设置页的小问号）。 */
-const SCREEN_TEXT_TIP = "编辑器里「文字识别」要用它：识别画面上的字，翻译后盖在原处，也能抹掉原字再压制。\n只支持 Windows；有 NVIDIA 显卡（驱动 580 以上）会快很多。";
+const SCREEN_TEXT_TIP = "编辑器里「文字识别」要用它：识别画面上的字，翻译后盖在原处，也能抹掉原字再压制。\n只支持 Windows；有 NVIDIA 显卡（驱动 580 以上）会快很多。\n要和 Python 环境层共用显卡库，没装会一起装上。";
 
 /** 两个可选层：这个版本发布了才显示。 */
 const OPTIONAL_LAYERS: Array<{ id: OptionalLayerId; recommended: boolean; tip: string }> = [

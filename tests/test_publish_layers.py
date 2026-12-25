@@ -377,6 +377,33 @@ class PublishFlowTests(TempCase):
         self.assertEqual(sorted(item.kind for item in objects), ["archive", "manifest"])
         self.assertTrue(all(item.key.startswith("v1/models-moss/") for item in objects))
 
+    def test_a_layer_that_shares_files_is_tied_to_the_layer_it_takes_them_from(self) -> None:
+        builder = build_layers.Build(self.dir / "build", self.dist)
+        builder.prepare()
+        shutil.rmtree(self.dist / "screen-text")
+        interpreter = b"MZ" + b"\x00" * 300
+        root = builder.work / "screen-text"
+        write(root / "libs/shared.dll", interpreter)
+        write(root / "own.txt", "mine\n")
+        shared = [{"path": "libs/shared.dll", "layer": "python", "from": "python.exe"}]
+        builder.finish("screen-text", root, {"sources": {"shared": shared}, "timings": {}}, [])
+
+        index = self.index(pl.FILE_LAYERS)
+        self.assertEqual(index["layers"]["screen-text"]["needs"], ["python"])
+        pl.check_shared(index, self.dist)
+        pl.upload_all(self.store, pl.plan_objects(index, self.dist, self.work))
+        with PublicServer(self.fake) as public:
+            result = pl.verify(index, DIRECT, self.dir / "verify", base_url=public.base_url, layers=["screen-text"])
+        self.assertEqual((result.problems, len(result.checked)), ([], 1))
+
+        # Another Python layer whose file differs: the one that shares it has to be built again.
+        shutil.rmtree(self.dist / "python")
+        root = builder.work / "python"
+        write(root / "python.exe", b"MZ" + b"\x07" * 300)
+        builder.finish("python", root, {"sources": {}, "timings": {}}, [])
+        with self.assertRaisesRegex(pl.PublishError, "built again"):
+            pl.check_shared(self.index(pl.FILE_LAYERS), self.dist)
+
     def test_a_layer_that_does_not_add_up_is_refused(self) -> None:
         version = next((self.dist / "tools").iterdir()).name
         summary_path = self.dist / "tools" / version / "summary.json"

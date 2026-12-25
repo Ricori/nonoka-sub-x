@@ -16,41 +16,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/76/65/21b3bc86aac7b8f28
 wheels = [{ url = "https://files.pythonhosted.org/packages/2d/57/8aeaf160312f7f489dea47ab61e430b5cb051f59a98ae68b7133ce8fa06a/numpy-2.3.5-cp312-cp312-win_amd64.whl", upload-time = 2025-11-16T22:50:12Z, size = 12782922, hashes = { sha256 = "86945f2ee6d10cdfd67bcb4069c1662dd711f7e2a4343db5cecec06b87cf31aa" } }]
 
 [[packages]]
-name = "nvidia-cublas"
-version = "13.0.2.14"
-wheels = [{ url = "https://files.pythonhosted.org/packages/f3/91/bda39230b7a4c102bb724c21b50823efc63544490a885fea0b604911c0ab/nvidia_cublas-13.0.2.14-py3-none-win_amd64.whl", upload-time = 2025-09-04T08:40:28Z, size = 401887280, hashes = { sha256 = "5f7a90456b1392db60e28719547ba6e00696bfa81304b6887cf287f9edf2c1d7" } }]
-
-[[packages]]
-name = "nvidia-cuda-nvrtc"
-version = "13.0.88"
-wheels = [{ url = "https://files.pythonhosted.org/packages/4a/af/345fedb9f4c76c84ab4fa445b36bd4048a4d9db60e6bc76b4f913ff4b852/nvidia_cuda_nvrtc-13.0.88-py3-none-win_amd64.whl", upload-time = 2025-09-04T08:39:15Z, size = 76807835, hashes = { sha256 = "6bcd4e7f8e205cbe644f5a98f2f799bef9556fefc89dd786e79a16312ce49872" } }]
-
-[[packages]]
-name = "nvidia-cuda-runtime"
-version = "13.0.88"
-wheels = [{ url = "https://files.pythonhosted.org/packages/b3/76/d71097672718defe63af4702b9b0d9c32f9f8df4582ce1a1b891bc65b93b/nvidia_cuda_runtime-13.0.88-py3-none-win_amd64.whl", upload-time = 2025-09-04T08:37:58Z, size = 2926776, hashes = { sha256 = "0156cf8f3453025938aab80bcca909506f4e82f1584a17736df7edeba882cc02" } }]
-
-[[packages]]
-name = "nvidia-cudnn-cu13"
-version = "9.13.0.50"
-wheels = [{ url = "https://files.pythonhosted.org/packages/ab/7d/56b72861ce51edcac0aca0d3ed2604214bb7709e508975553b61de8bc1b5/nvidia_cudnn_cu13-9.13.0.50-py3-none-win_amd64.whl", upload-time = 2025-09-04T20:24:38Z, size = 338660585, hashes = { sha256 = "216f6af23842823dfa84a32c3b91c9180aca9c036eebce0b8e05489c6bfc4b5c" } }]
-
-[[packages]]
-name = "nvidia-cufft"
-version = "12.0.0.61"
-wheels = [{ url = "https://files.pythonhosted.org/packages/85/b2/f8af21a2ed1beed337a6a02c5a28aeb85441f4d578ec3d529543c775ea4b/nvidia_cufft-12.0.0.61-py3-none-win_amd64.whl", upload-time = 2025-09-04T08:40:51Z, size = 213342123, hashes = { sha256 = "2abce5b39d2f5ae12730fb7e5db6696533e36c26e2d3e8fd1750bdd2853364eb" } }]
-
-[[packages]]
-name = "nvidia-curand"
-version = "10.4.0.35"
-wheels = [{ url = "https://files.pythonhosted.org/packages/99/27/72103153b1ffc00e09fdc40ac970235343dcd1ea8bd762e84d2d73219ffa/nvidia_curand-10.4.0.35-py3-none-win_amd64.whl", upload-time = 2025-08-04T10:30:41Z, size = 55242481, hashes = { sha256 = "65b1710aa6961d326b411e314b374290904c5ddf41dc3f766ebc3f1d7d4ca69f" } }]
-
-[[packages]]
-name = "nvidia-nvjitlink"
-version = "13.0.88"
-wheels = [{ url = "https://files.pythonhosted.org/packages/e4/01/07530b0e37546231052e30234540289c42eaffa486f1a34a87fed340157b/nvidia_nvjitlink-13.0.88-py3-none-win_amd64.whl", upload-time = 2025-09-04T08:43:03Z, size = 36035115, hashes = { sha256 = "634e96e3da9ef845ae744097a1f289238ecf946ce0b82e93cdce14b9782e682f" } }]
-
-[[packages]]
 name = "onnx"
 version = "1.17.0"
 sdist = { url = "https://files.pythonhosted.org/packages/9a/54/0e385c26bf230d223810a9c7d06628d954008a5e5e4b73ee26ef02327282/onnx-1.17.0.tar.gz", upload-time = 2024-10-01T21:48:40Z, size = 12165120, hashes = { sha256 = "48ca1a91ff73c1d5e3ea2eef20ae5d0e709bb8a2355ed798ffc2169753013fd3" } }
