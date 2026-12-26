@@ -41,6 +41,17 @@ func TestProxySizeKeepsAspectAndEvenSides(t *testing.T) {
 	}
 }
 
+func TestFilmstripRangeMatchesTimelineSlotBudget(t *testing.T) {
+	service := &Service{}
+	id := "loc_0123456789ab"
+	if _, err := service.FilmstripTile(id, 0, 6000, 1); err == nil || err.Error() != "media entry not found" {
+		t.Fatalf("maximum timeline tile range error = %v, want entry lookup", err)
+	}
+	if _, err := service.FilmstripTile(id, 0, 6001, 1); err == nil || err.Error() != "invalid filmstrip range" {
+		t.Fatalf("out-of-budget tile range error = %v, want request validation", err)
+	}
+}
+
 func TestProxyPipelineArgs(t *testing.T) {
 	args := strings.Join(proxyPipelines[0].args("in.mkv", "out.part", 1280, 720), " ")
 	for _, part := range []string{
@@ -64,6 +75,34 @@ func TestOrderedProxyPipelinesPrefersLastSuccess(t *testing.T) {
 	ordered := service.orderedProxyPipelines()
 	if ordered[0].name != "software" || len(ordered) != len(proxyPipelines) {
 		t.Fatalf("ordered = %v", ordered)
+	}
+}
+
+func TestInstallProxyDoesNotInstallAfterCacheCleanupCancelsBuild(t *testing.T) {
+	root := t.TempDir()
+	service := &Service{}
+	part := filepath.Join(root, "video.mp4.part")
+	destination := filepath.Join(root, "video.mp4")
+	if err := os.WriteFile(part, []byte("completed part"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	service.cacheMu.Lock()
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		close(started)
+		result <- service.installProxy(ctx, part, destination)
+	}()
+	<-started
+	cancel()
+	service.cacheMu.Unlock()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("installProxy error = %v, want cancellation", err)
+	}
+	if fileExists(destination) {
+		t.Fatal("cancelled build installed its completed .part file")
 	}
 }
 
@@ -93,6 +132,92 @@ func TestProxiesCountTowardsCacheAndGoWithMedia(t *testing.T) {
 	}
 	if service.readyProxy(id) != "" {
 		t.Fatal("proxy survived removing the media")
+	}
+}
+
+func TestClearVideoCacheKeepsActiveProxy(t *testing.T) {
+	root := t.TempDir()
+	service, err := newService(root, commandMediaTools{dataDirectory: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, inactive := "loc_0123456789ab", "loc_1123456789ab"
+	if err := os.MkdirAll(service.proxyDirectory(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{active, inactive} {
+		if err := os.WriteFile(service.proxyPath(id), []byte(id), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.SetActiveMedia(active); err != nil {
+		t.Fatal(err)
+	}
+	activeCancelled, inactiveCancelled := false, false
+	service.mu.Lock()
+	service.proxyCancels[active] = func() { activeCancelled = true }
+	service.proxyCancels[inactive] = func() { inactiveCancelled = true }
+	service.mu.Unlock()
+	status, err := service.ClearVideoCache()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if service.readyProxy(active) == "" || service.readyProxy(inactive) != "" {
+		t.Fatalf("active proxy = %q; inactive proxy = %q", service.readyProxy(active), service.readyProxy(inactive))
+	}
+	if status.Files != 1 {
+		t.Fatalf("cache status = %#v, want only the active proxy", status)
+	}
+	if activeCancelled || !inactiveCancelled {
+		t.Fatalf("proxy build cancellation active=%v inactive=%v", activeCancelled, inactiveCancelled)
+	}
+}
+
+func TestRelinkInvalidatesProxyFilmstripsAndRunningBuild(t *testing.T) {
+	root := t.TempDir()
+	dataDirectory := filepath.Join(root, "library")
+	original := filepath.Join(root, "original.mp4")
+	relinked := filepath.Join(root, "relinked.mp4")
+	if err := os.WriteFile(original, []byte("original media"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(relinked, []byte("relinked media"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools := fixtureTools{metadata: Metadata{Duration: 20, Width: 3840, Height: 2160, HasVideo: true, HasAudio: true}}
+	service, err := newServiceWithTools(dataDirectory, tools, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	entry := service.Import([]string{original}).Added[0]
+	if err := os.MkdirAll(service.proxyDirectory(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(service.proxyPath(entry.ID), []byte("old proxy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	filmstripDirectory := filepath.Join(dataDirectory, "temporary", "filmstrip", entry.ID)
+	if err := os.MkdirAll(filmstripDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filmstripDirectory, "tile.jpg"), []byte("old tile"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := false
+	service.proxyCancels[entry.ID] = func() { cancelled = true }
+
+	if _, err := service.Relink(entry.ID, relinked); err != nil {
+		t.Fatal(err)
+	}
+	if !cancelled {
+		t.Fatal("relink did not cancel the running proxy build")
+	}
+	if service.readyProxy(entry.ID) != "" {
+		t.Fatal("relink retained a proxy built from the old source")
+	}
+	if _, err := os.Stat(filmstripDirectory); !os.IsNotExist(err) {
+		t.Fatalf("relink retained old filmstrips: %v", err)
 	}
 }
 

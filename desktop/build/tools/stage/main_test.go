@@ -64,6 +64,18 @@ func readManifest(t *testing.T, destination string) ([]byte, manifest) {
 	return raw, decoded
 }
 
+func stagingAegResources(t *testing.T, repo string) (string, string) {
+	t.Helper()
+	automationRuntime := filepath.Join(repo, ".tools", "automation-runtime", "bin", "windows-amd64")
+	vsfilterMod := filepath.Join(repo, "desktop", "build", "resources", "subtitle-renderer", "windows-amd64", "VSFilterMod.dll")
+	for _, path := range []string{automationRuntime, vsfilterMod} {
+		if _, err := os.Stat(path); err != nil {
+			t.Skipf("fixed Aeg staging resource is unavailable: %s: %v", path, err)
+		}
+	}
+	return automationRuntime, vsfilterMod
+}
+
 // readArchive is the content of every file in the staged archive, by path.
 func readArchive(t *testing.T, destination string) map[string][]byte {
 	t.Helper()
@@ -91,9 +103,10 @@ func readArchive(t *testing.T, destination string) map[string][]byte {
 func TestStagingTwiceGivesTheSameFiles(t *testing.T) {
 	repo := repositoryRoot(t)
 	python := stagingInterpreter(t, repo)
+	automationRuntime, vsfilterMod := stagingAegResources(t, repo)
 	first, second := filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), "b")
 	for _, destination := range []string{first, second} {
-		if err := stage(repo, destination, python); err != nil {
+		if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,8 +141,9 @@ func underEngineSource(path string) string {
 func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 	repo := repositoryRoot(t)
 	python := stagingInterpreter(t, repo)
+	automationRuntime, vsfilterMod := stagingAegResources(t, repo)
 	destination := t.TempDir()
-	if err := stage(repo, destination, python); err != nil {
+	if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod); err != nil {
 		t.Fatal(err)
 	}
 	_, staged := readManifest(t, destination)
@@ -201,6 +215,21 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 	if len(compiled) != len(sources) {
 		t.Errorf("%d bytecode files for %d sources", len(compiled), len(sources))
 	}
+	resources := map[string]string{}
+	for _, file := range staged.Files {
+		resources[file.Path] = file.SHA256
+	}
+	if _, ok := resources["automation-runtime/windows-amd64/luajit.exe"]; !ok {
+		t.Error("fixed LuaJIT runtime executable was not staged")
+	}
+	if got := resources["subtitle-renderer/windows-amd64/VSFilterMod.dll"]; got != vsfilterModSHA256 {
+		t.Errorf("staged VSFilterMod SHA-256 = %q, want %q", got, vsfilterModSHA256)
+	}
+	for _, name := range []string{"README.md", "GPL-3.0.txt", "BaseClasses.txt", "libpng.txt", "VirtualDub.txt", "zlib.txt"} {
+		if _, ok := archived["subtitle-renderer/windows-amd64/LICENSES/"+name]; !ok {
+			t.Errorf("VSFilterMod license file %s was not staged", name)
+		}
+	}
 }
 
 func TestAnotherInterpreterVersionIsRefused(t *testing.T) {
@@ -215,7 +244,7 @@ func TestAnotherInterpreterVersionIsRefused(t *testing.T) {
 	if err := os.WriteFile(name, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := stage(repo, filepath.Join(t.TempDir(), "out"), name)
+	err := stage(repo, filepath.Join(t.TempDir(), "out"), name, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "3.11.9") {
 		t.Fatalf("want a refusal naming the version, got %v", err)
 	}

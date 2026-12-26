@@ -231,4 +231,3 @@ export function fxLineOf(line: OutputLine, segment: SubtitleSegment, style: AssS
     head, place, transforms, drift,
   };
 }
-

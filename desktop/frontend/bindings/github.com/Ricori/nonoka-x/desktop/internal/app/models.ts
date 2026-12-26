@@ -126,9 +126,12 @@ export interface VideoExportDraft {
     "progressId": string;
     "mediaId": string;
     "defaultName": string;
-    "pieces": library$0.Range[] | null;
+    "t0": number;
+    "t1": number;
+    "pieces"?: library$0.Range[] | null;
     "rangeLabel": string;
     "missingFonts": string[] | null;
+    "aeg": boolean;
 
     /**
      * HasCoverBoxes is true when the subtitle snapshot contains on-screen text

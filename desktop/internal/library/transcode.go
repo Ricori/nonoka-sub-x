@@ -32,6 +32,14 @@ func (s *Service) TranscodeToH264(id string) (TranscodeResult, error) {
 	if err != nil {
 		return TranscodeResult{}, err
 	}
+	sourceInfo, err := os.Stat(source)
+	if err != nil {
+		return TranscodeResult{}, err
+	}
+	sourceFingerprint, err := fileFingerprint(source, sourceInfo.Size())
+	if err != nil {
+		return TranscodeResult{}, err
+	}
 
 	ctx, finish, ok := s.beginTranscode(id)
 	if !ok {
@@ -64,7 +72,7 @@ func (s *Service) TranscodeToH264(id string) (TranscodeResult, error) {
 		_ = os.Remove(part)
 		return TranscodeResult{}, err
 	}
-	if err := s.installTranscoded(id, part, destination); err != nil {
+	if err := s.installTranscodedFromSource(id, source, sourceFingerprint, part, destination); err != nil {
 		_ = os.Remove(part)
 		return TranscodeResult{}, err
 	}
@@ -176,8 +184,36 @@ func (s *Service) runH264Transcode(ctx context.Context, ffmpeg, id, input, outpu
 }
 
 func (s *Service) installTranscoded(id, part, destination string) error {
+	return s.installTranscodedFromSource(id, "", "", part, destination)
+}
+
+func (s *Service) installTranscodedFromSource(id, source, sourceFingerprint, part, destination string) error {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+	if source != "" {
+		entry, err := s.entryByID(id)
+		if err != nil {
+			return err
+		}
+		currentSource := entry.SourcePath
+		if !fileExists(currentSource) {
+			currentSource = s.cachedPathLocked(id)
+		}
+		if currentSource == "" || !samePath(currentSource, source) {
+			return errors.New("视频源在转码期间发生变化，请重新转码")
+		}
+		currentInfo, err := os.Stat(currentSource)
+		if err != nil {
+			return err
+		}
+		currentFingerprint, err := fileFingerprint(currentSource, currentInfo.Size())
+		if err != nil {
+			return err
+		}
+		if currentFingerprint != sourceFingerprint {
+			return errors.New("视频源在转码期间发生变化，请重新转码")
+		}
+	}
 	entries, err := os.ReadDir(s.cacheDirectory())
 	if err != nil {
 		return err

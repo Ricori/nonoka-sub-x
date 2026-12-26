@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,12 +200,35 @@ func (s *Service) relink(id, path, erasedFrom string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	s.cacheMu.Lock()
 	s.mu.Lock()
 	for index := range s.entries {
 		if s.entries[index].ID != id {
 			continue
 		}
 		previous := s.entries[index]
+		sourceChanged := !samePath(previous.SourcePath, absolute) || fingerprint != previous.Fingerprint
+		var quarantinedCaches []quarantinedFile
+		if cachedPath := s.cachedPathLocked(id); cachedPath != "" {
+			cachedStat, statErr := os.Stat(cachedPath)
+			cachedFingerprint := ""
+			if statErr == nil && cachedStat.Mode().IsRegular() {
+				cachedFingerprint, statErr = fileFingerprint(cachedPath, cachedStat.Size())
+			}
+			if statErr != nil || !samePath(previous.SourcePath, absolute) || cachedFingerprint != fingerprint {
+				sourceChanged = true
+				var quarantineErr error
+				quarantinedCaches, quarantineErr = s.quarantineCachedMediaLocked(id)
+				if quarantineErr != nil {
+					s.mu.Unlock()
+					s.cacheMu.Unlock()
+					return Entry{}, fmt.Errorf("quarantine stale cached media before relinking: %w", quarantineErr)
+				}
+			}
+		}
+		if sourceChanged {
+			s.invalidateMediaDerivedCachesLocked(id)
+		}
 		s.entries[index].SourcePath = absolute
 		s.entries[index].Size = stat.Size()
 		s.entries[index].Duration = metadata.Duration
@@ -225,24 +249,39 @@ func (s *Service) relink(id, path, erasedFrom string) (Entry, error) {
 		s.entries[index].Available = true
 		if err := s.saveLocked(); err != nil {
 			s.entries[index] = previous
+			restoreErr := restoreQuarantinedFiles(quarantinedCaches)
 			s.mu.Unlock()
+			s.cacheMu.Unlock()
+			if restoreErr != nil {
+				return Entry{}, errors.Join(err, fmt.Errorf("restore cached media after failed relink: %w", restoreErr))
+			}
 			return Entry{}, err
 		}
 		entry := s.entries[index]
 		s.mu.Unlock()
-		// A different file makes the old proxy and filmstrips show the wrong
-		// picture; the same file moved elsewhere keeps them.
-		if fingerprint != previous.Fingerprint {
-			s.dropPreviewDerivatives(id)
+		s.cacheMu.Unlock()
+		if sourceChanged {
+			if cleanupErr := removeQuarantinedFiles(quarantinedCaches); cleanupErr != nil {
+				log.Printf("library: relink %s saved, but could not remove isolated media cache: %v", id, cleanupErr)
+			}
+			if cleanupErr := s.dropPreviewDerivatives(id); cleanupErr != nil {
+				log.Printf("library: relink %s saved, but could not remove preview derivatives: %v", id, cleanupErr)
+			}
+			if cleanupErr := os.Remove(s.thumbnailPath(id)); cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+				log.Printf("library: relink %s saved, but could not remove old thumbnail: %v", id, cleanupErr)
+			}
+			entry.ThumbnailAvailable = false
 		}
-		_ = s.thumbnailer.Generate(context.Background(), absolute, s.thumbnailPath(id), thumbnailDuration(metadata))
+		if err := s.thumbnailer.Generate(context.Background(), absolute, s.thumbnailPath(id), thumbnailDuration(metadata)); err == nil {
+			entry.ThumbnailAvailable = true
+		}
 		s.emitChanged()
 		return entry, nil
 	}
 	s.mu.Unlock()
+	s.cacheMu.Unlock()
 	return Entry{}, errors.New("media entry not found")
 }
-
 func (s *Service) MediaURL(id string) (string, error) {
 	if !validID(id) {
 		return "", errors.New("invalid media id")

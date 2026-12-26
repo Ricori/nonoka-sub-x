@@ -261,13 +261,14 @@ func (s *Service) FilmstripTile(id string, start, duration float64, frames int) 
 	if err != nil {
 		return FilmstripTileResult{}, errors.New("ffmpeg is required to generate filmstrips")
 	}
-	directory := filepath.Join(s.root, "temporary", "filmstrip", id)
+	output, err := filmstripTilePath(s.root, id, source, kind, start, duration, frames)
+	if err != nil {
+		return FilmstripTileResult{}, err
+	}
+	directory := filepath.Dir(output)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return FilmstripTileResult{}, err
 	}
-	// The kind is part of the name: keyframe strips give way to exact ones once
-	// the proxy exists, and plain v1 names stay valid for light sources.
-	output := filepath.Join(directory, fmt.Sprintf("v1%s-%d-%d-%d.jpg", kind, int64(start*1000), int64(duration*1000), frames))
 	data, err := s.renderTile(output, func(part string) error {
 		command := exec.Command(ffmpeg, filmstripArgs(source, part, start, duration, entry.Duration, frames, kind == "k")...)
 		configureBackgroundCommand(command)
@@ -283,6 +284,15 @@ func (s *Service) FilmstripTile(id string, start, duration float64, frames int) 
 		URL:   "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data),
 		Start: start, Duration: duration, Frames: frames,
 	}, nil
+}
+
+func filmstripTilePath(root, id, source, kind string, start, duration float64, frames int) (string, error) {
+	identity, err := identifyVideoFrameSource(source)
+	if err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("v1%s-%s-%d-%d-%d.jpg", kind, identity.key, int64(start*1000), int64(duration*1000), frames)
+	return filepath.Join(root, "temporary", "filmstrip", id, name), nil
 }
 
 // renderTile returns the tile cached at output, rendering it first when it is

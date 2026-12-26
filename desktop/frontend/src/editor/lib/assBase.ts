@@ -18,7 +18,7 @@ export async function loadOpenedAss(videoID: string, data: EditDocument): Promis
   opened = null;
   if (!data.ass_import) return;
   try {
-    const { text } = await documents.assSource(videoID);
+    const { text } = await documents.assSource(videoID, data.ass_import.sha);
     opened = openedAss(text, data.ass_import);
   } catch (e) {
     toast("没读到原 ASS 文件，导出会按 NNK 格式重写：" + errText(e));

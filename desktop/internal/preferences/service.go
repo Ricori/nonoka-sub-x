@@ -9,16 +9,22 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/netproxy"
 )
+
+const maxAegStyleCatalogBytes = 4 << 20
 
 type State struct {
 	Schema           int                     `json:"schema"`
 	HomeTheme        string                  `json:"homeTheme"`
 	EditorTheme      string                  `json:"editorTheme"`
+	EditorMode       string                  `json:"editorMode"`
 	SidebarCollapsed bool                    `json:"sidebarCollapsed"`
 	LibraryView      string                  `json:"libraryView"`
+	AegStyleCatalogs map[string]string       `json:"aegStyleCatalogs,omitempty"`
+	AegStyleCatalog  string                  `json:"aegStyleCatalog,omitempty"`
 	Bounds           map[string]WindowBounds `json:"bounds"`
 	// TranscriptionEngine is the engine new tasks run on (WP6): a
 	// `Capabilities.transcription_engines` id, or "finesub-cloud" for Nonoka
@@ -98,6 +104,13 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 		}
 		next.EditorTheme = theme
 	}
+	if value, exists := patch["editorMode"]; exists {
+		mode, ok := value.(string)
+		if !ok || (mode != "nnk" && mode != "aeg") {
+			return s.data, errors.New("编辑模式必须为 nnk 或 aeg")
+		}
+		next.EditorMode = mode
+	}
 	if value, exists := patch["sidebarCollapsed"]; exists {
 		collapsed, ok := value.(bool)
 		if !ok {
@@ -111,6 +124,25 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 			return s.data, errors.New("libraryView must be grid or list")
 		}
 		next.LibraryView = view
+	}
+	if value, exists := patch["aegStyleCatalogs"]; exists {
+		catalogs, err := aegStyleCatalogMap(value)
+		if err != nil {
+			return s.data, err
+		}
+		next.AegStyleCatalogs = catalogs
+	}
+	if value, exists := patch["aegStyleCatalog"]; exists {
+		catalog, ok := value.(string)
+		if !ok || len(catalog) > 128 {
+			return s.data, errors.New("aegStyleCatalog must be a name no longer than 128 bytes")
+		}
+		if catalog != "" {
+			if _, exists := next.AegStyleCatalogs[catalog]; !exists {
+				return s.data, errors.New("aegStyleCatalog must name a saved catalog")
+			}
+		}
+		next.AegStyleCatalog = catalog
 	}
 	if value, exists := patch["transcriptionEngine"]; exists {
 		engine, ok := value.(string)
@@ -237,6 +269,9 @@ func (s *Service) load() {
 	if state.EditorTheme != "dark" && state.EditorTheme != "light" {
 		state.EditorTheme = "dark"
 	}
+	if state.EditorMode != "nnk" && state.EditorMode != "aeg" {
+		state.EditorMode = "nnk"
+	}
 	if state.LibraryView != "grid" && state.LibraryView != "list" {
 		state.LibraryView = "grid"
 	}
@@ -267,6 +302,10 @@ func (s *Service) load() {
 
 func cloneState(state State) State {
 	result := state
+	result.AegStyleCatalogs = make(map[string]string, len(state.AegStyleCatalogs))
+	for name, styles := range state.AegStyleCatalogs {
+		result.AegStyleCatalogs[name] = styles
+	}
 	if state.Proxy != nil {
 		proxy := *state.Proxy
 		result.Proxy = &proxy
@@ -277,6 +316,40 @@ func cloneState(state State) State {
 	}
 	result.EditorShortcuts = maps.Clone(state.EditorShortcuts)
 	return result
+}
+
+func aegStyleCatalogMap(value any) (map[string]string, error) {
+	catalogs := make(map[string]string)
+	switch typed := value.(type) {
+	case map[string]string:
+		for name, styles := range typed {
+			catalogs[name] = styles
+		}
+	case map[string]any:
+		for name, raw := range typed {
+			styles, ok := raw.(string)
+			if !ok {
+				return nil, errors.New("aegStyleCatalogs values must be text")
+			}
+			catalogs[name] = styles
+		}
+	default:
+		return nil, errors.New("aegStyleCatalogs must be a map of names to ASS text")
+	}
+	total := 0
+	for name, styles := range catalogs {
+		if name == "" || len(name) > 128 {
+			return nil, errors.New("aeg style catalog names must be 1 to 128 bytes")
+		}
+		if !utf8.ValidString(name) || !utf8.ValidString(styles) {
+			return nil, errors.New("aeg style catalogs must be valid UTF-8")
+		}
+		total += len(name) + len(styles)
+		if total > maxAegStyleCatalogBytes {
+			return nil, errors.New("aeg style catalogs are too large")
+		}
+	}
+	return catalogs, nil
 }
 
 func writeAtomic(path string, value State) error {

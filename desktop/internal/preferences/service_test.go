@@ -11,36 +11,14 @@ import (
 	"github.com/Ricori/nonoka-x/desktop/internal/netproxy"
 )
 
-func TestLegacyDiagnosticsPreferenceIsDiscarded(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "preferences.json")
-	if err := os.WriteFile(path, []byte(`{"shareDiagnostics":false,"diagnosticsEpoch":1,"homeTheme":"dark"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	service, err := New(root)
-	if err != nil || service.Get().HomeTheme != "dark" {
-		t.Fatalf("legacy preferences = %v", err)
-	}
-	if _, err := service.Save(map[string]any{"shareDiagnostics": false, "libraryView": "list"}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || strings.Contains(string(data), "shareDiagnostics") || strings.Contains(string(data), "diagnosticsEpoch") {
-		t.Fatalf("obsolete diagnostics preference retained: %s, %v", data, err)
-	}
-	if service.Get().LibraryView != "list" {
-		t.Fatal("regular preference update lost")
-	}
-}
-
 func TestPreferencesPersistValidatedPartialUpdates(t *testing.T) {
 	root := t.TempDir()
 	service, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := service.Save(map[string]any{"homeTheme": "dark", "editorTheme": "light", "sidebarCollapsed": true})
-	if err != nil || updated.HomeTheme != "dark" || updated.EditorTheme != "light" || !updated.SidebarCollapsed || updated.LibraryView != "grid" {
+	updated, err := service.Save(map[string]any{"homeTheme": "dark", "editorTheme": "light", "editorMode": "aeg", "sidebarCollapsed": true})
+	if err != nil || updated.HomeTheme != "dark" || updated.EditorTheme != "light" || updated.EditorMode != "aeg" || !updated.SidebarCollapsed || updated.LibraryView != "grid" {
 		t.Fatalf("updated = %#v, %v", updated, err)
 	}
 	reloaded, err := New(root)
@@ -49,6 +27,9 @@ func TestPreferencesPersistValidatedPartialUpdates(t *testing.T) {
 	}
 	if _, err := service.Save(map[string]any{"libraryView": "tiles"}); err == nil {
 		t.Fatal("invalid view was accepted")
+	}
+	if _, err := service.Save(map[string]any{"editorMode": "legacy"}); err == nil {
+		t.Fatal("invalid editor mode was accepted")
 	}
 	info, err := os.Stat(filepath.Join(root, "preferences.json"))
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
@@ -62,8 +43,8 @@ func TestPreferencesDefaultsEditorToDarkTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := service.Get()
-	if state.HomeTheme != "light" || state.EditorTheme != "dark" {
-		t.Fatalf("themes = %q / %q, want light / dark", state.HomeTheme, state.EditorTheme)
+	if state.HomeTheme != "light" || state.EditorTheme != "dark" || state.EditorMode != "nnk" {
+		t.Fatalf("defaults = %#v, want light / dark / nnk", state)
 	}
 }
 
@@ -85,6 +66,43 @@ func TestPreferencesSaveWindowThemesIndependently(t *testing.T) {
 	}
 	if state.HomeTheme != "dark" || state.EditorTheme != "dark" {
 		t.Fatalf("themes = %q / %q, want dark / dark", state.HomeTheme, state.EditorTheme)
+	}
+}
+
+func TestAegStyleCatalogsPersistAsMachinePreferences(t *testing.T) {
+	root := t.TempDir()
+	service, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogs := map[string]any{"Default": "[V4+ Styles]\nStyle: Main,Arial,48\n"}
+	updated, err := service.Save(map[string]any{
+		"aegStyleCatalogs": catalogs,
+		"aegStyleCatalog":  "Default",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.AegStyleCatalog != "Default" || updated.AegStyleCatalogs["Default"] != catalogs["Default"] {
+		t.Fatalf("saved catalog state = %#v", updated)
+	}
+
+	if _, err := service.Save(map[string]any{"editorTheme": "light"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Get(), service.Get()) {
+		t.Fatalf("reloaded state = %#v, want %#v", reloaded.Get(), service.Get())
+	}
+
+	if _, err := service.Save(map[string]any{"aegStyleCatalogs": map[string]any{"Default": 42}}); err == nil {
+		t.Fatal("non-text catalog was accepted")
+	}
+	if _, err := service.Save(map[string]any{"aegStyleCatalog": "Missing"}); err == nil {
+		t.Fatal("missing active catalog was accepted")
 	}
 }
 

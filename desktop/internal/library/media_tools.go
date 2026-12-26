@@ -34,6 +34,10 @@ func (tools commandMediaTools) Probe(ctx context.Context, path string) (Metadata
 	if err != nil {
 		return Metadata{}, fmt.Errorf("probe media: %w", err)
 	}
+	return decodeProbeOutput(output)
+}
+
+func decodeProbeOutput(output []byte) (Metadata, error) {
 	var value struct {
 		Format struct {
 			Duration string `json:"duration"`
@@ -75,11 +79,7 @@ func (tools commandMediaTools) Generate(ctx context.Context, input, output strin
 	if err != nil {
 		return errors.New("ffmpeg is required to generate thumbnails")
 	}
-	thumbnailContext, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
 	args := []string{"-v", "error"}
-	// A zero duration means an audio source: its only picture, if any, is the
-	// cover art, which sits at the start and is not reachable by seeking.
 	if duration > 0 {
 		at := 1.0
 		if duration > 10 {
@@ -87,6 +87,8 @@ func (tools commandMediaTools) Generate(ctx context.Context, input, output strin
 		}
 		args = append(args, "-ss", strconv.FormatFloat(at, 'f', -1, 64))
 	}
+	thumbnailContext, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	args = append(args, "-i", input, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", "-y", output)
 	command := exec.CommandContext(thumbnailContext, executable, args...)
 	configureMediaCommand(command)

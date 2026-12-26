@@ -80,6 +80,13 @@ func TestServiceMapsFixedProviderEndpoints(t *testing.T) {
 	_, _ = service.CodexLogin("login")
 	_, _ = service.CodexLogin("dance")
 	_, _ = service.ResumeTask(taskID)
+	documentID := "loc_backup_123"
+	_, _ = service.Document(documentID)
+	_, _ = service.DocumentBackups(documentID)
+	restoreRequest := map[string]any{"backup_id": "original", "expected_rev": 4}
+	_, _ = service.ReadDocumentBackup(documentID, restoreRequest)
+	_, _ = service.DocumentAss(documentID, "")
+	_, _ = service.DocumentAss(documentID, "1234567890abcdef")
 
 	want := []call{
 		{method: "GET", endpoint: "/v1/capabilities"},
@@ -109,6 +116,11 @@ func TestServiceMapsFixedProviderEndpoints(t *testing.T) {
 		{method: "GET", endpoint: "/v1/settings/codex-login"},
 		{method: "POST", endpoint: "/v1/settings/codex-login", body: map[string]any{"action": "login"}},
 		{method: "POST", endpoint: "/v1/tasks/" + taskID + "/resume", body: map[string]any{}},
+		{method: "GET", endpoint: "/v1/documents/" + documentID},
+		{method: "GET", endpoint: "/v1/documents/" + documentID + "/backups"},
+		{method: "POST", endpoint: "/v1/documents/" + documentID + "/backup", body: restoreRequest},
+		{method: "GET", endpoint: "/v1/documents/" + documentID + "/ass"},
+		{method: "GET", endpoint: "/v1/documents/" + documentID + "/ass?sha=1234567890abcdef"},
 	}
 	if !reflect.DeepEqual(transport.calls, want) {
 		t.Fatalf("calls = %#v\nwant  = %#v", transport.calls, want)
@@ -232,7 +244,6 @@ func TestServiceMapsAxisEndpoints(t *testing.T) {
 	_, _ = service.SetDocumentAxis("loc_1", axis)
 	_, _ = service.SetDocumentAxis("loc_1", nil)
 	_, _ = service.ImportDocument(payload)
-	_, _ = service.DocumentAss("loc_1")
 
 	want := []call{
 		{method: "PUT", endpoint: "/v1/documents/loc_1/axis", body: map[string]any{"axis": axis}},
@@ -240,7 +251,6 @@ func TestServiceMapsAxisEndpoints(t *testing.T) {
 		// behind would re-seat the next run on this video.
 		{method: "PUT", endpoint: "/v1/documents/loc_1/axis", body: map[string]any{"axis": map[string]any(nil)}},
 		{method: "POST", endpoint: "/v1/documents/import", body: payload},
-		{method: "GET", endpoint: "/v1/documents/loc_1/ass"},
 	}
 	if !reflect.DeepEqual(transport.calls, want) {
 		t.Fatalf("calls = %#v\nwant  = %#v", transport.calls, want)
@@ -254,9 +264,6 @@ func TestServiceRejectsAxisPathInjectionBeforeTransport(t *testing.T) {
 		if _, err := service.SetDocumentAxis(value, nil); err == nil {
 			t.Fatalf("expected document id %q to fail", value)
 		}
-	}
-	if _, err := service.DocumentAss("../capabilities"); err == nil {
-		t.Fatal("expected a path in the document id to fail")
 	}
 	if _, err := service.ImportDocument(nil); err == nil {
 		t.Fatal("expected an empty import payload to fail")

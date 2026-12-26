@@ -1,0 +1,9 @@
+{
+  "name": "LuaJIT",
+  "repository": "https://github.com/LuaJIT/LuaJIT.git",
+  "revision": "c6ffc141a8762b41703f9287d63d93622a13dd8f",
+  "aegisubReferenceCommit": "f437ba4f547fdb0e02432f1c45a4da25e51035f8",
+  "aegisubDeclaredRevision": "v2.1",
+  "compatibilityDefine": "LUAJIT_ENABLE_LUA52COMPAT",
+  "license": "MIT"
+}

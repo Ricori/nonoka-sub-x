@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 .local/
+/.tools/
 dist/
 node_modules/
 !desktop/frontend/dist/

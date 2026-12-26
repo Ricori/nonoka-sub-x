@@ -11,11 +11,13 @@ import { TranscriptionEngineSection } from "../components/TranscriptionEngineSec
 import type { EngineChoice } from "../components/engineChoices.ts";
 import { useRuntimeCache } from "../components/runtimeCache.ts";
 import type { Capabilities } from "../providers/types.ts";
+import { CustomSelect } from "../components/CustomSelect.tsx";
+import type { EditorMode } from "../editor/mode.ts";
 import "./SettingsPage.css";
 import { Notice } from "../components/Notice.tsx";
 
 /** The four groups of the page, top to bottom; links elsewhere scroll to one. */
-export type SettingsAnchor = "engine" | "runtime" | "correction" | "storage";
+export type SettingsAnchor = "editor" | "engine" | "runtime" | "correction" | "storage";
 
 export const settingsAnchorId = (anchor: SettingsAnchor) => `settings-${anchor}`;
 
@@ -53,6 +55,8 @@ interface SettingsPageProps {
   transcriptionEngine: string;
   onSelectEngine: (engine: string) => void;
   onBoostEngine: (engine: string) => Promise<void>;
+  editorMode: EditorMode;
+  onSelectEditorMode: (mode: EditorMode) => void;
   onOpenAccount: () => void;
   runtime: Omit<Parameters<typeof RuntimeSection>[0], "storage" | "storageProgress" | "storageBusy" | "storageMessage" | "onDismissStorageMessage" | "onChooseStorage" | "onRelocateStorage" | "onResetStorage" | "onCancelStorage" | "onOpenStorage" | "runtimeCache">;
   anchor: { target: SettingsAnchor; seq: number } | null;
@@ -99,6 +103,8 @@ export function SettingsPage(props: SettingsPageProps) {
     transcriptionEngine,
     onSelectEngine,
     onBoostEngine,
+    editorMode,
+    onSelectEditorMode,
     onOpenAccount,
     runtime,
     anchor,
@@ -131,6 +137,18 @@ export function SettingsPage(props: SettingsPageProps) {
 
   return (
     <section className="keys-layout">
+      <Group anchor="editor" title="字幕编辑器">
+        <article className="panel editor-mode-card">
+          <strong>默认编辑器</strong>
+          <CustomSelect<EditorMode>
+            ariaLabel="默认字幕编辑器"
+            value={editorMode}
+            options={[{ value: "nnk", label: "NNK" }, { value: "aeg", label: "Aeg" }]}
+            onChange={onSelectEditorMode}
+          />
+        </article>
+      </Group>
+
       <Group anchor="engine" title="转写引擎">
         <TranscriptionEngineSection
           choices={engines}

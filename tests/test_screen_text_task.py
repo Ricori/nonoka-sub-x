@@ -157,6 +157,20 @@ class TrackTests(unittest.TestCase):
         self.assertTrue(merged.startswith(custom), "the user's 文字识别 is never overwritten")
         self.assertIn(f"Style: {name} 2,{custom_fields}", merged, "a new track's style starts as their look")
 
+    def test_ocr_styles_are_merged_inside_the_styles_section_before_events(self) -> None:
+        existing = (
+            "[Script Info]\nTitle: Keep\n\n[V4+ Styles]\n" + screen_text.ASS_STYLE_FORMAT
+            + "\nStyle: Main,Arial,48\n\n[Events]\nFormat: Layer, Start, End, Text\n"
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Main,,\n"
+        )
+        incoming = screen_text.styles_from(ocr_document())
+
+        merged = screen_text.merge_missing_styles(existing, incoming)
+
+        self.assertLess(merged.index(f"Style: {screen_text.STYLE_NAME},"), merged.index("[Events]"))
+        self.assertEqual(merged.count("[Events]"), 1)
+        self.assertIn("Dialogue: 0,0:00:01.00,0:00:02.00,Main,,", merged)
+
     def test_stacked_lines_carry_the_original_pitch(self) -> None:
         document = ocr_document()
         cue = document["cues"][0]
@@ -219,11 +233,11 @@ class DocumentTests(unittest.TestCase):
                 "track_meta": {"name": "默认轨"}, "effects": [{"x": 1}], "styles": "[V4+ Styles]"}
 
     def test_the_tracks_are_added_beside_everything_else(self) -> None:
-        self.store.create("v1", self.document(), artifacts={"artifacts": {"transcript_json": {}}})
+        before = self.store.create("v1", self.document(), artifacts={"artifacts": {"transcript_json": {}}})
         tracks = screen_text.tracks_from(ocr_document())
         updated = self.store.replace_generated_tracks("v1", "ocr", tracks)
         self.assertEqual([t["id"] for t in updated["tracks"]], ["t1", "diar1", "ocr", "ocr2"])
-        self.assertEqual(updated["subtitles"], self.document()["subtitles"])
+        self.assertEqual(updated["subtitles"], before["subtitles"])
         self.assertEqual((updated["effects"], updated["styles"]), ([{"x": 1}], "[V4+ Styles]"))
         self.assertEqual(updated["rev"], 1)
         artifacts = json.loads((self.store.directory("v1") / "artifacts.json").read_text(encoding="utf-8"))
@@ -315,7 +329,7 @@ class ProviderTests(unittest.TestCase):
             validate_request({**self.request(), "source": {"kind": "local_file", "path": str(self.source)}})
 
     def test_a_finished_task_appends_its_tracks_with_the_speech_as_context(self) -> None:
-        self.provider.documents.create("vid", {"schema": 1, "subtitles": [{"t0": 1, "t1": 2, "ja": "あ", "zh": "啊"}],
+        before = self.provider.documents.create("vid", {"schema": 1, "subtitles": [{"t0": 1, "t1": 2, "ja": "あ", "zh": "啊"}],
                                                "tracks": [{"id": "t1", "segs": []}]})
         task = self.provider.start(self.request())
         self.assertEqual(task["kind"], "screen-text")
@@ -324,7 +338,7 @@ class ProviderTests(unittest.TestCase):
         document = self.provider.document("vid")
         self.assertEqual([t["id"] for t in document["tracks"]], ["t1", "ocr", "ocr2"])
         self.assertIn(f"Style: {screen_text.STYLE_NAME},", document.get("styles", ""))
-        self.assertEqual(document["subtitles"], [{"t0": 1, "t1": 2, "ja": "あ", "zh": "啊"}])
+        self.assertEqual(document["subtitles"], before["subtitles"])
         seen = json.loads((self.provider._task_dir(task["task_id"]) / "seen-request.json").read_text(encoding="utf-8"))
         self.assertEqual(seen["screen_text"]["speech"], [{"t0": 1.0, "t1": 2.0, "text": "あ / 啊"}])
         completed = [event for event in self.provider.events(task["task_id"])["events"] if event["type"] == "completed"]

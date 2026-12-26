@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -16,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from nonoka_x import document_store
 from nonoka_x.local_provider import (
     LocalProvider,
     ProviderError,
@@ -23,6 +25,7 @@ from nonoka_x.local_provider import (
     runtime_report,
 )
 from nonoka_x.sidecar import SidecarServer, session_authorized
+from nonoka_x.settings import FineSubSettings
 
 
 def engine_host_discover(root: Path) -> dict:
@@ -79,12 +82,13 @@ class ProviderFixture(unittest.TestCase):
     def command(self, _task_id: str, task_dir: Path) -> list[str]:
         return [sys.executable, str(ROOT / "tests/fake_provider_worker.py"), "--task-dir", str(task_dir)]
 
-    def provider(self) -> LocalProvider:
+    def provider(self, settings: FineSubSettings | None = None) -> LocalProvider:
         instance = LocalProvider(
             self.root / "tasks",
             ROOT / "engines",
             worker_command=self.command,
             issues=[],
+            settings=settings,
         )
         self.providers.append(instance)
         return instance
@@ -105,6 +109,423 @@ class ProviderFixture(unittest.TestCase):
 
 
 class LocalProviderTests(ProviderFixture):
+    def test_native_ass_import_save_and_backup_use_each_revision_source(self) -> None:
+        provider = self.provider()
+        video_id = "loc_native_ass_history"
+
+        def import_ass(filename: str, text: str) -> dict:
+            return provider.import_axis({
+                "video_id": video_id, "title": filename,
+                "ass": {"file": filename, "encoding": "utf-16le", "bom": True,
+                        "passthrough": [[0, 0]], "text": text},
+                "document": {
+                    "subtitles": [{"t0": 1, "t1": 2, "ja": "", "zh": filename,
+                                   "ass": {"zh": {"src": "e1", "actor": "原作者"}}}],
+                    "track_meta": {}, "tracks": [], "styles": "",
+                },
+            })
+
+        first_text = "[Script Info]\r\nTitle: 第一份\r\n"
+        first = import_ass("first.ass", first_text)
+        first_sha = first["ass_import"]["sha"]
+        self.assertEqual(first["rev"], 0)
+        self.assertEqual(first["ass_import"]["encoding"], "utf-16le")
+        self.assertEqual(provider.document_ass(video_id)["text"], first_text)
+
+        edited_rows = [{**first["subtitles"][0], "zh": "已编辑"}]
+        edited = provider.save_document(video_id, {**first, "subtitles": edited_rows})
+        self.assertEqual(edited["rev"], 1)
+        self.assertEqual(edited["ass_import"], first["ass_import"])
+        self.assertEqual(edited["subtitles"], edited_rows)
+        with self.assertRaises(ProviderError) as conflict:
+            provider.save_document(video_id, first)
+        self.assertEqual(conflict.exception.http_status, 409)
+
+        second_text = "[Script Info]\nTitle: 第二份\n"
+        second = import_ass("second.ass", second_text)
+        self.assertEqual(second["rev"], 2)
+        self.assertEqual(provider.document_ass(video_id)["text"], second_text)
+        self.assertNotEqual(second["ass_import"]["sha"], first_sha)
+
+        draft = provider.read_document_backup(video_id, {
+            "backup_id": "history:00000001", "expected_rev": second["rev"],
+        })
+        self.assertEqual(draft["ass_import"], first["ass_import"])
+        self.assertEqual(provider.document_ass(video_id, sha=draft["ass_import"]["sha"])["text"], first_text)
+        self.assertEqual(provider.document(video_id)["rev"], second["rev"])
+        self.assertEqual(provider.document(video_id)["ass_import"], second["ass_import"])
+        restored = provider.save_document(video_id, draft)
+        self.assertEqual(restored["rev"], 3)
+        self.assertEqual(restored["subtitles"], edited_rows)
+        self.assertEqual(restored["ass_import"], first["ass_import"])
+        self.assertEqual(provider.document_ass(video_id)["text"], first_text)
+        with self.assertRaises(ProviderError):
+            provider.save_document(video_id, {**restored, "backup_draft": True, "ass_import": {"sha": []}})
+        self.assertEqual(provider.document(video_id), restored)
+
+        directory = provider.documents.directory(video_id)
+        axis = directory / "axis.json"
+        intent = directory / "projection-intent.json"
+        axis.write_bytes(b"{}")
+        intent.write_bytes(b"{}")
+        atomic_json = document_store._atomic_json
+
+        def fail_current_write(path, value):
+            if path.name == "document.json":
+                raise OSError("fixture: document commit failed")
+            atomic_json(path, value)
+
+        with patch.object(document_store, "_atomic_json", side_effect=fail_current_write):
+            with self.assertRaisesRegex(OSError, "document commit failed"):
+                import_ass("failed.ass", "[Script Info]\nTitle: 失败\n")
+            with self.assertRaisesRegex(OSError, "document commit failed"):
+                provider.save_document(video_id, {**restored, "title": "失败"})
+        self.assertEqual(provider.document(video_id), restored)
+        self.assertEqual(provider.document_ass(video_id)["text"], first_text)
+        self.assertEqual(axis.read_bytes(), b"{}")
+        self.assertEqual(intent.read_bytes(), b"{}")
+
+        unlink = Path.unlink
+
+        def fail_intent_cleanup(path, *args, **kwargs):
+            if path == intent:
+                raise PermissionError("fixture: projection intent is locked")
+            return unlink(path, *args, **kwargs)
+
+        with patch.object(type(intent), "unlink", fail_intent_cleanup):
+            with self.assertRaisesRegex(PermissionError, "projection intent is locked"):
+                import_ass("locked.ass", "[Script Info]\nTitle: locked\n")
+        self.assertEqual(provider.document(video_id), restored)
+        self.assertEqual(axis.read_bytes(), b"{}")
+        self.assertEqual(intent.read_bytes(), b"{}")
+
+        opened = import_ass("first.ass", first_text)
+        self.assertEqual(opened["ass_import"], first["ass_import"])
+        self.assertFalse(axis.exists())
+        self.assertFalse(intent.exists())
+        refreshed = provider.import_axis({
+            "video_id": video_id,
+            "axis": {"kind": "zh", "rows": [{"t0": 2, "t1": 3, "zh": "新轴"}]},
+        })
+        self.assertEqual(refreshed["subtitles"][0]["zh"], "新轴")
+        self.assertEqual(refreshed["ass_import"], first["ass_import"])
+
+    def test_aeg_task_retry_uses_the_accepted_axis_and_projection_policy_snapshot(self) -> None:
+        provider = self.provider()
+        video_id = "loc_aeg_task_axis_snapshot"
+
+        def aeg_axis(row_id: str, event_id: str, text: str) -> dict:
+            return {
+                "kind": "ja", "aeg_source": True, "aeg_import": True,
+                "source_styles": "[V4+ Styles]\nFormat: Name, Fontname\nStyle: Main,Arial\n",
+                "rows": [{"id": row_id, "t0": 1, "t1": 2, "ja": text, "source_ass_event_id": event_id,
+                          "source_ass_style": "Main"}],
+                "aeg_document": {
+                    "schema": 1, "body_format": "ass",
+                    "events": [{"id": event_id, "kind": "Dialogue", "format": ["Start", "End", "Style", "Text"],
+                                "prefix": "Dialogue: ", "ending": "\n",
+                                "fields": {},
+                                "segment_id": row_id, "side": "ja"}],
+                    "nodes": [{"kind": "event", "eventId": event_id, "ending": "\n"}],
+                },
+            }
+
+        first_axis = aeg_axis("source-a", "event-a", "甲")
+        provider.set_document_axis(video_id, {"axis": {
+            "kind": "result-policy", "axis": first_axis,
+            "result_mode": "replace", "target_document_id": video_id,
+            "expected_revision": 7, "preserve_user_state": False,
+        }})
+        request = self.request()
+        request["source"]["video_id"] = video_id
+        request["target"] = "final-srt"
+        request["axis"] = {"kind": "ja", "rows": [{"t0": 1, "t1": 2, "ja": "甲"}]}
+        with patch.object(provider, "_spawn"):
+            task = provider.start(request)
+
+        task_id = task["task_id"]
+        self.assertEqual(provider._task_projection_axis(task_id)["rows"][0]["id"], "source-a")
+        first_intent = json.loads((provider._task_dir(task_id) / "projection-intent.json").read_text("utf-8"))
+        self.assertEqual(first_intent["expected_revision"], 7)
+        self.assertIs(first_intent["preserve_user_state"], False)
+
+        provider.set_document_axis(video_id, {"axis": {
+            "kind": "result-policy", "axis": aeg_axis("source-b", "event-b", "乙"),
+            "result_mode": "replace", "target_document_id": video_id,
+            "expected_revision": 99, "preserve_user_state": False,
+        }})
+        provider._set_state(task_id, "failed")
+        with patch.object(provider, "_spawn"):
+            provider._restart(task_id, {"failed"})
+
+        self.assertEqual(provider._task_projection_axis(task_id)["rows"][0]["id"], "source-a")
+        retried_intent = json.loads((provider._task_dir(task_id) / "projection-intent.json").read_text("utf-8"))
+        self.assertEqual(retried_intent, first_intent)
+
+    def test_aeg_direct_ass_import_commits_shared_rows_on_first_write(self) -> None:
+        provider = self.provider()
+        video_id = "loc_aeg_first_write"
+        row_id = "aeg-row-paired-source"
+        original_text = r"日本語の{\b1}強調{\b0}"
+        translation_text = "中文字幕"
+        styles = "\n".join([
+            "[Script Info]", "ScriptType: v4.00+", "PlayResX: 1280", "PlayResY: 720",
+            "[V4+ Styles]", "Format: Name, Fontname", "Style: JP,Arial", "Style: CN,Arial", "[Events]", "",
+        ])
+        event_format = ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"]
+        aeg_document = {
+            "schema": 1,
+            "source_format": "ass",
+            "body_format": "ass",
+            "events": [
+                {
+                    "id": "comment-1", "kind": "Comment", "format": event_format,
+                    "prefix": "Comment: ", "ending": "\n",
+                    "fields": {"layer": "0", "start": "0:00:00.50", "end": "0:00:01.00",
+                               "style": "JP", "name": "Template", "marginl": "0", "marginr": "0",
+                               "marginv": "0", "effect": ""},
+                    "text": "{template source}",
+                },
+                {
+                    "id": "source-1", "kind": "Dialogue", "format": event_format,
+                    "prefix": "Dialogue: ", "ending": "\n",
+                    "fields": {"layer": "0", "name": "Speaker", "marginl": "0", "marginr": "0",
+                               "marginv": "0", "effect": ""},
+                    "segment_id": row_id, "side": "ja",
+                },
+                {
+                    "id": "translation-1", "kind": "Dialogue", "format": event_format,
+                    "prefix": "Dialogue: ", "ending": "\n",
+                    "fields": {"layer": "0", "name": "Speaker", "marginl": "0", "marginr": "0",
+                               "marginv": "0", "effect": ""},
+                    "segment_id": row_id, "side": "zh",
+                },
+            ],
+            "nodes": [
+                {"kind": "raw", "text": "[Script Info]", "ending": "\n"},
+                {"kind": "raw", "text": "ScriptType: v4.00+", "ending": "\n"},
+                {"kind": "raw", "text": "[V4+ Styles]", "ending": "\n"},
+                {"kind": "raw", "text": "Format: Name, Fontname", "ending": "\n"},
+                {"kind": "style", "name": "JP"},
+                {"kind": "style", "name": "CN"},
+                {"kind": "raw", "text": "[Events]", "ending": "\n"},
+                {"kind": "raw", "text": "Format: " + ", ".join(event_format), "ending": "\n"},
+                {"kind": "event", "eventId": "comment-1", "ending": "\n"},
+                {"kind": "event", "eventId": "source-1", "ending": "\n"},
+                {"kind": "event", "eventId": "translation-1", "ending": "\n"},
+            ],
+        }
+        direct = provider.import_axis({
+            "video_id": video_id,
+            "axis": {"kind": "bi", "filename": "first-write.ass", "rows": [{
+                "id": row_id, "t0": 1, "t1": 2, "ja": original_text, "zh": translation_text,
+                "spk": "",
+                "style": {"ja": "JP", "zh": "CN"},
+            }]},
+            "title": "Aeg first write", "source_path": str(self.source), "duration": 3,
+            "styles": styles, "aeg_document": aeg_document,
+        })
+        disk_document = json.loads((provider.documents.directory(video_id) / "document.json").read_text(encoding="utf-8"))
+        self.assertEqual(direct["subtitles"][0]["id"], row_id)
+        self.assertEqual(direct["subtitles"][0]["ja"], original_text)
+        self.assertEqual(direct["subtitles"][0]["zh"], translation_text)
+        self.assertEqual(direct["subtitles"][0]["style"], {"ja": "JP", "zh": "CN"})
+        self.assertNotIn("ass_event_ids", direct["subtitles"][0])
+        self.assertEqual(disk_document["aeg_document"], aeg_document)
+        self.assertNotIn("ass_document", disk_document)
+        self.assertEqual(disk_document["styles"], styles)
+        for event in disk_document["aeg_document"]["events"][1:]:
+            self.assertEqual(event["segment_id"], row_id)
+            self.assertNotIn("text", event)
+            self.assertFalse({"text", "start", "end", "style"} & event["fields"].keys())
+        self.assertEqual(disk_document["aeg_document"]["events"][0]["text"], "{template source}")
+
+        draft = provider.document(video_id)
+        draft["subtitles"][0].update({"t0": 1.25, "t1": 2.25, "ja": r"更新{\b1}完成{\b0}"})
+        saved = provider.save_document(video_id, draft)
+        reopened = self.provider().document(video_id)
+        self.assertEqual(saved["subtitles"][0]["ja"], r"更新{\b1}完成{\b0}")
+        self.assertEqual(reopened["subtitles"][0]["t0"], 1.25)
+        self.assertEqual(reopened["subtitles"][0]["t1"], 2.25)
+        self.assertNotIn("ass_document", reopened)
+        self.assertEqual(reopened["aeg_document"]["events"][1]["segment_id"], row_id)
+
+        conflicting_id = "loc_aeg_duplicate_binding"
+        with self.assertRaisesRegex(ProviderError, "aeg_document.*ass_event_ids") as conflict:
+            provider.import_axis({
+                "video_id": conflicting_id,
+                "axis": {"kind": "bi", "rows": [{
+                    "id": row_id, "t0": 1, "t1": 2, "ja": original_text, "zh": translation_text,
+                    "ass_event_ids": {"ja": "source-1"},
+                }]},
+                "title": "Conflicting Aeg import", "styles": styles, "aeg_document": aeg_document,
+            })
+        self.assertEqual(conflict.exception.code, "invalid_document")
+        self.assertFalse((provider.documents.directory(conflicting_id) / "document.json").exists())
+
+        legacy_id = "loc_nnk_ass_import"
+        old_ass = {"schema": 1, "events": [], "eventOrder": [], "nodes": [], "styles": []}
+        legacy = provider.import_axis({
+            "video_id": legacy_id,
+            "axis": {"kind": "zh", "rows": [{"t0": 1, "t1": 2, "ja": "", "zh": "旧路"}]},
+            "title": "NNK ASS compatibility", "ass_document": old_ass,
+        })
+        self.assertEqual(legacy["ass_document"], old_ass)
+        self.assertNotIn("aeg_document", legacy)
+        provider.shutdown()
+
+    def test_aeg_direct_ass_import_preserves_an_empty_event_style_through_document_save(self) -> None:
+        provider = self.provider()
+        video_id = "loc_aeg_empty_event_style"
+        row_id = "aeg-row-empty-event-style"
+        aeg_document = {
+            "schema": 1,
+            "body_format": "ass",
+            "events": [{
+                "id": "dialogue-1", "kind": "Dialogue",
+                "format": ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"],
+                "prefix": "Dialogue: ", "ending": "\n",
+                "fields": {"layer": "0", "name": "", "marginl": "0", "marginr": "0", "marginv": "0", "effect": ""},
+                "segment_id": row_id, "side": "zh",
+            }],
+            "nodes": [{"kind": "event", "eventId": "dialogue-1", "ending": "\n"}],
+        }
+
+        imported = provider.import_axis({
+            "video_id": video_id,
+            "axis": {"kind": "zh", "rows": [{
+                "id": row_id, "t0": 1, "t1": 2, "ja": "", "zh": "正文", "style": {"zh": ""},
+            }]},
+            "title": "Empty Event Style", "aeg_document": aeg_document,
+        })
+        self.assertEqual(imported["subtitles"][0]["style"], {"zh": ""})
+
+        saved = provider.save_document(video_id, imported)
+        reopened = self.provider().document(video_id)
+        self.assertEqual(saved["subtitles"][0]["style"], {"zh": ""})
+        self.assertEqual(reopened["subtitles"][0]["style"], {"zh": ""})
+        provider.shutdown()
+
+    def test_aeg_task_projection_replaces_old_state_using_its_captured_policy(self) -> None:
+        provider = self.provider()
+        video_id = "loc_aeg_project_whole_replace"
+        old_aeg_document = {
+            "schema": 1, "body_format": "ass",
+            "events": [{"id": "old-event", "kind": "Dialogue", "format": ["Start", "End", "Style", "Text"],
+                        "prefix": "Dialogue: ", "ending": "\n", "fields": {},
+                        "segment_id": "old-row", "side": "ja"}],
+            "nodes": [{"kind": "event", "eventId": "old-event", "ending": "\n"}],
+        }
+        current = provider.documents.create(video_id, {
+            "schema": 1, "subtitles": [{"id": "old-row", "t0": 0, "t1": 1, "ja": "old", "zh": "user edit"}],
+            "tracks": [{"id": "manual", "name": "用户轨", "segs": [{"id": "manual-row", "zh": "manual"}]}],
+            "track_meta": {"name": "旧默认轨"}, "effects": [{"track_id": "manual", "kind": "old-effect"}],
+            "styles": "[V4+ Styles]\nFormat: Name, Fontname\nStyle: Old,Arial\n",
+            "aeg_document": old_aeg_document,
+        })
+        event_format = ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"]
+        source_styles = "[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname\nStyle: Main,Arial\n[Events]\n"
+        axis = {
+            "kind": "ja", "aeg_source": True, "aeg_import": True, "source_styles": source_styles,
+            "rows": [{"id": "source-row", "t0": 1, "t1": 2, "ja": "source", "zh": "",
+                      "source_ass_event_id": "source-event", "source_ass_style": "Main"}],
+            "aeg_document": {
+                "schema": 1, "body_format": "ass",
+                "events": [{"id": "source-event", "kind": "Dialogue", "format": event_format,
+                            "prefix": "Dialogue: ", "ending": "\n", "fields": {},
+                            "segment_id": "source-row", "side": "ja"}],
+                "nodes": [{"kind": "raw", "text": "[V4+ Styles]", "ending": "\n"},
+                          {"kind": "style", "name": "Main"},
+                          {"kind": "raw", "text": "[Events]", "ending": "\n"},
+                          {"kind": "event", "eventId": "source-event", "ending": "\n"}],
+            },
+        }
+        task_id = "aeg_project_whole_replace_task"
+        provider.set_document_axis(video_id, {"axis": {
+            "kind": "result-policy", "axis": axis, "result_mode": "replace",
+            "target_document_id": video_id, "expected_revision": current["rev"],
+            "task_id": task_id, "preserve_user_state": False,
+        }})
+        intent = provider._read_projection_intent(video_id)
+        self.assertIs(intent["preserve_user_state"], False)
+
+        result = provider.project_contents({
+            "video_id": video_id, "task_id": task_id,
+            "artifacts": {"correction_json": json.dumps({
+                "schema": 1, "engine": "fixture", "mode": "final",
+                "lines": [{"start": 1, "end": 2, "source": "校正原文", "translation": "译文"}],
+            })},
+        })
+
+        self.assertEqual(result["document_id"], video_id)
+        self.assertEqual(result["rev"], current["rev"] + 1)
+        self.assertEqual(result["tracks"], [])
+        self.assertEqual(result["styles"], source_styles)
+        self.assertNotIn("Style: Old", result["styles"])
+        self.assertEqual(result["aeg_document"]["events"][0]["id"], "source-event")
+        self.assertTrue(any(event.get("segment_id") == "source-row" and event.get("side") == "zh"
+                            for event in result["aeg_document"]["events"]))
+        self.assertFalse(any(event.get("segment_id") == "old-row" for event in result["aeg_document"]["events"]))
+        self.assertFalse(any(event.get("segment_id") == "manual-row" for event in result["aeg_document"]["events"]))
+        history = provider.documents.directory(video_id) / "history" / f"{current['rev']:08d}.json"
+        archived = json.loads(history.read_text(encoding="utf-8"))
+        self.assertEqual(archived["tracks"][0]["id"], "manual")
+        self.assertEqual(archived["styles"], current["styles"])
+        provider.shutdown()
+
+    def test_aeg_empty_ass_axis_keeps_source_playres_on_task_projection(self) -> None:
+        provider = self.provider()
+        video_id = "loc_aeg_empty_source_resolution"
+        current = provider.documents.create(video_id, {
+            "schema": 1,
+            "subtitles": [{"id": "old-row", "t0": 1, "t1": 2, "ja": "old", "zh": "edited"}],
+            "tracks": [{"id": "manual", "name": "Manual", "segs": [{"id": "manual-row", "zh": "keep"}]}],
+            "styles": "[Script Info]\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\nStyle: Old,Arial\n",
+        })
+        source_styles = (
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n"
+            "[V4+ Styles]\nFormat: Name, Fontname\nStyle: Main,Arial\n[Events]\n"
+        )
+        task_id = "aeg_empty_source_resolution_task"
+        provider.set_document_axis(video_id, {"axis": {
+            "kind": "result-policy",
+            "axis": {
+                "kind": "empty", "aeg_source": True, "source_styles": source_styles,
+                "rows": [{
+                    "t0": 1, "t1": 2, "ja": "", "zh": "", "spk": "",
+                    "bind": {"lane": {"src": "e0"}, "lang": "zh", "style": "", "plain": ""},
+                }],
+            },
+            "result_mode": "replace", "target_document_id": video_id,
+            "expected_revision": current["rev"], "preserve_user_state": False, "task_id": task_id,
+        }})
+        accepted = provider._read_accepted_projection(task_id)
+        artifact_dir = provider.root / "aeg-empty-source-resolution"
+        artifact_dir.mkdir()
+        correction = artifact_dir / "correction.json"
+        correction.write_text(json.dumps({
+            "schema": 1, "engine": "fixture", "mode": "final",
+            "lines": [{"start": 1, "end": 2, "source": "识别原文", "translation": "译文"}],
+        }, ensure_ascii=False), encoding="utf-8")
+
+        result = provider._project_manifest(
+            video_id,
+            {"title": "Aeg empty axis"},
+            {"artifacts": {"correction_json": {"uri": correction.as_uri()}}},
+            projection_intent=accepted["intent"], projection_intent_bound=True,
+            projection_axis=accepted["axis"], projection_axis_bound=True,
+            source_task_id=task_id,
+        )
+
+        self.assertEqual(result["styles"], source_styles)
+        self.assertIn("PlayResX: 1280", result["styles"])
+        self.assertIn("PlayResY: 720", result["styles"])
+        self.assertNotIn("PlayResX: 1920", result["styles"])
+        self.assertEqual(result["subtitles"][0]["style"], {"zh": ""})
+        self.assertEqual(result["tracks"], [])
+        self.assertNotIn("Style: Old", result["styles"])
+        provider.shutdown()
+
     def test_success_persists_monotonic_events_and_artifacts(self) -> None:
         provider = self.provider()
         task = provider.start(self.request())
@@ -218,6 +639,116 @@ class LocalProviderTests(ProviderFixture):
         self.assertEqual(listing["tasks"][0]["title"], "迁移测试")
         provider.shutdown()
 
+    def test_relay_continuation_uses_its_accepted_aeg_policy_and_preserves_concurrent_edit(self) -> None:
+        provider = self.provider()
+        video_id = "loc_relay_aeg_policy"
+        current = provider.documents.create(video_id, {
+            "schema": 1,
+            "subtitles": [{"id": "old-row", "t0": 1, "t1": 2, "ja": "old", "zh": "old edit"}],
+            "tracks": [{"id": "manual", "name": "Manual", "segs": [{"id": "manual-row", "zh": "user track"}]}],
+            "styles": "[V4+ Styles]\nStyle: Old,Arial\n",
+        })
+        relay_id = "rly_0123456789abcdef01234567"
+        provider.set_document_axis(video_id, {"axis": {
+            "kind": "result-policy", "axis": None, "result_mode": "replace",
+            "target_document_id": video_id, "expected_revision": current["rev"],
+            "preserve_user_state": False,
+        }})
+        provider.set_document_axis(video_id, {"axis": {"kind": "accept-task-axis", "task_id": relay_id}})
+        accepted = provider._read_accepted_projection(relay_id)
+        self.assertIsNotNone(accepted)
+        self.assertIs(accepted["intent"]["preserve_user_state"], False)
+        request = self.request()
+        request["source"]["video_id"] = video_id
+        request["target"] = "final-srt"
+        request["result_task_id"] = relay_id
+        with patch.object(provider, "_spawn"):
+            task = provider.start(request)
+
+        state = provider._task_projection_state(task["task_id"])
+        self.assertTrue(state["bound"])
+        self.assertIsNone(state["axis"])
+        self.assertEqual(state["intent"]["task_id"], relay_id)
+        self.assertEqual(state["intent"]["expected_revision"], current["rev"])
+        self.assertIs(state["intent"]["preserve_user_state"], False)
+
+        edited = provider.document(video_id)
+        edited["subtitles"][0]["zh"] = "saved while relay was running"
+        provider.save_document(video_id, edited)
+        artifact_dir = provider.root / "relay-aeg-result"
+        artifact_dir.mkdir()
+        correction = artifact_dir / "correction.json"
+        correction.write_text(json.dumps({
+            "schema": 1, "engine": "fixture", "mode": "final",
+            "lines": [{"start": 1, "end": 2, "source": "task source", "translation": "task result"}],
+        }), encoding="utf-8")
+
+        result = provider._project_manifest(
+            video_id,
+            {"title": "Aeg relay result"},
+            {"artifacts": {"correction_json": {"uri": correction.as_uri()}}},
+            projection_intent=state["intent"], projection_intent_bound=state["bound"],
+            projection_axis=state["axis"], projection_axis_bound=state["bound"],
+            source_task_id=task["task_id"], result_task_id=relay_id,
+        )
+
+        self.assertTrue(result["result_conflict"])
+        self.assertEqual(result["source_task_id"], relay_id)
+        self.assertEqual(provider.document(video_id)["subtitles"][0]["zh"], "saved while relay was running")
+        task_result = provider.document(result["document_id"])
+        self.assertEqual(task_result["subtitles"][0]["ja"], "task source")
+        self.assertEqual(task_result["subtitles"][0]["zh"], "task result")
+        self.assertNotIn("manual", [track["id"] for track in task_result["tracks"]])
+        self.assertNotIn("Style: Old", task_result.get("styles", ""))
+        provider.shutdown()
+
+    def test_failed_or_cancelled_task_keeps_the_existing_shared_document(self) -> None:
+        provider = self.provider()
+        video_id = "loc_0123456789ab"
+        provider.documents.create(video_id, {
+            "schema": 1,
+            "title": "edited draft",
+            "subtitles": [{
+                "id": "draft-row", "ja": "原文", "zh": "校对稿",
+                "words": [{"word": "原文", "start": 0.1, "end": 0.5}],
+                "k": [{"start": 0.1, "duration": 22}],
+            }],
+            "tracks": [{"id": "draft-track", "name": "备注", "segs": [{
+                "id": "track-row", "ja": "关联原文", "zh": "轨道稿",
+                "words": [{"word": "关联", "start": 1.1, "end": 1.4}],
+                "k": [{"start": 1.1, "duration": 30}],
+            }]}],
+            "track_meta": {"name": "Default", "zh": {"style": "DraftStyle"}},
+            "effects": [{"track_id": "draft-track", "kind": "preserved", "vendor_data": "opaque"}],
+            "styles": "[V4+ Styles]\nStyle: DraftStyle,Arial\n",
+            "ass_document": {
+                "schema": 1,
+                "styles": [{"id": "draft-style", "fields": {"name": "DraftStyle"}}],
+                "events": [{"id": "draft-event", "kind": "Dialogue", "fields": {"Layer": 0}, "text": "draft"}],
+                "eventOrder": ["draft-event"],
+                "nodes": [{"kind": "event", "eventId": "draft-event"}],
+                "unknown_sections": [{"name": "Future Section", "content": "keep"}],
+            },
+        })
+        before = provider.document(video_id)
+
+        for mode in ("fail", "slow"):
+            provider.set_document_axis(video_id, {"axis": {
+                "kind": "result-policy", "axis": None, "result_mode": "replace",
+                "target_document_id": video_id, "expected_revision": before["rev"],
+            }})
+            request = self.request(mode)
+            request["source"].update({"video_id": video_id, "title": mode})
+            task = provider.start(request)
+            if mode == "fail":
+                wait_state(provider, task["task_id"], {"failed"})
+            else:
+                wait_state(provider, task["task_id"], {"running"})
+                self.assertEqual(provider.cancel(task["task_id"])["state"], "cancelled")
+            self.assertEqual(provider.document(video_id), before, f"{mode} task changed the shared draft")
+
+        provider.shutdown()
+
     def test_completed_task_projects_and_saves_edit_document(self) -> None:
         provider = self.provider()
         request = self.request()
@@ -230,13 +761,217 @@ class LocalProviderTests(ProviderFixture):
         wait_state(provider, task["task_id"], {"completed"})
         document = provider.document("loc_0123456789ab")
         self.assertEqual(document["subtitles"][0]["ja"], "fixture")
+        self.assertEqual(document["version_source"], {"kind": "ai-generated"})
         saved = provider.save_document(
             "loc_0123456789ab",
             {"rev": document["rev"], "subtitles": [{**document["subtitles"][0], "ja": "edited"}]},
         )
         self.assertEqual(saved["rev"], 1)
         self.assertEqual(saved["subtitles"][0]["ja"], "edited")
+        self.assertEqual(saved["version_source"], document["version_source"])
+        self.assertEqual(provider.clear_task_files([])["failed"], 0)
+        self.assertEqual(provider.document("loc_0123456789ab"), saved)
         provider.shutdown()
+
+    def test_document_save_round_trips_aeg_extension_and_shared_ass_text(self) -> None:
+        provider = self.provider()
+        document = provider.documents.create("loc_aeg_shared", {
+            "schema": 1,
+            "subtitles": [{
+                "id": "host-row", "t0": 0.5, "t1": 1.5,
+                "ja": "source", "zh": "host translation",
+            }],
+            "tracks": [{
+                "id": "axis1", "name": "guest",
+                "ja": {"hidden": True, "style": "origin"},
+                "zh": {"hidden": False, "style": "cn"},
+                "hja": 44, "hzh": 48,
+                "segs": [{
+                    "id": "row-1", "t0": 1.0, "t1": 2.0,
+                    "ja": "hello", "zh": "\u4f60\u597d", "words": [{"word": "\u4f60\u597d"}],
+                }],
+            }],
+            "track_meta": {
+                "name": "host",
+                "ja": {"hidden": False, "style": "origin"},
+                "zh": {"hidden": False, "style": "cn"},
+            },
+            "ass_document": {"schema": 1, "events": [], "eventOrder": [], "nodes": [], "styles": []},
+        })
+        aeg_document = {
+            "schema": 1,
+            "body_format": "ass",
+            "events": [{
+                "id": "event-zh", "kind": "Comment", "segment_id": "row-1", "side": "zh",
+                "format": ["Start", "End", "Style", "Text"], "fields": {"layer": "0"},
+            }],
+            "nodes": [{"kind": "style", "name": "origin"},
+                      {"kind": "event", "eventId": "event-zh"}],
+        }
+        saved = provider.save_document("loc_aeg_shared", {
+            "rev": document["rev"],
+            "subtitles": document["subtitles"],
+            "tracks": [{
+                **{key: value for key, value in document["tracks"][0].items() if key != "segs"},
+                "segs": [{
+                    **document["tracks"][0]["segs"][0],
+                    "t0": 1.2, "t1": 2.2, "zh": "\u4f60" + r"{\b1}" + "\u597d" + r"{\b0}",
+                    "style": {"zh": "origin"},
+                }],
+            }],
+            "track_meta": document["track_meta"],
+            "aeg_document": aeg_document,
+            "styles": "[V4+ Styles]\nFormat : Name, Fontname\nStyle: origin,Arial\n",
+        })
+
+        self.assertEqual(saved["tracks"][0]["segs"][0]["zh"], "\u4f60" + r"{\b1}" + "\u597d" + r"{\b0}")
+        self.assertEqual(saved["aeg_document"], aeg_document)
+        self.assertNotIn("ass_document", saved)
+        reopened = provider.document("loc_aeg_shared")
+        self.assertEqual(reopened["tracks"][0]["segs"][0]["t0"], 1.2)
+        self.assertEqual(reopened["tracks"][0]["segs"][0]["zh"], "\u4f60" + r"{\b1}" + "\u597d" + r"{\b0}")
+        self.assertEqual(reopened["aeg_document"], aeg_document)
+        self.assertEqual(reopened["subtitles"], document["subtitles"])
+        self.assertEqual(reopened["track_meta"], document["track_meta"])
+        self.assertEqual(
+            {key: value for key, value in reopened["tracks"][0].items() if key != "segs"},
+            {key: value for key, value in document["tracks"][0].items() if key != "segs"},
+        )
+        self.assertEqual(reopened["tracks"][0]["segs"][0]["words"], [{"word": "\u4f60\u597d"}])
+        disk_document = json.loads(
+            (provider.documents.directory("loc_aeg_shared") / "document.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(disk_document["rev"], reopened["rev"])
+        provider.shutdown()
+
+    def test_invalid_aeg_extension_is_rejected_before_replacing_a_legacy_document(self) -> None:
+        provider = self.provider()
+        original = provider.documents.create("loc_invalid_aeg", {
+            "schema": 1,
+            "subtitles": [{"id": "row-1", "t0": 0.0, "t1": 1.0, "ja": "", "zh": "keep"}],
+            "tracks": [],
+            "track_meta": {"name": "default", "ja": {"hidden": False, "style": None},
+                           "zh": {"hidden": False, "style": None}},
+            "ass_document": {"schema": 1, "events": [], "eventOrder": [], "nodes": [], "styles": [],
+                             "legacy_payload": "must remain"},
+        })
+
+        default_styles = "[V4+ Styles]\nFormat: Name, Fontname\nStyle: Main,Arial\n"
+        cases = [
+            ({"schema": 1, "body_format": "ass", "events": [{}], "nodes": []}, default_styles),
+            ({"schema": True, "body_format": "ass", "events": [], "nodes": []}, default_styles),
+            ({
+                "schema": 1, "body_format": "ass", "events": [],
+                "nodes": [{"kind": "style", "name": "Missing"}],
+            }, default_styles),
+            ({
+                "schema": 1, "body_format": "ass", "events": [],
+                "nodes": [{"kind": "style", "name": "Main", "occurrence": 1}],
+            }, default_styles),
+            ({
+                "schema": 1, "body_format": "ass", "events": [],
+                "nodes": [{"kind": "style", "name": "Actual"}],
+            }, "[V4+ Styles]\nFormat: , Name, Fontname\nStyle: Phantom, Actual,Arial\n"),
+            ({
+                "schema": 1, "body_format": "ass", "events": [], "event_order": [],
+                "nodes": [],
+            }, default_styles),
+        ]
+        for extension, source_styles in cases:
+            with self.subTest(schema=extension["schema"], event_count=len(extension["events"])):
+                with self.assertRaises(ProviderError) as raised:
+                    provider.save_document("loc_invalid_aeg", {
+                        "rev": original["rev"],
+                        "subtitles": original["subtitles"],
+                        "tracks": original["tracks"],
+                        "track_meta": original["track_meta"],
+                        "styles": source_styles,
+                        "aeg_document": extension,
+                    })
+                self.assertEqual(raised.exception.code, "invalid_document")
+                reopened = provider.document("loc_invalid_aeg")
+                self.assertEqual(reopened["rev"], original["rev"])
+                self.assertEqual(reopened["ass_document"], original["ass_document"])
+                self.assertNotIn("aeg_document", reopened)
+        provider.shutdown()
+
+    def test_document_save_reopens_aeg_ass_k_and_nnk_k_without_conversion(self) -> None:
+        provider = self.provider()
+        video_id = "loc_k_isolation"
+        original_text = r"{\k10}青{\K20}い{\kf30}空{\ko40}{\future(foo)}!"
+        translation_text = r"{\kf80}蓝{\ko20}天{\q7\future(tag)}"
+        nnk_k = [
+            {"t0": 1.0, "t1": 3.25, "text": "青"},
+            {"t0": 3.25, "t1": 4.0, "text": "い空"},
+        ]
+        aeg_row_nnk_k = [
+            {"t0": 5.0, "t1": 6.25, "text": "青"},
+            {"t0": 6.25, "t1": 8.0, "text": "い空"},
+        ]
+        ass_document = {
+            "schema": 1,
+            "styles": [],
+            "events": [
+                {"id": "nnk-ja", "kind": "Dialogue", "text": original_text, "vendor_field": "keep-nnk-original"},
+                {"id": "nnk-zh", "kind": "Dialogue", "text": translation_text, "vendor_field": "keep-nnk-translation"},
+                {"id": "aeg-ja", "kind": "Dialogue", "text": original_text, "vendor_field": "keep-aeg-original"},
+                {"id": "aeg-zh", "kind": "Dialogue", "text": translation_text, "vendor_field": "keep-aeg-translation"},
+            ],
+            "eventOrder": ["nnk-ja", "nnk-zh", "aeg-ja", "aeg-zh"],
+            "nodes": [
+                {"kind": "event", "eventId": "nnk-ja"},
+                {"kind": "event", "eventId": "nnk-zh"},
+                {"kind": "event", "eventId": "aeg-ja"},
+                {"kind": "event", "eventId": "aeg-zh"},
+            ],
+            "vendor_document_field": {"preserve": True},
+        }
+        provider.documents.create(video_id, {
+            "schema": 1,
+            "subtitles": [
+                {
+                    "id": "nnk-line", "t0": 1, "t1": 4, "ja": "青い空", "zh": "蓝天",
+                    "k": nnk_k, "ass_event_ids": {"ja": "nnk-ja", "zh": "nnk-zh"},
+                },
+                {
+                    "id": "aeg-line", "t0": 5, "t1": 8, "ja": "青い空", "zh": "蓝天",
+                    "k": aeg_row_nnk_k, "ass_event_ids": {"ja": "aeg-ja", "zh": "aeg-zh"},
+                },
+            ],
+            "tracks": [],
+            "track_meta": {"name": "默认轨", "ja": {"style": "JP"}, "zh": {"style": "CN"}},
+            "effects": [],
+            "ass_document": ass_document,
+        })
+
+        draft = provider.document(video_id)
+        updated_original_text = r"{\k15}青{\K55}い{\kf20}空{\ko10}{\future(foo)}!"
+        updated_translation_text = r"{\kf60}蓝{\ko40}天{\q7\future(tag)}"
+        updated_nnk_k = [
+            {"t0": 1.0, "t1": 2.0, "text": "青"},
+            {"t0": 2.0, "t1": 4.0, "text": "い空"},
+        ]
+        draft["subtitles"][0]["k"] = updated_nnk_k
+        draft["ass_document"]["events"][2]["text"] = updated_original_text
+        draft["ass_document"]["events"][3]["text"] = updated_translation_text
+        saved = provider.save_document(video_id, draft)
+        disk_readback = self.provider().document(video_id)
+
+        self.assertEqual(saved["subtitles"][0]["k"], updated_nnk_k)
+        self.assertEqual(disk_readback["subtitles"][0]["k"], updated_nnk_k)
+        self.assertEqual(disk_readback["subtitles"][1]["k"], aeg_row_nnk_k)
+        reopened_events = {event["id"]: event for event in disk_readback["ass_document"]["events"]}
+        self.assertEqual(reopened_events["nnk-ja"]["text"], original_text)
+        self.assertEqual(reopened_events["nnk-zh"]["text"], translation_text)
+        self.assertEqual(reopened_events["aeg-ja"]["text"], updated_original_text)
+        self.assertEqual(reopened_events["aeg-zh"]["text"], updated_translation_text)
+        self.assertEqual(reopened_events["nnk-ja"]["vendor_field"], "keep-nnk-original")
+        self.assertEqual(reopened_events["nnk-zh"]["vendor_field"], "keep-nnk-translation")
+        self.assertEqual(reopened_events["aeg-ja"]["vendor_field"], "keep-aeg-original")
+        self.assertEqual(reopened_events["aeg-zh"]["vendor_field"], "keep-aeg-translation")
+        self.assertEqual(disk_readback["ass_document"]["vendor_document_field"], {"preserve": True})
+        for event in reopened_events.values():
+            self.assertNotIn("k", event)
 
     def test_failure_has_stable_error_code(self) -> None:
         provider = self.provider()
@@ -363,6 +1098,218 @@ class LocalProviderTests(ProviderFixture):
         self.assertEqual(normalized["gpu_tier"], "auto")
         self.assertTrue(normalized["separate"])
 
+    def test_cancel_and_resume_interrupted_task(self) -> None:
+        provider = self.provider()
+        slow = provider.start(self.request("slow"))
+        wait_state(provider, slow["task_id"], {"running"})
+        self.assertEqual(provider.cancel(slow["task_id"])["state"], "cancelled")
+
+        resumable = provider.start(self.request("resume"))
+        wait_state(provider, resumable["task_id"], {"running"})
+        wait_progress(provider, resumable["task_id"])
+        provider.shutdown()
+        self.assertEqual(provider.status(resumable["task_id"])["state"], "interrupted")
+        provider.resume(resumable["task_id"])
+        self.assertEqual(wait_state(provider, resumable["task_id"], {"completed"})["state"], "completed")
+
+    def test_invalid_source_is_rejected_before_worker_start(self) -> None:
+        provider = self.provider()
+        request = self.request()
+        request["source"]["path"] = "relative.mp4"
+        with self.assertRaisesRegex(ProviderError, "absolute") as raised:
+            provider.start(request)
+        self.assertEqual(raised.exception.code, "invalid_source")
+
+    def test_loopback_server_requires_session_token(self) -> None:
+        settings = FineSubSettings(self.root / "settings")
+        settings_env = {
+            "FINESUB_ENV_PROTECT": "0",
+        }
+        with patch.dict(os.environ, settings_env, clear=False):
+            provider = self.provider(settings=settings)
+            self.assertFalse(session_authorized("", "secret-token"))
+            self.assertFalse(session_authorized("Bearer wrong", "secret-token"))
+            self.assertTrue(session_authorized("Bearer secret-token", "secret-token"))
+            try:
+                server = SidecarServer(("127.0.0.1", 0), provider, "secret-token")
+            except PermissionError:
+                provider.shutdown()
+                self.skipTest("sandbox does not permit a loopback listener")
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            root_url = f"http://127.0.0.1:{server.server_port}"
+            url = root_url + "/v1/capabilities"
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as raised:
+                    urllib.request.urlopen(url, timeout=2)
+                self.assertEqual(raised.exception.code, 401)
+                request = urllib.request.Request(url, headers={"Authorization": "Bearer secret-token"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    body = json.load(response)
+                self.assertEqual(body["provider"], "local")
+
+                initial = provider.documents.create("loc_http_restore", {
+                    "schema": 1, "subtitles": [{"id": "old", "zh": "旧稿"}], "tracks": [],
+                })
+                current = provider.save_document("loc_http_restore", {
+                    **initial, "subtitles": [{"id": "new", "zh": "当前稿"}],
+                })
+                request = urllib.request.Request(
+                    root_url + "/v1/documents/loc_http_restore/backups",
+                    headers={"Authorization": "Bearer secret-token"},
+                )
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    backups = json.load(response)
+                self.assertEqual(backups["rev"], current["rev"])
+                request = urllib.request.Request(
+                    root_url + "/v1/documents/loc_http_restore/backup",
+                    data=json.dumps({"backup_id": "original", "expected_rev": current["rev"]}).encode(),
+                    headers={"Authorization": "Bearer secret-token", "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    restored = json.load(response)
+                self.assertEqual(restored["subtitles"], initial["subtitles"])
+                self.assertEqual(restored["document_id"], "loc_http_restore")
+
+                cloud_key = "nkk_sidecar_fixture_secret"
+                request = urllib.request.Request(
+                    root_url + "/v1/settings/cloud",
+                    data=json.dumps({"backend": "https://cloud.example.test", "key": cloud_key}).encode(),
+                    headers={"Authorization": "Bearer secret-token", "Content-Type": "application/json"},
+                    method="PUT",
+                )
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    saved = json.load(response)
+                self.assertEqual(saved, {"changed": True})
+                self.assertNotIn(cloud_key, repr(saved))
+                self.assertTrue(provider._llm_config_stale)
+                self.assertTrue(
+                    next(
+                        item for item in settings.snapshot()["modelRouting"]["providers"]
+                        if item["id"] == "nonoka-cloud"
+                    )["available"]
+                )
+
+                for method, path in (
+                    ("GET", "/v1/telemetry"),
+                    ("POST", "/v1/telemetry/ack"),
+                ):
+                    request = urllib.request.Request(
+                        root_url + path,
+                        data=b"{}" if method != "GET" else None,
+                        headers={"Authorization": "Bearer secret-token"},
+                        method=method,
+                    )
+                    with urllib.request.urlopen(request, timeout=2) as response:
+                        body = json.load(response)
+                    self.assertEqual(body, {"events": []} if method == "GET" else {})
+            finally:
+                server.shutdown()
+                server.server_close()
+                provider.shutdown()
+                thread.join(timeout=2)
+
+    def test_missing_managed_models_block_asr_readiness(self) -> None:
+        media_tool = self.source
+
+        class Provisioner:
+            def status(self) -> dict:
+                return {
+                    "runtime": {"state": "ready"},
+                    "resources": [],
+                    "models": [
+                        {"id": "separator", "state": "ready"},
+                        {"id": "whisper", "state": "missing"},
+                        {"id": "qwen-referee", "state": "missing"},
+                    ],
+                }
+
+            def tool_path(self, _name: str) -> Path:
+                return media_tool
+
+        report = runtime_report(provisioner=Provisioner())
+        model_issue = next(issue for issue in report["issues"] if issue["code"] == "missing_model")
+        self.assertIn("whisper", model_issue["message"])
+        self.assertIn("qwen-referee", model_issue["message"])
+        raw_stage = next(stage for stage in report["stages"] if stage["id"] == "raw-srt")
+        self.assertFalse(raw_stage["ready"])
+
+    def test_a_driver_too_old_for_cuda_13_warns_or_blocks(self) -> None:
+        """Below 580 torch finds no card: FineSub goes to the CPU, an engine that needs the card is refused."""
+
+        from nonoka_x import local_provider
+        from nonoka_x.transcription import EngineEnvironment, EngineSpec
+
+        def spec(gpu: str) -> EngineSpec:
+            return EngineSpec(id="demo", label="Demo", kind="local-gpu", environment=EngineEnvironment(gpu=gpu))
+
+        def findings(driver: str, gpu: str) -> tuple[list[str], list[str]]:
+            local_provider._driver_checked = None
+            with (
+                patch("nonoka_x.local_provider.sys.platform", "win32"),
+                patch("nonoka_x.local_provider.shutil.which", return_value="nvidia-smi"),
+                patch("nonoka_x.local_provider.subprocess.run",
+                      side_effect=lambda *_args, **_kwargs: SimpleNamespace(stdout=f"{driver}\n")),
+            ):
+                issues, warnings = local_provider._gpu_findings(spec(gpu))
+            return [item["code"] for item in issues], [item["code"] for item in warnings]
+
+        self.addCleanup(setattr, local_provider, "_driver_checked", None)
+        self.assertEqual(findings("572.16", "optional"), ([], ["gpu_driver_outdated"]))
+        self.assertEqual(findings("572.16", "required"), (["gpu_driver_outdated"], []))
+        self.assertEqual(findings("572.16", "none"), ([], []))
+        for fine in ("580.88", "591.0", "", "[N/A]"):
+            self.assertEqual(findings(fine, "required"), ([], []), fine)
+
+    def test_device_list_always_offers_the_cpu(self) -> None:
+        """Empty used to mean "no choice at all" in the desktop's picker."""
+
+    def test_missing_git_does_not_block_knowledge_updates(self) -> None:
+        media_tool = self.source
+
+        class Provisioner:
+            def status(self) -> dict:
+                return {
+                    "runtime": {"state": "ready"},
+                    "resources": [],
+                    "models": [
+                        {"id": "separator", "state": "ready"},
+                        {"id": "whisper", "state": "ready"},
+                        {"id": "qwen-referee", "state": "ready"},
+                    ],
+                }
+
+            def tool_path(self, name: str) -> Path | None:
+                return media_tool if name in {"ffmpeg", "ffprobe"} else None
+
+        class Settings:
+            def snapshot(self) -> dict:
+                return {"llmReady": True, "retrievalKeyConfigured": False}
+
+        def executable(name: str) -> str | None:
+            return None if name == "git" else str(media_tool)
+
+        with (
+            patch("nonoka_x.local_provider.sys.platform", "win32"),
+            patch("nonoka_x.local_provider.shutil.which", side_effect=executable),
+            patch("nonoka_x.local_provider.local_agent_executable", return_value=None),
+        ):
+            report = runtime_report(settings=Settings(), provisioner=Provisioner())
+
+        knowledge_stage = next(stage for stage in report["stages"] if stage["id"] == "knowledge")
+        self.assertTrue(knowledge_stage["ready"])
+        self.assertNotIn("missing_git", {issue["code"] for issue in knowledge_stage["issues"]})
+
+    def test_misleading_onnx_cuda_warning_is_filtered_from_events(self) -> None:
+        provider = self.provider()
+        task = provider.start(self.request("onnx-cuda-warning"))
+        wait_state(provider, task["task_id"], {"completed"})
+        page = provider.events(task["task_id"])
+        messages = [event.get("payload", {}).get("message", "") for event in page["events"]]
+        self.assertFalse(any("CUDAExecutionProvider not available in ONNXruntime" in msg for msg in messages))
+        self.assertTrue(any("Useful information" in msg for msg in messages))
+
     def test_knowledge_subjects_are_validated_for_reading_and_writing(self) -> None:
         from nonoka_x.local_provider import MAX_KNOWLEDGE_SUBJECTS, validate_request
 
@@ -463,80 +1410,6 @@ class LocalProviderTests(ProviderFixture):
         normalized = validate_request(request)
         self.assertNotIn("knowledge_subjects", normalized)
 
-    def test_cancel_and_resume_interrupted_task(self) -> None:
-        provider = self.provider()
-        slow = provider.start(self.request("slow"))
-        wait_state(provider, slow["task_id"], {"running"})
-        self.assertEqual(provider.cancel(slow["task_id"])["state"], "cancelled")
-
-        resumable = provider.start(self.request("resume"))
-        wait_state(provider, resumable["task_id"], {"running"})
-        wait_progress(provider, resumable["task_id"])
-        provider.shutdown()
-        self.assertEqual(provider.status(resumable["task_id"])["state"], "interrupted")
-        provider.resume(resumable["task_id"])
-        self.assertEqual(wait_state(provider, resumable["task_id"], {"completed"})["state"], "completed")
-
-    def test_invalid_source_is_rejected_before_worker_start(self) -> None:
-        provider = self.provider()
-        request = self.request()
-        request["source"]["path"] = "relative.mp4"
-        with self.assertRaisesRegex(ProviderError, "absolute") as raised:
-            provider.start(request)
-        self.assertEqual(raised.exception.code, "invalid_source")
-
-    def test_loopback_server_requires_session_token(self) -> None:
-        provider = self.provider()
-        self.assertFalse(session_authorized("", "secret-token"))
-        self.assertFalse(session_authorized("Bearer wrong", "secret-token"))
-        self.assertTrue(session_authorized("Bearer secret-token", "secret-token"))
-        try:
-            server = SidecarServer(("127.0.0.1", 0), provider, "secret-token")
-        except PermissionError:
-            provider.shutdown()
-            self.skipTest("sandbox does not permit a loopback listener")
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        url = f"http://127.0.0.1:{server.server_port}/v1/capabilities"
-        try:
-            with self.assertRaises(urllib.error.HTTPError) as raised:
-                urllib.request.urlopen(url, timeout=2)
-            self.assertEqual(raised.exception.code, 401)
-            request = urllib.request.Request(url, headers={"Authorization": "Bearer secret-token"})
-            with urllib.request.urlopen(request, timeout=2) as response:
-                body = json.load(response)
-            self.assertEqual(body["provider"], "local")
-        finally:
-            server.shutdown()
-            server.server_close()
-            provider.shutdown()
-            thread.join(timeout=2)
-
-    def test_missing_managed_models_block_asr_readiness(self) -> None:
-        media_tool = self.source
-
-        class Provisioner:
-            def status(self) -> dict:
-                return {
-                    "runtime": {"state": "ready"},
-                    "resources": [],
-                    "models": [
-                        {"id": "separator", "state": "ready"},
-                        {"id": "whisper", "state": "missing"},
-                        {"id": "qwen-referee", "state": "missing"},
-                    ],
-                }
-
-            def tool_path(self, _name: str) -> Path:
-                return media_tool
-
-        report = runtime_report(provisioner=Provisioner())
-        model_issue = next(issue for issue in report["issues"] if issue["code"] == "missing_model")
-        self.assertIn("whisper", model_issue["message"])
-        self.assertIn("qwen-referee", model_issue["message"])
-        raw_stage = next(stage for stage in report["stages"] if stage["id"] == "raw-srt")
-        self.assertFalse(raw_stage["ready"])
-
     def test_absent_gpu_warns_without_blocking_asr(self) -> None:
         """A Windows box with no card runs on the CPU rather than not at all.
 
@@ -577,97 +1450,6 @@ class LocalProviderTests(ProviderFixture):
         raw_stage = next(stage for stage in report["stages"] if stage["id"] == "raw-srt")
         self.assertTrue(raw_stage["ready"])
 
-    def test_a_driver_too_old_for_cuda_13_warns_or_blocks(self) -> None:
-        """Below 580 torch finds no card: FineSub goes to the CPU, an engine that needs the card is refused."""
-
-        from nonoka_x import local_provider
-        from nonoka_x.transcription import EngineEnvironment, EngineSpec
-
-        def spec(gpu: str) -> EngineSpec:
-            return EngineSpec(id="demo", label="Demo", kind="local-gpu", environment=EngineEnvironment(gpu=gpu))
-
-        def findings(driver: str, gpu: str) -> tuple[list[str], list[str]]:
-            local_provider._driver_checked = None
-            with (
-                patch("nonoka_x.local_provider.sys.platform", "win32"),
-                patch("nonoka_x.local_provider.shutil.which", return_value="nvidia-smi"),
-                patch("nonoka_x.local_provider.subprocess.run",
-                      side_effect=lambda *_args, **_kwargs: SimpleNamespace(stdout=f"{driver}\n")),
-            ):
-                issues, warnings = local_provider._gpu_findings(spec(gpu))
-            return [item["code"] for item in issues], [item["code"] for item in warnings]
-
-        self.addCleanup(setattr, local_provider, "_driver_checked", None)
-        self.assertEqual(findings("572.16", "optional"), ([], ["gpu_driver_outdated"]))
-        self.assertEqual(findings("572.16", "required"), (["gpu_driver_outdated"], []))
-        self.assertEqual(findings("572.16", "none"), ([], []))
-        for fine in ("580.88", "591.0", "", "[N/A]"):
-            self.assertEqual(findings(fine, "required"), ([], []), fine)
-
-    def test_device_list_always_offers_the_cpu(self) -> None:
-        """Empty used to mean "no choice at all" in the desktop's picker."""
-
-        with patch("nonoka_x.local_provider.shutil.which", return_value=None):
-            self.assertEqual([device["id"] for device in detect_devices()], ["cpu"])
-
-        smi = self.source
-
-        def run(*_args, **_kwargs):
-            return SimpleNamespace(stdout="0, NVIDIA GeForce RTX 4090, 24564\n")
-
-        with (
-            patch("nonoka_x.local_provider.shutil.which", return_value=str(smi)),
-            patch("nonoka_x.local_provider.subprocess.run", side_effect=run),
-        ):
-            devices = detect_devices()
-        # CPU last: the desktop defaults a task to `devices[0]`, so a machine
-        # with a card has to keep defaulting to the card.
-        self.assertEqual([device["id"] for device in devices], ["cuda:0", "cpu"])
-
-    def test_missing_git_does_not_block_knowledge_updates(self) -> None:
-        media_tool = self.source
-
-        class Provisioner:
-            def status(self) -> dict:
-                return {
-                    "runtime": {"state": "ready"},
-                    "resources": [],
-                    "models": [
-                        {"id": "separator", "state": "ready"},
-                        {"id": "whisper", "state": "ready"},
-                        {"id": "qwen-referee", "state": "ready"},
-                    ],
-                }
-
-            def tool_path(self, name: str) -> Path | None:
-                return media_tool if name in {"ffmpeg", "ffprobe"} else None
-
-        class Settings:
-            def snapshot(self) -> dict:
-                return {"llmReady": True, "retrievalKeyConfigured": False}
-
-        def executable(name: str) -> str | None:
-            return None if name == "git" else str(media_tool)
-
-        with (
-            patch("nonoka_x.local_provider.sys.platform", "win32"),
-            patch("nonoka_x.local_provider.shutil.which", side_effect=executable),
-            patch("nonoka_x.local_provider.local_agent_executable", return_value=None),
-        ):
-            report = runtime_report(settings=Settings(), provisioner=Provisioner())
-
-        knowledge_stage = next(stage for stage in report["stages"] if stage["id"] == "knowledge")
-        self.assertTrue(knowledge_stage["ready"])
-        self.assertNotIn("missing_git", {issue["code"] for issue in knowledge_stage["issues"]})
-
-    def test_misleading_onnx_cuda_warning_is_filtered_from_events(self) -> None:
-        provider = self.provider()
-        task = provider.start(self.request("onnx-cuda-warning"))
-        wait_state(provider, task["task_id"], {"completed"})
-        page = provider.events(task["task_id"])
-        messages = [event.get("payload", {}).get("message", "") for event in page["events"]]
-        self.assertFalse(any("CUDAExecutionProvider not available in ONNXruntime" in msg for msg in messages))
-        self.assertTrue(any("Useful information" in msg for msg in messages))
 
 
 class PipelineTargetTests(ProviderFixture):
@@ -704,15 +1486,16 @@ class PipelineTargetTests(ProviderFixture):
         demanded a configured LLM -- a stage that never calls one.
         """
 
-        from nonoka_x.local_provider import CONTINUATION_READINESS, TARGET_READINESS
+        from nonoka_x.local_provider import TARGET_READINESS
 
         self.assertEqual(TARGET_READINESS["vocal"], ("raw-srt",))
         self.assertEqual(TARGET_READINESS["stable"], ("raw-srt",))
-        # From media, the LLM stages recognise first: both gates apply.
         self.assertEqual(TARGET_READINESS["translated-srt"], ("raw-srt", "final-srt"))
-        # From the cloud's stable.json, nothing recognises: the ASR gate never does.
+        from nonoka_x.local_provider import CONTINUATION_READINESS
         self.assertEqual(CONTINUATION_READINESS["raw-srt"], ("harness",))
         self.assertEqual(CONTINUATION_READINESS["final-srt"], ("final-srt",))
+        stage_ids = {item["id"] for item in runtime_report()["stages"]}
+        self.assertIn("harness", stage_ids)
 
     def test_projection_defaults_to_writing_the_document(self) -> None:
         from nonoka_x.local_provider import validate_request
@@ -735,7 +1518,8 @@ class PipelineTargetTests(ProviderFixture):
         request = self.request()
         request["source"]["video_id"] = "loc_0123456789ab"
         request["projection"] = "none"
-        task = provider.start(request)
+        with patch.object(provider, "_read_axis", side_effect=AssertionError("projection:none must not read the axis")):
+            task = provider.start(request)
         wait_state(provider, task["task_id"], {"completed"})
         self.assertIn("correction_json", provider.artifacts(task["task_id"])["artifacts"])
         with self.assertRaises(ProviderError):

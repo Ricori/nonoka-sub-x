@@ -12,6 +12,7 @@ import { CustomSelect, type SelectOption } from '../components/CustomSelect.tsx'
 import { InfoTip } from '../components/InfoTip.tsx';
 import type { VideoExportDraft } from '../../bindings/github.com/Ricori/nonoka-x/desktop/internal/app/models.ts';
 import { estimateExportBytes, formatBytes, parseCrf } from './estimate.ts';
+import { SubtitleExportOptions } from './SubtitleExportOptions.tsx';
 import './Export.css';
 
 const PRESETS = [
@@ -81,7 +82,7 @@ function ExportWindow() {
   const [eraseMode, setEraseMode] = useState<'keep' | 'erase'>('keep');
   const [eraseReady, setEraseReady] = useState(false);
   const [eraseCpu, setEraseCpu] = useState(false);
-  const [exportPhase, setExportPhase] = useState<'erase' | 'encode'>('encode');
+  const [exportPhase, setExportPhase] = useState<'erase' | 'render' | 'encode'>('encode');
   // 本次导出实际在用的编码器与输出位置，由 Go 端随进度事件报上来
   const [encoder, setEncoder] = useState('');
   const [output, setOutput] = useState('');
@@ -93,7 +94,7 @@ function ExportWindow() {
   // 剪辑成片要把几段拼起来，拼出来的音轨是新的，没有源音轨可复制
   const joined = pieceCount > 1;
   const estimate = useMemo(() => draft?.source ? estimateExportBytes({
-    source: draft.source, pieces: draft.pieces, crf: parseCrf(crf), preset, scaleH: Number(scale), abr, joined, container, gpu,
+    source: draft.source, pieces: draft.pieces ?? null, crf: parseCrf(crf), preset, scaleH: Number(scale), abr, joined, container, gpu,
   }) : null, [draft, crf, preset, scale, abr, joined, container, gpu]);
   // 选了 GPU 却报上来 CPU：说明硬件编码器都没起来，已经回退
   const fellBack = gpu && encoder === CPU_ENCODER;
@@ -127,7 +128,7 @@ function ExportWindow() {
       setOutput(progress.output);
       setMessage('');
     }
-    const nextPhase = progress.phase === 'erase' ? 'erase' : 'encode';
+    const nextPhase = progress.phase === 'erase' ? 'erase' : progress.phase === 'render' ? 'render' : 'encode';
     setExportPhase((current) => {
       if (current !== nextPhase) {
         progressStart.current = null;
@@ -253,7 +254,7 @@ function ExportWindow() {
     : '';
   const canErase = Boolean(draft?.hasCoverBoxes) && eraseReady;
   const presetIndex = PRESETS.findIndex((item) => Number(item.crf) === parseCrf(crf) && item.preset === preset);
-  const statusTitle = phase === 'running' && exportPhase === 'erase' ? '抹除原字中' : PHASE_LABEL[phase] || message;
+  const statusTitle = phase === 'running' && exportPhase === 'erase' ? '抹除原字中' : phase === 'running' && exportPhase === 'render' ? '正在按 VSFilterMod 合成 Aeg 字幕画面' : PHASE_LABEL[phase] || message;
   const statusNote = phase === 'running' && !message && remaining !== null
     ? `剩余约 ${formatDuration(remaining)}` : message;
   const showOutput = (busy || phase === 'success') && Boolean(output);
@@ -299,26 +300,9 @@ function ExportWindow() {
         )}
 
         <fieldset className="settings" disabled={busy}>
-          <section className="card">
-            <h2>字幕</h2>
-            <div className="choices" role="group" aria-label="字幕">
-              <button type="button" className="choice" aria-pressed={burn} onClick={() => setBurn(true)}>带字幕</button>
-              <button type="button" className="choice" aria-pressed={!burn} onClick={() => setBurn(false)}>不带字幕</button>
-            </div>
-            {canErase && (
-              <div className="row">
-                <span className="label">画面原字</span>
-                <div className="sp-seg">
-                  <button type="button" className={eraseMode === 'keep' ? 'on' : ''} onClick={() => setEraseMode('keep')}>保留</button>
-                  <button type="button" className={eraseMode === 'erase' ? 'on' : ''} onClick={() => setEraseMode('erase')}>抹除</button>
-                </div>
-              </div>
-            )}
-            {canErase && eraseMode === 'erase' && eraseCpu && <p className="notice">CPU 抹除会很慢</p>}
-            {burn && !!draft?.missingFonts?.length && (
-              <p className="notice">缺少字体：{draft.missingFonts.join('、')}</p>
-            )}
-          </section>
+          <SubtitleExportOptions burn={burn} onBurnChange={setBurn} aeg={Boolean(draft?.aeg)}
+            canErase={canErase} eraseMode={eraseMode} onEraseModeChange={setEraseMode}
+            eraseCpu={eraseCpu} missingFonts={draft?.missingFonts ?? []} />
 
           <section className="card">
             <h2>画质</h2>

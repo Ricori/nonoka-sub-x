@@ -52,6 +52,14 @@ export function MinimizeToTray(): $CancellablePromise<void> {
     return $Call.ByID(2424002719);
 }
 
+/**
+ * OpenAegVideoExport opens the same native encoder window with an Aeg ASS
+ * snapshot. Burned output uses the fixed VSFilterMod service.
+ */
+export function OpenAegVideoExport(mediaID: string, defaultName: string, ass: string, pieces: library$0.Range[] | null, rangeLabel: string, missingFonts: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(4167265698, mediaID, defaultName, ass, pieces, rangeLabel, missingFonts);
+}
+
 export function OpenEditor(id: string): $CancellablePromise<void> {
     return $Call.ByID(2785033743, id);
 }
@@ -87,8 +95,7 @@ export function OpenVideoExport(mediaID: string, defaultName: string, ass: strin
 }
 
 /**
- * PickScreenColor lets the user click any pixel on screen: "#rrggbb", or "" if
- * cancelled. The web EyeDropper aborts at once under WebView2CompositionHosting.
+ * PickScreenColor picks a desktop pixel for the NNK style editor.
  */
 export function PickScreenColor(): $CancellablePromise<string> {
     return $Call.ByID(1642596642);
@@ -118,6 +125,33 @@ export function RunVideoExport(jobID: string, crf: number, preset: string, scale
  */
 export function ShowHome(): $CancellablePromise<void> {
     return $Call.ByID(928486208);
+}
+
+/**
+ * StartScreenColorPicker starts a temporary native session for the Aeg Style Editor.
+ * The Windows driver samples only while that session is active.
+ */
+export function StartScreenColorPicker(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(2817746191, sessionID);
+}
+
+/**
+ * StopScreenColorPicker stops the matching temporary sampling session. A stale stop
+ * from a previously closed dialog cannot stop a newer picker session.
+ */
+export function StopScreenColorPicker(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(2877181095, sessionID);
+}
+
+/**
+ * SwitchAegDraft transfers an unsaved document once across the editor page reload.
+ */
+export function SwitchAegDraft($from: string, id: string, draft: { [_ in string]?: any } | null): $CancellablePromise<void> {
+    return $Call.ByID(1329144476, $from, id, draft);
+}
+
+export function TakeAegDraft(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3269044455, id);
 }
 
 export function VideoExportDraft(jobID: string): $CancellablePromise<$models.VideoExportDraft> {

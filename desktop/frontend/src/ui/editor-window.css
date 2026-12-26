@@ -1,0 +1,372 @@
+/* Shared editor theme and window shell for the NNK and Aeg windows. */
+:root {
+      color-scheme: dark;
+      --bg: #0f111b;
+      --panel: #191c2d;
+      --raised: #252a42;
+      --line: #363c59;
+      --line-soft: #2b3048;
+      --text: #f5f2fb;
+      --mut: #aeaac6;
+      --faint: #8b86a8;
+      --accent: #9caef7;
+      --accent-dim: rgba(156, 174, 247, .13);
+      --accent-border: rgba(156, 174, 247, .55);
+      --on-accent: #1b2140;
+      --ja: #7397e4;
+      --zh: #60cbb5;
+      --warn: #ed789d;
+      --ok: #55cda9;
+      --mask-bg: rgba(0, 0, 0, .55);
+      --vf-bg: rgba(10, 11, 16, .92);
+      --shadow-pop: 0 16px 48px rgba(0, 0, 0, .5);
+      /* 拉丁走系统原生（Win11 的 Segoe UI Variable 打头），CJK 兜底必须是中文字体：
+         页面是 zh-CN，日文字体排前面会让中文整体套上日文字形 */
+      --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, "Microsoft YaHei UI", "PingFang SC", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+      /* 日文原文单独一档，免得「今直骨関」被中文字形渲染 */
+      --font-ja: "Segoe UI Variable Text", "Segoe UI", -apple-system, "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+      --font-mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+    }
+
+    :root.light,
+body.light {
+      color-scheme: light;
+      --bg: #faf9fe;
+      --panel: #fff;
+      --raised: #f0ecf8;
+      --line: #ded8ea;
+      --line-soft: #ebe7f1;
+      --text: #383344;
+      --mut: #5f5a6e;
+      --faint: #79738a;
+      --accent: #6b4fd0;
+      --accent-dim: rgba(107, 79, 208, .10);
+      --accent-border: rgba(107, 79, 208, .5);
+      --on-accent: #fff;
+      --ja: #4a63c4;
+      --zh: #18796b;
+      --warn: #bd4670;
+      --ok: #157a5f;
+      --mask-bg: rgba(38, 30, 54, .42);
+      --vf-bg: rgba(250, 248, 254, .94);
+      --shadow-pop: 0 16px 48px rgba(70, 54, 100, .22);
+    }
+
+    .professional-editor * {
+      box-sizing: border-box;
+    }
+
+    .professional-editor,
+.professional-editor {
+      height: 100%;
+    }
+
+    .professional-editor {
+      display: contents;
+    }
+
+    .professional-editor {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      overflow: hidden;
+      /* 圆体只有单字重：禁止伪加粗，避免笔画机械加宽发糊 */
+      font-synthesis: none;
+      -webkit-font-smoothing: antialiased;
+      /* 编辑器整体禁止鼠标选中文字，避免拖拽轨道/点击列表时误选；输入框单独放开 */
+      user-select: none;
+    }
+
+    .professional-editor input,
+.professional-editor textarea {
+      user-select: text;
+    }
+
+    .professional-editor button {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .professional-editor button:focus-visible,
+.professional-editor input:focus-visible,
+.professional-editor textarea:focus-visible,
+.professional-editor [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .professional-editor .topbar {
+      /* 左、右控件组保持在两端；项目标题占中间剩余空间并在其中居中，避免和
+         版本选择器等右侧控件相交。左右标题栏内边距仍按系统按钮保留原样。 */
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 48px;
+      flex: 0 0 auto;
+      /* mac 交通灯在左上：titlebar-area-x 是可用区左缘（交通灯右侧），照着让开；
+         Windows 上该值为 0，退化成原来的 14px */
+      padding-left: calc(env(titlebar-area-x, 0px) + 14px);
+      padding-right: calc(100% - env(titlebar-area-width, 100%) - env(titlebar-area-x, 0px) + 10px);
+      background: var(--panel);
+      /* 分割线用 box-shadow 而不是 border-bottom：border 落在这 48px 的最后一个
+         像素行上，而系统把 titleBarOverlay（高度同为 TITLEBAR_H=48）整条盖在页面
+         之上，右侧按钮区那一段的 border 就被盖掉了，线会在按钮处齐刷刷断掉。
+         box-shadow 画在边框盒外侧（y=48），刚好在 overlay 下沿之下，整条都露得出来。
+         z-index 是必需的：阴影会压到下一行网格的头 1px，DOM 里后面的兄弟默认盖住它。 */
+      box-shadow: 0 1px 0 var(--line);
+      position: relative;
+      z-index: 1;
+      -webkit-app-region: drag;
+      --wails-draggable: drag;
+      user-select: none;
+    }
+    body.ctx-open .professional-editor .topbar {
+      -webkit-app-region: no-drag;
+      --wails-draggable: no-drag;
+    }
+
+    .professional-editor .topbar button,
+.professional-editor .topbar input {
+      -webkit-app-region: no-drag;
+      --wails-draggable: no-drag;
+    }
+    .professional-editor .topbar-side {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .professional-editor .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+    }
+
+    .professional-editor .brand b {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: .02em;
+    }
+
+    .professional-editor .brand a {
+      color: var(--faint);
+      text-decoration: none;
+      font-size: 12px;
+    }
+
+    .professional-editor .brand a:hover {
+      color: var(--accent);
+    }
+
+    .professional-editor .filechip {
+      min-width: 0;
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      background: var(--raised);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 3px 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--mut);
+      max-width: 34vw;
+      overflow: hidden;
+    }
+
+    .professional-editor .filechip span:last-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .professional-editor .savestate {
+      font-size: 11.5px;
+      color: var(--faint);
+      transition: color .3s;
+    }
+
+    .professional-editor .savestate.dirty {
+      color: var(--accent);
+    }
+
+    .professional-editor .savestate.bad {
+      color: var(--warn);
+    }
+
+    .professional-editor .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+      background: var(--raised);
+      color: var(--text);
+      font-size: 12.5px;
+      line-height: 1;
+    }
+
+    .professional-editor .btn:hover {
+      border-color: var(--faint);
+    }
+
+    .professional-editor .btn:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+.professional-editor {
+  display: block;
+  width: 100%;
+  height: 100vh;
+  min-width: 960px;
+  min-height: 620px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.professional-editor .brand {
+  gap: 7px;
+}
+
+.editor-page,
+.editor-page body,
+.editor-page #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #0f111b;
+}
+.editor-page body,
+.editor-page #root,
+.editor-page .professional-editor,
+.editor-page .professional-editor .app {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.editor-page input,
+.editor-page textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.editor-page * {
+  scrollbar-width: thin;
+}
+
+.editor-page body {
+  scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
+}
+
+.editor-page body.light {
+  background: #faf9fe;
+}
+
+.editor-page.light {
+  background: #faf9fe;
+}
+
+.editor-window-loading,
+.editor-window-error {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: #0f111b;
+  color: #f5f2fb;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-app-region: drag;
+  --wails-draggable: drag;
+}
+
+body.light .editor-window-loading,
+body.light .editor-window-error {
+  background: #faf9fe;
+  color: #383344;
+}
+
+.editor-window-error button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 14px;
+  background: var(--raised);
+  color: inherit;
+  -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
+}
+
+html.wails-frameless .professional-editor .topbar {
+  padding-right: 148px;
+}
+
+html.wails-mac .professional-editor .topbar {
+  padding-left: max(calc(env(titlebar-area-x, 72px) + 14px), 86px);
+}
+
+#wails-window-controls {
+  position: fixed;
+  z-index: 10000;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: 48px;
+  color: var(--text, #eef1f9);
+  -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
+  user-select: none;
+}
+
+#wails-window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 48px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
+}
+
+#wails-window-controls button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+#wails-window-controls button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+#wails-window-controls .wails-close:hover { background: #c42b1c; color: #fff; }
+#wails-window-controls .wails-close:active { background: #a62014; }
+body.light #wails-window-controls button:not(.wails-close):hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+body.light #wails-window-controls button:not(.wails-close):active { background: color-mix(in srgb, var(--text) 20%, transparent); }
+#wails-window-controls span { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 10px; font-weight: 400; line-height: 1; }
+#wails-window-controls .wails-min { --wails-non-client-region: minimize; }
+#wails-window-controls .wails-max { --wails-non-client-region: maximize; }
+#wails-window-controls .wails-close { --wails-non-client-region: close; }
+html.wails-fullscreen #wails-window-controls { display: none; }
+html.wails-fullscreen .professional-editor .topbar { padding-right: 10px; }
+
+.professional-editor .brand span {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+}

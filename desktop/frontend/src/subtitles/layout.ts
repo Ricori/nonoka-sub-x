@@ -14,7 +14,7 @@ import type { AssStyle } from './types.ts';
  *
  * 已知的近似（覆盖层要按同一口径，别单独「修」）：libass 的位置按 PlayResX→帧宽、
  * PlayResY→帧高各自缩放，而字号只按高度缩。这里把按字号算出的步进当成 PlayRes-X 单位，
- * 只在「帧宽高比 == PlayRes 宽高比」时精确；默认画布会按画面换成同样的宽高比（见 canvas.ts）。
+ * 只在「帧宽高比 == PlayRes 宽高比」时精确。
  */
 
 export interface Rect { left: number; top: number; width: number; height: number }
@@ -119,11 +119,11 @@ export function breakBefore(glyphs: readonly string[], start: number, end: numbe
   return end;
 }
 
-function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): WrappedLine[] {
+function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number, measureStyled: boolean): WrappedLine[] {
   const glyphs = Array.from(rawLine);
   if (!glyphs.length) return [{ text: "", glyphs: [], advances: [], width: 0 }];
-  const weight = style.bold ? (style.bold > 1 ? style.bold : 700) : 400;
-  const italic = !!style.italic;
+  const weight = measureStyled && style.bold ? (style.bold > 1 ? style.bold : 700) : 400;
+  const italic = measureStyled && !!style.italic;
   const advances = glyphs.map(glyph =>
     glyphAdvancePx(style.font, style.size, style.sp, style.scx, glyph, weight, italic));
   return wrapGlyphs(glyphs, advances, maxWidth).map(line => {
@@ -136,11 +136,11 @@ function wrapParagraph(rawLine: string, style: AssStyle, maxWidth: number): Wrap
   });
 }
 
-export function layoutBlock(text: string, style: AssStyle, sheet: StyleSheet): BlockRect {
+export function layoutBlock(text: string, style: AssStyle, sheet: StyleSheet, measureStyled = true): BlockRect {
   const boxLeft = style.ml;
   const boxWidth = Math.max(1, sheet.playRes.x - style.ml - style.mr);
   const rawLines = text.replace(/\r/g, "").split("\n");
-  const wrapped = rawLines.flatMap(raw => wrapParagraph(raw, style, boxWidth));
+  const wrapped = rawLines.flatMap(raw => wrapParagraph(raw, style, boxWidth, measureStyled));
   const lineHeight = lineHeightPx(style.size, style.scy);
   const lineSpacing = Math.max(0, style.lineSpacing || 0);
   const lineStep = lineHeight + lineSpacing;
@@ -264,13 +264,13 @@ export interface PositionedBlock {
 }
 
 /** Lay out at one font size, anchored at (place.x, place.y) the way libass anchors `\pos` */
-function placeAt(text: string, style: AssStyle, sheet: StyleSheet, place: PlacedPos, size: number): BlockRect {
+function placeAt(text: string, style: AssStyle, sheet: StyleSheet, place: PlacedPos, size: number, measureStyled: boolean): BlockRect {
   // Reuse layoutBlock's wrapping with a box of exactly the wrap width; spacer lines for
   // lineSpacing rely on {\r}, which would undo the \fs override, so positioned text has none
   const X = sheet.playRes.x;
   const width = Math.max(1, Math.min(X, place.width));
   const temp: AssStyle = { ...style, size, lineSpacing: 0, ml: 0, mr: X - width, align: 7, mv: 0 };
-  const raw = layoutBlock(text, temp, sheet);
+  const raw = layoutBlock(text, temp, sheet, measureStyled);
   const contentWidth = Math.max(...raw.lines.map(line => line.width));
   // A pitch of its own (the original text's) is drawn one event per line, see positionedAssEvents.
   // It stays put when the text shrinks to fit: the lines keep landing on the original's lines
@@ -293,7 +293,7 @@ function placeAt(text: string, style: AssStyle, sheet: StyleSheet, place: Placed
  * (one unbreakable word) or taller than `maxHeight`, shrink the font step by step down to
  * POS_MIN_FONT_SCALE of the requested size, and only then let it overflow.
  */
-export function layoutPositioned(text: string, style: AssStyle, sheet: StyleSheet, place: PlacedPos): PositionedBlock {
+export function layoutPositioned(text: string, style: AssStyle, sheet: StyleSheet, place: PlacedPos, measureStyled = true): PositionedBlock {
   const oneLine = lineHeightPx(place.size, style.scy);
   const limit = place.maxHeight > 0 ? Math.max(place.maxHeight, oneLine) : 0;
   const fits = (block: BlockRect) =>
@@ -301,12 +301,12 @@ export function layoutPositioned(text: string, style: AssStyle, sheet: StyleShee
   const floor = place.size * POS_MIN_FONT_SCALE;
   let size = place.size;
   for (;;) {
-    const block = placeAt(text, style, sheet, place, size);
+    const block = placeAt(text, style, sheet, place, size, measureStyled);
     if (fits(block)) return { block, size, overflow: false };
     if (size <= floor) {
       // A short text that still won't fit (a name, a title) reads better as one line a little
       // wider than the box than wrapped and spilling below it
-      const wide = placeAt(text, style, sheet, { ...place, width: sheet.playRes.x }, size);
+      const wide = placeAt(text, style, sheet, { ...place, width: sheet.playRes.x }, size, measureStyled);
       const mild = wide.width <= place.width * POS_WIDE_OVERFLOW && (!limit || wide.height <= limit + 0.5);
       return { block: mild ? wide : block, size, overflow: true };
     }

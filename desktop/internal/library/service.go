@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,16 +27,14 @@ import (
 
 const (
 	maxThumbnailBytes = 5 << 20
+	maxEditorClips    = 200
 )
 
 var supportedExtensions = map[string]struct{}{
 	".mp4": {}, ".m4v": {}, ".mov": {}, ".mkv": {}, ".webm": {},
-	// Audio-only sources. Limited to what Chromium plays natively, since the
-	// editor mounts the file (or its cache copy) straight into <video>.
 	".mp3": {}, ".m4a": {}, ".aac": {}, ".flac": {}, ".wav": {}, ".ogg": {}, ".oga": {}, ".opus": {},
 }
 
-// mediaDialogPattern is the native picker filter for every supported format.
 const mediaDialogPattern = "*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.mp3;*.m4a;*.aac;*.flac;*.wav;*.ogg;*.oga;*.opus"
 
 var errAudioOnlyExport = errors.New("纯音频素材没有画面，无法导出内嵌字幕视频；请改为导出 SRT/ASS 字幕")
@@ -58,12 +57,23 @@ type Entry struct {
 	Cached             bool    `json:"cached"`
 	// AudioOnly marks a source with no picture: transcription runs as usual,
 	// but nothing that needs frames (filmstrip, burned-in export) can.
-	AudioOnly bool       `json:"audioOnly,omitempty"`
+	AudioOnly bool `json:"audioOnly,omitempty"`
+	// Clips is the retired named-range list. Nothing reads it any more, but it
+	// is kept so an older library.json survives a round trip untouched.
+	Clips     []Clip     `json:"clips,omitempty"`
 	VideoEdit *VideoEdit `json:"videoEdit,omitempty"`
 	// ErasedFrom is the original video when SourcePath is a copy with the
 	// on-screen text erased by LaMa (see screen_text_erase.go). Text
 	// recognition still reads the original, and the editor can switch back.
 	ErasedFrom string `json:"erasedFrom,omitempty"`
+}
+
+type Clip struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	T0        float64 `json:"t0"`
+	T1        float64 `json:"t1"`
+	CreatedAt int64   `json:"createdAt"`
 }
 
 type ImportFailure struct {
@@ -81,21 +91,15 @@ type Metadata struct {
 	Duration float64
 	Width    int
 	Height   int
-	// HasVideo counts real picture streams only; embedded cover art (an
-	// attached picture in MP3/FLAC/M4A) is reported by HasCover instead.
 	HasVideo bool
 	HasAudio bool
 	HasCover bool
 }
 
-// usableMetadata reports whether a probed file can become a library entry:
-// it needs a duration and at least one stream transcription or playback reads.
 func usableMetadata(metadata Metadata) bool {
 	return metadata.Duration > 0 && (metadata.HasVideo || metadata.HasAudio)
 }
 
-// thumbnailDuration is what the thumbnailer is told about the media. Zero asks
-// for the first picture without seeking, which is where cover art lives.
 func thumbnailDuration(metadata Metadata) float64 {
 	if !metadata.HasVideo {
 		return 0
@@ -132,6 +136,7 @@ type Service struct {
 	entries          []Entry
 	prober           prober
 	thumbnailer      thumbnailer
+	frameIndexer     videoFrameIndexer
 	app              *application.App
 	home             *application.WebviewWindow
 	editor           *application.WebviewWindow
@@ -146,8 +151,8 @@ type Service struct {
 	transcodeCancels map[string]context.CancelFunc
 	eraseCancels     map[string]context.CancelFunc
 	proxyCancels     map[string]context.CancelFunc
-	// proxySlot admits one proxy build at a time; proxyPipeline names the
-	// encoder pipeline that last succeeded (see proxy.go).
+	// One proxy build runs at a time; remember the last successful encoder so
+	// the next source tries it first.
 	proxySlot     chan struct{}
 	proxyPipeline string
 	// exportEncoder names the hardware encoder the last GPU export finished
@@ -156,6 +161,19 @@ type Service struct {
 	// tileMu serialises filmstrip and spectrogram renders. Reading a tile that
 	// is already on disk never takes it.
 	tileMu sync.Mutex
+	// The Aeg editor shares decoded audio and indexed frame timings with NNK's
+	// media views, keyed to the imported source identity.
+	audioPCM            map[string]audioPCMRange
+	spectrumMagnitudes  map[string]AudioSpectrumResult
+	audioFormatProbe    func(source string) (audioStreamFormat, error)
+	audioFormats        map[string]audioStreamFormatCacheEntry
+	audioFormatCalls    map[string]*audioStreamFormatCall
+	keyframes           map[string][]float64
+	frameTimes          map[string][]float64
+	frameKeyframes      map[string][]float64
+	frameKeyframeFrames map[string][]float64
+	keyframeFrameTimes  map[string][]float64
+	frameTimeCalls      map[string]*videoFrameTimeCall
 }
 
 // SetInpaintEngine attaches the local provider used for LaMa erase-then-burn exports.
@@ -175,20 +193,23 @@ func newService(dataDirectory string, tools commandMediaTools) (*Service, error)
 		return nil, fmt.Errorf("resolve media library directory: %w", err)
 	}
 	service := &Service{
-		root:             root,
-		indexPath:        filepath.Join(root, "library.json"),
-		thumbnailDir:     filepath.Join(root, "thumbnails"),
-		cacheDir:         storage.VideoDirectory(root),
-		cachePath:        filepath.Join(root, "cache.json"),
-		prober:           tools,
-		thumbnailer:      tools,
-		entries:          []Entry{},
-		cacheConfig:      defaultCacheConfig(),
-		exportCancels:    map[string]context.CancelFunc{},
-		transcodeCancels: map[string]context.CancelFunc{},
-		eraseCancels:     map[string]context.CancelFunc{},
-		proxyCancels:     map[string]context.CancelFunc{},
-		proxySlot:        make(chan struct{}, 1),
+		root:               root,
+		indexPath:          filepath.Join(root, "library.json"),
+		thumbnailDir:       filepath.Join(root, "thumbnails"),
+		cacheDir:           storage.VideoDirectory(root),
+		cachePath:          filepath.Join(root, "cache.json"),
+		prober:             tools,
+		thumbnailer:        tools,
+		frameIndexer:       commandVideoFrameIndexer{dataDirectory: root},
+		entries:            []Entry{},
+		cacheConfig:        defaultCacheConfig(),
+		exportCancels:      map[string]context.CancelFunc{},
+		transcodeCancels:   map[string]context.CancelFunc{},
+		eraseCancels:       map[string]context.CancelFunc{},
+		proxyCancels:       map[string]context.CancelFunc{},
+		proxySlot:          make(chan struct{}, 1),
+		audioPCM:           map[string]audioPCMRange{},
+		spectrumMagnitudes: map[string]AudioSpectrumResult{},
 	}
 	if err := os.MkdirAll(service.thumbnailDir, 0o755); err != nil {
 		return nil, err
@@ -362,7 +383,7 @@ func (s *Service) PickAndImport() (ImportResult, error) {
 	paths, err := app.Dialog.OpenFile().
 		SetTitle("选择本地媒体").
 		AttachToWindow(window).
-		AddFilter("视频或音频文件", mediaDialogPattern).
+		AddFilter("媒体文件", mediaDialogPattern).
 		PromptForMultipleSelection()
 	if dialogCancelled(err) {
 		err = nil
@@ -471,6 +492,73 @@ func decodeThumbnailDataURL(value string) ([]byte, error) {
 	return image, nil
 }
 
+func (s *Service) GetClips(id string) []Clip {
+	if !validID(id) {
+		return []Clip{}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, entry := range s.entries {
+		if entry.ID == id {
+			return append([]Clip(nil), entry.Clips...)
+		}
+	}
+	return []Clip{}
+}
+
+func (s *Service) SetClips(id string, clips []Clip) (bool, error) {
+	if !validID(id) {
+		return false, errors.New("invalid media id")
+	}
+	normalized := normalizeClips(clips)
+	s.mu.Lock()
+	for index := range s.entries {
+		if s.entries[index].ID != id {
+			continue
+		}
+		previous := s.entries[index].Clips
+		s.entries[index].Clips = normalized
+		if err := s.saveLocked(); err != nil {
+			s.entries[index].Clips = previous
+			s.mu.Unlock()
+			return false, err
+		}
+		s.mu.Unlock()
+		s.emitChanged()
+		return true, nil
+	}
+	s.mu.Unlock()
+	return false, errors.New("media entry not found")
+}
+
+func normalizeClips(clips []Clip) []Clip {
+	if len(clips) > maxEditorClips {
+		clips = clips[:maxEditorClips]
+	}
+	result := make([]Clip, 0, len(clips))
+	for _, clip := range clips {
+		if math.IsNaN(clip.T0) || math.IsNaN(clip.T1) || math.IsInf(clip.T0, 0) || math.IsInf(clip.T1, 0) || clip.T1 <= clip.T0 {
+			continue
+		}
+		clip.ID = truncateRunes(clip.ID, 32)
+		clip.Name = truncateRunes(clip.Name, 80)
+		clip.T0 = math.Max(0, clip.T0)
+		if clip.CreatedAt == 0 {
+			clip.CreatedAt = time.Now().UnixMilli()
+		}
+		result = append(result, clip)
+	}
+	return result
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
+}
+
 // AddPlaceholder records media the library has subtitles for but no file of:
 // a cloud entry transcribed on another machine, adopted here so the document
 // has something to hang on. The fingerprint remains the subtitle record's
@@ -560,6 +648,7 @@ func (s *Service) importOne(path string) (Entry, bool, error) {
 			s.entries[index].Duration = metadata.Duration
 			s.entries[index].Width, s.entries[index].Height = metadata.Width, metadata.Height
 			s.entries[index].AudioOnly = !metadata.HasVideo
+			s.entries[index].Available = true
 			s.entries[index].ErasedFrom = ""
 			s.entries[index].LastAccess = time.Now().UnixMilli()
 			if err := s.saveLocked(); err != nil {

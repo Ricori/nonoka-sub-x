@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +100,8 @@ func TestMiddlewareServesOnlyScannedFonts(t *testing.T) {
 	if got := get(RoutePath + "?family=nope&family=%E5%BE%AE%E8%BD%AF%E9%9B%85%E9%BB%91"); got.Code != http.StatusOK || got.Body.String() != "font bytes" {
 		t.Fatalf("font request = %d %q", got.Code, got.Body.String())
 	}
-	if got := get(RoutePath + "?family=" + path); got.Code != http.StatusNotFound {
+	query := url.Values{"family": {path}}.Encode()
+	if got := get(RoutePath + "?" + query); got.Code != http.StatusNotFound {
 		t.Fatalf("a path must not be servable, got %d", got.Code)
 	}
 	if got := get("/index.html"); got.Code != http.StatusTeapot {

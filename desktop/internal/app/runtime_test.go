@@ -265,4 +265,3 @@ func TestRenameAndRemoveAllRetryWhileFileInsideDirectoryIsLocked(t *testing.T) {
 		t.Fatalf("expected launcher to be removed, err = %v", err)
 	}
 }
-

@@ -7,6 +7,30 @@ import type {
 
 export type { CacheStatus, MediaEntry, ImportResult };
 
+export interface AudioWaveformColumn {
+  peakMin: number;
+  peakMax: number;
+  averageMin: number;
+  averageMax: number;
+}
+
+export interface AudioWaveformResult {
+  start: number;
+  duration: number;
+  sampleRate: number;
+  columns: AudioWaveformColumn[] | null;
+}
+
+export interface AudioSpectrumResult {
+  start: number;
+  duration: number;
+  sampleRate: number;
+  columns: number;
+  bins: number;
+  /** 未着色的小端 Float32 对数幅值。 */
+  magnitudes: string;
+}
+
 export const mediaLibrary = {
   async list(): Promise<MediaEntry[]> {
     return (await LibraryService.List()) ?? [];
@@ -20,7 +44,6 @@ export const mediaLibrary = {
   remove: LibraryService.Remove,
   relink: LibraryService.PickRelink,
   mediaURL: LibraryService.MediaURL,
-  /** 编辑器播放器要挂的地址：重素材的预览代理做好后给代理，original 强制原片 */
   previewURL: LibraryService.PreviewURL,
   buildProxy: LibraryService.BuildProxy,
   /** 读拖进窗口的字幕文件：拖放只给路径，这里换成和文件选择框一样的 File */
@@ -39,7 +62,6 @@ export const mediaLibrary = {
   saveSubtitleToFolder: LibraryService.SaveSubtitleToFolder,
   exportVideo: LibraryService.ExportVideo,
   exportVideoRange: LibraryService.ExportVideoRange,
-  exportVideoPieces: LibraryService.ExportVideoPieces,
   cancelExport: LibraryService.CancelExport,
   transcodeToH264: LibraryService.TranscodeToH264,
   cancelTranscode: LibraryService.CancelTranscode,
@@ -51,15 +73,18 @@ export const mediaLibrary = {
   restoreOriginalVideo: LibraryService.RestoreOriginalVideo,
   spectrogramTile: LibraryService.SpectrogramTile,
   filmstripTile: LibraryService.FilmstripTile,
+  audioSpectrum: LibraryService.AudioSpectrum,
+  audioWaveform: LibraryService.AudioWaveform,
+  videoFrameIndex: LibraryService.VideoFrameIndex,
+  cancelVideoFrameIndex: LibraryService.CancelVideoFrameIndex,
+  async getVideoEdit(id: string): Promise<{ t0: number; t1: number }[]> {
+    return (await LibraryService.GetVideoEdit(id))?.pieces ?? [];
+  },
+  setVideoEdit: LibraryService.SetVideoEdit,
   revealInFolder: LibraryService.RevealInFolder,
   cacheStatus: LibraryService.CacheStatus,
   cacheMedia: LibraryService.CacheMedia,
   setCacheLimitGB: LibraryService.SetCacheLimitGB,
   clearVideoCache: LibraryService.ClearVideoCache,
   setActiveMedia: LibraryService.SetActiveMedia,
-  /** 视频轨片段；空数组 = 没剪过 */
-  async getVideoEdit(id: string): Promise<{ t0: number; t1: number }[]> {
-    return (await LibraryService.GetVideoEdit(id))?.pieces ?? [];
-  },
-  setVideoEdit: LibraryService.SetVideoEdit,
 };

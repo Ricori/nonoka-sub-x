@@ -83,6 +83,21 @@ func TestExportWindowIsIndependentAndHiddenUntilReady(t *testing.T) {
 	}
 }
 
+func TestExportWindowRejectsDifferentEditorSnapshot(t *testing.T) {
+	if err := exportModeMismatch(false, true); err == nil {
+		t.Fatal("Aeg request must not reuse an open NNK subtitle snapshot")
+	}
+	if err := exportModeMismatch(true, false); err == nil {
+		t.Fatal("NNK request must not reuse an open Aeg subtitle snapshot")
+	}
+	if err := exportModeMismatch(true, true); err != nil {
+		t.Fatalf("same-editor request should retain the existing export window: %v", err)
+	}
+	if err := exportModeMismatch(false, false); err != nil {
+		t.Fatalf("same-editor request should retain the existing export window: %v", err)
+	}
+}
+
 func TestWindowThemesUseSeparatePreferences(t *testing.T) {
 	store, err := preferences.New(t.TempDir())
 	if err != nil {

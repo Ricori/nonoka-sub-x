@@ -101,6 +101,50 @@ func TestCacheConvergenceUsesLRUAndProtectsActiveEditor(t *testing.T) {
 	}
 }
 
+func TestAegFrameIndexSidecarDoesNotCountTowardSharedCacheOrEviction(t *testing.T) {
+	root := t.TempDir()
+	tools := fixtureTools{metadata: Metadata{Duration: 4, HasVideo: true, HasAudio: true}}
+	service, err := newServiceWithTools(filepath.Join(root, "Nonoka X"), tools, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, name := range []string{"first.mp4", "second.mp4"} {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, service.Import([]string{path}).Added[0].ID)
+	}
+	for _, id := range ids {
+		if err := os.WriteFile(filepath.Join(service.cacheDir, id+".mp4"), make([]byte, 20), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	indexDirectory := filepath.Join(service.frameIndexDirectory(), ids[0])
+	if err := os.MkdirAll(indexDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(indexDirectory, "index.json"), make([]byte, 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetActiveMedia(ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	service.cacheConfig.LimitGB = float64(64) / float64(bytesPerGB)
+	if err := service.convergeCache(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if service.cachedPath(id) == "" {
+			t.Fatalf("Aeg frame-index sidecar changed NNK LRU eviction for media %s", id)
+		}
+	}
+	if status := service.CacheStatus(); status.Files != 2 || status.Bytes != 40 {
+		t.Fatalf("Aeg frame-index sidecar changed shared cache statistics: %#v", status)
+	}
+}
+
 func TestCacheLimitPersists(t *testing.T) {
 	root := t.TempDir()
 	service, err := newService(root, commandMediaTools{})

@@ -426,6 +426,8 @@ func (s *Service) StartTask(localID string, options map[string]any) (result map[
 	if options == nil {
 		options = map[string]any{}
 	}
+	bindDocumentAxis := boolOption(options, "bind_document_axis", false)
+	delete(options, "bind_document_axis")
 	// A source-text axis is already the recognition result, so a relay would
 	// have nothing to send the cloud. The backend refuses it too; saying so here
 	// spares the upload.
@@ -446,6 +448,13 @@ func (s *Service) StartTask(localID string, options map[string]any) (result map[
 	id, err := newRelayID()
 	if err != nil {
 		return nil, err
+	}
+	if bindDocumentAxis {
+		payload := map[string]any{"axis": map[string]any{"kind": "accept-task-axis", "task_id": id}}
+		var accepted map[string]any
+		if err := s.provider.DoJSON(context.Background(), http.MethodPut, "/v1/documents/"+localID+"/axis", payload, &accepted); err != nil {
+			return nil, fmt.Errorf("保存云端任务字幕轴失败：%w", err)
+		}
 	}
 	jobID, err := s.submitCloudJobTracked(localID, options, &submitted)
 	if err != nil {
@@ -603,6 +612,9 @@ func (s *Service) abortUpload(objectID string) {
 }
 
 func (s *Service) TaskStatus(taskID string) (map[string]any, error) {
+	if isLegacyCloudTask(taskID) {
+		return legacyCloudSnapshot(taskID), nil
+	}
 	record, err := s.relay(taskID)
 	if err != nil {
 		return nil, err
@@ -621,10 +633,16 @@ func (s *Service) TaskEvents(taskID string, afterCursor int) (map[string]any, er
 	if afterCursor < 0 {
 		return nil, errors.New("event cursor must not be negative")
 	}
+	if isLegacyCloudTask(taskID) {
+		return map[string]any{"schema": 1, "task_id": taskID, "events": []any{}, "next_cursor": afterCursor, "state": "failed"}, nil
+	}
 	return s.relayEvents(taskID, afterCursor)
 }
 
 func (s *Service) CancelTask(taskID string) (map[string]any, error) {
+	if isLegacyCloudTask(taskID) {
+		return legacyCloudSnapshot(taskID), nil
+	}
 	return s.cancelRelay(taskID)
 }
 
@@ -637,6 +655,9 @@ func (s *Service) ResumeTask(taskID string) (map[string]any, error) {
 }
 
 func (s *Service) restartWithTelemetry(taskID, action string) (map[string]any, error) {
+	if isLegacyCloudTask(taskID) {
+		return nil, errors.New("旧版云端任务无法继续，请重新提交")
+	}
 	if s.telemetry != nil {
 		s.telemetry.CollectCloud(taskID)
 	}
@@ -841,6 +862,9 @@ func (s *Service) projectRemoteArtifacts(taskID string, target mediaTarget) (map
 	if err := s.fetchJSON(context.Background(), "/v1/library/"+taskID+"/artifacts", &remote); err != nil {
 		return nil, err
 	}
+	if remote.TaskID == "" {
+		return nil, errors.New("cloud artifact manifest has no task id")
+	}
 	directory := filepath.Join(s.tasksRoot, "cloud", taskID)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
@@ -890,12 +914,12 @@ func (s *Service) projectRemoteArtifacts(taskID string, target mediaTarget) (map
 	if !projectable(contents) {
 		return nil, errors.New("cloud entry has no transcript.json or correction.json to open")
 	}
-	projection := map[string]any{"video_id": target.localID, "task_id": taskID, "engine_commit": remote.EngineCommit, "title": target.title, "fingerprint": target.fingerprint, "duration": target.duration, "source_path": target.path, "artifacts": contents}
+	projection := map[string]any{"video_id": target.localID, "task_id": remote.TaskID, "engine_commit": remote.EngineCommit, "title": target.title, "fingerprint": target.fingerprint, "duration": target.duration, "source_path": target.path, "artifacts": contents}
 	var document map[string]any
 	if err := s.provider.DoJSON(context.Background(), http.MethodPost, "/v1/documents/project", projection, &document); err != nil {
 		return nil, err
 	}
-	return map[string]any{"schema": 1, "task_id": taskID, "engine_commit": remote.EngineCommit, "artifacts": local}, nil
+	return map[string]any{"schema": 1, "task_id": remote.TaskID, "engine_commit": remote.EngineCommit, "artifacts": local}, nil
 }
 
 // verifyArtifactContent preserves the manifest's byte-level integrity while
@@ -1402,8 +1426,9 @@ func (s *Service) syncArtifactManifestWithOptions(manifest artifactManifest, loc
 		if respectBackoff && s.shouldSkipFailedSync(fingerprint, newestArtifact) {
 			return Entry{Fingerprint: fingerprint, Status: "suppressed", Source: "local_sync"}, nil
 		}
-		// A task from before 0.8.0 has only its engine's own products.
-		err := &permanentSyncError{errors.New("这个任务是旧版本生成的，无法同步")}
+		// A task finished before this version keeps only its engine's own
+		// products; it is converted when the data directory is migrated.
+		err := &permanentSyncError{errors.New("这个任务是旧版本生成的，需要先迁移到新的数据格式才能同步")}
 		s.recordSyncFailure(fingerprint, newestArtifact, err)
 		return Entry{}, err
 	}
@@ -1653,10 +1678,13 @@ func (s *Service) safeArtifactPath(uri string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !withinTaskRoot(s.tasksRoot, resolved) {
-		return "", errors.New("artifact path escapes the local task directory")
+	if withinTaskRoot(s.tasksRoot, resolved) {
+		return resolved, nil
 	}
-	return resolved, nil
+	if rebased, ok := s.rebaseArtifactPath(resolved); ok {
+		return rebased, nil
+	}
+	return "", errors.New("artifact path escapes the local task directory")
 }
 
 func withinTaskRoot(tasksRoot, resolved string) bool {
@@ -1665,6 +1693,32 @@ func withinTaskRoot(tasksRoot, resolved string) bool {
 		return false
 	}
 	return true
+}
+
+// rebaseArtifactPath re-anchors a manifest path recorded under an earlier data
+// directory. Manifests store absolute file URIs, so moving the data root -- the
+// Finoka to Nonoka X rename moved every existing one -- leaves each stored path
+// naming a tree that no longer exists even though the artifacts themselves
+// travelled with the root and kept their position under it. Only the tail below
+// the recorded path's own task directory is reused: it is rejoined onto the
+// current root, and accepted only once it still resolves inside that root and
+// names a file that is really there. A path that never belonged to a task tree
+// has no such tail and stays rejected.
+func (s *Service) rebaseArtifactPath(resolved string) (string, bool) {
+	segments := strings.Split(filepath.ToSlash(resolved), "/")
+	for index, segment := range segments {
+		if segment != "tasks" || index+1 >= len(segments) {
+			continue
+		}
+		candidate := filepath.Join(append([]string{s.tasksRoot}, segments[index+1:]...)...)
+		if !withinTaskRoot(s.tasksRoot, candidate) {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate, true
+		}
+	}
+	return "", false
 }
 
 func windowsPathFromFileURI(path string) string {
@@ -2075,6 +2129,17 @@ func numberOption(options map[string]any, key string, fallback int) int {
 	return fallback
 }
 
+// cloudBackend is where the cloud lives; the renderer's DEFAULT_CLOUD_BACKEND
+// says the same.
+const cloudBackend = "https://cloud.nonoka.online"
+
+// retiredBackend reports a session saved against the Modal app the backend
+// moved away from.
+func retiredBackend(backend string) bool {
+	parsed, err := url.Parse(backend)
+	return err == nil && strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".modal.run")
+}
+
 func validBackend(value string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -2123,6 +2188,14 @@ func (s *Service) load() {
 		if backendErr == nil && strings.TrimSpace(stored.Key) != "" {
 			stored.Backend = backend
 			s.session = stored
+			if retiredBackend(backend) {
+				// The key outlives the move to the Cloudflare backend, so a
+				// signed-in user follows it instead of signing in again.
+				s.session.Backend = cloudBackend
+				if err := s.saveLocked(); err != nil {
+					log.Printf("cloud: cannot save the migrated session: %v", err)
+				}
+			}
 		} else if stored != (storedSession{}) {
 			// A stored session that no longer passes the backend rules is a
 			// logged-out start, not a dead app: the user signs in again.

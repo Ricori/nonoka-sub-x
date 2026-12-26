@@ -18,10 +18,13 @@ export function splitHandler(
       el.removeEventListener("pointermove", mv);
       el.removeEventListener("pointerup", done);
       el.removeEventListener("pointercancel", done);
+      document.removeEventListener("editor:cancel-transient", done);
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       el.classList.remove("drag");
     };
     el.addEventListener("pointermove", mv);
     el.addEventListener("pointerup", done);
     el.addEventListener("pointercancel", done);
+    document.addEventListener("editor:cancel-transient", done, { once: true });
   };
 }

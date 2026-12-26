@@ -131,10 +131,10 @@ export function splitAtPlayhead() {
   if (t <= s.t0 + MIN_DUR || t >= s.t1 - MIN_DUR) { toast("请把当前位置移到本句中间再拆分"); return; }
   pushHistory();
   const ratio = (t - s.t0) / (s.t1 - s.t0);
-  const ja = splitTextAtPunct(s.ja, ratio);
+  const jaBefore = s.ja;
+  const ja = splitTextAtPunct(jaBefore, ratio);
   const zh = splitTextAtPunct(s.zh, ratio);
   const b: Seg = { t0: t, t1: s.t1, ja: ja ? ja[1] : s.ja, zh: zh ? zh[1] : s.zh };
-  const jaBefore = s.ja;
   if (ja) {
     // 原文变了，词级时间戳对不上了；K 轴能按字切开就切，切不开就丢
     const k = s.k && splitKAt(s.k, s.ja, ja[0], t);

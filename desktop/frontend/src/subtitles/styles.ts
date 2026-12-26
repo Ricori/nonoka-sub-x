@@ -116,6 +116,7 @@ function toStyle(name: string, f: StyleFields, ext?: StyleExt): AssStyle {
     c3: f.outlinecolour ?? FIELD_FALLBACK.outlinecolour,
     c4: f.backcolour ?? FIELD_FALLBACK.backcolour,
     bold: num(f, "bold", 0), italic: num(f, "italic", 0),
+    underline: num(f, "underline", 0), strikeout: num(f, "strikeout", 0),
     scx: num(f, "scalex", 100), scy: num(f, "scaley", 100), sp: num(f, "spacing", 0),
     lineSpacing,
     outline: num(f, "outline", 0), shadow: num(f, "shadow", 0),

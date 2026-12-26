@@ -4,3 +4,7 @@
 # The engine packages' FineSub sources are hashed byte-for-byte by their
 # quality locks. Keep Git from rewriting line endings on Windows runners.
 engines/*/src/** -text
+
+# Keep upstream Automation script formatting and the shipped Add k Tags encoding.
+desktop/internal/app/automation/**/*.lua -whitespace
+"desktop/internal/app/automation/autoload/Add k Tags.lua" text eol=crlf

@@ -8,13 +8,14 @@ tasks:
     summary: Cross-builds Nonoka X for Windows
     deps:
       - task: common:build:frontend
-        vars: { DEV: '{{.DEV}}', BUILD_FLAGS: '{{.BUILD_FLAGS}}' }
+        vars: { DEV: '{{.DEV}}', BUILD_FLAGS: '{{.BUILD_FLAGS}}', GOOS: windows, GOARCH: '{{.ARCH | default "amd64"}}' }
       - task: common:stage:resources
+        vars: { GOOS: windows, GOARCH: '{{.ARCH | default "amd64"}}' }
       - task: common:generate:icons
     cmds:
       - task: generate:syso
         vars: { ARCH: '{{.ARCH}}' }
-      - 'go build {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" .'
+      - '"{{.GO}}" build {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" .'
       - cmd: powershell Remove-Item -ErrorAction SilentlyContinue wails_windows_*.syso
         platforms: [windows]
       - cmd: rm -f wails_windows_*.syso
@@ -39,7 +40,7 @@ tasks:
     deps:
       - task: build
     cmds:
-      - 'go version -m "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
+      - '"{{.GO}}" version -m "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
 
   run:
     summary: Runs the Windows executable

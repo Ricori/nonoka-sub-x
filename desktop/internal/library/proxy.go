@@ -174,15 +174,12 @@ func (s *Service) buildProxy(ctx context.Context, id, source string, entry Entry
 		runErr := s.runProxyPipeline(ctx, ffmpeg, id, pipeline.args(source, part, width, height), entry.Duration)
 		if runErr == nil {
 			s.rememberProxyPipeline(pipeline.name)
-			// Cancelled as it finished: whoever cancelled has removed the proxy
-			// and must not find it reinstalled behind them.
-			if ctx.Err() != nil {
+			// Cache clearing and relinking use cacheMu while cancelling and
+			// removing derivatives. Serialize the final rename with them so a
+			// completed .part cannot be installed after their cleanup pass.
+			if installErr := s.installProxy(ctx, part, destination); installErr != nil {
 				_ = os.Remove(part)
-				return ctx.Err()
-			}
-			if err := os.Rename(part, destination); err != nil {
-				_ = os.Remove(part)
-				return err
+				return installErr
 			}
 			s.touchEntry(id)
 			return s.convergeCache()
@@ -194,6 +191,15 @@ func (s *Service) buildProxy(ctx context.Context, id, source string, entry Entry
 		failures = append(failures, pipeline.name+": "+runErr.Error())
 	}
 	return fmt.Errorf("生成预览代理失败：%s", strings.Join(failures, "; "))
+}
+
+func (s *Service) installProxy(ctx context.Context, part, destination string) error {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Rename(part, destination)
 }
 
 func (s *Service) runProxyPipeline(ctx context.Context, ffmpeg, id string, args []string, duration float64) error {

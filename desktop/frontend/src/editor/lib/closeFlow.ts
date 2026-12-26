@@ -1,7 +1,7 @@
-import { desktopWindows } from '../../bridge/windows.ts';
 import { backHome } from '../session';
 import { editDirty, flushSave, saveStore } from '../store/saveStore';
 import { modalStore, toast } from '../store/uiStore';
+import { desktopWindows } from '../../bridge/windows';
 
 /**
  * 点窗口的 × 不退应用。主进程拦下 close 事件转发过来，判断和弹窗都在这边：

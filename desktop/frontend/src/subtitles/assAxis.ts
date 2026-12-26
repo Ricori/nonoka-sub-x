@@ -18,19 +18,32 @@
 // （"放了一大堆グッピーw"），日文字幕里也有整行没假名的（全汉字短句），逐行猜语种必然把
 // 它们塞错列——而单语轴根本不需要猜。
 
-import { parseAssFile } from './ass/file.ts';
+import { parseAssFile } from "./ass/file.ts";
+import type { SubtitleImportRole } from "./types.ts";
+import { projectAssTextForNnk } from "./assTextProjection.ts";
+import {
+  isGeneratedAssEffect, sharedSegmentIDForAssEvent, type SharedSubtitleDocument,
+} from "./sharedDocument.ts";
 
 export type AxisKind = "empty" | "ja" | "zh" | "bi";
 
 export interface AxisRow {
+  /** Initial Aeg ASS imports assign this before the provider creates the shared document. */
+  id?: string;
   t0: number;
   t1: number;
   ja: string;
   zh: string;
   /** 说话人（取自 ASS 的 Style 名，一人一个样式）；"" = 这份轴没标 */
   spk: string;
-  /** ASS 轴：这一行对应的事件（"e" + 序号）。几条事件并成一行时取文件里最先出现的那条 */
   src?: string;
+  /** Complete ASS imports bind each visible lane to its own source Event. */
+  ass_event_ids?: Partial<Record<"ja" | "zh", string>>;
+  /** Fallback lane Style when a projected result has no shared ASS source; direct imports read it from Events. */
+  style?: Partial<Record<"ja" | "zh", string>>;
+  /** Local-only linkage and Style metadata for a task created from an ASS axis. */
+  source_ass_event_id?: string;
+  source_ass_style?: string;
 }
 
 export interface AxisParse {
@@ -44,6 +57,13 @@ export interface AxisParse {
   overlaps: number;
   /** 丢弃的事件数（注释轨、时间码解析不了、零长度） */
   skipped: number;
+  /** 单个 ASS Dialogue 的完整干净正文；重归单语轴时用于保留该 Event 的软换行。 */
+  sourceAssTexts?: Array<string | null>;
+}
+
+/** Only complete Chinese and bilingual axes skip the AI task route. */
+export function isDirectAxisImport(kind: AxisKind): boolean {
+  return kind === "zh" || kind === "bi";
 }
 
 // 假名出现即判日文——汉字两边都有，靠它区分不了；平/片假名是日文独有的。
@@ -53,10 +73,43 @@ const HAN = /[一-鿿]/;
 
 const isJa = (s: string) => KANA.test(s);
 const isZh = (s: string) => !KANA.test(s) && HAN.test(s);
+const CHINESE_TEXT_UNIQUE_RATIO_THRESHOLD = 0.7;
+const uniqueRatio = (texts: readonly string[]) => texts.length ? new Set(texts).size / texts.length : 0;
+
+/** Remove local ASS identity and Style metadata before the axis enters a task request. */
+export function taskAxisForRequest<T extends {
+  kind: AxisKind;
+  filename: string;
+  rows: readonly AxisRow[];
+  import_role?: SubtitleImportRole;
+}>(axis: T, options: { nativeAssEventOrder?: boolean } = {}): {
+  kind: AxisKind;
+  filename: string;
+  rows: Array<Pick<AxisRow, "t0" | "t1" | "ja" | "zh" | "spk">>;
+  import_role?: SubtitleImportRole;
+} {
+  const rows = axis.rows.map(({ t0, t1, ja, zh, spk, source_ass_event_id }) => ({
+    t0,
+    t1,
+    ja,
+    zh,
+    spk: source_ass_event_id ? "" : spk,
+  }));
+  if (options.nativeAssEventOrder) rows.sort((left, right) => left.t0 - right.t0 || left.t1 - right.t1);
+  return {
+    kind: axis.kind,
+    filename: axis.filename,
+    rows,
+    ...(axis.import_role ? { import_role: axis.import_role } : {}),
+  };
+}
 
 // 这些 Style 是排版用途而不是人：注释轨整条丢掉，其余的只是不当说话人。
-const NOTE_STYLES = new Set(["注释", "註釋", "注釋", "comment", "note", "备注", "屏注", "字幕注释"]);
+export const NOTE_STYLES = new Set(["注释", "註釋", "注釋", "comment", "note", "屏注", "字幕注释"]);
 const NON_SPEAKER_STYLES = new Set([
+  "default", "jp", "cn", "zh", "ja", "sign", "signs", "staff", "title", "op", "ed", "screen",
+]);
+const NATIVE_NNK_NON_SPEAKER_STYLES = new Set([
   "default", "jp", "cn", "origin", "zh", "ja", "sign", "signs", "staff", "title", "op", "ed", "screen",
 ]);
 
@@ -70,6 +123,14 @@ function parseTime(raw: string): number {
 
 /** 去掉 ASS 覆写标签（{\pos(...)}、{\an8} 等），\N/\n 还原成真换行（双语常写在一条事件的两行里）*/
 function cleanAssText(raw: string): string {
+  return projectAssTextForNnk(raw).text
+    .replace(/\u00a0/g, " ")
+    .split("\n").map(s => s.replace(/\s+/g, " ").trim()).filter(Boolean)
+    .join("\n");
+}
+
+/** Match the fixed NNK parser's ASS text projection for ordinary subtitle imports. */
+function cleanNativeNnkAssText(raw: string): string {
   return raw
     .replace(/\{[^}]*\}/g, "")
     .replace(/\\[Nn]/g, "\n")
@@ -78,7 +139,21 @@ function cleanAssText(raw: string): string {
     .join("\n");
 }
 
-interface RawEvent { t0: number; t1: number; text: string; style: string; index?: number }
+/** 与轴导入显示文本采用相同的清理规则，并折叠换行供来源匹配使用。 */
+export function normalizeAssAxisText(raw: string): string {
+  return cleanAssText(raw).replace(/\s+/g, " ").trim();
+}
+
+interface RawEvent {
+  t0: number;
+  t1: number;
+  text: string;
+  style: string;
+  index?: number;
+  sourceEventID?: string;
+  sourceAxisRowID?: string;
+  sourceOrder?: number;
+}
 
 function parseAssEvents(text: string): { events: RawEvent[]; skipped: number } {
   const events: RawEvent[] = [];
@@ -88,11 +163,11 @@ function parseAssEvents(text: string): { events: RawEvent[]; skipped: number } {
     if (event.type.toLowerCase() !== "dialogue") return;   // Comment: 行是被注释掉的，不算产物
     const style = (event.fields.style ?? "").trim();
     // 注释轨是给打轴人自己看的排版说明，不是台词——整条丢掉
-    if (NOTE_STYLES.has(style.toLowerCase()) || NOTE_STYLES.has(style)) { skipped++; return; }
+    if (NOTE_STYLES.has(style.toLowerCase()) || style === "备注") { skipped++; return; }
     const t0 = parseTime(event.fields.start ?? "");
     const t1 = parseTime(event.fields.end ?? "");
     if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { skipped++; return; }
-    events.push({ t0, t1, text: cleanAssText(event.fields.text ?? ""), style, index });
+    events.push({ t0, t1, text: cleanNativeNnkAssText(event.fields.text ?? ""), style, index });
   });
   return { events, skipped };
 }
@@ -119,17 +194,99 @@ function parseSrtEvents(text: string): { events: RawEvent[]; skipped: number } {
 }
 
 // 说话人一律读 **Style** 列，不读 Name。这是这套轴的实际约定：人名写在样式上
-// （比如 优花 / haru / 芽衣），一人一个样式，颜色也跟着走。Name 列则装什么的都有
+// （优花 / haru / nana / saya / 芽衣），一人一个样式，颜色也跟着走。Name 列则装什么的都有
 // ——实测有把整句日文原文写进去的轴（89 行 89 个不同值），拿它当说话人会在编辑器里炸出
 // 几十条空轨。
 const MAX_SPEAKERS = 10;
 
 /** Style 集合像不像一组说话人：取值要**少而重复**。一行一个样式的文件装的是排版而不是人，
  *  这时返回 false，交给用户在 UI 上手动选说话人分离。 */
-function styleIsSpeaker(events: RawEvent[]): boolean {
+function styleIsSpeaker(events: RawEvent[], nonSpeakerStyles = NON_SPEAKER_STYLES): boolean {
   const distinct = new Set(events.map(e => e.style)
-    .filter(s => s && !NON_SPEAKER_STYLES.has(s.toLowerCase())));
+    .filter(s => s && !nonSpeakerStyles.has(s.toLowerCase())));
   return distinct.size >= 2 && distinct.size <= MAX_SPEAKERS && distinct.size * 2 <= events.length;
+}
+
+interface Draft {
+  t0: number;
+  t1: number;
+  spk: string;
+  parts: string[];
+  sourceAssText: string | null;
+  sourceEvents: RawEvent[];
+}
+
+function classifyAxisParts(parts: readonly string[][]): AxisKind {
+  // Count empty Dialogue rows too. This is the fixed classifier's whole-file signal,
+  // and keeps a sparse bilingual file from looking like a clear single-language source.
+  const n = parts.length || 1;
+  const jaRatio = parts.filter(row => row.some(isJa)).length / n;
+  const zhRatio = parts.filter(row => row.some(isZh)).length / n;
+  const zhLines = parts.flatMap(row => row.filter(isZh));
+  const zhUnique = uniqueRatio(zhLines);
+
+  if (jaRatio >= 0.3 && zhRatio >= 0.3) return "bi";
+  if (jaRatio >= 0.3) return "ja";
+  if (zhRatio >= 0.6 && zhUnique >= CHINESE_TEXT_UNIQUE_RATIO_THRESHOLD) return "zh";
+  return "empty";
+}
+
+function groupAxisEvents(
+  events: RawEvent[],
+  isAss: boolean,
+  nonSpeakerStyles = NON_SPEAKER_STYLES,
+): Draft[] {
+  const byStyle = styleIsSpeaker(events, nonSpeakerStyles);
+  // Default/JP/CN 这些排版样式不是人：留空当「没标」，免得编辑器里多出一条叫 Default 的轨
+  const spkOf = (e: RawEvent) =>
+    byStyle && !nonSpeakerStyles.has(e.style.toLowerCase()) ? e.style : "";
+  events.sort((x, y) => x.t0 - y.t0 || x.t1 - y.t1);
+
+  // 先只收「这一行有哪几段文字」，语种归列等判完类型再说（见文件头最后一段）
+  const drafts: Draft[] = [];
+  for (const ev of events) {
+    const spk = spkOf(ev);
+    const prev: Draft | null = drafts.length ? drafts[drafts.length - 1] : null;
+    const same = !!prev && prev.spk === spk
+      && Math.abs(prev.t0 - ev.t0) < 1e-6 && Math.abs(prev.t1 - ev.t1) < 1e-6;
+    const draft = same && prev ? prev : {
+      t0: ev.t0, t1: ev.t1, spk, parts: [], sourceAssText: isAss ? ev.text : null,
+      sourceEvents: [ev],
+    };
+    if (draft !== prev) drafts.push(draft);
+    else {
+      draft.sourceAssText = null;
+      draft.sourceEvents.push(ev);
+    }
+    for (const chunk of ev.text.split("\n")) {
+      if (chunk) draft.parts.push(chunk);
+    }
+  }
+  return drafts;
+}
+
+function parseAegAxisEvents(events: RawEvent[], skipped: number): AxisParse {
+  const drafts = groupAxisEvents(events, true);
+  const dur = new Map<string, number>();
+  for (const d of drafts) {
+    if (d.spk) dur.set(d.spk, (dur.get(d.spk) ?? 0) + (d.t1 - d.t0));
+  }
+  const speakers = [...dur.entries()].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+
+  let overlaps = 0;
+  for (let i = 1; i < drafts.length; i++) {
+    if (drafts[i].t0 < drafts[i - 1].t1 - 1e-6 && drafts[i].spk !== drafts[i - 1].spk) overlaps++;
+  }
+
+  const frame = drafts.map(d => ({ t0: d.t0, t1: d.t1, spk: d.spk }));
+  const parts = drafts.map(d => d.parts);
+  const kind = classifyAxisParts(parts);
+  const sourceAssTexts = drafts.map(draft => draft.sourceAssText);
+  return {
+    rows: columnize(frame, parts, kind, sourceAssTexts),
+    kind, parts, speakers, overlaps, skipped,
+    ...(sourceAssTexts ? { sourceAssTexts } : {}),
+  };
 }
 
 /**
@@ -143,10 +300,10 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   const isAss = /\.(ass|ssa)$/i.test(filename) || /^\s*\[script info\]/im.test(text)
     || /^\s*dialogue\s*:/im.test(text);
   const { events, skipped } = isAss ? parseAssEvents(text) : parseSrtEvents(text);
-  const byStyle = styleIsSpeaker(events);
+  const byStyle = styleIsSpeaker(events, NATIVE_NNK_NON_SPEAKER_STYLES);
   // Default/JP/CN/origin 这些排版样式不是人：留空当「没标」，免得编辑器里多出一条叫 Default 的轨
   const spkOf = (e: RawEvent) =>
-    byStyle && !NON_SPEAKER_STYLES.has(e.style.toLowerCase()) ? e.style : "";
+    byStyle && !NATIVE_NNK_NON_SPEAKER_STYLES.has(e.style.toLowerCase()) ? e.style : "";
   events.sort((x, y) => x.t0 - y.t0 || x.t1 - y.t1);
 
   // 先只收「这一行有哪几段文字」，语种归列等判完类型再说（见文件头最后一段）
@@ -199,16 +356,196 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   return { rows: columnize(frame, parts, kind), kind, parts, speakers, overlaps, skipped };
 }
 
+/** Classify an already parsed complete ASS document without rebuilding and reparsing source text. */
+export function classifyAssDocumentAxis(document: SharedSubtitleDocument): AxisKind {
+  const { events } = assDocumentEvents(document);
+  return classifyAxisParts(groupAxisEvents(events, true).map(draft => draft.parts));
+}
+
+function assDocumentEvents(document: SharedSubtitleDocument): { events: RawEvent[]; skipped: number } {
+  const events: RawEvent[] = [];
+  let skipped = 0;
+  const eventsByID = new Map(document.events.map(event => [event.id, event]));
+  for (const [sourceOrder, eventID] of document.eventOrder.entries()) {
+    const event = eventsByID.get(eventID);
+    if (!event) continue;
+    if (event.kind !== "Dialogue" || isGeneratedAssEffect(event.fields.effect ?? "")) continue;
+    const style = event.fields.style ?? "";
+    if (NOTE_STYLES.has(style.trim().toLowerCase())) { skipped++; continue; }
+    const t0 = parseTime(event.fields.start ?? "");
+    const t1 = parseTime(event.fields.end ?? "");
+    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { skipped++; continue; }
+    events.push({
+      t0, t1, style, text: cleanAssText(event.text),
+      sourceEventID: event.id, sourceOrder,
+    });
+  }
+  return { events, skipped };
+}
+
+function axisSpeakerOf(event: RawEvent, hasSpeakerStyles: boolean): string {
+  const style = event.style.trim();
+  return hasSpeakerStyles && style && !NON_SPEAKER_STYLES.has(style.toLowerCase()) ? style : "";
+}
+
+function directAssRow(
+  t0: number,
+  t1: number,
+  ja: string,
+  zh: string,
+  spk: string,
+  assEventIDs: Partial<Record<"ja" | "zh", string>>,
+  sourceOrder: number,
+): AxisRow & { sourceOrder: number } {
+  return {
+    t0, t1, ja, zh, spk,
+    ass_event_ids: assEventIDs,
+    sourceOrder,
+  };
+}
+
+function directBilingualRows(events: readonly RawEvent[], hasSpeakerStyles: boolean): AxisRow[] {
+  // Reuse the fixed classifier's contiguous groups. A global key would merge
+  // same-speaker Events across an intervening speaker group.
+  const groups = groupAxisEvents([...events], true).map(group => group.sourceEvents);
+  const rows: Array<AxisRow & { sourceOrder: number }> = [];
+  const emitted = new Set<RawEvent>();
+  for (const group of groups.values()) {
+    const Japanese = group.filter(event => {
+      const parts = languagePartsOf(event);
+      return parts.some(isJa) && !parts.some(isZh);
+    });
+    const Chinese = group.filter(event => {
+      const parts = languagePartsOf(event);
+      return parts.some(isZh) && !parts.some(isJa);
+    });
+    if (Japanese.length === 1 && Chinese.length === 1) {
+      const ja = Japanese[0], zh = Chinese[0];
+      const sourceOrder = Math.min(ja.sourceOrder ?? 0, zh.sourceOrder ?? 0);
+      // The shared ASS Events retain these source Styles; boot projects them as track bindings.
+      // Copying them onto AxisRow.style would make ordinary direct-import rows look detached.
+      rows.push(directAssRow(
+        ja.t0, ja.t1, ja.text, zh.text,
+        axisSpeakerOf(ja, hasSpeakerStyles),
+        { ja: ja.sourceEventID, zh: zh.sourceEventID },
+        sourceOrder,
+      ));
+      emitted.add(ja);
+      emitted.add(zh);
+    }
+  }
+  for (const event of [...events].sort((left, right) =>
+    left.t0 - right.t0 || (left.sourceOrder ?? 0) - (right.sourceOrder ?? 0))) {
+    if (emitted.has(event)) continue;
+    const parts = languagePartsOf(event);
+    const hasJapanese = parts.some(isJa);
+    const hasChinese = parts.some(isZh);
+    // English and mixed-language single Events stay intact on the translation
+    // side; selecting the Japanese axis explicitly is the only English-to-source mapping.
+    const side: "ja" | "zh" = hasJapanese && !hasChinese ? "ja" : "zh";
+    rows.push(directAssRow(
+      event.t0, event.t1,
+      side === "ja" ? event.text : "",
+      side === "zh" ? event.text : "",
+      axisSpeakerOf(event, hasSpeakerStyles),
+      event.sourceEventID ? { [side]: event.sourceEventID } : {},
+      event.sourceOrder ?? 0,
+    ));
+  }
+  return rows.sort((left, right) =>
+    left.t0 - right.t0 || left.sourceOrder - right.sourceOrder)
+    .map(({ sourceOrder: _sourceOrder, ...row }) => row);
+}
+
+function languagePartsOf(event: RawEvent): string[] {
+  return event.text.split("\n").filter(Boolean);
+}
+
+/** A parsed ASS source lets the dialog reuse native classification after a manual type change. */
+export interface AssAxisSource {
+  /** Fixed native grouping for the classifier summary and its whole-file counts. */
+  nativeParse: AxisParse;
+  defaultParse: AxisParse;
+  forKind(kind: AxisKind): AxisParse;
+}
+
+export function createAssAxisSource(
+  document: SharedSubtitleDocument,
+  options: { preserveSourceIdentity?: boolean } = {},
+): AssAxisSource {
+  const { events, skipped } = assDocumentEvents(document);
+  if (options.preserveSourceIdentity) {
+    for (const event of events) {
+      event.sourceAxisRowID = event.sourceEventID
+        ? sharedSegmentIDForAssEvent(event.sourceEventID, document.sourceIdentity)
+        : crypto.randomUUID();
+    }
+  }
+  const nativeParse = parseAegAxisEvents([...events], skipped);
+  const hasSpeakerStyles = styleIsSpeaker(events);
+  const forKind = (kind: AxisKind): AxisParse => {
+    const ordered = [...events].sort((left, right) =>
+      left.t0 - right.t0 || (left.sourceOrder ?? 0) - (right.sourceOrder ?? 0));
+    const rows: AxisRow[] = kind === "bi"
+      ? directBilingualRows(events, hasSpeakerStyles)
+      : ordered.map(event => {
+      const spk = axisSpeakerOf(event, hasSpeakerStyles);
+      if (kind === "empty") return {
+        ...(options.preserveSourceIdentity ? { id: event.sourceAxisRowID } : {}),
+        ...(event.sourceEventID ? { source_ass_event_id: event.sourceEventID } : {}),
+        ...(event.style.trim() ? { source_ass_style: event.style.trim() } : {}),
+        t0: event.t0, t1: event.t1, ja: "", zh: "", spk,
+      };
+      if (kind === "zh") {
+        return {
+          t0: event.t0, t1: event.t1, ja: "", zh: event.text, spk,
+          ...(event.sourceEventID ? { ass_event_ids: { zh: event.sourceEventID } } : {}),
+        };
+      }
+      if (kind === "ja") {
+        const side = kind;
+        return {
+          ...(options.preserveSourceIdentity ? { id: event.sourceAxisRowID } : {}),
+          ...(event.sourceEventID ? { source_ass_event_id: event.sourceEventID } : {}),
+          ...(event.style.trim() ? { source_ass_style: event.style.trim() } : {}),
+          t0: event.t0, t1: event.t1,
+          ja: side === "ja" ? event.text : "",
+          zh: "",
+          spk,
+        };
+      }
+      return { t0: event.t0, t1: event.t1, ja: "", zh: "", spk };
+    });
+    const parts = kind === "bi"
+      ? rows.map(row => [row.ja, row.zh].filter(Boolean))
+      : ordered.map(languagePartsOf);
+    const sourceAssTexts = kind === "bi" ? rows.map(() => null) : ordered.map(event => event.text);
+    return { ...nativeParse, kind, rows, parts, sourceAssTexts };
+  };
+  return { nativeParse, defaultParse: forKind(nativeParse.kind), forKind };
+}
+
+/** Build task or direct-import rows from source Events after native classification. */
+export function parseAssDocumentAxis(document: SharedSubtitleDocument, selectedKind?: AxisKind): AxisParse {
+  const source = createAssAxisSource(document);
+  return selectedKind ? source.forKind(selectedKind) : source.defaultParse;
+}
+
 /** 把每行的几段文字分进原文/译文两列。空轴清空：留下的都是打轴批注，不是台词。 */
 function columnize(
   frame: readonly { t0: number; t1: number; spk: string; src?: string }[],
   parts: readonly string[][],
   kind: AxisKind,
+  sourceAssTexts?: readonly (string | null)[],
 ): AxisRow[] {
   return frame.map((at, index) => {
-    const row: AxisRow = { t0: at.t0, t1: at.t1, ja: "", zh: "", spk: at.spk };
-    if (at.src) row.src = at.src;
+    const row: AxisRow = { t0: at.t0, t1: at.t1, ja: "", zh: "", spk: at.spk, ...(at.src ? { src: at.src } : {}) };
     if (kind === "empty") return row;
+    const singleSourceAssText = sourceAssTexts?.[index];
+    if (kind !== "bi" && singleSourceAssText != null) {
+      row[kind] = singleSourceAssText;
+      return row;
+    }
     for (const chunk of parts[index] ?? []) {
       // 单语轴整行进自己那一列，不猜语种；双语轴才按语种分，认不出的（纯英文/数字/符号）
       // 塞进还空着的那一列、日文优先——两边都可能出现它们，塞空位最不会丢内容。
@@ -222,7 +559,7 @@ function columnize(
 
 /** 用户在下拉里改判类型：重新归列，不必重读文件，也不会因为判过一次空轴就丢掉正文。 */
 export function recolumn(parse: AxisParse, kind: AxisKind): AxisRow[] {
-  return kind === parse.kind ? parse.rows : columnize(parse.rows, parse.parts, kind);
+  return kind === parse.kind ? parse.rows : columnize(parse.rows, parse.parts, kind, parse.sourceAssTexts);
 }
 
 /** 徽标用的短名：下拉里要说清「有什么、缺什么」，一枚徽标只放得下轴型本身。 */

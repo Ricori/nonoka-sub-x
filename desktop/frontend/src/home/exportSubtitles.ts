@@ -23,7 +23,7 @@ const storedStyles = async (): Promise<string> => {
 export async function renderDocumentAss(mediaId: string, document: EditDocument, range?: SubtitleRange): Promise<string> {
   const [styles, media] = await Promise.all([storedStyles(), mediaLibrary.get(mediaId).catch(() => null)]);
   const assText = document.ass_import
-    ? await documents.assSource(mediaId).then((source) => source.text).catch(() => null)
+    ? await documents.assSource(mediaId, document.ass_import.sha).then((source) => source.text).catch(() => null)
     : null;
   const opened = document.ass_import && assText !== null ? openedAss(assText, document.ass_import) : null;
   const frame = media?.width && media.height ? { x: media.width, y: media.height } : undefined;

@@ -41,6 +41,7 @@ export function resetHistory() {
 export function cloneSegs(arr: Seg[]): Seg[] {
   return arr.map(s => {
     const o: Seg = { t0: s.t0, t1: s.t1, ja: s.ja, zh: s.zh };
+    if (s.id !== undefined) o.id = s.id;
     if (s.k) o.k = s.k;               // K 轴同样只被整体替换，浅引用即可
     if (s.words) o.words = s.words;   // words 只被整体替换、不原地改，浅引用即可
     // 单句样式、pos/cover 是就地改字段的，carryExtras 深拷一层；ass 不可变，共用引用

@@ -67,8 +67,8 @@ export class LocalExecutionProvider implements ExecutionProvider {
   }
 
   async start(request: TaskRequest): Promise<TaskSnapshot> {
-    if (request.provider !== "local" || request.source.kind !== "local_file") {
-      throw new TypeError("Local Provider requires a local_file TaskRequest");
+    if (request.provider !== "local" || !["local_file", "cloud_stable"].includes(request.source.kind)) {
+      throw new TypeError("Local Provider requires a local_file or cloud_stable TaskRequest");
     }
     return snapshot(await this.bridge.StartTask(request as unknown as Record<string, unknown>));
   }

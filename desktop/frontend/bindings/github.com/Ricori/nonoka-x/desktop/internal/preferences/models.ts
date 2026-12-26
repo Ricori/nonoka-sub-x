@@ -9,8 +9,11 @@ export interface State {
     "schema": number;
     "homeTheme": string;
     "editorTheme": string;
+    "editorMode": string;
     "sidebarCollapsed": boolean;
     "libraryView": string;
+    "aegStyleCatalogs"?: { [_ in string]?: string } | null;
+    "aegStyleCatalog"?: string;
     "bounds": { [_ in string]?: WindowBounds } | null;
 
     /**

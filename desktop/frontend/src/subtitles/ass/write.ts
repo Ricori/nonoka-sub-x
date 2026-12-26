@@ -39,6 +39,8 @@ export interface ImportRef {
   passthrough: [number, number][];
 }
 
+type ImportedEventBinding = (line: number, segment: SubtitleSegment, lang: Lang) => void;
+
 interface LaneOut {
   seg: SubtitleSegment;
   lang: Lang;
@@ -47,6 +49,10 @@ interface LaneOut {
   style: string;
   trackId: string;
   effects: SubtitleEffectBinding[];
+}
+
+interface OutputEventLine extends AssLine {
+  binding?: LaneOut;
 }
 
 const LANGS: readonly Lang[] = ["zh", "ja"];
@@ -391,12 +397,12 @@ function canonOf(event: AssEvent): string {
  * sheet text; `sheet` the composed sheet the editor renders with.
  */
 export function writeImportedAss(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
-  sheet: StyleSheet, options: BuildAssOptions = {}): string {
-  return inBuild(() => writeImported(file, ref, source, docStyles, sheet, options));
+  sheet: StyleSheet, options: BuildAssOptions = {}, onBoundEvent?: ImportedEventBinding): string {
+  return inBuild(() => writeImported(file, ref, source, docStyles, sheet, options, onBoundEvent));
 }
 
 function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
-  sheet: StyleSheet, options: BuildAssOptions): string {
+  sheet: StyleSheet, options: BuildAssOptions, onBoundEvent?: ImportedEventBinding): string {
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
   const { bound, native } = lanesOf(source, sheet, file);
@@ -419,11 +425,16 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   }
   const used = new Set<string>();
   const written = (out: LaneOut) => { used.add(out.style); return out; };
+  const boundLines = (out: LaneOut, lines: string[], ending = eol): OutputEventLine[] =>
+    lines.map((text, index) => ({
+      text, eol: index === lines.length - 1 ? ending : eol,
+      binding: index === 0 ? out : undefined,
+    }));
 
   // [Events]: the file's lines with bound events rewritten, then what NNK adds
   const eventsSection = file.sections.find(s => s.name === "events");
   const eventsAt = new Map(file.events.map((event, index) => [event.line, { event, index }]));
-  const events: AssLine[] = [];
+  const events: OutputEventLine[] = [];
   let lastEvent = -1;
   let formatAt = -1;
   if (eventsSection) {
@@ -443,8 +454,8 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
       } else {
         const out = bySrc.get(event.id);
         const fx = out && fxLines(written(out), format, mode);
-        if (fx) events.push(...fx.map((text, idx) => ({ text, eol: idx < fx.length - 1 ? eol : line.eol })));
-        else if (out) events.push({ text: rewriteEvent(event, line.text, written(out), format, mode), eol: line.eol });
+        if (out) events.push(...boundLines(out,
+          fx ?? [rewriteEvent(event, line.text, written(out), format, mode)], line.eol));
       }
       const afterList = (after.get(event.id) ?? []).sort((a, b) => a.seg.t0 - b.seg.t0);
       if (afterList.length) {
@@ -453,7 +464,7 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
         }
         for (const out of afterList) {
           const lines = fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)];
-          events.push(...lines.map(text => ({ text, eol })));
+          events.push(...boundLines(out, lines));
         }
       }
       lastEvent = events.length - 1;
@@ -464,9 +475,9 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   }
   const tail = [
     ...orphans.sort((a, b) => a.seg.t0 - b.seg.t0)
-      .flatMap(out => fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)]),
-    ...nativeLines(native, sheet, format, options),
-  ].map(text => ({ text, eol }));
+      .flatMap(out => boundLines(out, fxLines(written(out), format, mode) ?? [newEventLine(out, format, mode)])),
+    ...nativeLines(native, sheet, format, options).map(text => ({ text, eol })),
+  ];
   if (tail.length) {
     for (const lineOut of outputLinesOf(native, sheet)) used.add(lineOut.style);
     const at = lastEvent >= 0 ? lastEvent + 1 : formatAt >= 0 ? formatAt + 1 : events.length;
@@ -478,7 +489,7 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   const stylesSection = file.sections.find(s => s.name === "v4+ styles" || s.name === "v4 styles");
   const infoSection = file.sections.find(s => s.name === "script info");
   const missingStyles = !stylesSection ? writeStyles([], docStyles, used, sheet, eol) : [];
-  const out: AssLine[] = [];
+  const out: OutputEventLine[] = [];
   if (resampled && !infoSection) {
     out.push({ text: "[Script Info]", eol }, { text: `PlayResX: ${sheet.playRes.x}`, eol },
       { text: `PlayResY: ${sheet.playRes.y}`, eol });
@@ -513,5 +524,8 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
     if (out.length && !out[out.length - 1].eol) out[out.length - 1] = { ...out[out.length - 1], eol };
     out.push(...events);
   }
-  return out.map(line => line.text + line.eol).join("");
+  return out.map((line, index) => {
+    if (line.binding) onBoundEvent?.(index, line.binding.seg, line.binding.lang);
+    return line.text + line.eol;
+  }).join("");
 }

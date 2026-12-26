@@ -2,6 +2,9 @@
 // EditDocument）都能结构化地喂进来，两边于是共用同一条 ASS/SRT 拼装管线。
 
 export type Lang = "ja" | "zh";
+export type SubtitleImportRole = "original" | "translation";
+/** Optional per-sentence Style binding. An omitted side follows its track lane. */
+export type SegmentStyle = Partial<Record<Lang, string>>;
 
 export type SubtitleEffectTarget =
   | { scope: "all" }
@@ -23,6 +26,12 @@ export interface SubtitleEffectBinding {
 export interface LaneMeta {
   hidden: boolean;
   style: string | null;
+  /** @deprecated Preserved for old documents; language-lane visibility uses hidden. */
+  output?: boolean;
+  /** @deprecated 旧版轨道渐变；载入后迁移到 effects。 */
+  fadeInMs?: number;
+  /** @deprecated 旧版轨道渐变；载入后迁移到 effects。 */
+  fadeOutMs?: number;
 }
 
 /** K 轴的一个单位（一个字），t0/t1 是绝对秒 */
@@ -30,9 +39,14 @@ export interface KaraokeUnit {
   t0: number;
   t1: number;
   text: string;
+  [extension: string]: unknown;
 }
 
 export interface SubtitleSegment {
+  /** 双语字幕段的稳定身份；原文参考和译文成品以此保持关联。 */
+  id?: string;
+  /** Transient Aeg links used while projecting a shared row to ASS Events. */
+  ass_event_ids?: Partial<Record<Lang, string>>;
   t0: number;
   t1: number;
   ja: string;
@@ -41,7 +55,15 @@ export interface SubtitleSegment {
   k?: KaraokeUnit[];
   /** 转写中间产物里的词级时间戳，K 轴由它生成 */
   words?: unknown[];
-  /** 这一句单独绑的样式，按 lane 分；没写（或样式表里没有）的 lane 跟随轨道样式 */
+  /** Read-only, per-glyph ASS style state attached only to transient shared-ASS Effect inputs. */
+  effectGlyphStyles?: readonly import('./assTextStyles.ts').AssGlyphStyleState[];
+  /** Read-only ASS position attached only to transient shared-ASS Effect inputs. */
+  effectPosition?: { x: number; y: number };
+  /** Exact raw K-tag sequence captured when this NNK K source was established. */
+  nnk_k_source_ass_karaoke_tag_signature?: string;
+  /** 识别结果需要人工复核的轻量标记。 */
+  low_conf?: boolean;
+  /** NNK native per-sentence Style override. */
   style?: SegmentStyle;
   /** Per-segment placement (on-screen text). Present = this cue ignores style margins */
   pos?: SegmentPos;
@@ -102,9 +124,6 @@ export interface TrackSource {
   hash: string;
 }
 
-/** 字幕句自己的样式覆盖：只存设了的那条 lane */
-export type SegmentStyle = Partial<Record<Lang, string>>;
-
 /**
  * One lane's ASS event: the fields and tags an imported (or tag-edited) line carries beyond
  * its plain text. Treated as immutable — every change replaces the object — so undo
@@ -147,6 +166,10 @@ export interface SubtitleSource {
   tracks: SubtitleTrack[];
   trackMeta: { name: string; ja: LaneMeta; zh: LaneMeta } | null;
   effects?: SubtitleEffectBinding[];
+  /** Exact source segments whose ASS K axis was accepted during NNK import. */
+  nnkKSourceSegmentIDs?: readonly string[];
+  /** Original-role source Event identity retained separately from lane visibility. */
+  originalSourceEventIDs?: readonly string[];
 }
 
 /** ASS 样式表里解析出来的一个 Style */
@@ -159,6 +182,8 @@ export interface AssStyle {
   c4: string;
   bold: number;
   italic: number;
+  underline: number;
+  strikeout: number;
   scx: number;
   scy: number;
   sp: number;

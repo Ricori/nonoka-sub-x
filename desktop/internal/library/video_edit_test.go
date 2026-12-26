@@ -1,10 +1,37 @@
 package library
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestVideoEditPersistsWithMediaAndCanReset(t *testing.T) {
+	root := t.TempDir()
+	id := "loc_0123456789ab"
+	service := &Service{indexPath: filepath.Join(root, "library.json"), entries: []Entry{{ID: id, Duration: 10}}}
+	ok, err := service.SetVideoEdit(id, VideoEdit{Pieces: []Range{{T0: 0, T1: 2}, {T0: 3, T1: 5}}})
+	if err != nil || !ok {
+		t.Fatalf("SetVideoEdit() = %v, %v", ok, err)
+	}
+	reopened := &Service{indexPath: service.indexPath}
+	if err := reopened.load(); err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.GetVideoEdit(id)
+	want := VideoEdit{Pieces: []Range{{T0: 0, T1: 2}, {T0: 3, T1: 5}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("GetVideoEdit() = %#v; want %#v", got, want)
+	}
+	if _, err := reopened.SetVideoEdit(id, VideoEdit{}); err != nil {
+		t.Fatal(err)
+	}
+	reset := reopened.GetVideoEdit(id)
+	if len(reset.Pieces) != 0 {
+		t.Fatalf("reset video edit = %#v", reset)
+	}
+}
 
 func TestNormalizePiecesMergesAndClamps(t *testing.T) {
 	got := normalizePieces([]Range{

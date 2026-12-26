@@ -15,6 +15,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -29,18 +30,21 @@ const bundledResourcePrefix = "bundled/nonoka_x"
 // still bounding what is otherwise an unbounded pile of ~170 MB copies.
 const retainedResourceVersions = 2
 
-// The build task stages the sidecar and engine packages here before compiling, as
-// resources.zip and STAGED.json. The placeholder keeps source-only Go tests valid.
+// The build task stages resources.zip and STAGED.json here before compiling.
+// The tracked placeholder keeps source-only Go tests valid.
 //
 //go:embed all:bundled/nonoka_x
 var bundledResources embed.FS
 
 // stagedResource is one entry of STAGED.json, written by build/tools/stage.
-// Only what an integrity check needs is decoded; the hash stays unread because
-// re-reading ~170 MB on every launch costs far more than it catches.
+// Only fields needed by startup checks are decoded. Large Python resources use
+// path and size checks; the small executable Automation runtime also uses its
+// manifest hash so a replaced interpreter cannot run saved scripts.
 type stagedResource struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
+	Path       string `json:"path"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
 // activePatch is the hot patch this process runs on, set once at startup.
@@ -52,7 +56,6 @@ func ensureBundledResources(dataDirectory string) (string, error) {
 		if err == nil && root != "" {
 			return root, nil
 		}
-		// Fall back to the embedded sources and keep this launch from vouching for the patch.
 		log.Printf("hot patch %d resources: %v", activePatch.Patch, err)
 		activePatch.Fail()
 	}
@@ -98,7 +101,13 @@ func extractBundledResources(source fs.FS, prefix, dataDirectory string) (string
 	if err := os.MkdirAll(staging, 0o700); err != nil {
 		return "", fmt.Errorf("create embedded resource directory: %w", err)
 	}
-	if err := unpackResources(source, prefix+"/resources.zip", staging); err != nil {
+	executablePaths := make(map[string]struct{})
+	for _, entry := range staged {
+		if entry.Executable {
+			executablePaths[entry.Path] = struct{}{}
+		}
+	}
+	if err := unpackResources(source, prefix+"/resources.zip", staging, executablePaths); err != nil {
 		return "", fmt.Errorf("extract embedded resources: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(staging, "STAGED.json"), manifest, 0o600); err != nil {
@@ -118,7 +127,7 @@ func extractBundledResources(source fs.FS, prefix, dataDirectory string) (string
 }
 
 // unpackResources writes every file of the embedded archive under destination.
-func unpackResources(source fs.FS, archivePath, destination string) error {
+func unpackResources(source fs.FS, archivePath, destination string, executablePaths map[string]struct{}) error {
 	compressed, err := fs.ReadFile(source, archivePath)
 	if err != nil {
 		return err
@@ -131,14 +140,18 @@ func unpackResources(source fs.FS, archivePath, destination string) error {
 		if !filepath.IsLocal(filepath.FromSlash(file.Name)) {
 			return fmt.Errorf("invalid embedded resource path %q", file.Name)
 		}
-		if err := unpackResource(file, filepath.Join(destination, filepath.FromSlash(file.Name))); err != nil {
+		mode := fs.FileMode(0o600)
+		if _, executable := executablePaths[file.Name]; executable {
+			mode = 0o700
+		}
+		if err := unpackResource(file, filepath.Join(destination, filepath.FromSlash(file.Name)), mode); err != nil {
 			return fmt.Errorf("%s: %w", file.Name, err)
 		}
 	}
 	return nil
 }
 
-func unpackResource(file *zip.File, destination string) error {
+func unpackResource(file *zip.File, destination string, mode fs.FileMode) error {
 	input, err := file.Open()
 	if err != nil {
 		return err
@@ -151,7 +164,7 @@ func unpackResource(file *zip.File, destination string) error {
 	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(destination, contents, 0o600)
+	return os.WriteFile(destination, contents, mode)
 }
 
 func parseStagedManifest(manifest []byte) ([]stagedResource, error) {
@@ -176,6 +189,22 @@ func stagedResourcesPresent(root string, staged []stagedResource) bool {
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(entry.Path)))
 		if err != nil || info.IsDir() || info.Size() != entry.Size {
 			return false
+		}
+		if entry.Executable && runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+			return false
+		}
+		// The complete staged sidecar source tree is large, so its manifest
+		// hashes stay out of the startup path. The small executable automation
+		// runtime is security-sensitive and must be checked before any Lua runs.
+		if strings.HasPrefix(entry.Path, "automation-runtime/") {
+			contents, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(entry.Path)))
+			if readErr != nil {
+				return false
+			}
+			digest := sha256.Sum256(contents)
+			if hex.EncodeToString(digest[:]) != entry.SHA256 {
+				return false
+			}
 		}
 	}
 	return true

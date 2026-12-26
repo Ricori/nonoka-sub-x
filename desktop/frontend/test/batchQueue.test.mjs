@@ -29,11 +29,11 @@ function rig({ media = [], stored = null, startError = () => null } = {}) {
     provider: () => provider,
     media: (id) => library.get(id),
     blocked: () => blocked,
-    async start(request) {
+    async start(request, _entry, editorMode) {
       const error = startError(request);
       if (error) throw new Error(error);
       const id = `t${++counter}`;
-      tasks.set(id, { state: "running", request });
+      tasks.set(id, { state: "running", request, editorMode });
       calls.push(`start:${id}`);
       return snap(id);
     },
@@ -88,6 +88,21 @@ test("one failed video does not stop the rest, and a retry continues its task", 
   assert.deepEqual(r.statuses(), { a: "running", b: "done" });
   assert.ok(r.calls.includes("retry:t1"));
   assert.equal(r.tasks.size, 2);
+});
+
+test("a waiting task keeps the workbench editor mode it was queued with after relaunch", async () => {
+  const video = entry("a", { documentAvailable: true });
+  const before = rig({ media: [video] });
+  before.block(true);
+  await before.queue.load();
+  before.queue.enqueue([{ entry: video, request: defaultTaskRequest(video) }], "aeg");
+  await settle();
+
+  const after = rig({ media: [video], stored: before.saved.at(-1) });
+  await after.queue.load();
+  after.queue.resume();
+  await settle();
+  assert.equal(after.tasks.get("t1").editorMode, "aeg");
 });
 
 test("a failure every video shares pauses the queue", async () => {

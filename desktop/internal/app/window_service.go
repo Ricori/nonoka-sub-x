@@ -5,7 +5,9 @@ import (
 	"net/url"
 	"runtime"
 	"sync"
+	"time"
 
+	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
 	"github.com/Ricori/nonoka-x/desktop/internal/preferences"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -21,16 +23,20 @@ type WindowService struct {
 	home                   *application.WebviewWindow
 	editor                 *application.WebviewWindow
 	editorID               string
+	backupDraft            map[string]any
+	editorClosed           chan struct{}
 	closing                bool
 	editorVisible          bool
 	editorStartState       application.WindowState
 	activateEditorTracking func()
 	flushEditorWindowState func()
+	screenPicker           *screenColorPickerController
 	export                 *application.WebviewWindow
 	exportDraft            VideoExportDraft
 	exportASS              string
 	exportASSNoPlates      string
 	exportPlatesASS        string
+	exportAeg              bool
 	exportSerial           uint64
 	exportRunning          bool
 	exportClosing          bool
@@ -51,10 +57,16 @@ type WindowService struct {
 	readyListenerInstalled bool
 	preferences            *preferences.Service
 	library                *library.Service
+	aegSubtitles           *aegsubtitles.Service
 }
 
-func NewWindowService(preferencesService *preferences.Service, libraryService *library.Service) *WindowService {
-	return &WindowService{preferences: preferencesService, library: libraryService}
+func NewWindowService(preferencesService *preferences.Service, libraryService *library.Service, aegSubtitleService *aegsubtitles.Service) *WindowService {
+	return &WindowService{
+		preferences:  preferencesService,
+		library:      libraryService,
+		aegSubtitles: aegSubtitleService,
+		screenPicker: newScreenColorPickerController(),
+	}
 }
 
 func (s *WindowService) attach(app *application.App, home *application.WebviewWindow) {
@@ -63,6 +75,9 @@ func (s *WindowService) attach(app *application.App, home *application.WebviewWi
 	s.home = home
 	installReadyListener := !s.readyListenerInstalled
 	s.readyListenerInstalled = true
+	if installReadyListener {
+		app.Window.OnCreate(s.installEditorHooksForWindow)
+	}
 	s.mu.Unlock()
 	if installReadyListener {
 		app.Event.On("editor:ready", s.handleEditorReady)
@@ -71,45 +86,91 @@ func (s *WindowService) attach(app *application.App, home *application.WebviewWi
 	}
 }
 
+// SwitchAegDraft transfers an unsaved document once across the editor page reload.
+func (s *WindowService) SwitchAegDraft(from, id string, draft map[string]any) error {
+	entry, err := s.library.Get(id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.editor == nil || s.closing || s.editorID != from || draft["document_id"] != id || draft["video_id"] != id {
+		return errors.New("编辑器或备份所属媒体已变化")
+	}
+	if err := s.library.SetActiveMedia(id); err != nil {
+		return err
+	}
+	s.editorID = id
+	s.backupDraft = draft
+	s.editor.SetTitle("Nonoka X · " + entry.Title)
+	return nil
+}
+
+func (s *WindowService) TakeAegDraft(id string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id != s.editorID {
+		return nil
+	}
+	draft := s.backupDraft
+	s.backupDraft = nil
+	return draft
+}
+
 func (s *WindowService) OpenEditor(id string) error {
 	entry, err := s.library.Get(id)
 	if err != nil {
 		return err
 	}
 
-	s.mu.Lock()
-	if s.app == nil || s.home == nil {
-		s.mu.Unlock()
-		return errors.New("application window is not ready")
-	}
-	if s.editor != nil {
-		editor := s.editor
-		visible := s.editorVisible
-		s.mu.Unlock()
-		if visible {
-			editor.Show()
-			editor.Focus()
+	var editor *application.WebviewWindow
+	for {
+		s.mu.Lock()
+		if s.closing {
+			closed := s.editorClosed
+			s.mu.Unlock()
+			if closed == nil {
+				return errors.New("editor is closing")
+			}
+			<-closed
+			continue
 		}
-		return nil
+		if s.app == nil || s.home == nil {
+			s.mu.Unlock()
+			return errors.New("application window is not ready")
+		}
+		if s.editor != nil {
+			editor = s.editor
+			visible := s.editorVisible
+			s.mu.Unlock()
+			if visible {
+				editor.Show()
+				editor.Focus()
+			}
+			return nil
+		}
+
+		options := editorWindowOptions(s.preferences, id, entry.Title)
+		options, deferredState := deferWindowStart(options)
+		editor = s.app.Window.NewWithOptions(options)
+		closed := make(chan struct{})
+		s.editorID = id
+		s.editorClosed = closed
+		s.editorVisible = false
+		s.editorStartState = deferredState
+		app := s.app
+		tracker := trackWindowState(s.preferences, "editor", app, editor)
+		s.activateEditorTracking = tracker.Activate
+		s.flushEditorWindowState = tracker.Flush
+		library.SetEditorWindow(s.library, editor)
+		_ = s.library.SetActiveMedia(id)
+		// Publish the closeable editor only after its hooks and shared state are
+		// ready. The WindowManager creation hook is installed before this window
+		// is run, so startup failures cannot race hook installation.
+		s.editor = editor
+		s.mu.Unlock()
+		break
 	}
-
-	options := editorWindowOptions(s.preferences, id, entry.Title)
-	options, deferredState := deferWindowStart(options)
-	editor := s.app.Window.NewWithOptions(options)
-	s.editor = editor
-	s.editorID = id
-	s.closing = false
-	s.editorVisible = false
-	s.editorStartState = deferredState
-	app := s.app
-	tracker := trackWindowState(s.preferences, "editor", app, editor)
-	s.activateEditorTracking = tracker.Activate
-	s.flushEditorWindowState = tracker.Flush
-	s.mu.Unlock()
-
-	library.SetEditorWindow(s.library, editor)
-	_ = s.library.SetActiveMedia(id)
-	s.installEditorHooks(editor)
 	return nil
 }
 
@@ -167,6 +228,14 @@ func editorWindowOptions(store *preferences.Service, id, title string) applicati
 // CloseEditor is called only after the editor has resolved its unsaved state.
 func (s *WindowService) CloseEditor() {
 	s.mu.Lock()
+	if s.closing {
+		closed := s.editorClosed
+		s.mu.Unlock()
+		if closed != nil {
+			<-closed
+		}
+		return
+	}
 	editor := s.editor
 	if editor == nil {
 		home := s.home
@@ -178,16 +247,22 @@ func (s *WindowService) CloseEditor() {
 		return
 	}
 	s.closing = true
+	closed := s.editorClosed
 	flushWindowState := s.flushEditorWindowState
 	s.mu.Unlock()
+	s.StopScreenColorPicker("")
 	if flushWindowState != nil {
 		flushWindowState()
 	}
 	editor.Close()
+	if closed != nil {
+		<-closed
+	}
 }
 
 func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 	editor.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		s.StopScreenColorPicker("")
 		s.mu.Lock()
 		if s.editor != editor {
 			s.mu.Unlock()
@@ -204,9 +279,10 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 			}
 			return
 		}
+		closed := s.editorClosed
 		s.editor = nil
 		s.editorID = ""
-		s.closing = false
+		s.backupDraft = nil
 		s.editorVisible = false
 		s.editorStartState = application.WindowStateNormal
 		s.activateEditorTracking = nil
@@ -219,7 +295,13 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 		library.SetEditorWindow(s.library, nil)
 		_ = s.library.SetActiveMedia("")
 		if quitting {
-			s.RequestQuit()
+			// Finish CloseEditor's wait before asking Wails to quit.
+			go func() {
+				if closed != nil {
+					s.releaseEditorAfterWindowRemoval(editor.ID(), closed)
+				}
+				s.RequestQuit()
+			}()
 			return
 		}
 		if home != nil {
@@ -229,13 +311,75 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 		if app != nil {
 			app.Event.Emit("home:refresh", true)
 		}
+		if closed != nil {
+			go s.releaseEditorAfterWindowRemoval(editor.ID(), closed)
+		}
 	})
 }
 
-// PickScreenColor lets the user click any pixel on screen: "#rrggbb", or "" if
-// cancelled. The web EyeDropper aborts at once under WebView2CompositionHosting.
+func (s *WindowService) installEditorHooksForWindow(window application.Window) {
+	if window.Name() != "editor" {
+		return
+	}
+	editor, ok := window.(*application.WebviewWindow)
+	if !ok {
+		return
+	}
+	s.installEditorHooks(editor)
+}
+
+func (s *WindowService) releaseEditorAfterWindowRemoval(id uint, closed chan struct{}) {
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, exists := s.app.Window.GetByID(id); !exists {
+			break
+		}
+		<-ticker.C
+	}
+
+	s.mu.Lock()
+	if s.editorClosed == closed {
+		s.editorClosed = nil
+		s.closing = false
+	}
+	s.mu.Unlock()
+	close(closed)
+}
+
+// PickScreenColor picks a desktop pixel for the NNK style editor.
 func (s *WindowService) PickScreenColor() (string, error) {
 	return pickScreenColor()
+}
+
+// StartScreenColorPicker starts a temporary native session for the Aeg Style Editor.
+// The Windows driver samples only while that session is active.
+func (s *WindowService) StartScreenColorPicker(sessionID string) error {
+	s.mu.Lock()
+	app := s.app
+	editor := s.editor
+	picker := s.screenPicker
+	s.mu.Unlock()
+	if app == nil || editor == nil {
+		return errors.New("editor window is not ready")
+	}
+	if picker == nil {
+		return errors.New("screen color picker is unavailable")
+	}
+	return picker.start(sessionID, func(event screenColorPickerEvent) {
+		app.Event.Emit(screenColorPickerEventName, event)
+	})
+}
+
+// StopScreenColorPicker stops the matching temporary sampling session. A stale stop
+// from a previously closed dialog cannot stop a newer picker session.
+func (s *WindowService) StopScreenColorPicker(sessionID string) {
+	s.mu.Lock()
+	picker := s.screenPicker
+	s.mu.Unlock()
+	if picker != nil {
+		picker.stop(sessionID)
+	}
 }
 
 // editorIsOpen reports whether the editor window is holding a session, which

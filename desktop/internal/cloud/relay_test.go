@@ -180,6 +180,7 @@ func (b *relayBackend) snapshot() (submitted []map[string]any, deleted, cancelle
 type relayLocal struct {
 	mu         sync.Mutex
 	started    []map[string]any
+	calls      []string
 	transcript string
 	stable     string
 	diar       string
@@ -188,7 +189,7 @@ type relayLocal struct {
 	actions    []string
 	kept       []string
 	syncRead   bool
-	attempts   int
+	boundAxis  string
 }
 
 func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any, result any) error {
@@ -199,13 +200,21 @@ func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any
 		return json.Unmarshal(encoded, result)
 	}
 	switch {
+	case method == http.MethodPut && endpoint == "/v1/documents/loc_0123456789ab/axis":
+		axis := body.(map[string]any)["axis"].(map[string]any)
+		if axis["kind"] != "accept-task-axis" {
+			return fmt.Errorf("wrong axis binding: %v", axis)
+		}
+		p.boundAxis, _ = axis["task_id"].(string)
+		p.calls = append(p.calls, "bind-axis")
+		return respond(map[string]any{"axis": nil})
 	case method == http.MethodPost && endpoint == "/v1/tasks":
-		p.attempts++
 		if p.refusal != nil {
 			return p.refusal
 		}
 		request := body.(map[string]any)
 		p.started = append(p.started, request)
+		p.calls = append(p.calls, "start-local-task")
 		source := request["source"].(map[string]any)
 		data, err := os.ReadFile(source["transcript_json"].(string))
 		if err != nil {
@@ -247,8 +256,16 @@ func (p *relayLocal) DoJSON(_ context.Context, method, endpoint string, body any
 		p.kept = body.(map[string]any)["keep"].([]string)
 		return respond(map[string]any{"removed": 1, "freed": 2048, "failed": 0})
 	case method == http.MethodPost && strings.HasPrefix(endpoint, "/v1/tasks/"+relayLocalTask+"/"):
-		p.actions = append(p.actions, strings.TrimPrefix(endpoint, "/v1/tasks/"+relayLocalTask+"/"))
-		return respond(map[string]any{"state": "queued"})
+		action := strings.TrimPrefix(endpoint, "/v1/tasks/"+relayLocalTask+"/")
+		p.actions = append(p.actions, action)
+		if action == "retry" || action == "resume" {
+			p.state = "running"
+		}
+		state := p.state
+		if state == "" {
+			state = "queued"
+		}
+		return respond(map[string]any{"state": state})
 	}
 	return fmt.Errorf("unexpected provider call %s %s", method, endpoint)
 }
@@ -309,10 +326,11 @@ func TestRelayRecognisesInTheCloudAndContinuesHere(t *testing.T) {
 	local := &relayLocal{}
 	service, backend, _ := newRelayService(t, local)
 	options := map[string]any{
-		"target":     "final-srt",
-		"language":   "ja",
-		"knowledge":  "update",
-		"correction": map[string]any{"enabled": true, "media": "audio", "retrieval": "local", "difficulty": "quality"},
+		"bind_document_axis": true,
+		"target":             "final-srt",
+		"language":           "ja",
+		"knowledge":          "update",
+		"correction":         map[string]any{"enabled": true, "media": "audio", "retrieval": "local", "difficulty": "quality"},
 		"diarization": map[string]any{
 			"level": "judge-text",
 		},
@@ -357,7 +375,12 @@ func TestRelayRecognisesInTheCloudAndContinuesHere(t *testing.T) {
 	local.mu.Lock()
 	started := local.started
 	transcript, stable := local.transcript, local.stable
+	boundAxis := local.boundAxis
+	firstLocalCall := local.calls[0]
 	local.mu.Unlock()
+	if boundAxis != id || firstLocalCall != "bind-axis" {
+		t.Fatalf("relay axis was not bound before local continuation: %s, %s", boundAxis, firstLocalCall)
+	}
 	// The local leg gets the cloud's result as a local engine hands its own
 	// over: transcript.json, and the stable as the package's opaque attachment.
 	if len(started) != 1 || transcript != relayTranscript || stable != relayStable {
@@ -433,6 +456,32 @@ func TestRelayRecognisesInTheCloudAndContinuesHere(t *testing.T) {
 	local.mu.Unlock()
 	if !read {
 		t.Fatal("syncing a relay did not read its local leg's artifacts")
+	}
+}
+
+func TestRelayLocalTaskUsesRelayIdentityWithoutResultChoice(t *testing.T) {
+	local := &relayLocal{}
+	service, _, _ := newRelayService(t, local)
+	snapshot, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "final-srt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := snapshot["task_id"].(string)
+	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
+		t.Fatalf("relay ended %#v", done)
+	}
+
+	local.mu.Lock()
+	defer local.mu.Unlock()
+	if len(local.calls) != 1 || local.calls[0] != "start-local-task" {
+		t.Fatalf("local calls = %v", local.calls)
+	}
+	request := local.started[0]
+	if _, found := request["local_result_policy"]; found {
+		t.Fatalf("relay added a result choice to the local task: %#v", request["local_result_policy"])
+	}
+	if request["result_task_id"] != id {
+		t.Fatalf("local result identity = %#v, want relay id %s", request["result_task_id"], id)
 	}
 }
 
@@ -610,6 +659,25 @@ func TestRelayRefusesASourceTextAxisBeforeUploading(t *testing.T) {
 	}
 	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 0 {
 		t.Fatalf("submissions = %d", len(submitted))
+	}
+}
+
+// History rows from before the relay name ids the backend no longer keeps.
+// They settle as failed instead of polling forever.
+func TestLegacyCloudTasksSettle(t *testing.T) {
+	service, err := New(t.TempDir(), fakeProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(service.Close)
+	for _, id := range []string{"vid_0123456789abcdef01234567", "job_0123456789abcdef01234567"} {
+		snapshot, err := service.TaskStatus(id)
+		if err != nil || snapshot["state"] != "failed" || snapshot["task_id"] != id {
+			t.Fatalf("%s = %#v, %v", id, snapshot, err)
+		}
+		if _, err := service.RetryTask(id); err == nil {
+			t.Fatalf("%s retried", id)
+		}
 	}
 }
 
@@ -807,5 +875,65 @@ func TestClearTaskFilesDropsEndedRelaysAndKeepsTheRest(t *testing.T) {
 	kept := strings.Join(provider.kept, ",")
 	if strings.Contains(kept, strings.Repeat("1", 32)) || !strings.Contains(kept, strings.Repeat("2", 32)) || !strings.Contains(kept, strings.Repeat("3", 32)) {
 		t.Fatalf("wrong local tasks kept: %s", kept)
+	}
+	if strings.Contains(kept, ids["ended"]) || !strings.Contains(kept, ids["kept"]) || !strings.Contains(kept, ids["running"]) {
+		t.Fatalf("wrong relay projection state kept: %s", kept)
+	}
+}
+
+// A relay an older desktop collected holds only the old stable.json, which
+// nothing reads any more. It is not continued from: it fails back to the
+// cloud leg, so a retry resubmits the media, without a second charge.
+func TestRelayWithAnOldCollectedResultResubmitsOnRetry(t *testing.T) {
+	local := &relayLocal{}
+	service, backend, _ := newRelayService(t, local)
+	snapshot, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "raw-srt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := snapshot["task_id"].(string)
+	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
+		t.Fatalf("relay ended %#v", done)
+	}
+	// As an older desktop left it: collected, local leg not started, only stable.json.
+	service.stopRelayDriver(id)
+	if err := os.Remove(service.relayTranscriptPath(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(service.relayNativeDirectory(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(service.relayLegacyStablePath(id), []byte(relayStable), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	local.mu.Lock()
+	local.started = nil
+	local.mu.Unlock()
+	if _, err := service.updateRelay(id, func(next *relayRecord) ([]relayLine, error) {
+		next.Phase, next.LocalTaskID, next.State, next.Stage = relayPhaseLocal, "", "running", "handoff"
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	service.startRelayDriver(id)
+	failed := waitRelay(t, service, id, "failed")
+	if failure, _ := failed["error"].(map[string]any); failure["code"] != "cloud_result_outdated" {
+		t.Fatalf("relay = %#v", failed)
+	}
+	local.mu.Lock()
+	started := len(local.started)
+	local.mu.Unlock()
+	if started != 0 {
+		t.Fatal("the old stable.json was continued from")
+	}
+	// The first job is collected, so the retry submits the media again.
+	if _, err := service.RetryTask(id); err != nil {
+		t.Fatal(err)
+	}
+	if done := waitRelay(t, service, id, "completed", "failed"); done["state"] != "completed" {
+		t.Fatalf("retried relay = %#v", done)
+	}
+	if submitted, _, _, _ := backend.snapshot(); len(submitted) != 2 {
+		t.Fatalf("submissions = %d, want the media submitted again", len(submitted))
 	}
 }

@@ -9,6 +9,8 @@ export type {
 } from '../subtitles/types.ts';
 
 export interface Seg {
+  /** Stable shared-row identity used by the Aeg document extension. */
+  id?: string;
   t0: number;
   t1: number;
   ja: string;

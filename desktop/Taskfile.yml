@@ -6,7 +6,9 @@ vars:
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
   GOOS: '{{.GOOS | default OS}}'
-  WAILS: 'go tool wails3'
+  GOARCH: '{{.GOARCH | default ARCH}}'
+  GO: go
+  WAILS: '"{{.GO}}" tool wails3'
 
 includes:
   common: ./build/Taskfile.yml
@@ -38,6 +40,7 @@ tasks:
     summary: Starts Wails hot reload and the Vite renderer
     deps:
       - task: common:ensure:embed-dir
+      - task: common:stage:resources
       - task: common:install:frontend:deps
     cmds:
       - '{{.WAILS}} dev -config ./build/config.yml -port {{.VITE_PORT}}'
@@ -61,7 +64,8 @@ tasks:
     summary: Runs Go, frontend, resource, and production build checks
     cmds:
       - task: common:ensure:embed-dir
-      - go test ./...
+      - task: common:build:automation-runtime
+      - '"{{.GO}}" test ./...'
       - task: common:generate:bindings
       - task: common:stage:resources
       - task: common:generate:icons
