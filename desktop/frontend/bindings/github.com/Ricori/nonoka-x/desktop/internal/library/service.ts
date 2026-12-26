@@ -20,6 +20,22 @@ export function AddPlaceholder(title: string, fingerprint: string, duration: num
 }
 
 /**
+ * 派生并缓存未着色的 Float32 幅值。前端仅在绘制时映射颜色，故增益或行状态变化后的
+ * 重绘确定且不依赖预着色图像。
+ */
+export function AudioSpectrum(id: string, start: number, duration: number, columns: number, fftSize: number): $CancellablePromise<$models.AudioSpectrumResult> {
+    return $Call.ByID(2490009859, id, start, duration, columns, fftSize);
+}
+
+/**
+ * 从缓存的单声道 S16 PCM 派生出屏幕宽度的带符号峰值和平均值包络；频谱也使用同一份
+ * 数据。
+ */
+export function AudioWaveform(id: string, start: number, duration: number, columns: number): $CancellablePromise<$models.AudioWaveformResult> {
+    return $Call.ByID(323285743, id, start, duration, columns);
+}
+
+/**
  * BuildProxy starts building the editing proxy in the background and returns
  * at once. It does nothing for a source that does not need one, has one, or is
  * already being built. Progress arrives as media:progress with stage "proxy",
@@ -54,6 +70,14 @@ export function CancelExport(id: string): $CancellablePromise<void> {
 
 export function CancelTranscode(id: string): $CancellablePromise<void> {
     return $Call.ByID(2805735535, id);
+}
+
+/**
+ * CancelVideoFrameIndex stops the current indexing request for this media ID.
+ * A completed cache entry is only installed after the full scan succeeds.
+ */
+export function CancelVideoFrameIndex(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3305989948, id);
 }
 
 export function ClearVideoCache(): $CancellablePromise<$models.CacheStatus> {
@@ -141,6 +165,10 @@ export function FilmstripTile(id: string, start: number, duration: number, frame
 
 export function Get(id: string): $CancellablePromise<$models.Entry> {
     return $Call.ByID(100225558, id);
+}
+
+export function GetClips(id: string): $CancellablePromise<$models.Clip[] | null> {
+    return $Call.ByID(3515282537, id);
 }
 
 export function GetVideoEdit(id: string): $CancellablePromise<$models.VideoEdit> {
@@ -248,6 +276,10 @@ export function SetCacheLimitGB(limit: number): $CancellablePromise<$models.Cach
     return $Call.ByID(1214119090, limit);
 }
 
+export function SetClips(id: string, clips: $models.Clip[] | null): $CancellablePromise<boolean> {
+    return $Call.ByID(2106408941, id, clips);
+}
+
 export function SetVideoEdit(id: string, edit: $models.VideoEdit): $CancellablePromise<boolean> {
     return $Call.ByID(3122524677, id, edit);
 }
@@ -274,4 +306,38 @@ export function TranscodeToH264(id: string): $CancellablePromise<$models.Transco
  */
 export function UseErasedVideo(id: string, path: string): $CancellablePromise<$models.Entry> {
     return $Call.ByID(885936902, id, path);
+}
+
+/**
+ * VideoFrameIndex returns all timing data from one source-version snapshot.
+ * Aeg uses this single result for its video and audio views so they cannot mix
+ * frame timestamps from one file version with keyframes from another.
+ */
+export function VideoFrameIndex(id: string): $CancellablePromise<$models.VideoFrameIndexData> {
+    return $Call.ByID(2616138486, id);
+}
+
+/**
+ * VideoFrameTimes returns normalized presentation timestamps in display order.
+ * The result is cached for the current source file so the editor can map a
+ * presented browser frame to its adjacent frame without probing during edits.
+ */
+export function VideoFrameTimes(id: string): $CancellablePromise<number[] | null> {
+    return $Call.ByID(2863754064, id);
+}
+
+/**
+ * VideoKeyframeFrameTimes returns the presentation times of actual keyframes,
+ * including the first frame. It shares VideoFrameTimes' versioned ffprobe cache.
+ */
+export function VideoKeyframeFrameTimes(id: string): $CancellablePromise<number[] | null> {
+    return $Call.ByID(1983556388, id);
+}
+
+/**
+ * VideoKeyframes 返回固定版 Aeg 音频区使用的关键帧 Marker 位置，供绘制和拖动吸附共用。
+ * 时间在完整帧时间表中按前帧与关键帧的中点量化；结果在本次服务生命周期内复用。
+ */
+export function VideoKeyframes(id: string): $CancellablePromise<number[] | null> {
+    return $Call.ByID(3136783490, id);
 }

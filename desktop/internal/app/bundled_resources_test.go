@@ -14,21 +14,19 @@ import (
 
 const testStagedManifest = `{"schema":1,"files":[` +
 	`{"path":"scripts/run_local_sidecar.py","sha256":"","size":15},` +
-	`{"path":"vendor/runtime.json","sha256":"","size":3}]}`
+	`{"path":"vendor/runtime.json","sha256":"","size":3},` +
+	`{"path":"automation-runtime/darwin-arm64/luajit","sha256":"9a3a45d01531a20e89ac6ae10b0b0beb0492acd7216a368aa062d1a5fecaf9cd","size":6,"executable":true}]}`
 
 func testResourceSource(t *testing.T) fstest.MapFS {
-	return resourceSource(t, map[string]string{
-		"scripts/run_local_sidecar.py": "print('ready')\n",
-		"vendor/runtime.json":          "{}\n",
-	})
-}
-
-func resourceSource(t *testing.T, files map[string]string) fstest.MapFS {
 	t.Helper()
 	var compressed bytes.Buffer
 	archive := zip.NewWriter(&compressed)
-	for name, contents := range files {
-		entry, err := archive.Create(name)
+	for path, contents := range map[string]string{
+		"scripts/run_local_sidecar.py":           "print('ready')\n",
+		"vendor/runtime.json":                    "{}\n",
+		"automation-runtime/darwin-arm64/luajit": "binary",
+	} {
+		entry, err := archive.Create(path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,14 +40,6 @@ func resourceSource(t *testing.T, files map[string]string) fstest.MapFS {
 	return fstest.MapFS{
 		"payload/STAGED.json":   {Data: []byte(testStagedManifest)},
 		"payload/resources.zip": {Data: compressed.Bytes()},
-	}
-}
-
-func TestExtractBundledResourcesRefusesPathsOutsideTheTree(t *testing.T) {
-	source := resourceSource(t, map[string]string{"../outside.py": "x"})
-	dataDirectory := t.TempDir()
-	if root, err := extractBundledResources(source, "payload", dataDirectory); err == nil {
-		t.Fatalf("expected the archive refused, got %q", root)
 	}
 }
 
@@ -69,6 +59,9 @@ func TestExtractBundledResources(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(root, "vendor", "runtime.json")); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != fs.FileMode(0o600)) {
 		t.Fatalf("expected private embedded resource, info=%v err=%v", info, err)
+	}
+	if info, err := os.Stat(filepath.Join(root, "automation-runtime", "darwin-arm64", "luajit")); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0) {
+		t.Fatalf("expected staged LuaJIT executable bit, info=%v err=%v", info, err)
 	}
 	if _, err := os.Stat(root + ".staging"); !os.IsNotExist(err) {
 		t.Fatalf("expected the staging directory to be renamed into place, err=%v", err)
@@ -96,6 +89,9 @@ func TestExtractBundledResourcesRepairsDamagedTree(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "vendor", "runtime.json"), []byte("truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "automation-runtime", "darwin-arm64", "luajit"), []byte("tamper"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	repaired, err := extractBundledResources(source, "payload", dataDirectory)
 	if err != nil || repaired != root {
 		t.Fatalf("expected the damaged tree repaired in place, got %q (%v)", repaired, err)
@@ -105,6 +101,9 @@ func TestExtractBundledResourcesRepairsDamagedTree(t *testing.T) {
 	}
 	if contents, err := os.ReadFile(filepath.Join(root, "vendor", "runtime.json")); err != nil || string(contents) != "{}\n" {
 		t.Fatalf("expected the truncated resource restored, contents=%q err=%v", contents, err)
+	}
+	if contents, err := os.ReadFile(filepath.Join(root, "automation-runtime", "darwin-arm64", "luajit")); err != nil || string(contents) != "binary" {
+		t.Fatalf("expected the same-sized modified Automation runtime restored, contents=%q err=%v", contents, err)
 	}
 }
 

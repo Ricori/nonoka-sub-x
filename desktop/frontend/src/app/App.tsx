@@ -22,11 +22,11 @@ import { localProviderBridge, sidecarStatus } from "../bridge/wails.ts";
 import { desktopBatchQueue } from "../bridge/batchQueue.ts";
 import { BatchQueue, batchRemaining, type BatchHost } from "../home/batchQueue.ts";
 import { executionModeFor } from "../home/defaultRequest.ts";
-import { startProviderTask } from "../home/pipelineController.ts";
+import { prepareWorkbenchTask, startTranscriptionTask } from "./startTranscriptionTask.ts";
+import { importWorkbenchAxis } from "./importWorkbenchAxis.ts";
 import { CloudExecutionProvider, isRelayTaskId } from "../providers/cloudProvider.ts";
 import { LocalExecutionProvider } from "../providers/localProvider.ts";
 import type { Capabilities, TaskAxis, TaskRequest, TaskSnapshot } from "../providers/types.ts";
-import { documents } from "../bridge/documents.ts";
 import { CloseDialog } from "../components/CloseDialog.tsx";
 import { MediaDialog } from "../components/MediaDialog.tsx";
 import type { NoticeTone } from "../components/Notice.tsx";
@@ -39,6 +39,7 @@ import { AccountPage } from "../pages/AccountPage.tsx";
 import { AboutPage } from "../pages/AboutPage.tsx";
 import { AdminKeysPage } from "../pages/AdminKeysPage.tsx";
 import { SettingsPage, type SettingsAnchor } from "../pages/SettingsPage.tsx";
+import type { EditorMode } from "../editor/mode.ts";
 import { shouldAutoCompleteExistingUser } from "../components/onboarding.ts";
 import { BOOST_ENGINE, engineChoices } from "../components/engineChoices.ts";
 import { DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
@@ -50,6 +51,7 @@ import { PluginManagerPage } from "../plugins/PluginManagerPage.tsx";
 import { PluginPageHost } from "../plugins/PluginPageHost.tsx";
 import { formatSize, parseTaskHistory, taskStateLabel } from "./format.ts";
 import { activeTasksByMedia, applyActiveTaskSnapshots, countActiveTasks, reconcileTaskHistory, tasksToKeep } from "./taskHistory.ts";
+import { createEditorOpenQueue, openEditorAndWaitForReady } from "./editorOpenQueue.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 import type { CloudSyncState, DialogState, ExecutionMode, LibraryFilter, LibraryItem, LoadState, NavigationSection, Section, SortMode, TaskHistoryEntry, Theme, ViewMode } from "./types.ts";
 import { activeStates, recoverableStates, taskHistoryLimit } from "./types.ts";
@@ -74,6 +76,19 @@ const isPermanentSyncFailure = (detail: string) =>
   || detail.includes("exceed the sync limit");
 // Attempts per cloud cover before it is left blank for the session.
 const cloudCoverAttemptLimit = 3;
+
+function openEditorWindowAndWaitForReady(mediaID: string, editorMode: EditorMode): Promise<void> {
+  return openEditorAndWaitForReady(
+    () => desktopWindows.openEditor(mediaID),
+    ready => Events.On("editor:document-ready", event => {
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const readyDocument = data as { media_id?: unknown; document_id?: unknown; editor_mode?: unknown };
+      if (readyDocument.media_id === mediaID && readyDocument.document_id === mediaID
+        && readyDocument.editor_mode === editorMode) ready();
+    }),
+  );
+}
 
 /** Form-style pages read better as one left-aligned column than stretched across a wide window. */
 const narrowSections = new Set<Section>(["keys", "plugins", "account", "adminKeys"]);
@@ -184,6 +199,7 @@ export default function App() {
   provisionJobKeyRef.current = provisionJobKey;
   // The engine new tasks run on, chosen on the settings page (desktop preferences, WP6).
   const [transcriptionEngine, setTranscriptionEngine] = useState(DEFAULT_TRANSCRIPTION_ENGINE);
+  const [editorMode, setEditorMode] = useState<EditorMode>("nnk");
   // Where the settings page should scroll when another page sends the user there.
   const [settingsAnchor, setSettingsAnchor] = useState<{ target: SettingsAnchor; seq: number } | null>(null);
   const openSettings = useCallback((target: SettingsAnchor) => {
@@ -265,6 +281,7 @@ export default function App() {
   const taskHistoryRef = useRef(taskHistory);
   taskHistoryRef.current = taskHistory;
   const pythonBootstrapStarted = useRef(false);
+  const activeEditorMediaID = useRef("");
 
   const refreshPlugins = useCallback(async () => {
     setPlugins(await desktopPlugins.list());
@@ -345,6 +362,7 @@ export default function App() {
       setTheme(value.homeTheme === "dark" ? "dark" : "light");
       setViewMode(value.libraryView === "list" ? "list" : "grid");
       if (value.transcriptionEngine) setTranscriptionEngine(value.transcriptionEngine);
+      setEditorMode(value.editorMode === "aeg" ? "aeg" : "nnk");
       setOnboardingCompletedPref(Boolean(value.onboardingCompleted));
     }).catch(() => {
       setOnboardingCompletedPref(false);
@@ -553,13 +571,31 @@ export default function App() {
   // subtitles are what the user came for; the library keeps a placeholder for
   // the fingerprint so the document has an owner, and 关联视频 later fills that
   // same entry in.
+  const editorOpenQueue = useRef<((mediaID: string) => Promise<void>) | null>(null);
+  if (!editorOpenQueue.current) {
+    editorOpenQueue.current = createEditorOpenQueue(async (mediaID) => {
+      const activeMediaID = activeEditorMediaID.current;
+      if (activeMediaID && activeMediaID !== mediaID) {
+        throw new Error("请先关闭当前字幕编辑器，再打开其他稿件。");
+      }
+      if (activeMediaID === mediaID) {
+        await desktopWindows.openEditor(mediaID);
+        return;
+      }
+      const preferences = await desktopPreferences.get();
+      const editorMode: EditorMode = preferences.editorMode === "aeg" ? "aeg" : "nnk";
+      await openEditorWindowAndWaitForReady(mediaID, editorMode);
+    });
+  }
+  const openEditorForMedia = editorOpenQueue.current;
+
   const editCloudEntry = useCallback(async (entry: CloudEntry) => {
     setLibraryMessage(noNotice);
     setAdoptingCloud((current) => new Set([...current, entry.id]));
     try {
       const localID = await cloudAccount.adoptCloudEntry(entry.id);
       await loadLibrary();
-      await desktopWindows.openEditor(localID);
+      await openEditorForMedia(localID);
     } catch (value) {
       const detail = value instanceof Error ? value.message : String(value ?? "");
       setLibraryMessage(warnNotice(detail || "无法取回云端字幕"));
@@ -567,7 +603,7 @@ export default function App() {
     } finally {
       setAdoptingCloud((current) => new Set([...current].filter((id) => id !== entry.id)));
     }
-  }, [loadLibrary]);
+  }, [loadLibrary, openEditorForMedia]);
 
   const adoptLocalSubtitles = useCallback(async (entry: MediaEntry, remote: CloudEntry) => {
     const key = `${remote.id}:${entry.id}`;
@@ -591,11 +627,11 @@ export default function App() {
   const openEditor = useCallback(async (entry: MediaEntry) => {
     setLibraryMessage(noNotice);
     try {
-      await desktopWindows.openEditor(entry.id);
+      await openEditorForMedia(entry.id);
     } catch (value) {
       setLibraryMessage(warnNotice(value instanceof Error ? value.message : String(value)));
     }
-  }, []);
+  }, [openEditorForMedia]);
 
   const loadCacheStatus = useCallback(async () => {
     try {
@@ -928,9 +964,23 @@ export default function App() {
     void desktopPreferences.get().then((value) => {
       setTheme(value.homeTheme === "dark" ? "dark" : "light");
       if (value.transcriptionEngine) setTranscriptionEngine(value.transcriptionEngine);
+      setEditorMode(value.editorMode === "aeg" ? "aeg" : "nnk");
       setOnboardingCompletedPref(Boolean(value.onboardingCompleted));
     }).catch(() => undefined);
   }), [loadCloud, loadLibrary, loadStorageStatus, refresh]);
+
+  useEffect(() => {
+    const offReady = Events.On("editor:ready", event => {
+      if (typeof event.data === "string") activeEditorMediaID.current = event.data;
+    });
+    const offClosed = Events.On("editor:closed", event => {
+      if (event.data === activeEditorMediaID.current) activeEditorMediaID.current = "";
+    });
+    return () => {
+      offReady();
+      offClosed();
+    };
+  }, []);
 
   useEffect(() => Events.On("home:open-settings", (event) => {
     const target = typeof event.data === "string" && event.data ? event.data : "runtime";
@@ -992,8 +1042,8 @@ export default function App() {
     else if (subtitles.length > 1) addLibraryWarning("一次只能导入一份字幕，请单独拖进来");
     else if (subtitleDropBlocked.current) addLibraryWarning("请先关掉打开的窗口，再拖入字幕");
     // The media is in the library by now, so the dialog can match the subtitle to it
-    else await openSubtitle(async () => readAxisSource(await mediaLibrary.readSubtitle(subtitles[0]!)));
-  }, [addBatchFiles, addLibraryWarning, importMedia, mediaDependencyMissing, openSubtitle]);
+    else await openSubtitle(async () => readAxisSource(await mediaLibrary.readSubtitle(subtitles[0]!), editorMode));
+  }, [addBatchFiles, addLibraryWarning, editorMode, importMedia, mediaDependencyMissing, openSubtitle]);
 
   const rememberTask = useCallback((snapshot: TaskSnapshot, entry: MediaEntry) => {
     setTaskHistory((current) => [{
@@ -1013,11 +1063,11 @@ export default function App() {
     blocked: (item) => taskHistoryRef.current.some((task) =>
       activeStates.has(task.snapshot.state) && task.taskId !== item.taskId
       && (task.mediaId === item.mediaId || (item.request.provider === "local" && task.provider === "local"))),
-    start: async (request, entry) => {
+    start: async (request, entry, submittedEditorMode) => {
       if (request.provider === "cloud" && !cloudSession?.authenticated) throw new Error("请先使用 Key 登录云端账户");
       // An axis left by an earlier import must not shape this run.
-      await documents.setAxis(entry.id, null).catch(() => undefined);
-      return startProviderTask(request.provider === "local" ? localProvider : cloudProvider, request, reportStartFailure);
+      const provider = request.provider === "local" ? localProvider : cloudProvider;
+      return startTranscriptionTask(provider, request, entry.id, null, reportStartFailure, submittedEditorMode);
     },
     started: (snapshot, entry) => {
       rememberTask(snapshot, entry);
@@ -1031,7 +1081,7 @@ export default function App() {
     provider: (id) => batchHost.current.provider(id),
     media: (id) => batchHost.current.media(id),
     blocked: (item) => batchHost.current.blocked(item),
-    start: (request, entry) => batchHost.current.start(request, entry),
+    start: (request, entry, mode) => batchHost.current.start(request, entry, mode),
     started: (snapshot, entry) => batchHost.current.started(snapshot, entry),
     observed: (snapshot) => batchHost.current.observed(snapshot),
     load: () => batchHost.current.load(),
@@ -1330,8 +1380,8 @@ export default function App() {
     const file = await pickFile(AXIS_FILE_ACCEPT);
     if (!file) return;
     setLibraryMessage(noNotice);
-    await openSubtitle(() => readAxisSource(file));
-  }, [openSubtitle]);
+    await openSubtitle(() => readAxisSource(file, editorMode));
+  }, [editorMode, openSubtitle]);
 
   // Adds media from inside the import dialog and hands back the new entry
   const addMediaForImport = useCallback(async (): Promise<MediaEntry | null> => {
@@ -1357,26 +1407,16 @@ export default function App() {
 
   // 中文轴 / 双语轴：文字已经齐了，什么都不用算，直接落成可编辑文档。
   // ASS 文件走「打开 ASS」的完整导入：标签、样式和原文件都留着，导出时没改过的行原样写回。
-  const importAxis = useCallback(async (media: MediaEntry, axis: TaskAxis, opened?: AssOpenPlan) => {
+  const importAxis = useCallback(async (media: MediaEntry, source: AxisSource, opened?: AssOpenPlan) => {
     setAssImportBusy(true);
     setAssImportError("");
     try {
-      const target = {
-        videoID: media.id,
-        title: media.title,
-        sourcePath: media.sourcePath,
-        fingerprint: media.fingerprint,
-        duration: media.duration,
-      };
-      if (opened) await documents.importAss({ ...target, ass: opened.ass, document: opened.document });
-      else await documents.importAxis({ ...target, axis });
+      const { count } = await importWorkbenchAxis(media, source, editorMode, opened);
       setAssImport(null);
-      // An editor open on this media reloads the new document
       void Events.Emit("document:replaced", media.id);
       setMedia((entries) => entries.map((item) => item.id === media.id
         ? { ...item, documentAvailable: true, documentRemoved: false }
         : item));
-      const count = opened ? opened.imported.stats.editable : axis.rows.length;
       setLibraryMessage(okNotice(`已导入 ${count} 条字幕，可以直接编辑。`));
       void mediaLibrary.cacheMedia(media.id).then(() => Promise.all([loadLibrary(), loadCacheStatus()])).catch(() => {
         void loadLibrary();
@@ -1386,23 +1426,26 @@ export default function App() {
     } finally {
       setAssImportBusy(false);
     }
-  }, [loadCacheStatus, loadLibrary]);
+  }, [editorMode, loadCacheStatus, loadLibrary]);
 
-  const confirmTranscription = useCallback(async (engine: ExecutionMode, request: TaskRequest, axis: TaskAxis | null) => {
+  const confirmTranscription = useCallback(async (
+    engine: ExecutionMode, request: TaskRequest, axis: TaskAxis | null,
+  ) => {
     if (!transcriptionMedia) return;
     const targetMedia = transcriptionMedia;
+    const submittedEditorMode = editorMode;
     setTranscriptionBusy(true);
     setTranscriptionError("");
     try {
       if (engine === "cloud" && !cloudSession?.authenticated) {
         throw new Error("请先使用 Key 登录云端账户");
       }
-      // 投影是消费这条轴的一方，云端任务的产物也在本机投影，所以两种运行环境都记在
-      // 本地文档旁边。没有轴时也要写一次：上一次导入留下的轴不该改变这一次的结果。
-      if (axis) await documents.setAxis(targetMedia.id, axis);
-      else await documents.setAxis(targetMedia.id, null).catch(() => undefined);
+      const aeg = submittedEditorMode === "aeg" ? transcriptionAxis?.aeg : undefined;
+      const task = prepareWorkbenchTask(request, axis, aeg);
       const taskProvider = engine === "local" ? localProvider : cloudProvider;
-      const snapshot = await startProviderTask(taskProvider, request, reportStartFailure);
+      const snapshot = await startTranscriptionTask(
+        taskProvider, task.request, targetMedia.id, task.axis, reportStartFailure, submittedEditorMode,
+      );
       rememberTask(snapshot, targetMedia);
       closeTranscription();
       setSection("tasks");
@@ -1414,7 +1457,7 @@ export default function App() {
     } finally {
       setTranscriptionBusy(false);
     }
-  }, [closeTranscription, cloudProvider, cloudSession?.authenticated, loadCacheStatus, loadLibrary, localProvider, rememberTask, transcriptionMedia]);
+  }, [closeTranscription, cloudProvider, cloudSession?.authenticated, editorMode, loadCacheStatus, loadLibrary, localProvider, rememberTask, transcriptionAxis, transcriptionMedia]);
 
   const saveCacheLimit = useCallback(async (limit: number) => {
     setCacheBusy(true);
@@ -1959,6 +2002,13 @@ export default function App() {
     }
   }, [refresh, selectTranscriptionEngine]);
 
+  const selectEditorMode = useCallback((mode: EditorMode) => {
+    setEditorMode(mode);
+    void desktopPreferences.save({ editorMode: mode }).catch((value) => {
+      setKeysMessage(`默认编辑器未能保存：${value instanceof Error ? value.message : String(value)}`);
+    });
+  }, []);
+
   const cancelRuntimeInstall = useCallback(async () => {
     setProvisionMessage("");
     setDismissedProvisionJobKey("");
@@ -2307,6 +2357,7 @@ export default function App() {
             </div>
           </header>
 
+
           {section === "library" && (
             <LibraryPage
               items={libraryItems}
@@ -2380,7 +2431,7 @@ export default function App() {
               onDismissMessage={() => setLibraryMessage(noNotice)}
               onAddFiles={() => void addBatchFiles()}
               onOpen={(entry) => void openEditor(entry)}
-              onEnqueue={(items) => batchQueue.enqueue(items)}
+              onEnqueue={(items) => batchQueue.enqueue(items, editorMode)}
               onStop={() => batchQueue.stop()}
               onResume={() => batchQueue.resume()}
               onRetryFailed={() => batchQueue.retryFailed()}
@@ -2466,6 +2517,8 @@ export default function App() {
               transcriptionEngine={transcriptionEngine}
               onSelectEngine={selectTranscriptionEngine}
               onBoostEngine={boostTranscriptionEngine}
+              editorMode={editorMode}
+              onSelectEditorMode={selectEditorMode}
               onOpenAccount={() => setSection("account")}
               runtime={{
                 provisionMessage,
@@ -2505,6 +2558,7 @@ export default function App() {
       {assImport && <AssImportDialog
         key={assImportKey.current}
         source={assImport}
+        editorMode={editorMode}
         media={media}
         runningMedia={activeTaskByMedia}
         busy={assImportBusy}

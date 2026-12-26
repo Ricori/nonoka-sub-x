@@ -475,7 +475,7 @@ func TestAria2cIsAnOptInRequestFromBuiltInPlugins(t *testing.T) {
 	if err := validateYTDLPArguments(request, false); err == nil {
 		t.Fatal("a UI plugin was allowed to ask for an external downloader")
 	}
-	for _, named := range [][]string{{"--downloader", "C:\\evil.exe"}, {"--downloader", "ffmpeg"}, {"--downloader"}} {
+	for _, named := range [][]string{{"--downloader", `C:\evil.exe`}, {"--downloader", "ffmpeg"}, {"--downloader"}} {
 		if err := validateYTDLPArguments(named, true); err == nil {
 			t.Fatalf("downloader other than the aria2c request was accepted: %#v", named)
 		}
@@ -486,6 +486,31 @@ func TestAria2cIsAnOptInRequestFromBuiltInPlugins(t *testing.T) {
 	}
 	if _, requested := takeAria2cRequest([]string{"-N", "16"}); requested {
 		t.Fatal("aria2c was used without being asked for")
+	}
+}
+
+func TestRunYTDLPRestrictsAria2cRequestToBuiltInPlugins(t *testing.T) {
+	service, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoURL := "https://www.youtube.com/watch?v=example"
+	_, err = service.RunYTDLP("dev.nonoka.youtube-downloader", videoURL, []string{"--downloader", "aria2c"})
+	if err == nil || err.Error() != "application media services are unavailable" {
+		t.Fatalf("built-in request did not pass the public host validation path: %v", err)
+	}
+
+	packageRoot := filepath.Join(t.TempDir(), "plugin")
+	manifest := strings.Replace(testManifest, "\"contributes\":", "\"permissions\":[\"tools.yt-dlp\",\"media.import\"],\"contributes\":", 1)
+	mustWrite(t, filepath.Join(packageRoot, manifestName), manifest)
+	mustWrite(t, filepath.Join(packageRoot, "ui", "index.html"), "<!doctype html><html><head></head><body>test</body></html>")
+	installed, err := service.Install(packageRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.RunYTDLP(installed.ID, videoURL, []string{"--downloader", "aria2c"})
+	if err == nil || !strings.Contains(err.Error(), "only allowed for built-in plugins") {
+		t.Fatalf("public host allowed a user plugin to request aria2c: %v", err)
 	}
 }
 
@@ -621,7 +646,9 @@ func TestSaveDocumentKeepsOnlyWritableFields(t *testing.T) {
 	mustWrite(t, filepath.Join(packageRoot, manifestName), withPermission)
 	mustWrite(t, filepath.Join(packageRoot, "ui", "index.html"), `<p>Hello</p>`)
 	media := fakeMediaLibrary{entries: []library.Entry{{ID: "media-1", Title: "Example.mp4", Duration: 12.5, Available: true}}}
-	documents := &fakeDocuments{stored: map[string]map[string]any{"media-1": {"rev": float64(7)}}}
+	documents := &fakeDocuments{stored: map[string]map[string]any{"media-1": {
+		"rev": float64(7), "effect_ownership": "aeg", "nnk_k_source_segment_ids": []any{"manual-seg"},
+	}}}
 	service, err := New(root, media)
 	if err != nil {
 		t.Fatal(err)
@@ -631,12 +658,17 @@ func TestSaveDocumentKeepsOnlyWritableFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := service.SaveDocument("dev.nonoka.hello", "media-1", map[string]any{
-		"rev":       float64(7),
-		"title":     "Example",
-		"video_id":  "somewhere-else",
-		"subtitles": []any{map[string]any{"t0": float64(1), "t1": float64(2), "ja": "こんにちは", "zh": "你好", "words": []any{}}},
-		"tracks":    []any{map[string]any{"id": "t1", "name": "注释", "segs": []any{}}},
-		"effects":   []any{map[string]any{"id": "fade", "templateId": "fade", "target": map[string]any{"scope": "all"}}},
+		"rev":                     float64(7),
+		"title":                   "Example",
+		"video_id":                "somewhere-else",
+		"subtitles":               []any{map[string]any{"t0": float64(1), "t1": float64(2), "ja": "こんにちは", "zh": "你好", "words": []any{}}},
+		"tracks":                  []any{map[string]any{"id": "t1", "name": "注释", "segs": []any{}}},
+		"effects":                 []any{map[string]any{"id": "fade", "templateId": "fade", "target": map[string]any{"scope": "all"}}},
+		"styles":                  "[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Local,Arial,48",
+		"original_output_enabled": true,
+		"ass_document":            map[string]any{"schema": float64(1), "events": []any{}, "eventOrder": []any{}, "nodes": []any{}, "styles": []any{}},
+		"project_metadata":        map[string]any{"future_positioning": map[string]any{"schema": float64(7), "opaque": []any{"keep"}}},
+		"effect_ownership":        "aeg",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -654,12 +686,48 @@ func TestSaveDocumentKeepsOnlyWritableFields(t *testing.T) {
 	if len(documents.saved["effects"].([]any)) != 1 {
 		t.Fatalf("effect bindings should survive a plugin round trip: %#v", documents.saved)
 	}
+	if _, present := documents.saved["ass_document"]; !present {
+		t.Fatalf("共享 ASS 数据应在插件往返后保留：%#v", documents.saved)
+	}
+	if metadata, ok := documents.saved["project_metadata"].(map[string]any); !ok || metadata["future_positioning"] == nil {
+		t.Fatalf("未知工程元数据应在插件往返后保留：%#v", documents.saved["project_metadata"])
+	}
+	if documents.saved["effect_ownership"] != "aeg" {
+		t.Fatalf("特效编辑归属应在插件往返后保留：%#v", documents.saved)
+	}
+	if ids, ok := documents.saved["nnk_k_source_segment_ids"].([]any); !ok || len(ids) != 1 || ids[0] != "manual-seg" {
+		t.Fatalf("未提供来源字段的插件保存不应抹除手动 K 来源：%#v", documents.saved)
+	}
+	if documents.saved["styles"] != "[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Local,Arial,48" {
+		t.Fatalf("文档 NNK 样式应在插件往返后保留：%#v", documents.saved["styles"])
+	}
+	if documents.saved["original_output_enabled"] != true {
+		t.Fatalf("原文输出设置应在插件往返后保留：%#v", documents.saved)
+	}
+	if _, err := service.SaveDocument("dev.nonoka.hello", "media-1", map[string]any{
+		"rev": float64(7), "subtitles": []any{}, "original_output_enabled": false,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if documents.saved["original_output_enabled"] != false {
+		t.Fatalf("显式关闭不能在插件白名单中丢失：%#v", documents.saved)
+	}
+	if documents.saved["effect_ownership"] != "aeg" {
+		t.Fatalf("未提供归属字段的旧插件保存不应抹除现有锁：%#v", documents.saved)
+	}
+	if ids, ok := documents.saved["nnk_k_source_segment_ids"].([]any); !ok || len(ids) != 1 || ids[0] != "manual-seg" {
+		t.Fatalf("旧插件保存不应抹除手动 K 来源：%#v", documents.saved)
+	}
 	for _, broken := range []map[string]any{
 		{"subtitles": []any{}},
 		{"rev": float64(7), "subtitles": []any{map[string]any{"t0": float64(2), "t1": float64(1)}}},
 		{"rev": float64(7), "subtitles": []any{map[string]any{"t0": float64(0), "t1": float64(1), "zh": float64(9)}}},
 		{"rev": float64(7), "subtitles": "not-a-list"},
 		{"rev": float64(7), "subtitles": []any{}, "effects": "not-a-list"},
+		{"rev": float64(7), "subtitles": []any{}, "styles": float64(12)},
+		{"rev": float64(7), "subtitles": []any{}, "original_output_enabled": "true"},
+		{"rev": float64(7), "subtitles": []any{}, "effect_ownership": "other"},
+		{"rev": float64(7), "subtitles": []any{}, "project_metadata": []any{"not-an-object"}},
 	} {
 		if _, err := service.SaveDocument("dev.nonoka.hello", "media-1", broken); err == nil {
 			t.Fatalf("malformed document was accepted: %#v", broken)

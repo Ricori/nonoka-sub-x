@@ -487,10 +487,17 @@ def merge_missing_styles(existing: str, incoming: str, *, sync_playres: bool = F
         existing_text = _set_playres(existing_text, rx, ry)
     existing_cols = _style_format_cols(existing_text)
     incoming_cols = _style_format_cols(incoming)
+    style_sections = {"v4+ styles", "v4.00+ styles", "v4 styles"}
     existing_names: set[str] = set()
     base_fields: str | None = None
+    section = ""
     for raw in existing_text.splitlines():
         line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().casefold()
+            continue
+        if section not in style_sections:
+            continue
         if line.lower().startswith("style:"):
             parts = line[6:].split(",")
             if parts:
@@ -500,8 +507,14 @@ def merge_missing_styles(existing: str, incoming: str, *, sync_playres: bool = F
                 if name == STYLE_NAME:
                     base_fields = ",".join(parts[1:])
     to_add: list[str] = []
+    section = ""
     for raw in incoming.splitlines():
         line = raw.strip()
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().casefold()
+            continue
+        if section not in style_sections:
+            continue
         if not line.lower().startswith("style:"):
             continue
         parts = [p.strip() for p in line[6:].split(",")]
@@ -520,10 +533,24 @@ def merge_missing_styles(existing: str, incoming: str, *, sync_playres: bool = F
             to_add.append(line)
     if not to_add:
         return existing_text
-    sep = "" if existing_text.endswith("\n") else "\n"
-    if "[v4+ styles]" not in existing_text.lower() and "[v4 styles]" not in existing_text.lower():
-        return existing_text + sep + "\n[V4+ Styles]\n" + ASS_STYLE_FORMAT + "\n" + "\n".join(to_add) + "\n"
-    return existing_text + sep + "\n".join(to_add) + "\n"
+    lines = existing_text.splitlines(keepends=True)
+    style_start = next((index for index, raw in enumerate(lines)
+                        if raw.strip().casefold() in {"[v4+ styles]", "[v4.00+ styles]", "[v4 styles]"}), None)
+    if style_start is not None:
+        insert_at = next((index for index in range(style_start + 1, len(lines))
+                          if lines[index].strip().startswith("[") and lines[index].strip().endswith("]")), len(lines))
+        addition = "\n".join(to_add) + "\n"
+        prefix = "" if insert_at == 0 or lines[insert_at - 1].endswith(("\n", "\r")) else "\n"
+        lines.insert(insert_at, prefix + addition)
+        return "".join(lines)
+
+    event_start = next((index for index, raw in enumerate(lines)
+                        if raw.strip().casefold() == "[events]"), len(lines))
+    style_block = "[V4+ Styles]\n" + ASS_STYLE_FORMAT + "\n" + "\n".join(to_add) + "\n\n"
+    before = "".join(lines[:event_start])
+    after = "".join(lines[event_start:])
+    separator = "" if not before or before.endswith(("\n", "\r")) else "\n"
+    return before + separator + style_block + after
 
 
 def _line_pitch(cue: Mapping[str, Any]) -> float:

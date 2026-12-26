@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MediaEntry } from "../bridge/library.ts";
+import type { EditorMode } from "../editor/mode.ts";
 import type { TaskAxis } from "../providers/types.ts";
 import { CustomSelect } from "./CustomSelect.tsx";
 import {
-  AXIS_KIND_HINT, AXIS_KIND_LABEL, parseAxisFile, recolumn, type AxisKind, type AxisParse,
+  AXIS_KIND_HINT, AXIS_KIND_LABEL, createAssAxisSource, parseAxisFile, recolumn,
+  type AssAxisSource, type AxisKind, type AxisParse,
 } from "../subtitles/assAxis.ts";
 import { readSubtitleFile, type DecodedText } from "../subtitles/ass/file.ts";
 import { COMMENT_TRACK } from "../subtitles/ass/import.ts";
 import { planAssOpen, type AssOpenPlan } from "../subtitles/ass/opened.ts";
+import { importAssDocument, type SharedSubtitleDocument } from "../subtitles/sharedDocument.ts";
+import { requiresLosslessAegImport } from "../subtitles/nnkEligibility.ts";
 import "./TranscriptionDialog.css";
 
 /** A subtitle file read for import: its rows, the kind the user settled on, and the ASS text */
@@ -17,6 +21,7 @@ export interface AxisSource {
   kind: AxisKind;
   /** The decoded ASS file; null for SRT */
   decoded: DecodedText | null;
+  aeg?: { document: SharedSubtitleDocument; axis: AssAxisSource; completeOnly: boolean };
 }
 
 export const AXIS_FILE_ACCEPT = ".ass,.ssa,.srt";
@@ -33,9 +38,17 @@ export function pickFile(accept: string): Promise<File | null> {
   });
 }
 
-export async function readAxisSource(file: File): Promise<AxisSource> {
+export async function readAxisSource(file: File, editorMode: EditorMode = "nnk"): Promise<AxisSource> {
   const decoded = await readSubtitleFile(file);
   const parse = parseAxisFile(decoded.text, file.name);
+  if (editorMode === "aeg" && /\.(ass|ssa)$/i.test(file.name)) {
+    const document = importAssDocument(decoded.text);
+    document.sourceFormat = /\.ssa$/i.test(file.name) ? "ssa" : "ass";
+    const axis = createAssAxisSource(document, { preserveSourceIdentity: true });
+    const completeOnly = !axis.nativeParse.rows.length || requiresLosslessAegImport(document);
+    return { filename: file.name, parse, kind: completeOnly ? "zh" : axis.defaultParse.kind, decoded,
+      aeg: { document, axis, completeOnly } };
+  }
   if (parse.rows.length === 0) throw new Error(`「${file.name}」里没有读到任何字幕行，换一份试试`);
   // Rows carry their event id only when the file is ASS
   return { filename: file.name, parse, kind: parse.kind, decoded: parse.rows.some(row => row.src) ? decoded : null };
@@ -73,6 +86,7 @@ const ADD_MEDIA = "__add_media__";
 
 interface AssImportDialogProps {
   source: AxisSource;
+  editorMode?: EditorMode;
   media: readonly MediaEntry[];
   /** Media with a task running: their document is about to be replaced anyway */
   runningMedia: { has(id: string): boolean };
@@ -82,12 +96,12 @@ interface AssImportDialogProps {
   hidden?: boolean;
   onClose: () => void;
   onAddMedia: () => Promise<MediaEntry | null>;
-  onImport: (entry: MediaEntry, axis: TaskAxis, opened?: AssOpenPlan) => Promise<void>;
+  onImport: (entry: MediaEntry, source: AxisSource, opened?: AssOpenPlan) => Promise<void>;
   onTranscribe: (entry: MediaEntry, source: AxisSource) => void;
 }
 
 export function AssImportDialog(props: AssImportDialogProps) {
-  const { media, runningMedia, busy, error, hidden, onClose, onAddMedia, onImport, onTranscribe } = props;
+  const { media, runningMedia, busy, error, hidden, editorMode, onClose, onAddMedia, onImport, onTranscribe } = props;
   const [source, setSource] = useState(props.source);
   const [readIssue, setReadIssue] = useState("");
   const [adding, setAdding] = useState(false);
@@ -99,14 +113,15 @@ export function AssImportDialog(props: AssImportDialogProps) {
   const primaryAction = useRef<HTMLButtonElement>(null);
 
   const { parse, kind, decoded, filename } = source;
+  const aeg = editorMode === "aeg" ? source.aeg : undefined;
   const entry = media.find(item => item.id === mediaID && usable(item)) ?? null;
-  const needsRun = kind === "empty" || kind === "ja";
+  const needsRun = !aeg?.completeOnly && (kind === "empty" || kind === "ja");
   // An SRT with nothing to fill in has no ASS to open as-is
   const canImportOnly = !needsRun || decoded !== null;
-  const plan = useMemo(() => decoded ? planAssOpen(filename, decoded, {
+  const plan = useMemo(() => decoded && !aeg ? planAssOpen(filename, decoded, {
     comments,
     ...(kind === "zh" ? { forceLang: "zh" as const } : {}),
-  }) : undefined, [comments, decoded, filename, kind]);
+  }) : undefined, [aeg, comments, decoded, filename, kind]);
   const commentCount = plan?.imported.stats.comments ?? 0;
   const speakers = parse.speakers.length >= 2 ? parse.speakers : [];
   // Only an empty axis is recognised; overlapping lines there may swap words
@@ -116,7 +131,8 @@ export function AssImportDialog(props: AssImportDialogProps) {
 
   // Same "将会 …" line as the task dialog: what the primary button does, then the alternative
   const extras = [speakers.length > 0 && `按说话人分成 ${speakers.length} 轨`, comments && commentCount > 0 && `注释放进「${COMMENT_TRACK}」轨`].filter(Boolean);
-  const summary = kind === "empty" ? `转写补上文字（${parse.rows.length} 行）${canImportOnly ? "；也可以先只导入时间轴" : ""}`
+  const summary = aeg?.completeOnly ? "完整导入 ASS"
+    : kind === "empty" ? `转写补上文字（${parse.rows.length} 行）${canImportOnly ? "；也可以先只导入时间轴" : ""}`
     : kind === "ja" ? `翻译补上中文（${parse.rows.length} 行）${canImportOnly ? "；也可以先只导入原文" : ""}`
       : `直接导入 ${parse.rows.length} 条字幕${extras.length ? `，${extras.join("、")}` : ""}`;
 
@@ -138,7 +154,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
   const replaceFile = async (file: File) => {
     setReadIssue("");
     try {
-      const next = await readAxisSource(file);
+      const next = await readAxisSource(file, editorMode);
       setSource(next);
       setComments(false);
       if (!entry) setMediaID(guessMedia(next.filename, media.filter(usable)));
@@ -166,7 +182,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
 
   const importOnly = () => {
     if (!entry) return;
-    void onImport(entry, sourceAxis(source), plan);
+    void onImport(entry, source, plan);
   };
 
   if (hidden) return null;
@@ -219,11 +235,13 @@ export function AssImportDialog(props: AssImportDialogProps) {
               <div><span>覆盖到</span><strong>{coverage}</strong></div>
               <div><span>说话人</span><strong>{speakers.length > 0 ? `${speakers.length} 位` : "未标注"}</strong></div>
             </div>
-            <label>字幕类型<CustomSelect value={kind} disabled={working} options={(["empty", "ja", "zh", "bi"] as AxisKind[]).map((value) => ({ value, label: AXIS_KIND_LABEL[value] }))} onChange={(value) => setSource((current) => ({ ...current, kind: value }))} /></label>
-            <p className="axis-hint">{AXIS_KIND_HINT[kind]}；判断错了就在上面改</p>
+            {!aeg?.completeOnly && <>
+              <label>字幕类型<CustomSelect value={kind} disabled={working} options={(["empty", "ja", "zh", "bi"] as AxisKind[]).map((value) => ({ value, label: AXIS_KIND_LABEL[value] }))} onChange={(value) => setSource((current) => ({ ...current, kind: value }))} /></label>
+              <p className="axis-hint">{AXIS_KIND_HINT[kind]}；判断错了就在上面改</p>
+            </>}
             {speakers.length > 0 && <p className="axis-hint ok">{`按 ${speakers.join("、")} 自动分轨`}</p>}
             {overlaps > 0 && <p className="axis-hint warn">{`${overlaps} 处两人同时说话：重叠处的词可能落到相邻那一行，导入后要人工校对`}</p>}
-            {parse.skipped > 0 && <p className="axis-hint">{`跳过 ${parse.skipped} 条注释或无效行`}</p>}
+            {!aeg && parse.skipped > 0 && <p className="axis-hint">{`跳过 ${parse.skipped} 条注释或无效行`}</p>}
           </div>
 
           <div className="axis-panel">

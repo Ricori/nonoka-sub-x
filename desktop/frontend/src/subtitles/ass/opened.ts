@@ -46,7 +46,7 @@ export function planAssOpen(name: string, decoded: DecodedText, options: ImportO
     document: {
       subtitles: imported.segs,
       tracks,
-      track_meta: imported.trackMeta,
+      track_meta: { ...imported.trackMeta, ja: { ...imported.trackMeta.ja }, zh: { ...imported.trackMeta.zh } },
       styles: imported.styles,
     },
   };

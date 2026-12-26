@@ -11,8 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ricori/nonoka-x/desktop/internal/aegaudio"
+	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
 	"github.com/Ricori/nonoka-x/desktop/internal/assstyles"
 	"github.com/Ricori/nonoka-x/desktop/internal/batchqueue"
+	"github.com/Ricori/nonoka-x/desktop/internal/automation"
 	"github.com/Ricori/nonoka-x/desktop/internal/cloud"
 	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
@@ -39,6 +42,7 @@ func init() {
 	application.RegisterEvent[bool]("files:dragging")
 	application.RegisterEvent[[]library.Entry]("library:changed")
 	application.RegisterEvent[string]("editor:request-close")
+	application.RegisterEvent[string]("document:replaced")
 	application.RegisterEvent[string]("export:ready")
 	application.RegisterEvent[string]("export:request-close")
 	application.RegisterEvent[bool]("onboarding:ready")
@@ -50,6 +54,10 @@ func init() {
 	application.RegisterEvent[selfupdate.Status]("update:status")
 	application.RegisterEvent[map[string]string]("update:ready")
 	application.RegisterEvent[RelocationProgress]("storage:progress")
+	application.RegisterEvent[automation.DialogEvent]("automation:dialog")
+	application.RegisterEvent[automation.TextExtentsEvent]("automation:text-extents")
+	application.RegisterEvent[automation.ProgressEvent]("automation:progress")
+	application.RegisterEvent[automation.LogEvent]("automation:log")
 	application.RegisterEvent[map[string]any](screentext.ProgressEvent)
 	application.RegisterEvent[map[string]any](screentext.DocumentChangedEvent)
 }
@@ -82,9 +90,47 @@ func Run(assets fs.FS) error {
 		log.Printf("running hot patch %d", activePatch.Patch)
 		assets = activePatch.Frontend()
 	}
+	resourceRoot, resourceErr := ensureBundledResources(dataDirectory)
+	if resourceErr != nil {
+		log.Printf("bundled resources for Automation: %v", resourceErr)
+	}
+	if resourceRoot == "" {
+		resourceRoot = packagedResourceRoot()
+	}
+	automationRuntimeDirectory := ""
+	automationDirectory := ""
+	if resourceRoot != "" {
+		automationRuntimeDirectory = filepath.Join(resourceRoot, "automation-runtime", runtime.GOOS+"-"+runtime.GOARCH)
+		automationDirectory = filepath.Join(resourceRoot, "automation")
+	}
+	var applicationInstance *application.App
+	automationService, err := automation.NewService(automation.Config{
+		DataDirectory:       dataDirectory,
+		RuntimeDirectory:    automationRuntimeDirectory,
+		AutomationDirectory: automationDirectory,
+		EventEmitter: func(name string, payload any) {
+			if applicationInstance != nil {
+				applicationInstance.Event.Emit(name, payload)
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
 	libraryService, err := library.New(dataDirectory)
 	if err != nil {
 		return err
+	}
+	aegAudioService := aegaudio.New(dataDirectory, func(mediaID string) (aegaudio.Source, error) {
+		path, protectedPaths, err := library.ResolveAudioClipSource(libraryService, mediaID)
+		if err != nil {
+			return aegaudio.Source{}, err
+		}
+		return aegaudio.Source{Path: path, ProtectedPaths: protectedPaths}, nil
+	})
+	aegSubtitleService := aegsubtitles.NewService()
+	if resourceRoot != "" {
+		aegsubtitles.SetRendererResource(aegSubtitleService, filepath.Join(resourceRoot, "subtitle-renderer", "windows-amd64", "VSFilterMod.dll"))
 	}
 	fonts := make(map[string][]byte, len(bundledFontNames))
 	for _, name := range bundledFontNames {
@@ -104,6 +150,7 @@ func Run(assets fs.FS) error {
 	if err != nil {
 		return err
 	}
+	systemFontService := sysfonts.New()
 	// Constructed after preferences so the first launch can lift any history
 	// still sitting in preferences.json before that file is rewritten.
 	taskHistoryService, err := taskhistory.New(dataDirectory)
@@ -174,9 +221,8 @@ func Run(assets fs.FS) error {
 		diagnosticService.Start()
 		defer diagnosticService.Close()
 	}
-	windowService := NewWindowService(preferencesService, libraryService)
+	windowService := NewWindowService(preferencesService, libraryService, aegSubtitleService)
 	storageService := NewStorageService(dataDirectory, manager, libraryService)
-	systemFontService := sysfonts.New()
 	updateService, err := selfupdate.New(dataDirectory)
 	if err != nil {
 		return err
@@ -189,15 +235,17 @@ func Run(assets fs.FS) error {
 		// count that as the sidecar being away. Their state is on disk, and the
 		// next launch resumes each one.
 		cloudService.Close()
+		automationErr := automationService.StopAll()
 		shutdownContext, cancel := context.WithTimeout(context.Background(), lifecycleTimeout)
 		stopErr := manager.Stop(shutdownContext)
 		cancel()
 		closeErr := libraryService.Close()
+		aegSubtitleCloseErr := aegsubtitles.CloseService(aegSubtitleService)
 		// Last thing before the process ends: a build downloaded during this
 		// session is swapped in by a helper that waits for us to exit, so the next
 		// launch comes up on it.
 		selfupdate.InstallOnExit(updateService)
-		return errors.Join(stopErr, closeErr)
+		return errors.Join(automationErr, stopErr, closeErr, aegSubtitleCloseErr)
 	})
 	// On macOS quitting ends the process inside AppKit and Run never returns, so
 	// the shutdown has to happen in the last hook before that. On Windows Run
@@ -211,11 +259,14 @@ func Run(assets fs.FS) error {
 		}
 	}
 
-	applicationInstance := application.New(application.Options{
+	applicationInstance = application.New(application.Options{
 		Name:        "Nonoka Sub X",
 		Description: "Nonoka Sub X",
 		Services: []application.Service{
+			application.NewService(automationService),
+			application.NewService(aegAudioService),
 			application.NewService(providerService),
+			application.NewService(aegSubtitleService),
 			application.NewService(libraryService),
 			application.NewService(cloudService),
 			application.NewService(pluginService),
@@ -230,8 +281,7 @@ func Run(assets fs.FS) error {
 			application.NewService(screenTextService),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-			// The subtitle preview runs libass as WASM; it fetches system fonts here.
+			Handler:    application.AssetFileServerFS(assets),
 			Middleware: sysfonts.Middleware(systemFontService),
 		},
 		Mac: application.MacOptions{

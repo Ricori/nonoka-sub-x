@@ -22,7 +22,295 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from nonoka_x import document_store
-from nonoka_x.document_store import _atomic_json
+from nonoka_x.document_store import DocumentStore, RevisionConflict, _atomic_json
+
+
+def test_restoring_oldest_backup_keeps_its_ass_source_after_history_rolls(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path, history_limit=2)
+    video_id = "loc_restore_ass"
+    for title in ("original", "old", "current"):
+        store.import_ass(video_id, {"subtitles": [], "title": title}, text=title, ref={"file": title})
+    current = store.save(video_id, expected_rev=2, subtitles=[])
+    draft = store.read_backup(video_id, "history:00000001", expected_rev=current["rev"])
+    old_sha = draft["ass_import"]["sha"]
+    assert store.ass_source(video_id, sha=old_sha) == (old_sha, "old")
+
+    store.save(video_id, expected_rev=current["rev"], subtitles=[], title=draft["title"], backup_draft=draft)
+
+    assert not (store.directory(video_id) / "history" / "00000001.json").exists()
+    assert store.ass_source(video_id) == (old_sha, "old")
+
+
+
+def test_saving_aeg_extension_replaces_the_legacy_ass_payload(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    store.create("loc_fixture", {
+        "schema": 1,
+        "subtitles": [{"id": "row-1", "t0": 1.0, "t1": 2.0, "ja": "", "zh": "hello"}],
+        "tracks": [],
+        "track_meta": {},
+        "ass_document": {"schema": 1, "events": [], "eventOrder": [], "nodes": [], "styles": []},
+    })
+    aeg_document = {
+        "schema": 1,
+        "body_format": "ass",
+        "events": [{"id": "event-1", "kind": "Dialogue", "segment_id": "row-1", "side": "zh"}],
+        "nodes": [{"kind": "event", "eventId": "event-1"}],
+    }
+
+    saved = store.save("loc_fixture", expected_rev=0, subtitles=[{
+        "id": "row-1", "t0": 1.0, "t1": 2.0, "ja": "", "zh": r"hel{\b1}lo{\b0}",
+    }], aeg_document=aeg_document)
+
+    assert saved["aeg_document"] == aeg_document
+    assert "ass_document" not in saved
+    assert store.read("loc_fixture")["aeg_document"] == aeg_document
+
+
+
+
+
+def test_mapped_empty_style_follows_row_and_side_but_not_backup_replacement(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    extension = {"schema": 1, "body_format": "ass", "nodes": [],
+                 "events": [{"id": "event", "segment_id": "paired", "side": "ja"}]}
+    store.create("loc_empty", {
+        "schema": 1, "aeg_document": extension, "tracks": [],
+        "subtitles": [{"id": "paired", "ja": "原", "zh": "译", "style": {"ja": "", "zh": ""}}],
+    })
+    row = {"id": "paired", "ja": "原", "zh": "译"}
+    saved = store.save("loc_empty", expected_rev=0, subtitles=[], tracks=[{"segs": [row]}],
+                       aeg_document=extension)
+    assert saved["tracks"][0]["segs"][0]["style"] == {"ja": ""}
+    assert "style" not in row
+    restored = store.save("loc_empty", expected_rev=1, subtitles=[row], tracks=[],
+                          aeg_document=extension, backup_draft={"subtitles": [row]})
+    assert "style" not in restored["subtitles"][0]
+
+
+
+
+
+
+
+
+
+def test_whole_replacement_skips_old_user_state_and_writes_native_history(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    old_aeg_document = {
+        "schema": 1, "body_format": "ass",
+        "events": [
+            {"id": "old-dialogue", "kind": "Dialogue", "segment_id": "old-row", "side": "zh"},
+            {"id": "old-comment", "kind": "Comment", "text": "old comment"},
+        ],
+        "nodes": [
+            {"kind": "event", "eventId": "old-dialogue"},
+            {"kind": "event", "eventId": "old-comment"},
+        ],
+    }
+    current = store.create("loc_aeg_whole_replace", {
+        "schema": 1,
+        "subtitles": [{"id": "old-row", "ja": "旧原文", "zh": "用户编辑"}],
+        "tracks": [{"id": "manual", "name": "手工轨", "segs": [{"id": "manual-row", "zh": "保留稿"}]}],
+        "track_meta": {"name": "旧默认轨"},
+        "effects": [{"track_id": "manual", "kind": "old-effect"}],
+        "styles": "old styles",
+        "aeg_document": old_aeg_document,
+    })
+    legacy_version_id = "0123456789abcdef0123456789abcdef"
+    legacy_document_id = store.version_document_id("loc_aeg_whole_replace", legacy_version_id)
+    legacy_directory = store.directory(legacy_document_id)
+    legacy_directory.mkdir(parents=True)
+    legacy_document = {
+        **current,
+        "document_id": legacy_document_id,
+        "version_id": legacy_version_id,
+        "version_kind": "replacement-snapshot",
+        "version_label": "旧版替换归档",
+        "archived_at": "2026-01-01T00:00:00Z",
+    }
+    (legacy_directory / "document.json").write_text(json.dumps(legacy_document), encoding="utf-8")
+    store._restore_version_index("loc_aeg_whole_replace", {
+        "schema": 1,
+        "versions": [{
+            "document_id": legacy_document_id,
+            "version_id": legacy_version_id,
+            "label": "旧版替换归档",
+            "kind": "replacement-snapshot",
+        }],
+        "latest_result_document_id": None,
+        "task_results": {},
+        "invalidated_task_results": [],
+    })
+    incoming_aeg_document = {
+        "schema": 1, "body_format": "ass",
+        "events": [
+            {"id": "incoming-dialogue", "kind": "Dialogue", "segment_id": "incoming-row", "side": "ja"},
+            {"id": "incoming-comment", "kind": "Comment", "text": "incoming comment"},
+        ],
+        "nodes": [
+            {"kind": "event", "eventId": "incoming-dialogue"},
+            {"kind": "event", "eventId": "incoming-comment"},
+        ],
+    }
+    incoming = {
+        "schema": 1,
+        "subtitles": [{"id": "incoming-row", "ja": "新原文", "zh": "新译文", "style": {"ja": "Main", "zh": "CN"}}],
+        "tracks": [{"id": "incoming-track", "name": "新轨", "segs": [{"id": "incoming-track-row", "zh": "输入轨道"}]}],
+        "track_meta": {"name": "新默认轨"},
+        "effects": [{"track_id": "incoming-track", "kind": "incoming-effect"}],
+        "styles": "incoming styles",
+        "aeg_document": incoming_aeg_document,
+    }
+
+    replaced = store.apply_result(
+        "loc_aeg_whole_replace", incoming, result_mode="replace",
+        target_document_id="loc_aeg_whole_replace", expected_revision=current["rev"],
+        preserve_user_state=False, source_task_id="task-aeg-whole-replace",
+    )
+
+    assert replaced["document_id"] == current["document_id"]
+    assert replaced["rev"] == current["rev"] + 1
+    for field in ("subtitles", "tracks", "track_meta", "effects", "styles", "aeg_document"):
+        assert replaced[field] == incoming[field], field
+    assert "manual-row" not in {segment["id"] for track in replaced["tracks"] for segment in track["segs"]}
+    replacement_snapshots = [
+        item for item in store.versions("loc_aeg_whole_replace")
+        if item["kind"] == "replacement-snapshot"
+    ]
+    assert [item["document_id"] for item in replacement_snapshots] == [legacy_document_id]
+    assert store.read(legacy_document_id) == legacy_document
+    history = store.directory("loc_aeg_whole_replace") / "history" / f"{current['rev']:08d}.json"
+    archived = json.loads(history.read_text(encoding="utf-8"))
+    assert archived == current
+    assert archived["subtitles"] == current["subtitles"]
+    assert archived["tracks"] == current["tracks"]
+    assert archived["effects"] == current["effects"]
+    assert archived["styles"] == current["styles"]
+    assert archived["aeg_document"] == old_aeg_document
+
+
+def test_whole_replacement_conflict_keeps_current_edit_and_an_independent_result(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    old = store.create("loc_aeg_conflict", {
+        "schema": 1, "subtitles": [{"id": "old", "ja": "旧稿"}],
+        "tracks": [{"id": "manual", "name": "手工轨", "segs": [{"id": "manual-row", "zh": "手工"}]}],
+        "styles": "old styles", "effects": [{"track_id": "manual", "kind": "old-effect"}],
+        "aeg_document": {"schema": 1, "body_format": "ass", "events": [], "nodes": []},
+    })
+    edited = store.save("loc_aeg_conflict", expected_rev=old["rev"], subtitles=[{"id": "old", "ja": "并发编辑"}])
+    incoming = {
+        "schema": 1, "subtitles": [{"id": "new", "ja": "新稿", "zh": "结果"}],
+        "tracks": [], "styles": "incoming styles", "effects": [],
+        "aeg_document": {"schema": 1, "body_format": "ass", "events": [], "nodes": []},
+    }
+
+    conflict = store.apply_result(
+        "loc_aeg_conflict", incoming, result_mode="replace", target_document_id="loc_aeg_conflict",
+        expected_revision=old["rev"], preserve_conflict_result=True, preserve_user_state=False,
+        source_task_id="task-aeg-conflict",
+    )
+
+    assert conflict["result_conflict"] is True
+    assert store.read("loc_aeg_conflict")["subtitles"] == edited["subtitles"]
+    assert conflict["subtitles"] == incoming["subtitles"]
+    assert conflict["tracks"] == []
+    assert conflict["styles"] == "incoming styles"
+    assert conflict["effects"] == []
+    assert conflict["aeg_document"] == incoming["aeg_document"]
+
+
+
+
+
+
+
+def test_replacing_a_task_result_preserves_aeg_extension_and_its_stable_row(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    aeg_document = {
+        "schema": 1,
+        "body_format": "ass",
+        "events": [{
+            "id": "source-event", "kind": "Dialogue", "format": ["Text"],
+            "prefix": "Dialogue: ", "ending": "\n", "fields": {"effect": ""},
+            "segment_id": "source-row", "side": "ja",
+        }],
+        "nodes": [{"kind": "event", "eventId": "source-event", "ending": "\n"},
+                  {"kind": "raw", "text": "; retained source node", "ending": "\n"}],
+    }
+    original = store.create("loc_aeg_result", {
+        "schema": 1,
+        "subtitles": [],
+        "tracks": [{"id": "source-track", "name": "Source", "segs": [
+            {"id": "source-row", "t0": 1, "t1": 2, "ja": "原文", "zh": ""},
+        ]}],
+        "track_meta": {"name": "Default"},
+        "styles": "source styles",
+        "aeg_document": aeg_document,
+    })
+
+    replaced = store.apply_result("loc_aeg_result", {
+        "schema": 1,
+        "subtitles": [{"id": "new-result", "t0": 3, "t1": 4, "ja": "新原文", "zh": "新译文"}],
+        "tracks": [],
+        "track_meta": {"name": "Generated"},
+        "styles": "generated styles",
+        "source_task_id": "task-2",
+    }, expected_revision=original["rev"], result_mode="replace",
+        source_task_id="task-2")
+
+    extension = replaced["aeg_document"]
+    bindings = {(event.get("segment_id"), event.get("side")): event for event in extension["events"]}
+    assert bindings[("source-row", "ja")] == aeg_document["events"][0]
+    assert ("new-result", "ja") in bindings
+    assert ("new-result", "zh") in bindings
+    assert {node.get("eventId") for node in extension["nodes"] if node.get("kind") == "event"} == {
+        event["id"] for event in extension["events"]
+    }
+    assert {node.get("text") for node in extension["nodes"] if node.get("kind") == "raw"} == {
+        "; retained source node",
+        "[Events]",
+    }
+    assert replaced["tracks"][0]["segs"][0]["id"] == "source-row"
+    assert replaced["source_task_id"] == "task-2"
+    assert store.read("loc_aeg_result")["aeg_document"] == extension
+
+
+
+
+
+def test_replacing_aeg_bound_rows_drops_stale_bindings_and_keeps_new_result(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    current = store.create("loc_aeg_reimport", {
+        "schema": 1,
+        "subtitles": [{"id": "source-row", "t0": 1, "t1": 2, "ja": "旧 ASS 行", "zh": ""}],
+        "tracks": [],
+        "aeg_document": {
+            "schema": 1,
+            "body_format": "ass",
+            "events": [{
+                "id": "source-event", "kind": "Dialogue", "segment_id": "source-row", "side": "ja",
+            }],
+            "nodes": [{"kind": "event", "eventId": "source-event", "ending": "\n"}],
+        },
+    })
+
+    replaced = store.apply_result("loc_aeg_reimport", {
+        "schema": 1,
+        "subtitles": [{"id": "new-row", "t0": 3, "t1": 4, "ja": "新 SRT 行", "zh": ""}],
+        "tracks": [],
+        "source_task_id": "new-task",
+    }, expected_revision=current["rev"], result_mode="replace", source_task_id="new-task")
+
+    assert replaced["subtitles"][0]["id"] == "new-row"
+    events = replaced["aeg_document"]["events"]
+    assert len(events) == 1
+    assert events[0]["segment_id"] == "new-row"
+    assert events[0]["side"] == "ja"
+    assert "source-row" not in {event.get("segment_id") for event in events}
+    assert any(node.get("eventId") == events[0]["id"] for node in replaced["aeg_document"]["nodes"])
+    assert store.read("loc_aeg_reimport")["subtitles"] == replaced["subtitles"]
+
 
 
 def test_a_reader_that_lets_go_does_not_fail_the_write(tmp_path: Path) -> None:

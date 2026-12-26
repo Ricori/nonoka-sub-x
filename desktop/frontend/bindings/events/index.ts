@@ -9,9 +9,34 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "automation:dialog".
+ */
+export const AutomationDialog = "automation:dialog";
+
+/**
+ * Name of the custom event "automation:log".
+ */
+export const AutomationLog = "automation:log";
+
+/**
+ * Name of the custom event "automation:progress".
+ */
+export const AutomationProgress = "automation:progress";
+
+/**
+ * Name of the custom event "automation:text-extents".
+ */
+export const AutomationTextExtents = "automation:text-extents";
+
+/**
  * Name of the custom event "document:changed".
  */
 export const DocumentChanged = "document:changed";
+
+/**
+ * Name of the custom event "document:replaced".
+ */
+export const DocumentReplaced = "document:replaced";
 
 /**
  * Name of the custom event "editor:request-close".

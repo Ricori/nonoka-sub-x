@@ -4,7 +4,7 @@ import { screenTextBridge } from "../../bridge/screenText.ts";
 import { desktopUpdate } from "../../bridge/update.ts";
 import { AUTOSAVE_MS } from "../constants";
 import { reloadDocument } from "../lib/boot";
-import { promptMandatoryUpdate } from "../lib/closeFlow";
+import { promptMandatoryUpdate, requestClose } from "../lib/closeFlow";
 import {
   handleDocumentChanged,
   handleScreenTextProgress,
@@ -59,6 +59,10 @@ export function useDesktopEvents() {
   }, []);
 
   useEffect(() => startAutosave(AUTOSAVE_MS), []);
+
+  useEffect(() => Events.On("editor:request-close", event => {
+    if (event.data === getVid()) requestClose();
+  }), []);
 
   useEffect(() => Events.On("media:progress", (event) => {
     const progress = event.data as { id?: string; stage?: string; phase?: string; done?: number; total?: number };

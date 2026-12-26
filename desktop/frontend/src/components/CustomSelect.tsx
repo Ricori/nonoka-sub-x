@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { floatingMenuPosition, type FloatingMenuPosition } from "./floatingMenuPosition.ts";
 import "./CustomSelect.css";
 
 export interface SelectOption<T extends string | number> {
@@ -14,6 +15,7 @@ interface CustomSelectProps<T extends string | number> {
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   ariaLabel?: string;
+  emptyLabel?: string;
   className?: string;
   disabled?: boolean;
   compact?: boolean;
@@ -24,17 +26,6 @@ interface CustomSelectProps<T extends string | number> {
   placeholder?: string;
 }
 
-interface MenuPosition {
-  // Opening upwards anchors the menu's bottom edge, so filtering the list
-  // shrinks it towards the trigger instead of leaving it floating.
-  top?: number;
-  bottom?: number;
-  left: number;
-  width: number;
-  maxHeight: number;
-  side: "top" | "bottom";
-}
-
 const matches = (option: SelectOption<string | number>, query: string) =>
   option.label.toLocaleLowerCase().includes(query) || String(option.value).toLocaleLowerCase().includes(query);
 
@@ -43,6 +34,7 @@ export function CustomSelect<T extends string | number>({
   options,
   onChange,
   ariaLabel,
+  emptyLabel,
   className = "",
   disabled = false,
   compact = false,
@@ -52,7 +44,7 @@ export function CustomSelect<T extends string | number>({
 }: CustomSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [position, setPosition] = useState<MenuPosition | null>(null);
+  const [position, setPosition] = useState<FloatingMenuPosition | null>(null);
   const [query, setQuery] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -60,9 +52,11 @@ export function CustomSelect<T extends string | number>({
   const search = useRef<HTMLInputElement>(null);
   const typeahead = useRef({ query: "", at: 0 });
   const listboxId = `select-${useId().replaceAll(":", "")}`;
-  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
-  const selected = placeholder !== undefined && !options.some((option) => option.value === value)
-    ? { label: placeholder } : options[selectedIndex];
+  const matchedIndex = options.findIndex((option) => option.value === value);
+  const selectedIndex = Math.max(0, matchedIndex);
+  const unmatchedLabel = placeholder ?? emptyLabel;
+  const selected = matchedIndex < 0 && unmatchedLabel !== undefined
+    ? { label: unmatchedLabel } : options[selectedIndex];
   // Indices below (activeIndex, findEnabled, choose) refer to this list, which is
   // the full list whenever the filter is empty.
   const needle = query.trim().toLocaleLowerCase();
@@ -119,18 +113,9 @@ export function CustomSelect<T extends string | number>({
     const updatePosition = () => {
       const rect = trigger.current?.getBoundingClientRect();
       if (!rect) return;
-      const gutter = 8;
-      const gap = 6;
-      const width = Math.min(Math.max(rect.width, 168), window.innerWidth - gutter * 2);
-      const estimatedHeight = Math.min(options.length * 36 + 10 + (searchable ? 44 : 0), menuMaxHeight);
-      const roomBelow = window.innerHeight - rect.bottom - gutter;
-      const roomAbove = rect.top - gutter;
-      const side = roomBelow < estimatedHeight && roomAbove > roomBelow ? "top" : "bottom";
-      const maxHeight = Math.max(92, Math.min(menuMaxHeight, (side === "bottom" ? roomBelow : roomAbove) - gap));
-      const left = Math.min(Math.max(gutter, rect.left), window.innerWidth - width - gutter);
-      setPosition(side === "bottom"
-        ? { top: rect.bottom + gap, left, width, maxHeight, side }
-        : { bottom: window.innerHeight - rect.top + gap, left, width, maxHeight, side });
+      setPosition(floatingMenuPosition(rect, { width: window.innerWidth, height: window.innerHeight }, {
+        itemCount: options.length, maxHeight: menuMaxHeight, searchable,
+      }));
     };
     const closeOnOutside = (event: PointerEvent) => {
       const target = event.target as Node;
@@ -251,7 +236,7 @@ export function CustomSelect<T extends string | number>({
         onClick={() => open ? setOpen(false) : openList()}
         onKeyDown={onKeyDown}
       >
-        <span className="custom-select-value">{selected?.label ?? "请选择"}</span>
+        <span className="custom-select-value">{selected?.label ?? emptyLabel ?? options[0]?.label ?? "请选择"}</span>
         <svg className="custom-select-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
       </button>
       {open && createPortal(

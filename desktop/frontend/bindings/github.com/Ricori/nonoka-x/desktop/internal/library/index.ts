@@ -7,7 +7,10 @@ export {
 };
 
 export type {
+    AudioSpectrumResult,
+    AudioWaveformResult,
     CacheStatus,
+    Clip,
     Entry,
     EraseOptions,
     EraseResult,
@@ -20,5 +23,7 @@ export type {
     Range,
     SpectrogramTileResult,
     TranscodeResult,
-    VideoEdit
+    VideoEdit,
+    VideoFrameIndexData,
+    WaveformColumn
 } from "./models.js";

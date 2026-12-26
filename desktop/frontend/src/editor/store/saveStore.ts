@@ -46,6 +46,7 @@ export function markDirty() {
 
 export const packSeg = (s: Seg, _i: number): Seg => {
   const o: Seg = { t0: round3(s.t0), t1: round3(s.t1), ja: s.ja, zh: s.zh };
+  if (s.id !== undefined) o.id = s.id;
   if (s.k?.length) o.k = s.k.map(u => ({ t0: round3(u.t0), t1: round3(u.t1), text: u.text }));
   if (s.words) o.words = s.words;
   carryExtras(s, o);

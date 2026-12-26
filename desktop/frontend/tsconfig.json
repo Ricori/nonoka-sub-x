@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": true,
     "lib": ["DOM", "DOM.Iterable", "ESNext"]
   },
-  "include": ["src"]
+  "include": ["src/main.tsx", "src/editor/index.tsx", "src/export/index.tsx", "src/**/*.d.ts"]
 }

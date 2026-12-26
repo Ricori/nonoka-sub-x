@@ -8,10 +8,13 @@ import { subCanvas, video } from './media';
 import { systemFontFile } from '../../bridge/systemFonts';
 import JASSUB from "jassub";
 import workerUrl from "jassub/dist/worker/worker.js?worker&url";
-import webViewWorkerUrl from "../vendor/jassub-worker.js?url";
+import webViewWorkerUrl from "../../subtitles/vendor/jassub-worker.js?url";
 import wasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
 
-const fontUrl = (file: string) => new URL(`fonts/${file}`, document.baseURI).href;
+const fontUrl = (file: string) => new URL(
+  `fonts/${file}`,
+  typeof document === "undefined" ? import.meta.url : document.baseURI,
+).href;
 
 /** 随包字体的族名别名 → 文件。libass 靠 fonts[] 拿到它们，canvas 量度量则要按名注册 */
 const BUNDLED_FONT_FILES: Record<string, string> = {
@@ -29,7 +32,8 @@ const bundledFontUrl = (name: string): string | null => {
 
 const bundledFontUrls = [fontUrl("FZZhunYuan.woff2"), fontUrl("JingNanBoBoHei.woff2")];
 
-const isWebView2 = !!(window as Window & { chrome?: { webview?: unknown } }).chrome?.webview;
+const isWebView2 = typeof window !== "undefined"
+  && !!(window as Window & { chrome?: { webview?: unknown } }).chrome?.webview;
 
 // 字幕预览：交给 libass 本体（JASSUB/WASM）渲染。以前那套 DOM 叠层怎么调都对不齐。
 // JASSUB 打包成 IIFE 挂在全局（file:// 下 <script type="module"> 加载不了）

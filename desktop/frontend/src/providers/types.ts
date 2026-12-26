@@ -1,3 +1,6 @@
+import type { SubtitleImportRole } from "../subtitles/types.ts";
+import type { AegStoredDocument } from "../documents/types.ts";
+
 export type ProviderID = "local" | "cloud";
 export type TaskState = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
 export type TaskEventType =
@@ -131,8 +134,27 @@ export interface CloudSource {
 export interface TaskAxis {
   kind: "empty" | "ja" | "zh" | "bi";
   filename: string;
-  /** src：ASS 轴里对应的事件；bind：结果写回那条事件的哪个 lane（见 subtitles/ass/opened.ts） */
-  rows: Array<{ t0: number; t1: number; ja: string; zh: string; spk: string; src?: string; bind?: unknown }>;
+  /** Local-only Aeg source metadata marker; task snapshots preserve it for retry-safe projection. */
+  aeg_source?: true;
+  /** Local-only route marker: a Japanese ASS task started from the Aeg import path. */
+  aeg_import?: true;
+  /** Local-only result seed; the task request strips this before reaching NNK. */
+  aeg_document?: AegStoredDocument;
+  rows: Array<{
+    t0: number; t1: number; ja: string; zh: string; spk: string;
+    ass_event_ids?: Partial<Record<"ja" | "zh", string>>;
+    /** Fallback lane Style when a projected result has no shared ASS source. */
+    style?: Partial<Record<"ja" | "zh", string>>;
+    source_ass_event_id?: string;
+    source_ass_style?: string;
+    /** ASS 轴的原事件，以及结果写回该事件的 lane。 */
+    src?: string;
+    bind?: unknown;
+  }>;
+  /** Local result-only data. taskAxisForRequest removes this before a provider starts. */
+  source_styles?: string;
+  /** Explicit choice for nonempty text the importer could not classify. */
+  import_role?: SubtitleImportRole;
   /** ASS 轴的原文件：只随 setAxis 存到本机，投影出的文档以它为底写出 */
   ass?: unknown;
 }
@@ -228,6 +250,16 @@ export interface DiarizationRequest {
   level: DiarizationLevel;
   /** 上游建议不设：多出来的轨往往是嘉宾或背景人声，上限一紧只会被并进真人的轨里。 */
   max_speakers?: number | null;
+}
+
+export interface TaskProjectionPolicy {
+  resultMode: "replace" | "keep";
+  targetDocumentID: string;
+  expectedRevision: number | null;
+  /** Machine NNK styles at result creation, persisted with local projection intent. */
+  styles?: string;
+  /** Whether result projection carries forward the current document's user state. */
+  preserveUserState?: boolean;
 }
 
 export interface TaskProgress {
@@ -326,7 +358,7 @@ export interface ArtifactManifest {
 export interface ExecutionProvider {
   capabilities(): Promise<Capabilities>;
   listTasks(): Promise<TaskListItem[]>;
-  start(request: TaskRequest): Promise<TaskSnapshot>;
+  start(request: TaskRequest, options?: { bindDocumentAxis?: boolean }): Promise<TaskSnapshot>;
   status(taskId: string): Promise<TaskSnapshot>;
   events(taskId: string, afterCursor: number): Promise<TaskEventPage>;
   cancel(taskId: string): Promise<TaskSnapshot>;

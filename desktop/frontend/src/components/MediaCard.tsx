@@ -159,7 +159,10 @@ function localMetaLine(entry: MediaEntry, subtitleOnly: boolean) {
     if (entry.audioOnly) parts.push("纯音频");
     if (entry.size > 0) parts.push(formatSize(entry.size));
   } else {
-    parts.push(subtitleOnly ? "仅字幕" : "文件丢失");
+    parts.push(subtitleOnly
+      ? entry.audioOnly === true ? "仅字幕 · 尚未关联音频"
+        : entry.audioOnly === undefined ? "仅字幕 · 尚未关联媒体" : "仅字幕"
+      : entry.audioOnly ? "音频文件丢失" : "文件丢失");
   }
   const date = formatDate(entry.lastAccess || entry.addedAt);
   if (date !== "—") parts.push(date);
@@ -251,9 +254,10 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
         ? { tone: subtitleOnly ? "cloud" : "missing", label: subtitleOnly ? "仅字幕" : "文件丢失", cloud: subtitleOnly }
         : null;
 
+  const mediaKind = entry.audioOnly === true ? "音频" : entry.audioOnly === false ? "视频" : "媒体";
   const menuActions: MenuItem[] = [
     ...(running ? [{ label: cancelling ? "正在取消…" : "取消处理", danger: true, disabled: cancelling, onSelect: () => void cancel() }] : []),
-    ...(!entry.available ? [{ label: entry.documentAvailable || subtitleOnly ? "关联本地视频" : "重新定位视频", onSelect: () => void onRelink(entry) }] : []),
+    ...(!entry.available ? [{ label: entry.documentAvailable || subtitleOnly ? `关联${mediaKind}` : `重新定位${mediaKind}`, onSelect: () => void onRelink(entry) }] : []),
     ...(!entry.available && entry.documentAvailable ? [{ label: "仅编辑字幕", onSelect: () => onOpen(entry) }] : []),
     ...(entry.available && !entry.documentAvailable && hasCloudSubtitles(cloudEntry) ? [{ label: adopting ? "取回云端字幕…" : "取回云端字幕", disabled: adopting, onSelect: () => void onAdoptCloud(entry, cloudEntry) }] : []),
     ...(entry.available && !entry.documentAvailable && !running ? [{ label: "开始任务", disabled: !canStart || adopting, onSelect: () => void onStart(entry) }] : []),
@@ -271,7 +275,7 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
   const cardHint = running
     ? "任务处理中，右键可取消"
     : !entry.available
-      ? "点击关联本地视频"
+      ? `点击关联${mediaKind}`
       : unprocessed
         ? "点击开始字幕任务"
         : "点击编辑字幕";

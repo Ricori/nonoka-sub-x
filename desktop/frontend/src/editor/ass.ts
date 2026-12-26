@@ -1,36 +1,61 @@
 import { BUNDLED_FONTS } from './constants.ts';
 import { parseAssColor } from '../subtitles/color.ts';
-import { assHeadOf, composeSheet, resolveStyleIn } from '../subtitles/styles.ts';
+import {
+  assHeadOf, composeSheet, resolveStyleIn,
+} from '../subtitles/styles.ts';
 import type { StyleSheet } from '../subtitles/styles.ts';
+import { sharedAssStylesText } from '../subtitles/sharedDocument.ts';
+import type { SharedSubtitleDocument } from '../subtitles/sharedDocument.ts';
 import type { Lang } from './types';
 
-// 当前文档那份样式表的模块级单例：同一个编辑器窗口只开一个视频，所以一份解析全窗口共用。
-// 解析、合并与 ASS 头的拼法都在 src/subtitles/styles.ts（插件宿主共用同一份），这里只管
-// 「当前装的是哪一份」。写入口在 editor/lib/styleEdit（要连 docStore 一起更新）。
+// Machine defaults and the current video's NNK sheet are parsed separately;
+// a shared ASS document has its own authoritative Style rows.
 
 export { mergeStyleText, parseSheet } from '../subtitles/styles.ts';
 
-let sheet: StyleSheet = composeSheet("");
+const composeNnkSheet = (styles: string) => composeSheet(styles);
 
-export const getStyleMap = () => sheet.styleMap;
-export const getStyleNames = () => sheet.styleNames;
-export const getPlayRes = () => sheet.playRes;
+let sheet: StyleSheet = composeNnkSheet("");
+let sharedSheet: StyleSheet | null = null;
+let documentSheet: StyleSheet | null = null;
+let sharedStyleNames: string[] | null = null;
+
+const activeSheet = () => sharedSheet ?? documentSheet ?? sheet;
+
+export const getStyleMap = () => activeSheet().styleMap;
+// A shared ASS document may use origin/cn as rendering fallbacks, but those
+// synthetic rows must never be offered as real document Style bindings.
+export const getStyleNames = () => sharedStyleNames ?? activeSheet().styleNames;
+export const getPlayRes = () => activeSheet().playRes;
 /** 当前样式表本体：导出/预览的拼装函数要整份喂进去 */
-export const getStyleSheet = () => sheet;
+export const getStyleSheet = () => activeSheet();
 
 /**
  * 装入本机样式表：写死的 origin/cn 打底，本机样式表接在后面；同名以本机那份为准，
  * 于是 origin/cn 永远存在（resolveStyle 的回退目标），但用户想重定义也拦得住。
  */
 export function setStyleSheet(userText: string) {
-  sheet = composeSheet(userText);
+  sheet = composeNnkSheet(userText);
 }
 
-/** 样式表里没有的绑定回退到写死的 origin/cn——云端同步下来的文档常绑着本机没有的样式 */
-export const resolveStyle = (name: string, lang: Lang): string => resolveStyleIn(sheet, name, lang);
+/** Install the current NNK video's Style sheet without changing the machine default. */
+export function setDocumentStyleSheet(userText: string | null) {
+  documentSheet = userText === null ? null : composeNnkSheet(userText);
+}
+
+/** A shared ASS document owns the Style definitions used by both editor modes. */
+export function setSharedStyleDocument(document: SharedSubtitleDocument | null) {
+  sharedSheet = document ? composeNnkSheet(sharedAssStylesText(document)) : null;
+  sharedStyleNames = document
+    ? [...new Set(document.styles.map(style => style.fields.name).filter(Boolean))]
+    : null;
+}
+
+/** NNK missing Style bindings fall back to its fixed origin/cn styles. */
+export const resolveStyle = (name: string, lang: Lang): string => resolveStyleIn(activeSheet(), name, lang);
 
 /** 预览与导出共用的 ASS 头：[Script Info] + 合并后的 [V4+ Styles] */
-export const assHead = () => assHeadOf(sheet);
+export const assHead = () => assHeadOf(activeSheet());
 
 /** 样式的主色，统一成 rgb() 形式（调用方要拆出 "r,g,b" 拼透明度） */
 export function styleRgb(name: string | null, fallback: string): string {

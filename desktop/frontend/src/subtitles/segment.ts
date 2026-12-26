@@ -70,7 +70,8 @@ export function assForCopy(ass: SegmentAss): SegmentAss | undefined {
 export function carryExtras(from: Extras, to: Extras, ass: "keep" | "copy" = "keep"): void {
   if (from.low_conf) to.low_conf = true;
   // style, pos and cover are edited in place, so they are copied one level deep
-  if (from.style?.ja || from.style?.zh) to.style = { ...from.style };
+  // A shared Aeg row can explicitly clear its style override to the empty string.
+  if (from.style && (Object.hasOwn(from.style, "ja") || Object.hasOwn(from.style, "zh"))) to.style = { ...from.style };
   if (from.pos) to.pos = clonePos(from.pos);
   if (from.cover) to.cover = cloneCover(from.cover);
   // ass is immutable (every change replaces it), so a reference is a safe copy

@@ -41,6 +41,7 @@ export function mapSegs(items: readonly unknown[] | null | undefined): Seg[] {
       ja: value.ja || "",
       zh: value.zh || "",
     };
+    if (typeof value.id === "string") segment.id = value.id;
     if (Array.isArray(value.words) && value.words.length) segment.words = value.words;
     const karaoke = normalizeKaraoke(value.k);
     if (karaoke.length) segment.k = karaoke;

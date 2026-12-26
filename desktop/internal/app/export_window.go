@@ -22,9 +22,12 @@ type VideoExportDraft struct {
 	ProgressID   string          `json:"progressId"`
 	MediaID      string          `json:"mediaId"`
 	DefaultName  string          `json:"defaultName"`
-	Pieces       []library.Range `json:"pieces"`
+	T0           float64         `json:"t0"`
+	T1           float64         `json:"t1"`
+	Pieces       []library.Range `json:"pieces,omitempty"`
 	RangeLabel   string          `json:"rangeLabel"`
 	MissingFonts []string        `json:"missingFonts"`
+	Aeg          bool            `json:"aeg"`
 	// HasCoverBoxes is true when the subtitle snapshot contains on-screen text
 	// cover boxes that can be erased with LaMa before burning.
 	HasCoverBoxes bool `json:"hasCoverBoxes"`
@@ -45,14 +48,22 @@ type VideoExportResult struct {
 // has on-screen text cover boxes, assNoPlates (output time, plates omitted)
 // and platesAss (source time, plates only) enable the LaMa erase option.
 func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, platesAss string, pieces []library.Range, rangeLabel string, missingFonts []string) error {
+	return s.openVideoExport(mediaID, defaultName, ass, assNoPlates, platesAss, pieces, rangeLabel, missingFonts, false)
+}
+
+// OpenAegVideoExport opens the same native encoder window with an Aeg ASS
+// snapshot. Burned output uses the fixed VSFilterMod service.
+func (s *WindowService) OpenAegVideoExport(mediaID, defaultName, ass string, pieces []library.Range, rangeLabel string, missingFonts []string) error {
+	return s.openVideoExport(mediaID, defaultName, ass, "", "", pieces, rangeLabel, missingFonts, true)
+}
+
+func (s *WindowService) openVideoExport(mediaID, defaultName, ass, assNoPlates, platesAss string, pieces []library.Range, rangeLabel string, missingFonts []string, aeg bool) error {
 	if strings.TrimSpace(mediaID) == "" || strings.TrimSpace(ass) == "" || len(pieces) == 0 {
 		return errors.New("invalid video export draft")
 	}
 	if _, err := s.library.Get(mediaID); err != nil {
 		return err
 	}
-	// Probed before taking the lock: ffprobe takes a moment on a cold disk.
-	source := library.ProbeExportSource(s.library, mediaID)
 
 	s.mu.Lock()
 	if s.app == nil {
@@ -60,6 +71,10 @@ func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, 
 		return errors.New("application window is not ready")
 	}
 	if s.export != nil {
+		if err := exportModeMismatch(s.exportAeg, aeg); err != nil {
+			s.mu.Unlock()
+			return err
+		}
 		window := s.export
 		visible := s.exportVisible
 		s.mu.Unlock()
@@ -73,11 +88,13 @@ func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, 
 	s.exportSerial++
 	jobID := fmt.Sprintf("video_export_%d", s.exportSerial)
 	hasCover := strings.TrimSpace(platesAss) != "" && strings.TrimSpace(assNoPlates) != ""
+	source := library.ProbeExportSource(s.library, mediaID)
 	draft := VideoExportDraft{
 		JobID: jobID, ProgressID: "exp_" + mediaID,
 		MediaID: mediaID, DefaultName: defaultName,
 		Pieces: append([]library.Range(nil), pieces...), RangeLabel: rangeLabel,
 		MissingFonts:  append([]string(nil), missingFonts...),
+		Aeg:           aeg,
 		HasCoverBoxes: hasCover,
 		Source:        source,
 	}
@@ -88,6 +105,7 @@ func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, 
 	s.exportASS = ass
 	s.exportASSNoPlates = assNoPlates
 	s.exportPlatesASS = platesAss
+	s.exportAeg = aeg
 	s.exportRunning = false
 	s.exportClosing = false
 	s.exportVisible = false
@@ -100,6 +118,13 @@ func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, 
 	library.SetExportWindow(s.library, window)
 	s.installExportHooks(window)
 	return nil
+}
+
+func exportModeMismatch(existingAeg, requestedAeg bool) error {
+	if existingAeg == requestedAeg {
+		return nil
+	}
+	return errors.New("当前视频导出窗口使用另一编辑器的字幕快照，请先关闭该窗口后重试")
 }
 
 func exportWindowOptions(store *preferences.Service, jobID, defaultName string) application.WebviewWindowOptions {
@@ -162,6 +187,7 @@ func (s *WindowService) VideoExportDraft(jobID string) (VideoExportDraft, error)
 	}
 	draft := s.exportDraft
 	draft.MissingFonts = append([]string(nil), draft.MissingFonts...)
+	draft.Pieces = append([]library.Range(nil), draft.Pieces...)
 	return draft, nil
 }
 
@@ -180,17 +206,8 @@ func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, sca
 		return VideoExportResult{}, errors.New("video export is already running")
 	}
 	draft := s.exportDraft
-	ass := s.exportASS
-	name := draft.DefaultName
-	eraseOpts := library.EraseOptions{}
-	if erase && draft.HasCoverBoxes {
-		ass = s.exportASSNoPlates
-		eraseOpts = library.EraseOptions{Enabled: true, PlatesASS: s.exportPlatesASS}
-	}
-	if !burn {
-		ass = ""
-		name = cleanExportName(name)
-	}
+	selection := selectVideoExport(draft, s.exportASS, s.exportASSNoPlates, s.exportPlatesASS, burn, erase)
+	ass := selection.ass
 	s.exportRunning = true
 	s.mu.Unlock()
 
@@ -201,11 +218,54 @@ func (s *WindowService) RunVideoExport(jobID string, crf int, preset string, sca
 		}
 		s.mu.Unlock()
 	}()
-	result, err := s.library.ExportVideoPiecesWithErase(
-		draft.MediaID, name, ass, draft.Pieces,
-		crf, preset, scaleH, abr, container, gpu, eraseOpts,
-	)
+	var result library.ExportResult
+	var err error
+	if selection.renderAeg {
+		if s.aegSubtitles == nil {
+			return VideoExportResult{}, errors.New("Aeg subtitle renderer is unavailable")
+		}
+		renderer := s.aegSubtitles
+		prepareRenderer := func() (library.FrameCompositor, func(), error) {
+			sessionID, openErr := renderer.OpenRenderer(ass)
+			if openErr != nil {
+				return nil, nil, openErr
+			}
+			composite := func(width, height int, seconds float64, frame []byte) ([]byte, error) {
+				return renderer.CompositeBGRX(sessionID, width, height, seconds, frame)
+			}
+			return composite, func() { _ = renderer.CloseRenderer(sessionID) }, nil
+		}
+		result, err = library.ExportAegVideoPieces(
+			s.library, draft.MediaID, draft.DefaultName, draft.Pieces,
+			crf, preset, scaleH, abr, container, gpu, prepareRenderer,
+		)
+	} else {
+		result, err = s.library.ExportVideoPiecesWithErase(
+			draft.MediaID, selection.name, ass, draft.Pieces,
+			crf, preset, scaleH, abr, container, gpu, selection.erase,
+		)
+	}
 	return VideoExportResult{Path: result.Path, Size: result.Size, Encoder: result.Encoder}, err
+}
+
+type videoExportSelection struct {
+	name      string
+	ass       string
+	erase     library.EraseOptions
+	renderAeg bool
+}
+
+func selectVideoExport(draft VideoExportDraft, ass, assNoPlates, platesASS string, burn, erase bool) videoExportSelection {
+	selection := videoExportSelection{name: draft.DefaultName, ass: ass, renderAeg: draft.Aeg && burn}
+	if !draft.Aeg && erase && draft.HasCoverBoxes {
+		selection.ass = assNoPlates
+		selection.erase = library.EraseOptions{Enabled: true, PlatesASS: platesASS}
+	}
+	if !burn {
+		selection.ass = ""
+		selection.name = cleanExportName(selection.name)
+	}
+	return selection
 }
 
 // cleanExportName marks a subtitle-free export so it does not land on top of
@@ -264,6 +324,7 @@ func (s *WindowService) installExportHooks(window *application.WebviewWindow) {
 		s.exportASS = ""
 		s.exportASSNoPlates = ""
 		s.exportPlatesASS = ""
+		s.exportAeg = false
 		s.exportRunning = false
 		s.exportClosing = false
 		s.exportVisible = false

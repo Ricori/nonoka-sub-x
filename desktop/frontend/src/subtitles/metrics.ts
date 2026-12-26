@@ -143,6 +143,75 @@ export function inkMetricsOf(font: string): InkMetrics {
   return value;
 }
 
+/**
+ * Measure one Automation `aegisub.text_extents` request from the editor's
+ * loaded font set. This is a browser metric bridge; the native Aegisub metric
+ * remains the manual reference check for exact pixel parity.
+ */
+export async function automationTextExtents(style: Record<string, unknown>, text: string) {
+  const family = String(style.fontname ?? "").trim();
+  const size = Number(style.fontsize);
+  if (!family || !Number.isFinite(size) || size <= 0) throw new Error("ASS 字体或字号无效，无法测量 Automation 文本");
+  const bundledFonts: Record<string, string> = {
+    "方正准圆_gbk": "FZZhunYuan.woff2",
+    "方正准圆": "FZZhunYuan.woff2",
+    "fz-zhunyuan-gbk": "FZZhunYuan.woff2",
+    "荆南波波黑": "JingNanBoBoHei.woff2",
+    "jingnanbobohei": "JingNanBoBoHei.woff2",
+  };
+  const bundled = (name: string) => {
+    const file = bundledFonts[name.trim().toLowerCase()];
+    return file ? new URL(`/fonts/${file}`, document.baseURI).href : null;
+  };
+  await loadFontMetrics([family], bundled);
+  if (!measured.has(familyKey(family))) throw new Error(`无法加载 ASS 字体「${family}」，Automation 宏已停止`);
+  const ctx = probeContext();
+  if (!ctx) throw new Error("字幕字体测量画布不可用，Automation 宏已停止");
+  const truthy = (value: unknown) => value === true || (typeof value === "number" && value !== 0)
+    || (typeof value === "string" && value !== "" && value !== "0");
+  const bold = truthy(style.bold);
+  const italic = truthy(style.italic);
+  const escapedFamily = family.replace(/["\\]/g, "\\$&");
+  const fontFace = `${italic ? "italic " : ""}${bold ? "bold " : ""}`;
+  ctx.font = `${fontFace}${size}px "${escapedFamily}"`;
+  const initialMetrics = ctx.measureText("");
+  const initialCellHeight = initialMetrics.fontBoundingBoxAscent + initialMetrics.fontBoundingBoxDescent;
+  if (!(initialCellHeight > 0) || !Number.isFinite(initialCellHeight)) {
+    throw new Error(`无法计算 ASS 字体「${family}」的 Automation 字符高度`);
+  }
+  // Aegisub's positive LOGFONT lfHeight requests character-cell height; CSS px sizes the em square.
+  const cellHeightFontSize = size * (size / initialCellHeight);
+  if (!(cellHeightFontSize > 0) || !Number.isFinite(cellHeightFontSize)) {
+    throw new Error(`无法匹配 ASS 字体「${family}」的 Automation 字符高度`);
+  }
+  ctx.font = `${fontFace}${cellHeightFontSize}px "${escapedFamily}"`;
+  const metrics = ctx.measureText(text);
+  const ascent = metrics.fontBoundingBoxAscent;
+  const descent = metrics.fontBoundingBoxDescent;
+  if (!(ascent >= 0) || !(descent >= 0) || !Number.isFinite(metrics.width)) {
+    throw new Error(`无法计算 ASS 字体「${family}」的 Automation 文本度量`);
+  }
+  const spacing = Number(style.spacing ?? 0);
+  const scaleX = Number(style.scale_x ?? 100);
+  const scaleY = Number(style.scale_y ?? 100);
+  let width = metrics.width;
+  if (spacing !== 0) {
+    // Aegisub measures each Windows UTF-16 code unit separately when spacing
+    // is nonzero, which also disables whole-string kerning.
+    width = 0;
+    for (let index = 0; index < text.length; index++) {
+      width += ctx.measureText(text[index]).width + spacing;
+    }
+  }
+  width *= scaleX / 100;
+  const height = (ascent + descent) * scaleY / 100;
+  const scaledDescent = descent * scaleY / 100;
+  if (![width, height, scaledDescent].every(Number.isFinite)) {
+    throw new Error("Automation 文本度量结果无效");
+  }
+  return { width, height, descent: scaledDescent, extlead: 0 };
+}
+
 function measureInk(font: string): InkMetrics | null {
   const ctx = probeContext();
   if (!ctx) return null;
@@ -160,4 +229,12 @@ function measureInk(font: string): InkMetrics | null {
   const ink = ascent + descent;
   if (!(line > 0) || !(ink > 0) || ink > line * 1.2) return null;
   return { ink: ink / line, top: (lineAscent - ascent) / line, bottom: (lineDescent - descent) / line };
+}
+
+/** 测试用：清空实测缓存，回到兜底比例 */
+export function resetFontMetrics() {
+  generation++;
+  ratios.clear();
+  inks.clear();
+  measured.clear();
 }

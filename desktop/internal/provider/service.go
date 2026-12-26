@@ -149,7 +149,7 @@ func dialogDismissed(err error) bool {
 }
 
 // ChooseLayerOfflineArchive opens a native file picker for a single prebuilt
-// layer archive (.tar.zst, identical to the published object).
+// layer archive (.tar.zst, identical to the R2 object).
 func (s *Service) ChooseLayerOfflineArchive(layer string) (OfflineArchivePick, error) {
 	if !slices.Contains(runtimeLayers, layer) {
 		return OfflineArchivePick{}, fmt.Errorf("unknown runtime layer: %q", layer)
@@ -523,8 +523,8 @@ func (s *Service) Document(videoID string) (map[string]any, error) {
 	return result, err
 }
 
-func (s *Service) DocumentPeaks(videoID string) (map[string]any, error) {
-	endpoint, err := documentEndpoint(videoID, "peaks")
+func (s *Service) DocumentBackups(videoID string) (map[string]any, error) {
+	endpoint, err := documentEndpoint(videoID, "backups")
 	if err != nil {
 		return nil, err
 	}
@@ -533,13 +533,28 @@ func (s *Service) DocumentPeaks(videoID string) (map[string]any, error) {
 	return result, err
 }
 
-// DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
-// The editor patches it on export so untouched lines come out byte for byte.
-// ASS files with embedded fonts can exceed the default 16 MB sidecar cap.
-func (s *Service) DocumentAss(videoID string) (map[string]any, error) {
+func (s *Service) ReadDocumentBackup(videoID string, request map[string]any) (map[string]any, error) {
+	if request == nil {
+		return nil, errors.New("document restore request is required")
+	}
+	endpoint, err := documentEndpoint(videoID, "backup")
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodPost, endpoint, request, &result)
+	return result, err
+}
+
+// DocumentAss returns the current ASS source, or the source selected by a recovery draft.
+// ASS files with embedded fonts can exceed the default sidecar response cap.
+func (s *Service) DocumentAss(videoID string, sha string) (map[string]any, error) {
 	endpoint, err := documentEndpoint(videoID, "ass")
 	if err != nil {
 		return nil, err
+	}
+	if sha != "" {
+		endpoint += "?" + url.Values{"sha": {sha}}.Encode()
 	}
 	var result map[string]any
 	type limitedCaller interface {
@@ -550,6 +565,16 @@ func (s *Service) DocumentAss(videoID string) (map[string]any, error) {
 	} else {
 		err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
 	}
+	return result, err
+}
+
+func (s *Service) DocumentPeaks(videoID string) (map[string]any, error) {
+	endpoint, err := documentEndpoint(videoID, "peaks")
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
 	return result, err
 }
 
@@ -597,7 +622,6 @@ func (s *Service) StartTask(request map[string]any) (map[string]any, error) {
 	if s.telemetry != nil && !s.provider.Snapshot().Running {
 		s.telemetry.StartFailure("local", "sidecar_unavailable")
 	}
-
 	if request == nil {
 		return nil, errors.New("task request is required")
 	}

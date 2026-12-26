@@ -32,7 +32,7 @@ export function Capabilities(): $CancellablePromise<{ [_ in string]?: any } | nu
 
 /**
  * ChooseLayerOfflineArchive opens a native file picker for a single prebuilt
- * layer archive (.tar.zst, identical to the published object).
+ * layer archive (.tar.zst, identical to the R2 object).
  */
 export function ChooseLayerOfflineArchive(layer: string): $CancellablePromise<$models.OfflineArchivePick> {
     return $Call.ByID(2530786069, layer);
@@ -69,12 +69,15 @@ export function Document(videoID: string): $CancellablePromise<{ [_ in string]?:
 }
 
 /**
- * DocumentAss returns the ASS file a document was opened from, as UTF-8 text.
- * The editor patches it on export so untouched lines come out byte for byte.
- * ASS files with embedded fonts can exceed the default 16 MB sidecar cap.
+ * DocumentAss returns the current ASS source, or the source selected by a recovery draft.
+ * ASS files with embedded fonts can exceed the default sidecar response cap.
  */
-export function DocumentAss(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3648221518, videoID);
+export function DocumentAss(videoID: string, sha: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3648221518, videoID, sha);
+}
+
+export function DocumentBackups(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1494598384, videoID);
 }
 
 export function DocumentPeaks(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
@@ -139,6 +142,10 @@ export function ListTasks(): $CancellablePromise<{ [_ in string]?: any } | null>
 
 export function PythonBootstrapStatus(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(2156410106);
+}
+
+export function ReadDocumentBackup(videoID: string, request: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2528341079, videoID, request);
 }
 
 /**

@@ -8,8 +8,9 @@ tasks:
     summary: Builds Nonoka X for macOS
     deps:
       - task: common:build:frontend
-        vars: { DEV: '{{.DEV}}', BUILD_FLAGS: '{{.BUILD_FLAGS}}' }
+        vars: { DEV: '{{.DEV}}', BUILD_FLAGS: '{{.BUILD_FLAGS}}', GOOS: darwin, GOARCH: '{{.ARCH | default ARCH}}' }
       - task: common:stage:resources
+        vars: { GOOS: darwin, GOARCH: '{{.ARCH | default ARCH}}', UNIVERSAL_MACOS: '{{.UNIVERSAL_MACOS | default "false"}}' }
       - task: common:generate:icons
     cmds:
       - 'go build {{.BUILD_FLAGS}} -o "{{.OUTPUT}}" .'
@@ -26,12 +27,11 @@ tasks:
 
   build:universal:
     summary: Builds a universal macOS binary
-    deps:
-      - task: build
-        vars: { ARCH: amd64, OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-amd64' }
-      - task: build
-        vars: { ARCH: arm64, OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-arm64' }
     cmds:
+      - task: build
+        vars: { ARCH: amd64, OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-amd64', UNIVERSAL_MACOS: "true" }
+      - task: build
+        vars: { ARCH: arm64, OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-arm64', UNIVERSAL_MACOS: "true" }
       - lipo -create -output "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}-amd64" "{{.BIN_DIR}}/{{.APP_NAME}}-arm64"
 
   bundle:

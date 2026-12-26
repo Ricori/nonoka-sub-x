@@ -101,8 +101,7 @@ type relayRecord struct {
 	Duration    float64 `json:"duration"`
 	// What the user asked for overall; the cloud leg always stops at stable.
 	Target string `json:"target"`
-	// The dialog's request as it arrived. Both legs are built from it, the
-	// cloud one again on a resubmission, the local one when the handoff comes.
+	// The task settings to recreate cloud work and build the local continuation.
 	Options map[string]any `json:"options"`
 
 	Phase          string `json:"phase"`
@@ -209,6 +208,12 @@ func (s *Service) relayTranscriptPath(id string) string {
 // relayNativeDirectory holds the job's attachments, each under its key.
 func (s *Service) relayNativeDirectory(id string) string {
 	return filepath.Join(s.relayDirectory(id), "native")
+}
+
+// relayLegacyStablePath is where a desktop before the new result format kept
+// the cloud's stable.json. Only looked for, to tell such a relay to resubmit.
+func (s *Service) relayLegacyStablePath(id string) string {
+	return filepath.Join(s.relayDirectory(id), "stable.json")
 }
 
 // relayAttachments are the attachments collected for this relay, by key.
@@ -425,6 +430,24 @@ func (r *relayRecord) snapshot() map[string]any {
 	}
 }
 
+// legacyCloudSnapshot settles a history row from before the relay. Those ids
+// named records the backend no longer keeps, so polling them would fail for
+// as long as the row stayed active.
+func legacyCloudSnapshot(id string) map[string]any {
+	now := relayNow()
+	return map[string]any{
+		"schema": 1, "task_id": id, "provider": "cloud", "state": "failed", "stage": "failed",
+		"progress": nil, "engine": map[string]any{"version": "", "commit": ""},
+		"requested_capabilities": map[string]any{}, "effective_capabilities": map[string]any{},
+		"error":       map[string]any{"code": "legacy_cloud_task", "message": "这是旧版云端任务，新版本已无法查询；如需字幕请重新提交"},
+		"last_cursor": 0, "created_at": now, "updated_at": now,
+	}
+}
+
+func isLegacyCloudTask(id string) bool {
+	return validLibraryID.MatchString(id) || validJobID.MatchString(id)
+}
+
 // --- driving ---------------------------------------------------------------
 
 func (s *Service) startRelayDriver(id string) {
@@ -586,6 +609,10 @@ func (s *Service) stepRelayFetch(ctx context.Context, record *relayRecord) {
 			next.LocalCursor = 0
 			next.LocalWaits = 0
 			return []relayLine{relayNote("log", "识别结果已校验并保存在本机")}, nil
+		}
+		if errors.As(err, &status) && status.Status == http.StatusUpgradeRequired {
+			next.fail("cloud_result_format", status.Detail)
+			return []relayLine{relayNote("failed", next.Error.Message)}, nil
 		}
 		if errors.As(err, &status) && status.Status == http.StatusNotFound {
 			next.fail("cloud_job_missing", "云端作业已不存在（可能已超过保留期限）；重试会重新上传音频，不会再次扣次")
@@ -786,6 +813,20 @@ func (s *Service) stepRelayLocal(ctx context.Context, record *relayRecord) {
 // the relay with the provider's own words; a sidecar that is not up yet is
 // waited for, within a bound.
 func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
+	if s.relayHoldsLegacyResult(record.ID) {
+		// Collected by a desktop from before the new result format: the cloud
+		// job is gone and nothing here reads that file any more. Back to the
+		// cloud leg, so a retry resubmits the media (the ticket is reused).
+		_, _ = s.updateRelay(record.ID, func(next *relayRecord) ([]relayLine, error) {
+			if next.Phase != relayPhaseLocal || next.LocalTaskID != "" {
+				return nil, errors.New("relay moved on")
+			}
+			next.Phase = relayPhaseCloud
+			next.fail("cloud_result_outdated", "这条任务的云端识别结果是旧版本取回的，新版本不再读取；重试会重新上传音频识别，不会再次扣次")
+			return []relayLine{relayNote("failed", next.Error.Message)}, nil
+		})
+		return
+	}
 	request, err := s.continuationRequest(record)
 	var snapshot map[string]any
 	if err == nil {
@@ -828,6 +869,16 @@ func (s *Service) startRelayLocal(ctx context.Context, record *relayRecord) {
 	})
 }
 
+// relayHoldsLegacyResult says whether the relay's only result is the
+// stable.json an older desktop collected.
+func (s *Service) relayHoldsLegacyResult(id string) bool {
+	if _, err := os.Stat(s.relayTranscriptPath(id)); err == nil {
+		return false
+	}
+	_, err := os.Stat(s.relayLegacyStablePath(id))
+	return err == nil
+}
+
 // continuationRequest is the local leg's TaskRequest: the dialog's settings for
 // everything past stable, and the media resolved afresh -- the file may have
 // been relinked while the cloud worked. The cloud's result goes in as a local
@@ -862,6 +913,7 @@ func (s *Service) continuationRequest(record *relayRecord) (map[string]any, erro
 		"schema": 1, "provider": "local", "source": source, "target": record.Target,
 		"language": stringOption(options, "language", "ja"), "projection": "document",
 		"cleanup_intermediate": false, "knowledge": "none", "correction": map[string]any{},
+		"result_task_id": record.ID,
 	}
 	// The cloud computed the speaker timeline and labelled its stable with it.
 	// Handing the timeline over with the level the user chose lets the local
@@ -878,7 +930,11 @@ func (s *Service) continuationRequest(record *relayRecord) (map[string]any, erro
 		if correction, ok := options["correction"].(map[string]any); ok {
 			request["correction"] = correction
 		}
-		request["knowledge"] = stringOption(options, "knowledge", "none")
+		knowledge := stringOption(options, "knowledge", "none")
+		if knowledge == "collect" {
+			knowledge = "read"
+		}
+		request["knowledge"] = knowledge
 		for _, key := range []string{"knowledge_subjects", "llm_model"} {
 			if value, exists := options[key]; exists && value != nil {
 				request[key] = value
@@ -1101,8 +1157,12 @@ func (s *Service) ClearTaskFiles(keep []string) (map[string]any, error) {
 	for id, record := range s.relays {
 		if record.terminal() && !kept[id] {
 			ended = append(ended, id)
-		} else if record.LocalTaskID != "" {
-			local = append(local, record.LocalTaskID)
+		} else {
+			// The accepted axis and result policy live under the relay ID.
+			local = append(local, id)
+			if record.LocalTaskID != "" {
+				local = append(local, record.LocalTaskID)
+			}
 		}
 	}
 	s.relayMu.RUnlock()

@@ -33,7 +33,7 @@ export function ColorField({ label, value, title, palette, disabled, onInput }: 
   const anchor = useRef<HTMLButtonElement>(null);
   const colour = parseAssColor(value);
 
-  return (
+  return <>
     <span className={"sp-color" + (disabled ? " off" : "")} title={title}>
       {label && <span className="sp-label">{label}</span>}
       <button type="button" ref={anchor} className="sp-swatch" aria-expanded={open} disabled={disabled}
@@ -44,7 +44,7 @@ export function ColorField({ label, value, title, palette, disabled, onInput }: 
         onClose={() => setOpen(false)}
         onInput={next => onInput(formatAssColor(next))} />}
     </span>
-  );
+  </>;
 }
 
 function ColorPopover({ anchor, colour, palette, onInput, onClose }: {
@@ -116,7 +116,7 @@ function ColorPopover({ anchor, colour, palette, onInput, onClose }: {
     } : undefined}
       onPointerDown={event => event.stopPropagation()}>
 
-      <div className="cp-sv" style={{ background: `hsl(${h} 100% 50%)` }}
+      <div className="cp-sv" style={{ backgroundColor: `hsl(${h} 100% 50%)` }}
         onPointerDown={event => drag(event.currentTarget, event,
           (x, y) => onInput(hsvToRgb(h, x, 1 - y, colour.a)))}>
         <i className="cp-thumb" style={{ left: hsv.s * 100 + "%", top: (1 - hsv.v) * 100 + "%" }} />

@@ -8,6 +8,7 @@ package plugins
 // lock rejects a save that would silently overwrite an edit made in the editor.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -70,6 +71,34 @@ func (s *Service) SaveDocument(pluginID, mediaID string, document map[string]any
 	payload, err := documentPayload(document)
 	if err != nil {
 		return nil, err
+	}
+	_, ownershipSupplied := document["effect_ownership"]
+	_, kSourcesSupplied := document["nnk_k_source_segment_ids"]
+	if !ownershipSupplied || !kSourcesSupplied {
+		current, readErr := documents.Document(mediaID)
+		if readErr != nil {
+			return nil, readErr
+		}
+		if (!ownershipSupplied && current["effect_ownership"] != nil) || (!kSourcesSupplied && current["nnk_k_source_segment_ids"] != nil) {
+			preserving := make(map[string]any, len(document)+1)
+			for key, value := range document {
+				preserving[key] = value
+			}
+			if !ownershipSupplied {
+				if owner, present := current["effect_ownership"]; present {
+					preserving["effect_ownership"] = owner
+				}
+			}
+			if !kSourcesSupplied {
+				if ids, present := current["nnk_k_source_segment_ids"]; present {
+					preserving["nnk_k_source_segment_ids"] = ids
+				}
+			}
+			payload, err = documentPayload(preserving)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	return documents.SaveDocument(mediaID, payload)
 }
@@ -231,12 +260,51 @@ func documentPayload(document map[string]any) (map[string]any, error) {
 		}
 		payload["effects"] = items
 	}
-	if raw, present := document["title"]; present && raw != nil {
-		title, valid := raw.(string)
-		if !valid || len([]rune(title)) > maxTitleRunes {
-			return nil, fmt.Errorf("document title must be text of at most %d characters", maxTitleRunes)
+	if raw, present := document["effect_ownership"]; present {
+		if raw == nil {
+			payload["effect_ownership"] = nil
+		} else {
+			owner, valid := raw.(string)
+			if !valid || (owner != "aeg" && owner != "nnk" && owner != "pending" && owner != "unknown") {
+				return nil, errors.New("document effect_ownership must be aeg, nnk, pending, unknown, or null")
+			}
+			payload["effect_ownership"] = owner
 		}
-		payload["title"] = title
+	}
+	if raw, present := document["nnk_k_source_segment_ids"]; present {
+		if raw == nil {
+			payload["nnk_k_source_segment_ids"] = []any{}
+		} else {
+			var items []any
+			switch list := raw.(type) {
+			case []any:
+				items = list
+			case []string:
+				items = make([]any, len(list))
+				for index, id := range list {
+					items[index] = id
+				}
+			default:
+				return nil, errors.New("document nnk_k_source_segment_ids must be a list of strings")
+			}
+			if len(items) > maxDocumentSegments {
+				return nil, fmt.Errorf("document nnk_k_source_segment_ids exceeds %d entries", maxDocumentSegments)
+			}
+			ids := make([]any, 0, len(items))
+			seen := make(map[string]struct{}, len(items))
+			for _, item := range items {
+				id, valid := item.(string)
+				if !valid || strings.TrimSpace(id) == "" {
+					return nil, errors.New("document nnk_k_source_segment_ids must contain nonempty strings")
+				}
+				if _, duplicate := seen[id]; duplicate {
+					continue
+				}
+				seen[id] = struct{}{}
+				ids = append(ids, id)
+			}
+			payload["nnk_k_source_segment_ids"] = ids
+		}
 	}
 	if raw, present := document["styles"]; present && raw != nil {
 		styles, valid := raw.(string)
@@ -247,6 +315,50 @@ func documentPayload(document map[string]any) (map[string]any, error) {
 			return nil, fmt.Errorf("document styles must be at most %d bytes", maxStyleSheetBytes)
 		}
 		payload["styles"] = styles
+	}
+	if raw, present := document["original_output_enabled"]; present {
+		enabled, valid := raw.(bool)
+		if !valid {
+			return nil, errors.New("document original_output_enabled must be a boolean")
+		}
+		payload["original_output_enabled"] = enabled
+	}
+	if raw, present := document["ass_document"]; present && raw != nil {
+		shared, valid := raw.(map[string]any)
+		if !valid {
+			return nil, errors.New("文档 ass_document 必须是对象")
+		}
+		schema, valid := shared["schema"].(float64)
+		if !valid || schema != 1 {
+			return nil, errors.New("文档 ass_document 需要 schema 1")
+		}
+		for _, field := range []string{"styles", "events", "eventOrder", "nodes"} {
+			if _, valid := shared[field].([]any); !valid {
+				return nil, fmt.Errorf("文档 ass_document 的 %s 必须是列表", field)
+			}
+		}
+		payload["ass_document"] = shared
+	}
+	if raw, present := document["project_metadata"]; present && raw != nil {
+		metadata, valid := raw.(map[string]any)
+		if !valid {
+			return nil, errors.New("document project_metadata must be an object")
+		}
+		encoded, err := json.Marshal(metadata)
+		if err != nil {
+			return nil, fmt.Errorf("document project_metadata: %w", err)
+		}
+		if len(encoded) > maxSubtitleBytes {
+			return nil, fmt.Errorf("document project_metadata exceeds %d bytes", maxSubtitleBytes)
+		}
+		payload["project_metadata"] = metadata
+	}
+	if raw, present := document["title"]; present && raw != nil {
+		title, valid := raw.(string)
+		if !valid || len([]rune(title)) > maxTitleRunes {
+			return nil, fmt.Errorf("document title must be text of at most %d characters", maxTitleRunes)
+		}
+		payload["title"] = title
 	}
 	return payload, nil
 }

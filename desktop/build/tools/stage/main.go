@@ -19,9 +19,10 @@ import (
 )
 
 type stagedFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Size   int64  `json:"size"`
+	Path       string `json:"path"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
 // enginePackages are the engine packages shipped with the sidecar (plan 4.6 item 33), under `engines/`.
@@ -73,17 +74,24 @@ func entries(repo string) []string {
 // every engine process reads: the transcription package runs on that interpreter, and the
 // launcher that runs the other two is the same minor version (bytecode is per minor version).
 const interpreterManifest = "src/nonoka_x/resources/runtime-manifest.windows-x64.json"
+const vsfilterModSHA256 = "103e7c6f4ac0994eaaaabc39ca1cdbc033770f8f51feb5454b844d5b97bdeab8"
 
 func main() {
 	repository := flag.String("repository", "..", "repository root")
 	output := flag.String("output", "internal/app/bundled/nonoka_x", "staging directory")
 	python := flag.String("python", "python", "interpreter that precompiles the engine code; its version must be the pinned one")
+	var automationRuntimes []string
+	flag.Func("automation-runtime", "built LuaJIT runtime directory (repeat for a universal macOS patch)", func(path string) error {
+		automationRuntimes = append(automationRuntimes, path)
+		return nil
+	})
+	vsfilterMod := flag.String("vsfiltermod", "", "fixed AMD64 VSFilterMod CSRI renderer DLL")
 	flag.Parse()
 	repo, err := filepath.Abs(*repository)
 	must(err)
 	destination, err := filepath.Abs(*output)
 	must(err)
-	must(stage(repo, destination, *python))
+	must(stage(repo, destination, *python, automationRuntimes, *vsfilterMod))
 }
 
 // archiveName is the compressed resource tree; go:embed itself compresses nothing.
@@ -91,13 +99,13 @@ const archiveName = "resources.zip"
 
 // stage assembles the resources in a temporary directory, then writes them to destination
 // as one archive next to STAGED.json.
-func stage(repo, destination, python string) error {
+func stage(repo, destination, python string, automationRuntimes []string, vsfilterMod string) error {
 	tree, err := os.MkdirTemp("", "nonoka-stage-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tree)
-	staged, err := assemble(repo, tree, python)
+	staged, err := assemble(repo, tree, python, automationRuntimes, vsfilterMod)
 	if err != nil {
 		return err
 	}
@@ -121,7 +129,7 @@ func stage(repo, destination, python string) error {
 }
 
 // assemble copies the resources into tree, precompiles the engine code and lists the files by path.
-func assemble(repo, tree, python string) ([]stagedFile, error) {
+func assemble(repo, tree, python string, automationRuntimes []string, vsfilterMod string) ([]stagedFile, error) {
 	var copied []stagedFile
 	for _, entry := range entries(repo) {
 		if err := copyEntry(filepath.Join(repo, filepath.FromSlash(entry)), filepath.Join(tree, filepath.FromSlash(entry)), tree, &copied); err != nil {
@@ -133,6 +141,46 @@ func assemble(repo, tree, python string) ([]stagedFile, error) {
 		return nil, err
 	}
 	copied = append(copied, compiled...)
+	automationResources := filepath.Join(repo, "desktop", "internal", "app", "automation")
+	if err := copyEntry(automationResources, filepath.Join(tree, "automation"), tree, &copied); err != nil {
+		return nil, fmt.Errorf("stage Aeg Automation scripts: %w", err)
+	}
+	if len(automationRuntimes) == 0 {
+		return nil, fmt.Errorf("stage LuaJIT Automation runtime: -automation-runtime is required")
+	}
+	for _, runtimeDirectory := range automationRuntimes {
+		runtimeSource, err := filepath.Abs(runtimeDirectory)
+		if err != nil {
+			return nil, fmt.Errorf("resolve Automation runtime: %w", err)
+		}
+		if err := verifyAutomationRuntime(repo, runtimeSource); err != nil {
+			return nil, err
+		}
+		runtimeName := filepath.Base(runtimeSource)
+		if runtimeName == "windows-amd64" && vsfilterMod == "" {
+			return nil, fmt.Errorf("stage fixed Aeg renderer: -vsfiltermod is required for windows-amd64")
+		}
+		if err := copyEntry(runtimeSource, filepath.Join(tree, "automation-runtime", runtimeName), tree, &copied); err != nil {
+			return nil, fmt.Errorf("stage LuaJIT Automation runtime: %w", err)
+		}
+	}
+	if vsfilterMod != "" {
+		rendererSource, err := filepath.Abs(vsfilterMod)
+		if err != nil {
+			return nil, fmt.Errorf("resolve VSFilterMod: %w", err)
+		}
+		digest, err := fileSHA256(rendererSource)
+		if err != nil {
+			return nil, fmt.Errorf("verify VSFilterMod: %w", err)
+		}
+		if digest != vsfilterModSHA256 {
+			return nil, fmt.Errorf("VSFilterMod SHA-256 mismatch: expected %s, got %s", vsfilterModSHA256, digest)
+		}
+		destinationPath := filepath.Join(tree, "subtitle-renderer", "windows-amd64", "VSFilterMod.dll")
+		if err := copyEntry(rendererSource, destinationPath, tree, &copied); err != nil {
+			return nil, fmt.Errorf("stage fixed Aeg renderer: %w", err)
+		}
+	}
 	sort.Slice(copied, func(i, j int) bool { return copied[i].Path < copied[j].Path })
 	return copied, nil
 }
@@ -165,6 +213,48 @@ func writeArchive(path, tree string, staged []stagedFile) error {
 		return err
 	}
 	return output.Close()
+}
+
+func verifyAutomationRuntime(repo, runtimeDirectory string) error {
+	info, err := os.Stat(runtimeDirectory)
+	if err != nil {
+		return fmt.Errorf("Automation runtime directory is unavailable: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("Automation runtime path is not a directory: %s", runtimeDirectory)
+	}
+	var lock struct {
+		Revision            string `json:"revision"`
+		CompatibilityDefine string `json:"compatibilityDefine"`
+	}
+	lockPath := filepath.Join(repo, "desktop", "third_party", "luajit.lock.json")
+	lockBytes, err := os.ReadFile(lockPath)
+	if err != nil {
+		return fmt.Errorf("read LuaJIT lock: %w", err)
+	}
+	if err := json.Unmarshal(lockBytes, &lock); err != nil {
+		return fmt.Errorf("parse LuaJIT lock: %w", err)
+	}
+	if lock.Revision == "" || lock.CompatibilityDefine == "" {
+		return fmt.Errorf("LuaJIT lock is missing its revision or compatibility profile")
+	}
+	revisionPath := filepath.Join(runtimeDirectory, "REVISION.txt")
+	revisionBytes, err := os.ReadFile(revisionPath)
+	if err != nil {
+		return fmt.Errorf("read LuaJIT runtime identity: %w", err)
+	}
+	revisionText := string(revisionBytes)
+	if !strings.Contains(revisionText, "revision="+lock.Revision+"\n") || !strings.Contains(revisionText, "compatibility_define="+lock.CompatibilityDefine+"\n") {
+		return fmt.Errorf("LuaJIT runtime identity does not match lock %s", lock.Revision)
+	}
+	executable := "luajit"
+	if strings.HasPrefix(filepath.Base(runtimeDirectory), "windows-") {
+		executable += ".exe"
+	}
+	if info, err := os.Stat(filepath.Join(runtimeDirectory, executable)); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("LuaJIT runtime executable is missing: %s", filepath.Join(runtimeDirectory, executable))
+	}
+	return nil
 }
 
 // pinnedInterpreterVersion is the version of the interpreter the Python environment layer is built on.
@@ -303,7 +393,10 @@ func copyFile(source, destination, root string, copied *[]stagedFile, mode fs.Fi
 		return err
 	}
 	defer input.Close()
-	output, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode.Perm())
+	// Staged resources must remain replaceable on Windows even when the source
+	// file is checked out read-only; the next stage run removes this tree first.
+	destinationMode := mode.Perm() | 0o200
+	output, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, destinationMode)
 	if err != nil {
 		return err
 	}
@@ -320,7 +413,10 @@ func copyFile(source, destination, root string, copied *[]stagedFile, mode fs.Fi
 	if err != nil {
 		return err
 	}
-	*copied = append(*copied, stagedFile{Path: filepath.ToSlash(relative), SHA256: fmt.Sprintf("%x", hash.Sum(nil)), Size: size})
+	*copied = append(*copied, stagedFile{
+		Path: filepath.ToSlash(relative), SHA256: fmt.Sprintf("%x", hash.Sum(nil)), Size: size,
+		Executable: mode.Perm()&0o111 != 0,
+	})
 	return nil
 }
 
@@ -328,4 +424,13 @@ func must(err error) {
 	if err != nil {
 		panic(err)
 	}
+}
+
+func fileSHA256(path string) (string, error) {
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(contents)
+	return fmt.Sprintf("%x", digest), nil
 }

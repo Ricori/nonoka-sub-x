@@ -38,6 +38,11 @@ type cacheCandidate struct {
 	active     bool
 }
 
+type quarantinedFile struct {
+	originalPath string
+	parkedPath   string
+}
+
 func defaultCacheConfig() CacheConfig {
 	return CacheConfig{Schema: 1, LimitGB: defaultCacheLimitGB}
 }
@@ -69,12 +74,18 @@ func (s *Service) SetCacheLimitGB(limit float64) (CacheStatus, error) {
 // CacheMedia creates a disposable working copy for task execution. Importing a
 // video remains fast and does not duplicate it until the media is actually used.
 func (s *Service) CacheMedia(id string) (string, error) {
+	if !validID(id) {
+		return "", errors.New("invalid media id")
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	// Relink uses the same cacheMu -> mu lock order. Read the source only after
+	// acquiring cacheMu so a caller that waited through a relink cannot cache the
+	// path that was current before the relink completed.
 	entry, err := s.entryByID(id)
 	if err != nil {
 		return "", err
 	}
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
 	if cached := s.cachedPathLocked(id); cached != "" {
 		s.touchEntry(id)
 		return cached, nil
@@ -138,7 +149,20 @@ func (s *Service) ClearVideoCache() (CacheStatus, error) {
 	}
 	var removeErr error
 	for _, entry := range entries {
-		if entry.IsDir() || (active != "" && cacheFileID(entry.Name()) == active) {
+		if entry.IsDir() {
+			if entry.Name() == "frame-index" {
+				indexDirectories, _ := os.ReadDir(s.frameIndexDirectory())
+				for _, indexDirectory := range indexDirectories {
+					if !indexDirectory.IsDir() || !validID(indexDirectory.Name()) ||
+						(active != "" && indexDirectory.Name() == active) {
+						continue
+					}
+					removeErr = errors.Join(removeErr, os.RemoveAll(filepath.Join(s.frameIndexDirectory(), indexDirectory.Name())))
+				}
+			}
+			continue
+		}
+		if active != "" && cacheFileID(entry.Name()) == active {
 			continue
 		}
 		if isCacheFile(entry.Name()) || strings.HasSuffix(strings.ToLower(entry.Name()), ".part") {
@@ -150,8 +174,18 @@ func (s *Service) ClearVideoCache() (CacheStatus, error) {
 		if active != "" && id == active {
 			continue
 		}
-		s.cancelProxy(id)
 		removeErr = errors.Join(removeErr, os.Remove(path))
+	}
+	s.mu.RLock()
+	var builds []string
+	for id := range s.proxyCancels {
+		if active == "" || id != active {
+			builds = append(builds, id)
+		}
+	}
+	s.mu.RUnlock()
+	for _, id := range builds {
+		s.cancelProxy(id)
 	}
 	status := s.cacheStatusLocked()
 	s.cacheMu.Unlock()
@@ -175,6 +209,10 @@ func (s *Service) removeCachedMedia(id string) error {
 	}
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
+	return s.removeCachedMediaLocked(id)
+}
+
+func (s *Service) removeCachedMediaLocked(id string) error {
 	entries, err := os.ReadDir(s.cacheDirectory())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -182,15 +220,23 @@ func (s *Service) removeCachedMedia(id string) error {
 	var result error
 	for _, entry := range entries {
 		if !entry.IsDir() && cacheFileID(entry.Name()) == id {
-			result = errors.Join(result, os.Remove(filepath.Join(s.cacheDirectory(), entry.Name())))
+			if err := os.Remove(filepath.Join(s.cacheDirectory(), entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
 		}
 	}
-	return errors.Join(result, s.dropPreviewDerivatives(id))
+	return errors.Join(result, s.dropPreviewDerivativesLocked(id))
 }
 
-// dropPreviewDerivatives removes what the editor's preview derived from the
-// source: its proxy (cancelling a build in progress) and its filmstrips.
+// dropPreviewDerivatives removes source-specific preview data, including its
+// proxy, filmstrips, and the Aeg frame-index sidecar.
 func (s *Service) dropPreviewDerivatives(id string) error {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	return s.dropPreviewDerivativesLocked(id)
+}
+
+func (s *Service) dropPreviewDerivativesLocked(id string) error {
 	s.cancelProxy(id)
 	var result error
 	if err := os.Remove(s.proxyPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -199,15 +245,105 @@ func (s *Service) dropPreviewDerivatives(id string) error {
 	if err := os.RemoveAll(filepath.Join(s.root, "temporary", "filmstrip", id)); err != nil {
 		result = errors.Join(result, err)
 	}
+	if err := os.RemoveAll(filepath.Join(s.frameIndexDirectory(), id)); err != nil {
+		result = errors.Join(result, err)
+	}
 	return result
 }
 
-// cachedPath reads the cache directory without cacheMu. Every cache file is
-// installed by rename, so a reader sees either the old file or the new one,
-// and a lookup must never wait on a cache operation: the media server calls
-// this for each range request the player makes, and CacheMedia can hold the
-// lock for minutes while it copies a large source.
+func (s *Service) quarantineCachedMediaLocked(id string) ([]quarantinedFile, error) {
+	entries, err := os.ReadDir(s.cacheDirectory())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var quarantined []quarantinedFile
+	for _, entry := range entries {
+		if entry.IsDir() || cacheFileID(entry.Name()) != id || !isCacheFile(entry.Name()) {
+			continue
+		}
+		parked, err := quarantineFile(filepath.Join(s.cacheDirectory(), entry.Name()), s.cacheDirectory(), "."+id+"-relink-*.part")
+		if err != nil {
+			return quarantined, errors.Join(err, restoreQuarantinedFiles(quarantined))
+		}
+		if parked.parkedPath != "" {
+			quarantined = append(quarantined, parked)
+		}
+	}
+	return quarantined, nil
+}
+
+func quarantineFile(path, directory, pattern string) (quarantinedFile, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return quarantinedFile{}, nil
+	} else if err != nil {
+		return quarantinedFile{}, err
+	}
+	placeholder, err := os.CreateTemp(directory, pattern)
+	if err != nil {
+		return quarantinedFile{}, err
+	}
+	parkedPath := placeholder.Name()
+	if err := placeholder.Close(); err != nil {
+		return quarantinedFile{}, errors.Join(err, os.Remove(parkedPath))
+	}
+	if err := os.Remove(parkedPath); err != nil {
+		return quarantinedFile{}, errors.Join(err, os.Remove(parkedPath))
+	}
+	if err := os.Rename(path, parkedPath); err != nil {
+		return quarantinedFile{}, errors.Join(err, os.Remove(parkedPath))
+	}
+	return quarantinedFile{originalPath: path, parkedPath: parkedPath}, nil
+}
+
+func restoreQuarantinedFiles(files []quarantinedFile) error {
+	var result error
+	for index := len(files) - 1; index >= 0; index-- {
+		file := files[index]
+		if file.parkedPath == "" {
+			continue
+		}
+		if err := os.Rename(file.parkedPath, file.originalPath); err != nil {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
+}
+
+func removeQuarantinedFiles(files []quarantinedFile) error {
+	var result error
+	for _, file := range files {
+		if file.parkedPath == "" {
+			continue
+		}
+		if err := os.Remove(file.parkedPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
+}
+
+func (s *Service) invalidateMediaDerivedCachesLocked(id string) {
+	prefix := id + "|"
+	for key := range s.audioPCM {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.audioPCM, key)
+		}
+	}
+	for key := range s.spectrumMagnitudes {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.spectrumMagnitudes, key)
+		}
+	}
+	delete(s.keyframes, id)
+	delete(s.keyframeFrameTimes, id)
+}
+
 func (s *Service) cachedPath(id string) string {
+	// The media server calls this for every byte-range request. Cache writes
+	// install by rename, so path lookup must not wait behind a long source copy.
 	return s.cachedPathLocked(id)
 }
 
@@ -378,8 +514,8 @@ func (s *Service) convergeCacheLocked() error {
 		candidates = append(candidates, candidate)
 		total += candidate.size
 	}
-	// Proxies share the budget and the media's last access: an idle video's
-	// proxy goes as readily as its cache copy.
+	// Proxies share the media cache budget and access time, so an idle video's
+	// proxy is evicted along with its cached source.
 	for _, path := range s.proxyFiles() {
 		info, statErr := os.Stat(path)
 		if statErr != nil {
@@ -436,7 +572,7 @@ func samePath(left, right string) bool {
 	return filepath.Clean(left) == filepath.Clean(right)
 }
 
-// proxyFiles lists finished proxies; a build's .part file is not one yet.
+// proxyFiles lists completed proxies; a build's .part file is not ready.
 func (s *Service) proxyFiles() []string {
 	entries, err := os.ReadDir(s.proxyDirectory())
 	if err != nil {

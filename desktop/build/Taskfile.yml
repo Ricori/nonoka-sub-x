@@ -35,7 +35,6 @@ tasks:
     run: once
     deps:
       - task: ensure:embed-dir
-      - task: stage:resources
     sources:
       - "**/*.go"
       - exclude: "frontend/**/*"
@@ -57,6 +56,8 @@ tasks:
         vars:
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
+          GOOS: '{{.GOOS}}'
+          GOARCH: '{{.GOARCH}}'
     dir: frontend
     sources:
       - index.html
@@ -76,9 +77,36 @@ tasks:
     cmds:
       - npm run dev -- --port {{.VITE_PORT}} --strictPort
 
+  build:automation-runtime:
+    summary: Builds the pinned LuaJIT runtime with the Aegisub compatibility profile
+    vars:
+      RUNTIME_EXECUTABLE: '{{if eq .GOOS "windows"}}luajit.exe{{else}}luajit{{end}}'
+    sources:
+      - build/tools/automationruntime/main.go
+      - third_party/luajit.lock.json
+    generates:
+      - ../.tools/automation-runtime/bin/{{.GOOS}}-{{.GOARCH}}/{{.RUNTIME_EXECUTABLE}}
+    cmds:
+      - '"{{.GO}}" run ./build/tools/automationruntime -project-root .. -desktop-root . -goos {{.GOOS}} -goarch {{.GOARCH}}'
+
+  build:universal-macos-automation:
+    summary: Builds both pinned LuaJIT runtimes for a shared macOS archive
+    cmds:
+      - task: build:automation-runtime
+        vars: { GOOS: darwin, GOARCH: amd64 }
+      - task: build:automation-runtime
+        vars: { GOOS: darwin, GOARCH: arm64 }
+
   stage:resources:
-    summary: Stages the Python sidecar and the engine packages for embedding in the Go binary
+    summary: Stages the Python sidecar, native engines, LuaJIT Automation, and fixed Aeg renderer
+    deps:
+      - task: '{{if eq .UNIVERSAL_MACOS "true"}}build:universal-macos-automation{{else}}build:automation-runtime{{end}}'
+        vars:
+          GOOS: '{{.GOOS}}'
+          GOARCH: '{{.GOARCH}}'
     run: once
+    # Single-architecture and universal macOS builds share this output directory.
+    method: '{{if eq .GOOS "darwin"}}none{{else}}checksum{{end}}'
     vars:
       # Precompiles the engine packages (unchecked-hash); must be the Python the environment layer pins.
       # An explicit STAGE_PYTHON wins, then the repository's .venv, then the python on PATH (CI).
@@ -95,6 +123,7 @@ tasks:
       - ../src/nonoka_x/**/*
       - exclude: ../src/nonoka_x/**/__pycache__/**/*
       - exclude: ../src/nonoka_x/**/*.pyc
+      - internal/app/automation/**/*
       # The engine packages (plan 4.6 item 33): each one's manifest, code and FineSub sources.
       - ../engines/*/PACKAGE.json
       - ../engines/*/adapter/**/*
@@ -106,11 +135,24 @@ tasks:
       - ../engines/*/PROMPT_LICENSE.md
       - ../engines/*/UPSTREAM.json
       - build/tools/stage/main.go
+      - '{{.STAGE_VSFILTERMOD | default "build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll"}}'
+      - build/tools/automationruntime/main.go
+      - third_party/luajit.lock.json
+      - ../.tools/automation-runtime/bin/**/*
     generates:
       - internal/app/bundled/nonoka_x/STAGED.json
       - internal/app/bundled/nonoka_x/resources.zip
     cmds:
-      - go run ./build/tools/stage -repository .. -output internal/app/bundled/nonoka_x -python "{{.STAGE_PYTHON}}"
+      - >-
+        "{{.GO}}" run ./build/tools/stage -repository .. -output internal/app/bundled/nonoka_x
+        -python "{{.STAGE_PYTHON}}"
+        {{if eq .UNIVERSAL_MACOS "true"}}
+        -automation-runtime "../.tools/automation-runtime/bin/darwin-amd64"
+        -automation-runtime "../.tools/automation-runtime/bin/darwin-arm64"
+        {{else}}
+        -automation-runtime "../.tools/automation-runtime/bin/{{.GOOS}}-{{.GOARCH}}"
+        {{end}}
+        {{if and (eq .GOOS "windows") (eq .GOARCH "amd64")}}-vsfiltermod "{{.STAGE_VSFILTERMOD | default "build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll"}}"{{end}}
 
   generate:icons:
     summary: Generates PNG, ICNS, and ICO icons for Nonoka Sub X
@@ -133,4 +175,4 @@ tasks:
     summary: Updates macOS and Windows metadata from build/config.yml
     cmds:
       - '{{.WAILS}} update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config build/config.yml -dir build'
-      - go run ./build/tools/configure
+      - '"{{.GO}}" run ./build/tools/configure'

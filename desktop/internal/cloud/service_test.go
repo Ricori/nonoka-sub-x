@@ -785,6 +785,43 @@ func TestArtifactPathCannotEscapeTaskRoot(t *testing.T) {
 	}
 }
 
+func TestArtifactPathRebasesMovedDataDirectory(t *testing.T) {
+	root := t.TempDir()
+	taskID := "0123456789abcdef0123456789abcdef"
+	workspace := filepath.Join(root, "tasks", taskID, "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	artifact := filepath.Join(workspace, "final.srt")
+	if err := os.WriteFile(artifact, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(root, fakeProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The manifest still names the data directory the run wrote it under.
+	previous := filepath.Join(filepath.Dir(root), "Finoka", "tasks", taskID, "workspace", "final.srt")
+	resolved, err := service.safeArtifactPath(localFileURI(previous))
+	if err != nil {
+		t.Fatalf("stale artifact path = %v", err)
+	}
+	if resolved != artifact {
+		t.Fatalf("rebased artifact = %q, want %q", resolved, artifact)
+	}
+	missing := filepath.Join(filepath.Dir(root), "Finoka", "tasks", taskID, "workspace", "absent.srt")
+	if _, err := service.safeArtifactPath(localFileURI(missing)); err == nil {
+		t.Fatal("expected a stale path with no current file to fail")
+	}
+	if err := os.WriteFile(filepath.Join(root, "secret.srt"), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(filepath.Dir(root), "Finoka", "tasks", taskID, "..", "..", "secret.srt")
+	if _, err := service.safeArtifactPath(localFileURI(outside)); err == nil {
+		t.Fatal("expected a traversing stale path to fail")
+	}
+}
+
 func TestWindowsFileURIPathDropsSlashBeforeDriveLetter(t *testing.T) {
 	tests := map[string]string{
 		"/C:/tasks/final.srt": "C:/tasks/final.srt",
@@ -988,6 +1025,9 @@ func TestAdoptLibraryEntryProjectsSubtitlesTranscribedElsewhere(t *testing.T) {
 	if projector.projected == nil || projector.projected["video_id"] != "loc_0123456789ab" {
 		t.Fatalf("projection = %#v", projector.projected)
 	}
+	if _, relaxed := projector.projected["relaxed_srt"]; relaxed {
+		t.Fatalf("a correction.json needs no relaxed SRT reading: %#v", projector.projected)
+	}
 	if artifacts, ok := projector.projected["artifacts"].(map[string]string); !ok || artifacts["correction_json"] != subtitles {
 		t.Fatalf("projected artifacts = %#v", projector.projected["artifacts"])
 	}
@@ -1107,6 +1147,7 @@ func TestAdoptLibraryEntryServesSubtitlesWhileANewAttemptIsUnfinished(t *testing
 		t.Fatal(err)
 	}
 	const taskID = "vid_0123456789abcdef01234567"
+	const runID = "0123456789abcdef0123456789abcdef"
 	const emptyID = "vid_ffffffffffffffffffffffff"
 	const subtitles = `{"segments":[{"id":1,"start":0,"end":1,"text":"fixture"}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -1119,7 +1160,7 @@ func TestAdoptLibraryEntryServesSubtitlesWhileANewAttemptIsUnfinished(t *testing
 				`{"id":"` + taskID + `","title":"demo","fingerprint":"fingerprint","duration":60,"status":"failed","source":"cloud_audio","artifactNames":["correction_json"]},` +
 				`{"id":"` + emptyID + `","title":"never ran","fingerprint":"fingerprint","duration":60,"status":"failed","source":"cloud_audio"}]}`))
 		case request.URL.Path == "/v1/library/"+taskID+"/artifacts":
-			_, _ = writer.Write([]byte(`{"schema":1,"task_id":"` + taskID + `","engine_commit":"commit","artifacts":{"correction_json":{"uri":"/v1/library/` + taskID + `/artifacts/correction_json","sha256":"97bfe45dfecd80477bc6cafdd457b5f23045d8715fbdc98f6da175f6f2ec6b4f","bytes":58}}}`))
+			_, _ = writer.Write([]byte(`{"schema":1,"task_id":"` + runID + `","engine_commit":"commit","artifacts":{"correction_json":{"uri":"/v1/library/` + taskID + `/artifacts/correction_json","sha256":"97bfe45dfecd80477bc6cafdd457b5f23045d8715fbdc98f6da175f6f2ec6b4f","bytes":58}}}`))
 		case request.URL.Path == "/v1/library/"+taskID+"/artifacts/correction_json":
 			_, _ = writer.Write([]byte(subtitles))
 		default:
@@ -1138,6 +1179,9 @@ func TestAdoptLibraryEntryServesSubtitlesWhileANewAttemptIsUnfinished(t *testing
 	}
 	if err := service.AdoptLibraryEntry(taskID, "loc_0123456789ab"); err != nil {
 		t.Fatalf("adopting an entry whose newest attempt failed: %v", err)
+	}
+	if projector.projected["task_id"] != runID {
+		t.Fatalf("projected task id = %#v, want artifact run id %q", projector.projected["task_id"], runID)
 	}
 	if artifacts, ok := projector.projected["artifacts"].(map[string]string); !ok || artifacts["correction_json"] != subtitles {
 		t.Fatalf("projected artifacts = %#v", projector.projected["artifacts"])
@@ -1295,6 +1339,27 @@ func TestIntactStateIsStillLoaded(t *testing.T) {
 	}
 	if service.syncSuppressions["fingerprint"] != 1234 {
 		t.Fatalf("suppressions = %#v, want the stored one", service.syncSuppressions)
+	}
+}
+
+// A session saved against the retired Modal app moves to the Cloudflare
+// backend on load, key and all, and the file says so from then on.
+func TestRetiredModalSessionMovesToTheCloudBackend(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "cloud-session.json")
+	if err := os.WriteFile(path, []byte(`{"backend":"https://ricori--nonoka-x-cloud-api.modal.run","key":"login-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(root, fakeProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session := service.Session(); !session.Authenticated || session.Backend != cloudBackend {
+		t.Fatalf("session = %#v, want the stored key on %s", session, cloudBackend)
+	}
+	var saved storedSession
+	if !readState(path, &saved) || saved != (storedSession{Backend: cloudBackend, Key: "login-key"}) {
+		t.Fatalf("saved session = %#v, want the migrated one", saved)
 	}
 }
 

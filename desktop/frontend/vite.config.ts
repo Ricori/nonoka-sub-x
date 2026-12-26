@@ -13,23 +13,9 @@ function keepEmbedPlaceholder(): Plugin {
   };
 }
 
-// The app always passes the modern WASM (subtitles.ts); point jassub's fallback
-// at the same file so the unused 2 MB build is not emitted.
-function modernJassubOnly(): Plugin {
-  return {
-    name: "nonoka-modern-jassub-only",
-    enforce: "pre",
-    transform(code, id) {
-      if (!/[\\/]jassub[\\/]dist[\\/].*\.js(\?|$)/.test(id) || !code.includes("jassub-worker.wasm")) return;
-      return { code: code.replaceAll("jassub-worker.wasm", "jassub-worker-modern.wasm"), map: null };
-    },
-  };
-}
-
 export default defineConfig({
   base: "./",
-  plugins: [react(), modernJassubOnly(), keepEmbedPlaceholder()],
-  worker: { plugins: () => [modernJassubOnly()] },
+  plugins: [react(), keepEmbedPlaceholder()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

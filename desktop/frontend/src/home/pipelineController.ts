@@ -24,6 +24,7 @@ export async function startProviderTask(
   provider: ExecutionProvider,
   request: TaskRequest,
   reportStartFailure?: (provider: string, code: string) => void,
+  options?: { bindDocumentAxis?: boolean },
 ): Promise<TaskSnapshot> {
   const capabilities = await provider.capabilities().catch((error: unknown) => {
     reportStartFailure?.(request.provider, request.provider === "local" ? "sidecar_unavailable" : "unknown");
@@ -46,7 +47,7 @@ export async function startProviderTask(
     reportStartFailure?.(request.provider, "invalid_request");
     throw new Error("Selected provider does not support video multimodal correction");
   }
-  const rawSnapshot = await provider.start(request);
+  const rawSnapshot = await provider.start(request, options);
   return {
     ...rawSnapshot,
     started_at: rawSnapshot.started_at || new Date().toISOString(),

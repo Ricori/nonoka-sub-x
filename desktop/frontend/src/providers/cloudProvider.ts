@@ -8,6 +8,10 @@ import type {
   TaskSnapshot,
 } from "./types.ts";
 
+/** Cloud tasks relay stable.json to this machine, where the local leg finishes. */
+export function isRelayTaskId(taskId: string): boolean {
+  return /^rly_[0-9a-f]{24}$/.test(taskId);
+}
 
 export interface CloudProviderBridge {
   capabilities(): Promise<unknown>;
@@ -19,11 +23,6 @@ export interface CloudProviderBridge {
   retryTask(taskID: string): Promise<unknown>;
   resumeTask(taskID: string): Promise<unknown>;
   taskArtifacts(taskID: string): Promise<unknown>;
-}
-
-/** 云端任务都是 relay：云端识别到 stable.json，本机接着跑完。 */
-export function isRelayTaskId(taskId: string): boolean {
-  return /^rly_[0-9a-f]{24}$/.test(taskId);
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {
@@ -69,12 +68,14 @@ export class CloudExecutionProvider implements ExecutionProvider {
     });
   }
 
-  async start(request: TaskRequest): Promise<TaskSnapshot> {
+  async start(request: TaskRequest, launch?: { bindDocumentAxis?: boolean }): Promise<TaskSnapshot> {
     if (request.provider !== "cloud" || request.source.kind !== "uploaded_audio") {
       throw new TypeError("Cloud Provider requires an uploaded_audio request");
     }
     const localID = request.source.object_id;
-    return snapshot(await this.bridge.startTask(localID, request as unknown as Record<string, unknown>));
+    const options: Record<string, unknown> = { ...request };
+    if (launch?.bindDocumentAxis) options.bind_document_axis = true;
+    return snapshot(await this.bridge.startTask(localID, options));
   }
 
   async status(taskId: string): Promise<TaskSnapshot> {

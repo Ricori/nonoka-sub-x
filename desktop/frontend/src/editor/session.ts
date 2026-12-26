@@ -1,6 +1,7 @@
 import type { MediaEntry } from "../bridge/library.ts";
 import type { EditDocument } from "../documents/types.ts";
 import type { Theme } from "../app/types.ts";
+import { Events } from "@wailsio/runtime";
 import { createStore } from "../home/lib/createStore.ts";
 
 interface EditorSession {
@@ -47,6 +48,7 @@ export const isLeaving = () => leaving;
 
 export function backHome() {
   leaving = true;
+  void Events.Emit("editor:closed", getVid());
   editorSession.get().onClose();
 }
 

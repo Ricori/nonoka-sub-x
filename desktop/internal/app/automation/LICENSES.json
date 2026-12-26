@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "component": "Aegisub Clean Tags",
+      "license": "MIT",
+      "path": "autoload/cleantags-autoload.lua"
+    },
+    {
+      "component": "Aegisub Clean Tags include",
+      "license": "MIT",
+      "path": "include/cleantags.lua"
+    },
+    {
+      "component": "Aegisub Strip Tags",
+      "license": "ISC",
+      "path": "autoload/strip-tags.lua"
+    },
+    {
+      "component": "domo Add k Tags v1.2",
+      "license": "MIT",
+      "path": "autoload/Add k Tags.lua",
+      "notice": "THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "component": "domo Delete FX v1.0",
+      "license": "MIT",
+      "path": "autoload/delete_fx.lua",
+      "notice": "THIRD_PARTY_NOTICES.md"
+    }
+  ]
+}

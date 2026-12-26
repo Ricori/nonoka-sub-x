@@ -10,6 +10,9 @@ import type { Events } from "@wailsio/runtime";
 import type * as app$0 from "../../../../Ricori/nonoka-x/desktop/internal/app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as automation$0 from "../../../../Ricori/nonoka-x/desktop/internal/automation/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as library$0 from "../../../../Ricori/nonoka-x/desktop/internal/library/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -21,7 +24,12 @@ import type * as selfupdate$0 from "../../../../Ricori/nonoka-x/desktop/internal
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "automation:dialog": automation$0.DialogEvent;
+            "automation:log": automation$0.LogEvent;
+            "automation:progress": automation$0.ProgressEvent;
+            "automation:text-extents": automation$0.TextExtentsEvent;
             "document:changed": { [_ in string]?: any } | null;
+            "document:replaced": string;
             "editor:request-close": string;
             "export:ready": string;
             "export:request-close": string;

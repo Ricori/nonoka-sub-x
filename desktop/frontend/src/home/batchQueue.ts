@@ -1,3 +1,4 @@
+import type { EditorMode } from "../editor/mode.ts";
 import type { MediaEntry } from "../bridge/library.ts";
 import { taskActivityText } from "../app/format.ts";
 import { activeStates } from "../app/types.ts";
@@ -10,6 +11,7 @@ export interface BatchItem {
   mediaId: string;
   title: string;
   request: TaskRequest;
+  editorMode?: EditorMode;
   status: BatchStatus;
   /** The task that ran (or is running) this item; a retry continues it from its checkpoints. */
   taskId: string;
@@ -31,7 +33,7 @@ export interface BatchHost {
   /** Another task has to end before this item may start. */
   blocked(item: BatchItem): boolean;
   /** Starts a new task the way the single-video dialog does. */
-  start(request: TaskRequest, entry: MediaEntry): Promise<TaskSnapshot>;
+  start(request: TaskRequest, entry: MediaEntry, editorMode?: EditorMode): Promise<TaskSnapshot>;
   /** A task was started or resumed for this media. */
   started(snapshot: TaskSnapshot, entry: MediaEntry): void;
   /** A fresh snapshot of the running task. */
@@ -103,12 +105,13 @@ export class BatchQueue {
     });
   }
 
-  enqueue(entries: ReadonlyArray<{ entry: MediaEntry; request: TaskRequest }>): void {
+  enqueue(entries: ReadonlyArray<{ entry: MediaEntry; request: TaskRequest }>, editorMode?: EditorMode): void {
     const open = new Set(this.state.items.filter(unfinished).map((item) => item.mediaId));
     const added = entries.filter(({ entry }) => !open.has(entry.id)).map(({ entry, request }): BatchItem => ({
       mediaId: entry.id,
       title: entry.title,
       request,
+      ...(editorMode === "aeg" ? { editorMode } : {}),
       status: "waiting",
       taskId: "",
       error: "",
@@ -251,7 +254,7 @@ export class BatchQueue {
     // Subtitles that appeared after this was queued are not the queue's to replace.
     if (entry.documentAvailable && !item.replace) throw new Error("排队期间已经有了字幕，没有覆盖；要重新处理请再次加入队列");
     if (previous) return previous.state === "interrupted" ? provider.resume(item.taskId) : provider.retry(item.taskId);
-    return this.host.start(rebindRequest(item.request, entry), entry);
+    return this.host.start(rebindRequest(item.request, entry), entry, item.editorMode);
   }
 
   private fail(mediaId: string, error: string, shared: boolean): void {

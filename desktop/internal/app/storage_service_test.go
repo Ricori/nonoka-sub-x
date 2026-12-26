@@ -167,6 +167,16 @@ func TestStatusDescribesAnEmptyRuntimeTargetForTheInstallPage(t *testing.T) {
 	}
 }
 
+func TestOpenDirectoryRejectsUnknownAndUnavailableTargets(t *testing.T) {
+	service := NewStorageService(t.TempDir(), nil, nil)
+	if err := service.OpenDirectory("arbitrary-path"); err == nil {
+		t.Fatal("unknown storage target was accepted")
+	}
+	if err := service.OpenDirectory(storage.VideoTarget); err == nil {
+		t.Fatal("missing managed directory was opened")
+	}
+}
+
 func TestRelocateAdoptsExistingRuntimeWithoutOverwritingIt(t *testing.T) {
 	data := t.TempDir()
 	// Record a broken/missing custom runtime path (like a manually moved folder).

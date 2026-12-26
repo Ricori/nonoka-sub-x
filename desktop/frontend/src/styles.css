@@ -1000,6 +1000,19 @@ dd {
   gap: 18px;
 }
 
+.keys-intro {
+  padding: 24px 27px;
+}
+
+.keys-intro p {
+  max-width: 760px;
+  margin: 12px 0 0;
+  color: #8193a8;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.keys-intro code,
 .key-card code {
   color: #79a9d4;
   font-size: 12px;
@@ -1527,6 +1540,16 @@ pre,
   user-select: text;
 }
 
+/* Thin, theme-tinted scrollbars in place of the wide grey Windows default.
+   scrollbar-color inherits from body; scrollbar-width does not, hence the `*`. */
+* {
+  scrollbar-width: thin;
+}
+
+body {
+  scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent;
+}
+
 button,
 input,
 select {
@@ -1806,6 +1829,7 @@ body.light .brand-wordmark {
   max-height: min(240px, 28vh);
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .sidebar nav {
@@ -1964,6 +1988,10 @@ body.light .sidebar-provider-action:hover {
   transform: translateX(2px);
 }
 
+.account-avatar.loading {
+  background: var(--accent-dim);
+}
+
 .account-spinner {
   flex: 0 0 auto;
   width: 10px;
@@ -2025,6 +2053,15 @@ html.wails-frameless .workspace-scroll {
 
 .topbar>div:first-child {
   min-width: 148px;
+}
+
+.page-kicker {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--accent-pink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .16em;
 }
 
 .topbar h1 {
@@ -2172,15 +2209,6 @@ body.light .library-search input:hover:not(:focus) {
   filter: brightness(1.045) saturate(1.03);
 }
 
-/* 不可用的主按钮退成中性灰：渐变色只调低透明度时，看上去和可点只差一点。 */
-.primary-button:disabled {
-  background: var(--raised);
-  color: var(--faint);
-  box-shadow: none;
-  filter: none;
-  opacity: 1;
-}
-
 .runtime-banner {
   min-height: 48px;
   grid-template-columns: auto 1fr auto;
@@ -2275,6 +2303,7 @@ dl div,
 dt,
 .success-copy,
 .sync-policy ul,
+.keys-intro p,
 .key-card p {
   color: var(--mut);
 }

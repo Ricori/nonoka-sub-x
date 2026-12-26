@@ -19,7 +19,7 @@ import { useShortcuts } from './hooks/useShortcuts';
 import { runBootSequence } from './lib/boot';
 import { splitHandler } from './lib/split';
 import { destroySubtitles } from './lib/subtitles';
-import { getVid, initSession } from './session';
+import { getLoadedDocument, getVid, initSession } from './session';
 import { layoutStore, saveLayout } from './store/layoutStore';
 import { modalStore } from './store/uiStore';
 
@@ -34,7 +34,10 @@ export function EditorApp() {
   // 原生编辑器窗口先保持隐藏；主题和字幕布局提交到 DOM 后再通知后端切换窗口。
   useEffect(() => {
     if (!bootDone) return;
-    void Events.Emit("editor:ready", getVid());
+    const mediaID = getVid();
+    const documentID = getLoadedDocument()?.document_id || mediaID;
+    void Events.Emit("editor:ready", mediaID);
+    void Events.Emit("editor:document-ready", { media_id: mediaID, document_id: documentID, editor_mode: "nnk" });
   }, [bootDone]);
 
   // 配置与运行时信息就绪后才开始拉字幕：BACKEND / taskKey / vid 都从那儿来
