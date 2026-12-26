@@ -10,6 +10,7 @@
 
 import { buildAssFrom, fxEventsOf, outputLinesOf, type BuildAssOptions, type OutputLine } from '../build.ts';
 import { resolveLaneEffects } from '../effects.ts';
+import { withSpeakerColors } from '../speakerColors.ts';
 import { assTs } from '../format.ts';
 import {
   formatStyleExtLine, FIELD_FALLBACK, parseSheet, parseStyleExtLine, resolveStyleIn, type StyleFields,
@@ -98,7 +99,9 @@ function lanesOf(source: SubtitleSource, sheet: StyleSheet, file: AssFile): { bo
         const metaStyle = meta[lang].style || "";
         const origStyle = lane.src ? eventStyleById.get(lane.src) : undefined;
         let style: string;
-        if (named && (hasStyleName(sheet, fileStyleNames, named) || named === origStyle)) {
+        if (named === "" && origStyle === "") {
+          style = "";
+        } else if (named && (hasStyleName(sheet, fileStyleNames, named) || named === origStyle)) {
           style = named;
         } else if (metaStyle && (hasStyleName(sheet, fileStyleNames, metaStyle) || metaStyle === origStyle)) {
           style = metaStyle;
@@ -398,7 +401,10 @@ function canonOf(event: AssEvent): string {
  */
 export function writeImportedAss(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,
   sheet: StyleSheet, options: BuildAssOptions = {}, onBoundEvent?: ImportedEventBinding): string {
-  return inBuild(() => writeImported(file, ref, source, docStyles, sheet, options, onBoundEvent));
+  // Resolve derived styles before collecting names. The binding pass constructs
+  // editable Aeg rows and must not bake output-only speaker colors into the draft.
+  const colored = onBoundEvent ? { source, sheet } : withSpeakerColors(source, sheet);
+  return inBuild(() => writeImported(file, ref, colored.source, docStyles, colored.sheet, options, onBoundEvent));
 }
 
 function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, docStyles: string,

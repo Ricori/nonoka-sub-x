@@ -2,8 +2,8 @@
 
 /** MM:SS.cc（厘秒） */
 export function fmt(s: number): string {
-  s = Math.max(0, s);
-  const m = Math.floor(s / 60), sec = Math.floor(s % 60), cs = Math.floor((s % 1) * 100);
+  const total = Math.max(0, Math.round(s * 100));
+  const m = Math.floor(total / 6000), sec = Math.floor(total / 100) % 60, cs = total % 100;
   return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0") + "." + String(cs).padStart(2, "0");
 }
 

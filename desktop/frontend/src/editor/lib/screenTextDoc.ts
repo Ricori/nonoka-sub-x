@@ -21,18 +21,18 @@ export function isOcrTrack(track: { id?: string; source?: { kind?: string } | nu
   return track.source?.kind === "screen-text" || (typeof track.id === "string" && track.id.startsWith("ocr"));
 }
 
-/** 句子自己的样式覆盖：只留非空的字符串，一条都没有就整个不要 */
-function normalizeSegStyle(raw: unknown): Seg["style"] | undefined {
+/** Aeg distinguishes an explicitly blank Style from an inherited Style. */
+function normalizeSegStyle(raw: unknown, shared: boolean): Seg["style"] | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const out: NonNullable<Seg["style"]> = {};
   for (const lang of ["ja", "zh"] as Lang[]) {
     const name = (raw as Record<string, unknown>)[lang];
-    if (typeof name === "string" && name) out[lang] = name;
+    if (typeof name === "string" && (shared || name)) out[lang] = name;
   }
-  return out.ja || out.zh ? out : undefined;
+  return Object.keys(out).length ? out : undefined;
 }
 
-export function mapSegs(items: readonly unknown[] | null | undefined): Seg[] {
+export function mapSegs(items: readonly unknown[] | null | undefined, shared = false): Seg[] {
   const out = (items ?? []).map((item) => {
     const value = item as Partial<Seg>;
     const segment: Seg = {
@@ -46,7 +46,7 @@ export function mapSegs(items: readonly unknown[] | null | undefined): Seg[] {
     const karaoke = normalizeKaraoke(value.k);
     if (karaoke.length) segment.k = karaoke;
     if (value.low_conf) segment.low_conf = true;
-    const style = normalizeSegStyle(value.style);
+    const style = normalizeSegStyle(value.style, shared);
     if (style) segment.style = style;
     const pos = normalizeSegPos(value.pos);
     if (pos) segment.pos = pos;
@@ -57,7 +57,7 @@ export function mapSegs(items: readonly unknown[] | null | undefined): Seg[] {
     return segment;
   }).sort((left, right) => left.t0 - right.t0);
   // Positioned segs (on-screen text) may overlap on purpose; never trim them
-  return trimLaneOverlaps(out);
+  return shared ? out : trimLaneOverlaps(out);
 }
 
 /** Only the fields of a known source kind survive; anything else is dropped */
@@ -69,7 +69,7 @@ export function normalizeTrackSource(raw: unknown): Track["source"] | undefined 
   return { kind: "screen-text", task: text("task"), region: text("region"), label: text("label"), hash: text("hash") };
 }
 
-export function mapDocumentTracks(rawTracks: readonly EditTrack[] | null | undefined): Track[] {
+export function mapDocumentTracks(rawTracks: readonly EditTrack[] | null | undefined, shared = false): Track[] {
   return (rawTracks ?? []).map((track, index) => {
     const out: Track = {
       id: track.id || `t${Date.now().toString(36)}${index}`,
@@ -78,7 +78,7 @@ export function mapDocumentTracks(rawTracks: readonly EditTrack[] | null | undef
       zh: { hidden: !!track.zh?.hidden, style: track.zh?.style || null },
       hja: clampN(Number(track.hja), ROW_MIN, ROW_MAX, ROW_H0),
       hzh: clampN(Number(track.hzh), ROW_MIN, ROW_MAX, ROW_H0),
-      segs: mapSegs(track.segs),
+      segs: mapSegs(track.segs, shared),
     };
     const source = normalizeTrackSource(track.source);
     if (source) out.source = source;
@@ -135,6 +135,7 @@ export function nonOcrHash(doc: Partial<EditDocument> | null | undefined): strin
     subtitles: doc.subtitles ?? [],
     tracks: nonOcrTracks,
     track_meta: doc.track_meta ?? null,
+    aeg_document: doc.aeg_document ?? null,
     effects: doc.effects ?? [],
     styles: nonOcrStylesFingerprint(doc.styles),
   });

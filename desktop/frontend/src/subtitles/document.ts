@@ -7,12 +7,14 @@ import { composeSheet } from './styles.ts';
 import type { SubtitleSource } from './types.ts';
 import type { EditDocument } from '../documents/types.ts';
 import { retimeAssFile, writeOpenedAss, type OpenedAss } from './ass/opened.ts';
+import { editableAegRows, openAegForNnk } from './aegNnk.ts';
 
 /**
  * 服务端读回的 EditDocument → 拼装管线的输入。编辑器把文档摊进 docStore 再拼，
  * 插件宿主没有 docStore，直接按同样的字段映射喂进去。
  */
 export function sourceOfDocument(document: EditDocument): SubtitleSource {
+  document = editableAegRows(document);
   const source: SubtitleSource = {
     segs: document.subtitles ?? [],
     tracks: document.tracks ?? [],
@@ -42,6 +44,7 @@ export function documentAss(document: EditDocument, fallback?: string, range?: S
   frame?: Size): string {
   const styles = styleSheetText(document.styles, fallback);
   const source = sourceOfDocument(document);
+  if (document.aeg_document) opened = openAegForNnk(document);
   if (opened) {
     const sheet = composeSheet(styles);
     const full = writeOpenedAss(opened, source, styles, sheet, options);

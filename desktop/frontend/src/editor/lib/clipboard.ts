@@ -11,6 +11,7 @@ import { pushHistory } from './history';
 import { seek } from './playback';
 import type { Seg, Ti } from '../types';
 import { trimLaneOverlaps } from '../../subtitles/position';
+import { getLoadedDocument } from '../session';
 import { carryExtras } from '../../subtitles/segment';
 
 const EPS = 1e-6;
@@ -315,7 +316,7 @@ export function pasteSegments(opts: { ti?: Ti; at?: number } = {}): number {
   for (const ti of touched) {
     const arr = segsOf(ti);
     arr.sort((a, b) => a.t0 - b.t0);
-    trimLaneOverlaps(arr);
+    if (!getLoadedDocument()?.aeg_document) trimLaneOverlaps(arr);
   }
 
   setActiveTrack(order[basePos], { silent: true });

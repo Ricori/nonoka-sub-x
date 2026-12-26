@@ -118,7 +118,9 @@ function assignAegDirectImportTrackGroups(rows: AxisRow[]): void {
   }
 }
 
-function segmentsOf(document: Pick<EditDocument, "subtitles" | "tracks">): EditSegment[] {
+type SegmentCollections = { subtitles: EditSegment[]; tracks: { segs: EditSegment[] }[] };
+
+function segmentsOf(document: SegmentCollections): EditSegment[] {
   return [...document.subtitles, ...document.tracks.flatMap(track => track.segs)];
 }
 
@@ -130,7 +132,7 @@ function makeSegmentID(): string {
 
 /** Common row IDs are the stable anchors referenced from aeg_document. */
 export function ensureAegSegmentIDs(
-  document: Pick<EditDocument, "subtitles" | "tracks">,
+  document: SegmentCollections,
   sourceIdentity?: string,
 ): boolean {
   const used = new Set<string>();
@@ -299,6 +301,12 @@ function applyStoredAegDocument(
   const styleContext = sharedStyleContext(edit);
   if (sourceStyles.length) document.styles = sourceStyles;
   const storedEvents = source.events.map(parseStoredEvent);
+  const locations = new Map<string, SharedSegmentLocation>();
+  const index = (segment: EditSegment, track: EditTrack | null) => {
+    if (segment.id) locations.set(segment.id, { segment, track });
+  };
+  for (const segment of edit.subtitles) index(segment, null);
+  for (const track of edit.tracks) for (const segment of track.segs) index(segment, track);
   const eventIDs = new Set<string>();
   const events: SharedAssEvent[] = [];
   const boundSides = new Set<string>();
@@ -306,7 +314,7 @@ function applyStoredAegDocument(
     if (eventIDs.has(saved.id)) throw new Error("Aeg 文档包含重复 Event ID：" + saved.id);
     eventIDs.add(saved.id);
     const mapped = !!saved.segment_id;
-    const location = mapped ? locateSharedSegment(edit, saved.segment_id!) : null;
+    const location = mapped ? locations.get(saved.segment_id!) : null;
     if (mapped && !location) throw new Error("Aeg Event 引用了不存在或重复的共享字幕行：" + saved.segment_id);
     const side = mapped ? saved.side! : null;
     const fields = { ...saved.fields };
@@ -684,7 +692,7 @@ export function prepareAegDirectAssImport(
       if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0 || t0 < 0) return [];
       return [{
         t0, t1, ja: "", zh: event.text, spk: "", ass_event_ids: { zh: event.id },
-        ...(event.fields.style ? { style: { zh: event.fields.style } } : {}),
+        ...(event.fields.style !== undefined ? { style: { zh: event.fields.style } } : {}),
       } satisfies AxisRow];
     })
     : sourceRows.map(row => {

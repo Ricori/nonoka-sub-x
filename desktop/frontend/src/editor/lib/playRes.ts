@@ -38,7 +38,7 @@ export function resamplePlayRes(to: Size): boolean {
  */
 export function fitCanvasToVideo(): void {
   const doc = getLoadedDocument(), media = video();
-  if (!doc || doc.ass_import || !media) return;
+  if (!doc || doc.ass_import || doc.aeg_document || !media) return;
   const from = getPlayRes();
   const to = fittedCanvas(from, { x: media.videoWidth, y: media.videoHeight });
   if (to) rescaleDocument(from, to, CANVAS_BUILTINS, { dirty: false });

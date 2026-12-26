@@ -22,7 +22,7 @@ const storedStyles = async (): Promise<string> => {
 /** 不开编辑器，把存着的文档拼成 ASS；与编辑器导出的逐字相同。 */
 export async function renderDocumentAss(mediaId: string, document: EditDocument, range?: SubtitleRange): Promise<string> {
   const [styles, media] = await Promise.all([storedStyles(), mediaLibrary.get(mediaId).catch(() => null)]);
-  const assText = document.ass_import
+  const assText = document.ass_import && !document.aeg_document
     ? await documents.assSource(mediaId, document.ass_import.sha).then((source) => source.text).catch(() => null)
     : null;
   const opened = document.ass_import && assText !== null ? openedAss(assText, document.ass_import) : null;

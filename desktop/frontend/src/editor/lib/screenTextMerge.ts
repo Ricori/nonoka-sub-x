@@ -1,4 +1,5 @@
 import { documents } from "../../bridge/documents.ts";
+import { editableAegRows } from "../../subtitles/aegNnk.ts";
 import { fineSubRuntime } from "../../bridge/runtime.ts";
 import { screenTextBridge } from "../../bridge/screenText.ts";
 import type { DocumentChangedEvent, ScreenTextOptions, ScreenTextProgressEvent } from "../../bridge/screenText.ts";
@@ -33,7 +34,7 @@ export function mergeServerScreenText(serverDoc: EditDocument): { ocrCount: numb
   if (saveState.conflicted) return null;
 
   const d = docStore.get();
-  const incomingTracks = mapDocumentTracks(serverDoc.tracks);
+  const incomingTracks = mapDocumentTracks(editableAegRows(serverDoc).tracks, !!serverDoc.aeg_document);
   const { tracks, ocrCount } = mergeOcrTracks(d.tracks, incomingTracks);
   const styles = ocrCount > 0 ? ensureScreenTextStyles(d.styles, serverDoc.styles, ocrStyleNames(tracks)) : d.styles;
   const rebased = saveState.dirty;

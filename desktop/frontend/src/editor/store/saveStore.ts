@@ -15,6 +15,8 @@ import { viewStore } from './viewStore';
 import type { Seg } from '../types';
 import { CN_STYLE, ORIGIN_STYLE, ensureScreenTextStyles } from '../../subtitles/styles';
 import { carryExtras } from '../../subtitles/segment';
+import { editableAegRows, packAegRows } from '../../subtitles/aegNnk.ts';
+import { ensureAegSegmentIDs } from '../../aeg-editor/aegDocumentFormat.ts';
 
 // 保存：手动（Ctrl+S / 保存按钮）+ 每 5 分钟自动一次（rev 乐观锁）。
 // 视频轨剪辑是另一条线：存本地 library.json，不吃 rev 乐观锁，也不会和别人的编辑撞车。
@@ -61,7 +63,9 @@ function savePayload() {
     hidden: !!lane.hidden,
     style: lane.style || null,
   });
-  return {
+  // Assign identities on the live rows so subsequent saves refer to the same events.
+  if (base.aeg_document) ensureAegSegmentIDs({ subtitles: d.segs, tracks: d.tracks });
+  return packAegRows(base, {
     ...base,
     rev: d.rev,
     title: d.title,
@@ -84,7 +88,7 @@ function savePayload() {
     effects: d.effects,
     // sidecar 的 save() 只认显式列出的字段，靠 ...base 展开是带不过去的
     styles: d.styles,
-  };
+  });
 }
 
 export interface SaveBaseline {
@@ -124,7 +128,7 @@ let saveTimer: ReturnType<typeof setInterval> | undefined;
 
 function applyRebaseFromServer(latest: EditDocument) {
   const d = docStore.get();
-  const incomingTracks = mapDocumentTracks(latest.tracks);
+  const incomingTracks = mapDocumentTracks(editableAegRows(latest).tracks, !!latest.aeg_document);
   const { tracks, ocrCount } = mergeOcrTracks(d.tracks, incomingTracks);
   const styles = ocrCount > 0 ? ensureScreenTextStyles(d.styles, latest.styles) : d.styles;
   setLoadedDocument(latest);

@@ -1,4 +1,5 @@
 import { documents, type Peaks } from "../../bridge/documents.ts";
+import { editableAegRows } from "../../subtitles/aegNnk.ts";
 import type { EditDocument } from "../../documents/types.ts";
 import { mediaLibrary } from "../../bridge/library.ts";
 import { backHome, getVid, setLoadedDocument } from "../session";
@@ -87,8 +88,9 @@ async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks |
   // 只装进内存不标脏：只看不改就关掉的文档不该平白 bump 一次 rev、多出一份历史快照。
   const styles = data.styles?.trim() ? data.styles : await machineDefaultStyles();
 
-  const segs = mapSegs(data.subtitles);
-  const tracks = mapDocumentTracks(data.tracks);
+  const editable = editableAegRows(data);
+  const segs = mapSegs(editable.subtitles, !!data.aeg_document);
+  const tracks = mapDocumentTracks(editable.tracks, !!data.aeg_document);
   const sourceMeta = data.track_meta ?? {
     name: "默认轨",
     ja: { hidden: false, style: ORIGIN_STYLE },

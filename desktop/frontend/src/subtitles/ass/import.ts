@@ -156,7 +156,7 @@ function laneAssOf(lane: Lane): LaneAss {
 }
 
 /** How a lane bound to `event` must write it: its id, Name, Layer, margins, Effect and tags */
-export function eventLaneAss(event: AssEvent, text: EventText = parseEventText(event.fields.text ?? "")): LaneAss {
+export function eventLaneAss(event: Pick<AssEvent, "id" | "fields">, text: EventText = parseEventText(event.fields.text ?? "")): LaneAss {
   const f = event.fields;
   const out: LaneAss = { src: event.id, actor: (f.name ?? "").trim() };
   const layer = Number(f.layer);
