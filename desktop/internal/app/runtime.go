@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
+	"github.com/Ricori/nonoka-x/desktop/internal/selfupdate"
 	"github.com/Ricori/nonoka-x/desktop/internal/sidecar"
 	"github.com/Ricori/nonoka-x/desktop/internal/storage"
 )
@@ -96,7 +97,7 @@ func SidecarConfig() (sidecar.Config, error) {
 // executable or inside a macOS application bundle. Environment overrides still
 // take precedence so development and managed-runtime diagnostics stay simple.
 func packagedResourceRoot() string {
-	executable, err := os.Executable()
+	executable, err := selfupdate.ExecutablePath()
 	if err != nil {
 		return ""
 	}

@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
-	"os"
 	"strings"
 	"sync/atomic"
 
+	"github.com/Ricori/nonoka-x/desktop/internal/selfupdate"
 	"golang.org/x/sys/windows"
 )
 
@@ -28,7 +28,7 @@ type instance struct {
 // claimInstance returns false if this executable already runs on dataDirectory,
 // after asking that process to show its window.
 func claimInstance(dataDirectory string) (*instance, bool) {
-	executable, _ := os.Executable()
+	executable, _ := selfupdate.ExecutablePath()
 	sum := sha256.Sum256([]byte(strings.ToLower(executable + "|" + dataDirectory)))
 	name, err := windows.UTF16PtrFromString(`Local\NonokaSubX-` + hex.EncodeToString(sum[:16]))
 	if err != nil {
