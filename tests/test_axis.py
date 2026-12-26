@@ -201,6 +201,20 @@ class ConformTests(unittest.TestCase):
         # the line the segment overlaps most rather than being cut at a guess.
         self.assertEqual([item["zh"] for item in conformed["subtitles"]], ["整句", ""])
 
+    def test_word_spacing_follows_transcript_without_altering_timings(self) -> None:
+        for source, tokens, expected in [
+            ("Hello world. Next one", ["Hello", "world.", "Next", "one"], ["Hello world.", "Next one"]),
+            ("It's fine.", ["It", "'s", " fine", "."], ["It's", "fine."]),
+            ("こんにちは世界", ["こん", "にちは", "世", "界"], ["こんにちは", "世界"]),
+            ("", ["Hello", "world.", "Next", "one"], ["Hello world.", "Next one"]),
+        ]:
+            with self.subTest(source=source):
+                words = [{"word": token, "start": i / 2, "end": (i + 1) / 2} for i, token in enumerate(tokens)]
+                result = conform_to_axis(self.stable([{"t0": 0, "t1": 2, "ja": source, "words": words}]),
+                                         [row(0, 1), row(1, 2)])["subtitles"]
+                self.assertEqual([item["ja"] for item in result], expected)
+                self.assertEqual(result[0]["words"] + result[1]["words"], words)
+
     def test_corrected_text_is_never_rebuilt_from_raw_words(self) -> None:
         rows = [row(0, 1), row(1, 2)]
         projection = {

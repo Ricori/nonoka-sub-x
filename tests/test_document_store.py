@@ -25,6 +25,17 @@ from nonoka_x import document_store
 from nonoka_x.document_store import DocumentStore, RevisionConflict, _atomic_json
 
 
+def test_import_keeps_incoming_ass_source_when_history_rolls(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path, history_limit=2)
+    video = "loc_reimport"
+    store.import_ass(video, {"subtitles": []}, text="old", ref={})
+    for rev in range(2):
+        store.save(video, expected_rev=rev, subtitles=[])
+    fresh = store.import_ass(video, {"subtitles": []}, text="new", ref={})
+    assert store.ass_source(video) == (fresh["ass_import"]["sha"], "new")
+    assert len(list((store.directory(video) / "history").glob("*.json"))) == 2
+
+
 def test_restoring_oldest_backup_keeps_its_ass_source_after_history_rolls(tmp_path: Path) -> None:
     store = DocumentStore(tmp_path, history_limit=2)
     video_id = "loc_restore_ass"

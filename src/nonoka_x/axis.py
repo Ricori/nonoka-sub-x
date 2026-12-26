@@ -34,6 +34,8 @@ import math
 from bisect import bisect_left
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .transcription.lines import spaced
+
 
 AXIS_KINDS = ("empty", "ja", "zh", "bi")
 
@@ -695,6 +697,29 @@ def _join(parts: Iterable[str]) -> str:
     return "\n".join(part for part in parts if part)
 
 
+def _word_pieces(source: str, words: Sequence[tuple[float, float, str]]) -> list[str]:
+    """Restore separators stripped from word tokens without changing the timing records."""
+    pieces: list[str] = []
+    cursor = 0
+    for _, _, word in words:
+        token = word.strip()
+        if not token:
+            pieces.append("")
+            continue
+        start = cursor
+        while start < len(source) and source[start].isspace():
+            start += 1
+        if source[start:start + len(token)].casefold() != token.casefold():
+            # Some engines normalize punctuation or case in the transcript only.
+            return [
+                (" " if i and spaced(words[i - 1][2], text) else "") + text
+                for i, (_, _, text) in enumerate(words)
+            ]
+        pieces.append(source[cursor:start] + token)
+        cursor = start + len(token)
+    return pieces
+
+
 def _norm_plain(text: str) -> str:
     """Normalize line breaks and whitespace the same way assAxis.ts cleanAssText does."""
 
@@ -788,10 +813,13 @@ def conform_to_axis(
         words = [timing for timing in (_word_timing(word) for word in segment.get("words") or []) if timing]
         home = _seat(starts, lanes, reach, t0, t1)
         if words and not corrected:
-            for start, end, text in words:
+            pieces = _word_pieces(str(segment.get("ja") or ""), words)
+            for i, ((start, end, text), piece) in enumerate(zip(words, pieces, strict=True)):
                 lane = lanes[_seat(starts, lanes, reach, start, end)]
                 lane["words"].append({"word": text, "start": start, "end": end})
-                lane["ja"].append(text)
+                if i == 0 and lane["ja"] and spaced(lane["ja"][-1], piece):
+                    piece = " " + piece
+                lane["ja"].append(piece)
         else:
             for start, end, text in words:
                 lanes[_seat(starts, lanes, reach, start, end)]["words"].append(
@@ -812,13 +840,11 @@ def conform_to_axis(
 
     projected: list[dict[str, Any]] = []
     for lane, row in zip(lanes, rows):
-        # Word-level seating rebuilds a Japanese line, which takes no spaces
-        # between its pieces; whole segments joined into one row were separate
-        # lines and keep a break so the merge stays visible and editable.
+        # Strip a separator that moved across an axis boundary, not spaces within a line.
         item: dict[str, Any] = {
             "t0": lane["t0"],
             "t1": lane["t1"],
-            "ja": ("".join(lane["ja"]) if not corrected and lane["words"] else _join(lane["ja"])),
+            "ja": ("".join(lane["ja"]).strip() if not corrected and lane["words"] else _join(lane["ja"])),
             "zh": _join(lane["zh"]),
         }
         if lane["words"]:

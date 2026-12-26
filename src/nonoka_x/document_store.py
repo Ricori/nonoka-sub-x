@@ -1272,7 +1272,8 @@ class DocumentStore:
                 current = self.read(media_id)
                 incoming["rev"] = int(current.get("rev", 0)) + 1
                 incoming["created_at"] = current.get("created_at", _timestamp())
-                self._snapshot(directory, current)
+                # The new source is already on disk but not yet referenced by document.json.
+                self._snapshot(directory, current, keep_ass_sha=sha)
             else:
                 incoming["rev"] = 0
                 incoming["created_at"] = _timestamp()
