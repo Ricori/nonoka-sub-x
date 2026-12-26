@@ -223,7 +223,7 @@ func TestBuildAegEditorExportArgsUsesCompositedFramesAndJoinedAudio(t *testing.T
 	for _, part := range []string{
 		"-f concat -safe 0 -i frames.ffconcat -i source.mkv -/filter_complex audio_graph.txt",
 		"-vf scale=-2:720,setsar=1 -fps_mode vfr -map 0:v:0 -map [ac]",
-		"-sn -dn -c:v libx264 -preset medium -crf 21 -c:a aac -b:a 192k",
+		"-sn -dn -c:v libx264 -pix_fmt yuv420p -preset medium -crf 21 -c:a aac -b:a 192k",
 		"-t 4.000000 -f mp4 -progress pipe:1 -nostats out.part.mp4",
 	} {
 		if !strings.Contains(args, part) {

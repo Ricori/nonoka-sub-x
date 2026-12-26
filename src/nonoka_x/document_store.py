@@ -378,7 +378,9 @@ class DocumentStore:
                 # as an ordinary save. Legacy replacement-snapshot versions
                 # remain indexed and readable, but are no longer created.
                 if current is not None:
-                    self._snapshot(target_directory, current)
+                    incoming_ass = incoming.get("ass_import")
+                    incoming_sha = str(incoming_ass.get("sha") or "") if isinstance(incoming_ass, Mapping) else ""
+                    self._snapshot(target_directory, current, keep_ass_sha=incoming_sha)
                 _atomic_json(target_directory / "original.json", incoming)
                 if artifacts is None:
                     (target_directory / "artifacts.json").unlink(missing_ok=True)
@@ -948,67 +950,70 @@ class DocumentStore:
         if "--v--" in media_id:
             raise DocumentError("backups require a media id")
 
-        options: list[dict[str, Any]] = []
-        directory = self.directory(media_id)
-        original_path = directory / "original.json"
-        try:
-            original = _read_json_when_free(original_path)
-        except (OSError, json.JSONDecodeError):
-            original = None
-        if isinstance(original, dict) and isinstance(original.get("subtitles"), list):
-            options.append({
-                "id": "original",
-                "kind": "original",
-                "label": "原始稿",
-                "rev": _backup_revision(original, 0),
-                "created_at": str(original.get("created_at") or ""),
-            })
-
-        history = directory / "history"
-        for path in sorted(history.glob("*.json"), reverse=True):
-            revision_text = path.stem
-            if len(revision_text) != 8 or not revision_text.isdigit():
-                continue
+        with self._lock(media_id):
+            options: list[dict[str, Any]] = []
+            directory = self.directory(media_id)
+            original_path = directory / "original.json"
             try:
-                snapshot = _read_json_when_free(path)
+                original = _read_json_when_free(original_path)
             except (OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(snapshot, dict) or not isinstance(snapshot.get("subtitles"), list):
-                continue
-            revision = _backup_revision(snapshot, int(revision_text))
-            updated_at = str(snapshot.get("updated_at") or "")
-            options.append({
-                "id": f"history:{revision_text}",
-                "kind": "history",
-                "label": f"自动备份 · 修订 {revision}",
-                "rev": revision,
-                "created_at": updated_at,
-            })
+                original = None
+            if isinstance(original, dict) and isinstance(original.get("subtitles"), list):
+                options.append({
+                    "id": "original",
+                    "kind": "original",
+                    "label": "原始稿",
+                    "rev": _backup_revision(original, 0),
+                    "created_at": str(original.get("created_at") or ""),
+                })
 
-        for entry in self.version_options(media_id):
-            document_id = str(entry.get("document_id") or "")
-            if not document_id or document_id == media_id:
-                continue
-            try:
-                archive_media_id, version_id = self.split_document_id(document_id)
-            except DocumentError:
-                continue
-            if archive_media_id != media_id or version_id is None:
-                continue
-            try:
-                archive = self.read(document_id)
-            except (DocumentError, OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(archive.get("subtitles"), list):
-                continue
-            options.append({
-                "id": f"version:{version_id}",
-                "kind": str(entry.get("kind") or "version"),
-                "label": str(entry.get("label") or entry.get("version_label") or "旧稿"),
-                "rev": int(entry.get("rev", 0)),
-                "created_at": str(entry.get("created_at") or entry.get("archived_at") or ""),
-            })
-        return options
+            history = directory / "history"
+            for path in sorted(history.glob("*.json"), reverse=True):
+                revision_text = path.stem
+                if len(revision_text) != 8 or not revision_text.isdigit():
+                    continue
+                try:
+                    snapshot = _read_json_when_free(path)
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if not isinstance(snapshot, dict) or not isinstance(snapshot.get("subtitles"), list):
+                    continue
+                revision = _backup_revision(snapshot, int(revision_text))
+                updated_at = str(snapshot.get("updated_at") or "")
+                options.append({
+                    "id": f"history:{revision_text}",
+                    "kind": "history",
+                    "label": f"自动备份 · 修订 {revision}",
+                    "rev": revision,
+                    "created_at": updated_at,
+                })
+
+            for entry in self.versions(media_id):
+                if not isinstance(entry, Mapping):
+                    continue
+                document_id = str(entry.get("document_id") or "")
+                if not document_id or document_id == media_id:
+                    continue
+                try:
+                    archive_media_id, version_id = self.split_document_id(document_id)
+                except DocumentError:
+                    continue
+                if archive_media_id != media_id or version_id is None:
+                    continue
+                try:
+                    archive = self.read(document_id)
+                except (DocumentError, OSError, json.JSONDecodeError):
+                    continue
+                if not isinstance(archive.get("subtitles"), list):
+                    continue
+                options.append({
+                    "id": f"version:{version_id}",
+                    "kind": str(entry.get("kind") or "version"),
+                    "label": str(entry.get("label") or entry.get("version_label") or "旧稿"),
+                    "rev": _backup_revision(archive, int(entry.get("rev", 0))),
+                    "created_at": str(entry.get("created_at") or entry.get("archived_at") or ""),
+                })
+            return options
 
     def read_backup(self, media_id: str, backup_id: str, *, expected_rev: int) -> dict[str, Any]:
         """Read an unsaved draft against the current revision without publishing it."""
@@ -1123,6 +1128,8 @@ class DocumentStore:
         project_metadata: Mapping[str, Any] | None = None,
         import_role: str | None = None,
         original_output_enabled: bool | None = None,
+        nnk_k_source_segment_ids: list[str] | None = None,
+        effect_ownership: Any = ...,
         title: str | None = None,
         backup_draft: Mapping[str, Any] | None = None,
         aeg_styles_authoritative: bool = False,
@@ -1141,7 +1148,7 @@ class DocumentStore:
                 # The pre-save snapshot retains the task result. User-restored
                 # content must not be returned as that task on a later retry.
                 updated.pop("source_task_id", None)
-                for key in ("version_source", "projection", "edit_baseline", "nnk_k_source_segment_ids", "ass_import"):
+                for key in ("version_source", "projection", "edit_baseline", "nnk_k_source_segment_ids", "effect_ownership", "ass_import"):
                     if key in backup_draft:
                         updated[key] = copy.deepcopy(backup_draft[key])
                     else:
@@ -1174,6 +1181,13 @@ class DocumentStore:
                 updated["import_role"] = import_role
             if original_output_enabled is not None:
                 updated["original_output_enabled"] = original_output_enabled
+            if nnk_k_source_segment_ids is not None:
+                updated["nnk_k_source_segment_ids"] = list(nnk_k_source_segment_ids)
+            if effect_ownership is not ...:
+                if effect_ownership is None:
+                    updated.pop("effect_ownership", None)
+                else:
+                    updated["effect_ownership"] = str(effect_ownership)
             if title is not None:
                 updated["title"] = title
             updated["rev"] = actual + 1
@@ -1345,8 +1359,12 @@ class DocumentStore:
         snapshots = sorted(history.glob("*.json"))
         pruned = False
         for stale in snapshots[: -self.history_limit]:
-            stale.unlink()
-            pruned = True
+            try:
+                stale.unlink(missing_ok=True)
+                pruned = True
+            except OSError:
+                # A transient Windows reader lock on an old snapshot must not fail an active save.
+                continue
         if pruned:
             self._prune_ass_blobs(directory, keep_ass_sha=keep_ass_sha)
 

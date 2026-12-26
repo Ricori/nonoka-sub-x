@@ -1001,6 +1001,13 @@ func (s *Service) cancelRelay(id string) (map[string]any, error) {
 		return record.snapshot(), nil
 	}
 	s.stopRelayDriver(id)
+	record, err = s.relay(id)
+	if err != nil {
+		return nil, err
+	}
+	if record.terminal() {
+		return record.snapshot(), nil
+	}
 	switch {
 	case record.Phase == relayPhaseCloud:
 		if err := s.authenticatedDo(context.Background(), http.MethodPost, "/v1/tasks/"+record.CloudJobID+"/cancel", map[string]any{}, nil); err != nil {

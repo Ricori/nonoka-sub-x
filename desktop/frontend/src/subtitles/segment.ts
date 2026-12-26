@@ -14,6 +14,7 @@ interface Extras {
   pos?: SegmentPos;
   cover?: SegmentCover;
   ass?: SegmentAss;
+  aeg_source_reference?: { text: string; lowConfidence: boolean };
 }
 
 const LANGS: readonly Lang[] = ["ja", "zh"];
@@ -78,5 +79,10 @@ export function carryExtras(from: Extras, to: Extras, ass: "keep" | "copy" = "ke
   if (from.ass) {
     const value = ass === "keep" ? from.ass : assForCopy(from.ass);
     if (value) to.ass = value;
+  }
+  if (from.aeg_source_reference
+    && typeof from.aeg_source_reference.text === "string"
+    && typeof from.aeg_source_reference.lowConfidence === "boolean") {
+    to.aeg_source_reference = { ...from.aeg_source_reference };
   }
 }

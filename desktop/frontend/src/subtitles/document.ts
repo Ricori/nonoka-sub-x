@@ -14,11 +14,16 @@ import { editableAegRows, openAegForNnk } from './aegNnk.ts';
  * 插件宿主没有 docStore，直接按同样的字段映射喂进去。
  */
 export function sourceOfDocument(document: EditDocument): SubtitleSource {
+  const hideAegOriginals = document.aeg_document?.show_original === false;
   document = editableAegRows(document);
+  const hideJaLane = <T extends { hidden: boolean; style: string | null }>(lane: T): T =>
+    hideAegOriginals ? { ...lane, hidden: true } : lane;
   const source: SubtitleSource = {
     segs: document.subtitles ?? [],
-    tracks: document.tracks ?? [],
-    trackMeta: document.track_meta ?? null,
+    tracks: (document.tracks ?? []).map(track => hideAegOriginals ? { ...track, ja: hideJaLane(track.ja) } : track),
+    trackMeta: document.track_meta
+      ? (hideAegOriginals ? { ...document.track_meta, ja: hideJaLane(document.track_meta.ja) } : document.track_meta)
+      : null,
     effects: normalizeEffectBindings(document.effects),
   };
   return source;

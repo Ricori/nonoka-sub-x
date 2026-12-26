@@ -27,12 +27,15 @@ export interface Seg {
   cover?: import('../subtitles/types.ts').SegmentCover;
   /** ASS event fields and tags per lane; immutable, see src/subtitles/types.ts LaneAss */
   ass?: import('../subtitles/types.ts').SegmentAss;
+  /** Detached Aeg-only source reference preserved across NNK round-trips. */
+  aeg_source_reference?: { text: string; lowConfidence: boolean };
 }
 
 /** 一条 lane（原文/译文）的展示元数据 */
 export interface LaneMeta {
   hidden: boolean;
   style: string | null;
+  output?: boolean;
 }
 
 /** 自定义轨（说话人/注释），与默认轨同构的双 lane */

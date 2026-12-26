@@ -94,6 +94,7 @@ func (p *aegPack) prepareLocked() error {
 
 func (p *aegPack) download() ([]byte, error) {
 	client := netproxy.NewClient(90 * time.Second)
+	defer client.CloseIdleConnections()
 	resp, err := client.Get(p.url)
 	if err != nil {
 		return nil, err
@@ -102,7 +103,35 @@ func (p *aegPack) download() ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, aegLimit+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, aegLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > aegLimit {
+		return nil, fmt.Errorf("Aeg 资源包体积超过上限")
+	}
+	return data, nil
+}
+
+func (p *aegPack) readOfflinePack() []byte {
+	directory := offlineSubdirectory(filepath.Join("files", strings.ToLower(p.digest)))
+	if directory == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) != 1 || !entries[0].Type().IsRegular() {
+		return nil
+	}
+	candidate := filepath.Join(directory, entries[0].Name())
+	info, err := os.Lstat(candidate)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > aegLimit {
+		return nil
+	}
+	data, err := os.ReadFile(candidate)
+	if err != nil || !p.valid(data) {
+		return nil
+	}
+	return data
 }
 
 func (p *aegPack) valid(data []byte) bool {
@@ -120,13 +149,17 @@ func (p *aegPack) install() error {
 	}
 	cached := p.valid(data)
 	if !cached {
-		var err error
-		data, err = p.download()
-		if err != nil {
-			return err
-		}
-		if !p.valid(data) {
-			return fmt.Errorf("Aeg SHA-256 校验失败")
+		if offlineData := p.readOfflinePack(); offlineData != nil {
+			data = offlineData
+		} else {
+			var err error
+			data, err = p.download()
+			if err != nil {
+				return err
+			}
+			if !p.valid(data) {
+				return fmt.Errorf("Aeg SHA-256 校验失败")
+			}
 		}
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

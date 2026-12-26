@@ -141,9 +141,19 @@ export function SettingsPage(props: SettingsPageProps) {
 
   const corrector = capabilities?.correction_engines?.[0] ?? null;
   const correctorIssue = !capabilities ? "本地服务尚未启动" : corrector && !corrector.ready ? corrector.issues[0]?.message ?? "尚未就绪" : "";
-  const wailsEnv = (typeof window !== "undefined" ? (window as Window & { _wails?: { environment?: { OS?: string; Arch?: string } } })._wails?.environment : undefined);
-  const isMac = System.IsMac();
-  const aegUnsupported = isMac || (Boolean(wailsEnv?.OS) && (wailsEnv?.OS !== "windows" || (Boolean(wailsEnv?.Arch) && wailsEnv.Arch !== "amd64")));
+  const [platformEnv, setPlatformEnv] = useState<{ OS?: string; Arch?: string } | undefined>(() =>
+    typeof window !== "undefined" ? (window as Window & { _wails?: { environment?: { OS?: string; Arch?: string } } })._wails?.environment : undefined,
+  );
+  useEffect(() => {
+    if (platformEnv?.OS) return;
+    let alive = true;
+    void System.Environment().then(env => {
+      if (alive && env) setPlatformEnv({ OS: env.OS, Arch: env.Arch });
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [platformEnv?.OS]);
+  const isMac = System.IsMac() || platformEnv?.OS === "darwin";
+  const aegUnsupported = isMac || (Boolean(platformEnv?.OS) && (platformEnv?.OS !== "windows" || (Boolean(platformEnv?.Arch) && platformEnv.Arch !== "amd64")));
   const aegLabel = isMac ? "Aeg（macOS 暂不可用）" : aegUnsupported ? "Aeg（当前平台暂不可用）" : "Aeg";
 
   return (

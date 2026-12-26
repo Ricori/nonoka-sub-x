@@ -232,6 +232,45 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestStageExternalAegExcludesAegPayloads(t *testing.T) {
+	repo := repositoryRoot(t)
+	python := stagingInterpreter(t, repo)
+	output := t.TempDir()
+	if err := stage(repo, output, python, nil, "", true); err != nil {
+		t.Fatal(err)
+	}
+	rawManifest, err := os.ReadFile(filepath.Join(output, "STAGED.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var staged manifest
+	if err := json.Unmarshal(rawManifest, &staged); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range staged.Files {
+		if strings.HasPrefix(file.Path, "automation-runtime/") ||
+			strings.HasPrefix(file.Path, "subtitle-renderer/") ||
+			strings.HasPrefix(file.Path, "automation/") {
+			t.Errorf("external Aeg mode unexpectedly staged %s", file.Path)
+		}
+	}
+	archiveBytes, err := os.ReadFile(filepath.Join(output, "resources.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(archiveBytes), int64(len(archiveBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range reader.File {
+		if strings.HasPrefix(entry.Name, "automation-runtime/") ||
+			strings.HasPrefix(entry.Name, "subtitle-renderer/") ||
+			strings.HasPrefix(entry.Name, "automation/") {
+			t.Errorf("external Aeg mode unexpectedly archived %s", entry.Name)
+		}
+	}
+}
+
 func TestAnotherInterpreterVersionIsRefused(t *testing.T) {
 	repo := repositoryRoot(t)
 	python := filepath.Join(t.TempDir(), "python")

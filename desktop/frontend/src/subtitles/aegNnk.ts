@@ -13,6 +13,9 @@ import type { Lang, LaneAss, SegmentAss } from "./types.ts";
 
 const sides = ["ja", "zh"] as const;
 const key = (id: string, side: Lang) => id + "\0" + side;
+const cleanCol = (value: string) => value.replace(/[,\r\n]+/g, " ").trim();
+const isScreenTextTrack = (track: { id?: string; source?: { kind?: string } | null }) =>
+  track.source?.kind === "screen-text" || (typeof track.id === "string" && track.id.startsWith("ocr"));
 
 function mappedEvents(aeg: AegStoredDocument) {
   const map = new Map<string, AegStoredEvent>();
@@ -64,15 +67,33 @@ export function openAegForNnk(doc: EditDocument): OpenedAss {
     sha: doc.ass_import?.sha ?? "", file: doc.ass_import?.file ?? "",
     encoding: doc.ass_import?.encoding ?? "utf-8", bom: doc.ass_import?.bom ?? false, passthrough: [],
   });
-  const passthrough: number[] = [];
+  // Map exact emitted line indices for { kind: "event" } nodes so raw Dialogue/Comment
+  // lines before Format: (or non-event lines) stay passthrough without shifting slots.
+  const styleEndingById = new Map(shared.styles.map(style => [style.id, style.ending]));
+  const eventLineToSaved = new Map<number, AegStoredEvent>();
+  let lineIndex = 0;
   let slot = 0;
-  for (const [i, event] of opened.file.events.entries()) {
-    // Other types (e.g. Picture) remain raw nodes in Aeg.
-    const saved = /^(dialogue|comment)$/i.test(event.type) ? aeg.events[slot++] : undefined;
-    if (saved?.segment_id) event.id = saved.id;
-    else passthrough.push(i);
+  for (const node of shared.nodes) {
+    if (node.kind === "event") {
+      const saved = aeg.events[slot++];
+      if (saved) eventLineToSaved.set(lineIndex, saved);
+    }
+    const ending = node.kind === "style" ? (styleEndingById.get(node.styleId) ?? "\n") : (node.ending ?? "\n");
+    if (ending) lineIndex++;
   }
-  if (slot !== shared.events.length) throw new Error("Aeg 事件与 ASS 文件结构不一致，已停止输出");
+  const passthrough: number[] = [];
+  let matched = 0;
+  for (const [i, event] of opened.file.events.entries()) {
+    const saved = eventLineToSaved.get(event.line);
+    if (saved) {
+      matched++;
+      if (saved.segment_id) event.id = saved.id;
+      else passthrough.push(i);
+    } else {
+      passthrough.push(i);
+    }
+  }
+  if (matched !== shared.events.length) throw new Error("Aeg 事件与 ASS 文件结构不一致，已停止输出");
   opened.ref.passthrough = ranges(passthrough);
   return opened;
 }
@@ -87,7 +108,7 @@ function rawText(row: EditSegment, side: Lang, original?: string): string {
   return text;
 }
 
-function eventFields(lane: LaneAss, previous: Record<string, string>) {
+function eventFields(lane: LaneAss, previous: Record<string, string>, format?: readonly string[]) {
   const fields = { ...previous };
   const setNumber = (name: string, value = 0) => {
     if ((Number(previous[name]) || 0) !== value) fields[name] = String(value);
@@ -96,8 +117,13 @@ function eventFields(lane: LaneAss, previous: Record<string, string>) {
   setNumber("marginl", lane.margin?.[0]);
   setNumber("marginr", lane.margin?.[1]);
   setNumber("marginv", lane.margin?.[2]);
-  if ((previous.name ?? "").trim() !== (lane.actor ?? "")) fields.name = lane.actor ?? "";
-  if ((previous.effect ?? "") !== (lane.effect ?? "")) fields.effect = lane.effect ?? "";
+  const actorKey = format?.some(col => col.trim().toLowerCase() === "actor") && !format?.some(col => col.trim().toLowerCase() === "name")
+    ? "actor"
+    : "name";
+  const nextActor = cleanCol(lane.actor ?? "");
+  if ((previous[actorKey] ?? "").trim() !== nextActor) fields[actorKey] = nextActor;
+  const nextEffect = cleanCol(lane.effect ?? "");
+  if ((previous.effect ?? "") !== nextEffect) fields.effect = nextEffect;
   return fields;
 }
 
@@ -106,7 +132,7 @@ function updatedEvent(event: AegStoredEvent, lane?: LaneAss): AegStoredEvent {
   const kind = lane.comment ? "Comment" : "Dialogue";
   return {
     ...event, kind, prefix: kind === event.kind ? event.prefix : kind + ": ",
-    fields: eventFields(lane, event.fields),
+    fields: eventFields(lane, event.fields, event.format),
   };
 }
 
@@ -118,13 +144,14 @@ function newEvent(row: EditSegment, side: Lang, parent: AegStoredEvent | undefin
   for (let n = 1; used.has(id); n++) id = stem + "-" + n;
   used.add(id);
   const kind = lane?.comment ? "Comment" : "Dialogue";
+  const format = slot?.format ?? [...ASS_EVENT_FIELDS];
   return {
     id, kind, segment_id: row.id, side, prefix: kind + ": ",
-    format: slot?.format ?? [...ASS_EVENT_FIELDS], ending: slot?.ending || "\n",
+    format, ending: slot?.ending || "\n",
     fields: eventFields(lane ?? {}, {
       layer: "0", name: "", marginl: "0", marginr: "0", marginv: "0", effect: "",
       ...parent?.fields,
-    }),
+    }, format),
   };
 }
 
@@ -186,19 +213,47 @@ function syncStyles(nodes: AegStoredNode[], styles: string): AegStoredNode[] {
     seen.set(name, occurrence + 1);
     return { kind: "style" as const, name, ...(counts.get(name)! > 1 ? { occurrence } : {}) };
   });
+  const playRes = new Map<string, string>();
+  let inSheetInfo = false;
+  for (const node of sheet.nodes) {
+    if (node.kind !== "raw") continue;
+    if (/^\s*\[/.test(node.text)) { inSheetInfo = /^\s*\[script info\]\s*$/i.test(node.text); continue; }
+    if (!inSheetInfo) continue;
+    const m = /^\s*(playresx|playresy)\s*:\s*(.*?)\s*$/i.exec(node.text);
+    if (m && m[2]) playRes.set(m[1].toLowerCase(), m[2]);
+  }
+  const desiredStyleFormat = sheet.styles[0]?.format;
   const out: AegStoredNode[] = [];
   let index = 0, at = -1;
   let inStyles = false;
+  let inInfo = false;
   for (const node of nodes) {
     if (node.kind === "style") {
       if (index < slots.length) out.push(slots[index++]);
       at = out.length;
     } else {
-      out.push(node);
+      let nextNode = node;
       if (node.kind === "raw") {
-        if (/^\s*\[/.test(node.text)) inStyles = /^\s*\[v4\+? styles\]\s*$/i.test(node.text);
-        if (inStyles && (at < 0 || /^\s*format\s*:/i.test(node.text))) at = out.length;
+        if (/^\s*\[/.test(node.text)) {
+          inInfo = /^\s*\[script info\]\s*$/i.test(node.text);
+          inStyles = /^\s*\[v4(?:\.00)?\+? styles\]\s*$/i.test(node.text);
+          if (inStyles && desiredStyleFormat && desiredStyleFormat.length >= 23 && /^\s*\[v4 styles\]\s*$/i.test(node.text)) {
+            nextNode = { ...node, text: "[V4+ Styles]" };
+          }
+        } else if (inInfo) {
+          const m = /^(\s*)(playresx|playresy)(\s*:\s*).*$/i.exec(node.text);
+          if (m && playRes.has(m[2].toLowerCase())) {
+            nextNode = { ...node, text: `${m[1]}${m[2]}${m[3]}${playRes.get(m[2].toLowerCase())}` };
+          }
+        } else if (inStyles && desiredStyleFormat && /^\s*format\s*:/i.test(node.text)) {
+          const existingCols = node.text.slice(node.text.indexOf(":") + 1).split(",").map(s => s.trim()).filter(Boolean);
+          if (existingCols.length !== desiredStyleFormat.length) {
+            nextNode = { ...node, text: "Format: " + desiredStyleFormat.join(", ") };
+          }
+        }
       }
+      out.push(nextNode);
+      if (node.kind === "raw" && inStyles && (at < 0 || /^\s*format\s*:/i.test(node.text))) at = out.length;
     }
   }
   if (index === slots.length) return out;
@@ -206,7 +261,7 @@ function syncStyles(nodes: AegStoredNode[], styles: string): AegStoredNode[] {
     at = out.findIndex(n => n.kind === "raw" && /^\s*\[events\]/i.test(n.text));
     if (at < 0) at = out.length;
     out.splice(at, 0, { kind: "raw", text: "[V4+ Styles]", ending: "\n" },
-      { kind: "raw", text: "Format: " + sheet.styles[0].format.join(", "), ending: "\n" });
+      { kind: "raw", text: "Format: " + (desiredStyleFormat ?? ["Name", "Fontname", "Fontsize"]).join(", "), ending: "\n" });
     at += 2;
   }
   return [...out.slice(0, at), ...slots.slice(index), ...out.slice(at)];
@@ -223,7 +278,12 @@ export function packAegRows(base: EditDocument, packed: EditDocument): EditDocum
   const groups = new Map<string, AegStoredEvent[]>();
   const tail: AegStoredEvent[] = [];
   for (const event of aeg.events) groups.set(event.id, event.segment_id ? [] : [event]);
-  for (const row of [...packed.subtitles, ...packed.tracks.flatMap(t => t.segs)]) {
+  const aegRows = [
+    ...packed.subtitles,
+    ...packed.tracks.filter(t => !isScreenTextTrack(t)).flatMap(t => t.segs),
+  ];
+  for (const row of aegRows) {
+    if (row.pos) continue;
     if (!row.id) throw new Error("共享字幕行缺少 ID");
     const prev = previousRows.get(row.id);
     const keep: SegmentAss = {};

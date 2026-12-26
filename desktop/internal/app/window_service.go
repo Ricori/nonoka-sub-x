@@ -59,8 +59,10 @@ type WindowService struct {
 	library                *library.Service
 	aegSubtitles           *aegsubtitles.Service
 	prepareAeg             func() error
+	aegSupported           func() bool
 	aegPreparedAt          time.Time
 	aegEntryVerified       bool
+	aegEntryVerifiedAt     time.Time
 }
 
 func NewWindowService(preferencesService *preferences.Service, libraryService *library.Service, aegSubtitleService *aegsubtitles.Service) *WindowService {
@@ -91,8 +93,15 @@ func (s *WindowService) attach(app *application.App, home *application.WebviewWi
 
 const aegEntryHandoffWindow = 10 * time.Second
 
+func (s *WindowService) isAegSupported() bool {
+	if s.aegSupported != nil {
+		return s.aegSupported()
+	}
+	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64"
+}
+
 func (s *WindowService) prepareAegStrict() error {
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" || s.prepareAeg == nil {
+	if !s.isAegSupported() || s.prepareAeg == nil {
 		return errors.New("当前平台暂不支持 Aeg 编辑器，请使用 Nonoka 工作台")
 	}
 	return s.prepareAeg()
@@ -105,11 +114,16 @@ func (s *WindowService) prepareAegStrict() error {
 func (s *WindowService) PrepareAeg() error {
 	s.mu.Lock()
 	if s.editor != nil && s.aegEntryVerified {
+		valid := s.aegEntryVerifiedAt.IsZero() || time.Since(s.aegEntryVerifiedAt) <= aegEntryHandoffWindow
 		s.aegEntryVerified = false
+		s.aegEntryVerifiedAt = time.Time{}
 		s.mu.Unlock()
-		return nil
+		if valid {
+			return nil
+		}
+	} else {
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 	if err := s.prepareAegStrict(); err != nil {
 		return err
 	}
@@ -141,6 +155,7 @@ func (s *WindowService) SwitchAegDraft(from, id string, draft map[string]any) er
 	s.editorID = id
 	s.backupDraft = draft
 	s.aegEntryVerified = true
+	s.aegEntryVerifiedAt = time.Now()
 	s.editor.SetTitle("Nonoka X · " + entry.Title)
 	return nil
 }
@@ -207,10 +222,13 @@ func (s *WindowService) OpenEditor(id string) error {
 		// ready. The WindowManager creation hook is installed before this window
 		// is run, so startup failures cannot race hook installation.
 		s.editor = editor
-		if !s.aegPreparedAt.IsZero() && time.Since(s.aegPreparedAt) <= aegEntryHandoffWindow {
+		openingAeg := s.preferences != nil && s.preferences.Get().EditorMode == "aeg"
+		if openingAeg && !s.aegPreparedAt.IsZero() && time.Since(s.aegPreparedAt) <= aegEntryHandoffWindow {
 			s.aegEntryVerified = true
+			s.aegEntryVerifiedAt = time.Now()
 		} else {
 			s.aegEntryVerified = false
+			s.aegEntryVerifiedAt = time.Time{}
 		}
 		s.aegPreparedAt = time.Time{}
 		s.mu.Unlock()

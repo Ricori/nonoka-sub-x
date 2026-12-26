@@ -94,56 +94,61 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 	if value, exists := patch["homeTheme"]; exists {
 		theme, ok := value.(string)
 		if !ok || (theme != "dark" && theme != "light") {
-			return s.data, errors.New("homeTheme must be dark or light")
+			return cloneState(s.data), errors.New("homeTheme must be dark or light")
 		}
 		next.HomeTheme = theme
 	}
 	if value, exists := patch["editorTheme"]; exists {
 		theme, ok := value.(string)
 		if !ok || (theme != "dark" && theme != "light") {
-			return s.data, errors.New("editorTheme must be dark or light")
+			return cloneState(s.data), errors.New("editorTheme must be dark or light")
 		}
 		next.EditorTheme = theme
 	}
 	if value, exists := patch["editorMode"]; exists {
 		mode, ok := value.(string)
 		if !ok || (mode != "nnk" && mode != "aeg") {
-			return s.data, errors.New("编辑模式必须为 nnk 或 aeg")
+			return cloneState(s.data), errors.New("编辑模式必须为 nnk 或 aeg")
 		}
 		if mode == "aeg" && !aegEditorSupportedFor(runtime.GOOS, runtime.GOARCH) {
-			return s.data, errors.New(aegUnsupportedMessage(runtime.GOOS))
+			return cloneState(s.data), errors.New(aegUnsupportedMessage(runtime.GOOS))
 		}
 		next.EditorMode = mode
 	}
 	if value, exists := patch["sidebarCollapsed"]; exists {
 		collapsed, ok := value.(bool)
 		if !ok {
-			return s.data, errors.New("sidebarCollapsed must be a boolean")
+			return cloneState(s.data), errors.New("sidebarCollapsed must be a boolean")
 		}
 		next.SidebarCollapsed = collapsed
 	}
 	if value, exists := patch["libraryView"]; exists {
 		view, ok := value.(string)
 		if !ok || (view != "grid" && view != "list") {
-			return s.data, errors.New("libraryView must be grid or list")
+			return cloneState(s.data), errors.New("libraryView must be grid or list")
 		}
 		next.LibraryView = view
 	}
 	if value, exists := patch["aegStyleCatalogs"]; exists {
 		catalogs, err := aegStyleCatalogMap(value)
 		if err != nil {
-			return s.data, err
+			return cloneState(s.data), err
 		}
 		next.AegStyleCatalogs = catalogs
+		if _, hasActive := patch["aegStyleCatalog"]; !hasActive && next.AegStyleCatalog != "" {
+			if _, ok := next.AegStyleCatalogs[next.AegStyleCatalog]; !ok {
+				next.AegStyleCatalog = ""
+			}
+		}
 	}
 	if value, exists := patch["aegStyleCatalog"]; exists {
 		catalog, ok := value.(string)
 		if !ok || len(catalog) > 128 {
-			return s.data, errors.New("aegStyleCatalog must be a name no longer than 128 bytes")
+			return cloneState(s.data), errors.New("aegStyleCatalog must be a name no longer than 128 bytes")
 		}
 		if catalog != "" {
 			if _, exists := next.AegStyleCatalogs[catalog]; !exists {
-				return s.data, errors.New("aegStyleCatalog must name a saved catalog")
+				return cloneState(s.data), errors.New("aegStyleCatalog must name a saved catalog")
 			}
 		}
 		next.AegStyleCatalog = catalog
@@ -151,33 +156,33 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 	if value, exists := patch["transcriptionEngine"]; exists {
 		engine, ok := value.(string)
 		if !ok || !engineID.MatchString(engine) {
-			return s.data, errors.New("transcriptionEngine must be an engine id")
+			return cloneState(s.data), errors.New("transcriptionEngine must be an engine id")
 		}
 		next.TranscriptionEngine = engine
 	}
 	if value, exists := patch["proxy"]; exists {
 		custom, err := decodeProxy(value)
 		if err != nil {
-			return s.data, err
+			return cloneState(s.data), err
 		}
 		next.Proxy = custom
 	}
 	if value, exists := patch["onboardingCompleted"]; exists {
 		completed, ok := value.(bool)
 		if !ok {
-			return s.data, errors.New("onboardingCompleted must be a boolean")
+			return cloneState(s.data), errors.New("onboardingCompleted must be a boolean")
 		}
 		next.OnboardingCompleted = completed
 	}
 	if value, exists := patch["editorShortcuts"]; exists {
 		shortcuts, err := decodeShortcuts(value)
 		if err != nil {
-			return s.data, err
+			return cloneState(s.data), err
 		}
 		next.EditorShortcuts = shortcuts
 	}
 	if err := writeAtomic(s.path, next); err != nil {
-		return s.data, err
+		return cloneState(s.data), err
 	}
 	s.data = next
 	netproxy.SetCustom(next.Proxy)
@@ -288,6 +293,11 @@ func (s *Service) load() {
 	}
 	if state.EditorShortcuts == nil {
 		state.EditorShortcuts = map[string]string{}
+	}
+	if state.AegStyleCatalog != "" {
+		if _, ok := state.AegStyleCatalogs[state.AegStyleCatalog]; !ok {
+			state.AegStyleCatalog = ""
+		}
 	}
 	if state.Proxy != nil {
 		// A hand-edited or damaged entry is dropped rather than half-applied:

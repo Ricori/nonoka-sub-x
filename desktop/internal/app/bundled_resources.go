@@ -137,14 +137,24 @@ func unpackResources(source fs.FS, archivePath, destination string, executablePa
 		return err
 	}
 	for _, file := range archive.File {
-		if !filepath.IsLocal(filepath.FromSlash(file.Name)) {
+		rel, err := filepath.Localize(file.Name)
+		if err != nil {
 			return fmt.Errorf("invalid embedded resource path %q", file.Name)
+		}
+		if file.FileInfo().IsDir() {
+			if err := os.MkdirAll(filepath.Join(destination, rel), 0o700); err != nil {
+				return fmt.Errorf("%s: %w", file.Name, err)
+			}
+			continue
+		}
+		if !file.Mode().IsRegular() {
+			return fmt.Errorf("unsupported embedded resource entry %q", file.Name)
 		}
 		mode := fs.FileMode(0o600)
 		if _, executable := executablePaths[file.Name]; executable {
 			mode = 0o700
 		}
-		if err := unpackResource(file, filepath.Join(destination, filepath.FromSlash(file.Name)), mode); err != nil {
+		if err := unpackResource(file, filepath.Join(destination, rel), mode); err != nil {
 			return fmt.Errorf("%s: %w", file.Name, err)
 		}
 	}
@@ -183,10 +193,11 @@ func parseStagedManifest(manifest []byte) ([]stagedResource, error) {
 // for one stat per file.
 func stagedResourcesPresent(root string, staged []stagedResource) bool {
 	for _, entry := range staged {
-		if entry.Path == "" || strings.Contains(entry.Path, "..") {
+		rel, err := filepath.Localize(entry.Path)
+		if err != nil {
 			return false
 		}
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(entry.Path)))
+		info, err := os.Stat(filepath.Join(root, rel))
 		if err != nil || info.IsDir() || info.Size() != entry.Size {
 			return false
 		}

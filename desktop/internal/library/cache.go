@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -142,10 +143,16 @@ func (s *Service) ClearVideoCache() (CacheStatus, error) {
 	s.cacheMu.Lock()
 	s.mu.RLock()
 	active := s.activeMedia
+	transcoding := make(map[string]struct{}, len(s.transcodeCancels))
+	for id := range s.transcodeCancels {
+		transcoding[id] = struct{}{}
+	}
 	s.mu.RUnlock()
 	entries, err := os.ReadDir(s.cacheDirectory())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return s.cacheStatusLocked(), err
+		status := s.cacheStatusLocked()
+		s.cacheMu.Unlock()
+		return status, err
 	}
 	var removeErr error
 	for _, entry := range entries {
@@ -162,8 +169,14 @@ func (s *Service) ClearVideoCache() (CacheStatus, error) {
 			}
 			continue
 		}
-		if active != "" && cacheFileID(entry.Name()) == active {
+		fileID := cacheFileID(entry.Name())
+		if active != "" && fileID == active {
 			continue
+		}
+		if strings.HasSuffix(strings.ToLower(entry.Name()), ".part") {
+			if _, busy := transcoding[fileID]; busy {
+				continue
+			}
 		}
 		if isCacheFile(entry.Name()) || strings.HasSuffix(strings.ToLower(entry.Name()), ".part") {
 			removeErr = errors.Join(removeErr, os.Remove(filepath.Join(s.cacheDirectory(), entry.Name())))
@@ -486,6 +499,10 @@ func (s *Service) convergeCacheLocked() error {
 		lastAccess[entry.ID] = entry.LastAccess
 	}
 	active := s.activeMedia
+	transcoding := make(map[string]struct{}, len(s.transcodeCancels))
+	for id := range s.transcodeCancels {
+		transcoding[id] = struct{}{}
+	}
 	s.mu.RUnlock()
 	var candidates []cacheCandidate
 	var total int64
@@ -495,6 +512,9 @@ func (s *Service) convergeCacheLocked() error {
 		}
 		path := filepath.Join(s.cacheDirectory(), entry.Name())
 		if strings.HasSuffix(strings.ToLower(entry.Name()), ".part") {
+			if _, busy := transcoding[cacheFileID(entry.Name())]; busy {
+				continue
+			}
 			_ = os.Remove(path)
 			continue
 		}
@@ -551,8 +571,10 @@ func cacheLimitBytes(limitGB float64) int64 {
 }
 
 func cacheFileID(name string) string {
-	base := strings.TrimSuffix(name, ".part")
-	return strings.TrimSuffix(base, filepath.Ext(base))
+	if dot := strings.IndexByte(name, '.'); dot >= 0 {
+		return name[:dot]
+	}
+	return name
 }
 
 func isCacheFile(name string) bool {
@@ -569,7 +591,17 @@ func samePath(left, right string) bool {
 	if leftErr != nil || rightErr != nil {
 		return false
 	}
-	return filepath.Clean(left) == filepath.Clean(right)
+	cleanLeft, cleanRight := filepath.Clean(left), filepath.Clean(right)
+	if runtime.GOOS == "windows" {
+		if strings.EqualFold(cleanLeft, cleanRight) {
+			return true
+		}
+	} else if cleanLeft == cleanRight {
+		return true
+	}
+	leftInfo, leftStatErr := os.Stat(cleanLeft)
+	rightInfo, rightStatErr := os.Stat(cleanRight)
+	return leftStatErr == nil && rightStatErr == nil && os.SameFile(leftInfo, rightInfo)
 }
 
 // proxyFiles lists completed proxies; a build's .part file is not ready.

@@ -80,13 +80,22 @@ const cloudCoverAttemptLimit = 3;
 function openEditorWindowAndWaitForReady(mediaID: string, editorMode: EditorMode): Promise<void> {
   return openEditorAndWaitForReady(
     () => desktopWindows.openEditor(mediaID),
-    ready => Events.On("editor:document-ready", event => {
-      const data = event.data;
-      if (!data || typeof data !== "object") return;
-      const readyDocument = data as { media_id?: unknown; document_id?: unknown; editor_mode?: unknown };
-      if (readyDocument.media_id === mediaID && readyDocument.document_id === mediaID
-        && readyDocument.editor_mode === editorMode) ready();
-    }),
+    (ready, closed) => {
+      const offReady = Events.On("editor:document-ready", event => {
+        const data = event.data;
+        if (!data || typeof data !== "object") return;
+        const readyDocument = data as { media_id?: unknown; document_id?: unknown; editor_mode?: unknown };
+        if (readyDocument.media_id === mediaID && readyDocument.document_id === mediaID
+          && readyDocument.editor_mode === editorMode) ready();
+      });
+      const offClosed = Events.On("editor:closed", event => {
+        if (event.data === mediaID) closed();
+      });
+      return () => {
+        offReady();
+        offClosed();
+      };
+    },
   );
 }
 

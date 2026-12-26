@@ -2385,16 +2385,22 @@ class LocalProvider:
         return result
 
     def events(self, task_id: str, after_cursor: int = 0, *, limit: int = 500) -> dict[str, Any]:
-        snapshot = self.status(task_id)
-        path = self._task_dir(task_id) / "events.jsonl"
+        with self._lock:
+            snapshot = self.status(task_id)
+            path = self._task_dir(task_id) / "events.jsonl"
+            raw = path.read_text(encoding="utf-8") if path.is_file() else ""
         events: list[dict[str, Any]] = []
-        if path.is_file():
-            for line in path.read_text(encoding="utf-8").splitlines():
+        for line in raw.splitlines():
+            if not line.strip():
+                continue
+            try:
                 event = json.loads(line)
-                if int(event["cursor"]) > after_cursor:
-                    events.append(event)
-                    if len(events) >= limit:
-                        break
+            except json.JSONDecodeError:
+                continue
+            if int(event["cursor"]) > after_cursor:
+                events.append(event)
+                if len(events) >= limit:
+                    break
         return {"schema": 1, "task_id": task_id, "events": events, "next_cursor": events[-1]["cursor"] if events else after_cursor, "state": snapshot["state"]}
 
     def _task_projection_intent(self, task_id: str, request: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -2550,13 +2556,24 @@ class LocalProvider:
 
     def _task_ass_sources(self, video_id: str) -> Iterable[str]:
         """ASS sources kept by accepted local tasks and cloud relays, including retryable results."""
-        paths = (*self.root.glob("*/projection-state.json"), *self.root.glob("cloud/*/projection-state.json"))
+        paths = (
+            *self.root.glob("*/projection-state.json"),
+            *self.root.glob("cloud/*/projection-state.json"),
+            *self.root.glob("*/projection-axis.json"),
+        )
         for path in paths:
             try:
                 state = _read_json_when_free(path)
-            except FileNotFoundError:
+            except (FileNotFoundError, OSError, ValueError):
                 continue
-            if not isinstance(state, Mapping) or state.get("video_id") != video_id:
+            if not isinstance(state, Mapping):
+                continue
+            if path.name == "projection-axis.json":
+                ass = state.get("ass")
+                if isinstance(ass, Mapping) and isinstance(ass.get("sha"), str):
+                    yield ass["sha"]
+                continue
+            if state.get("video_id") != video_id:
                 continue
             axis = state.get("axis")
             ass = axis.get("ass") if isinstance(axis, Mapping) else None
@@ -2921,6 +2938,17 @@ class LocalProvider:
     def save_document(self, video_id: str, value: Mapping[str, Any]) -> dict[str, Any]:
         if not _safe_component(video_id) or not isinstance(value, Mapping):
             raise ProviderError("invalid_document", "Invalid document payload")
+        raw_rev = value.get("rev", -1)
+        if isinstance(raw_rev, bool) or not isinstance(raw_rev, int):
+            raise ProviderError("invalid_document", "Document rev must be an integer")
+        raw_subtitles = value.get("subtitles")
+        if raw_subtitles is not None and not isinstance(raw_subtitles, list):
+            raise ProviderError("invalid_document", "Document subtitles must be a list")
+        has_tracks = "tracks" in value
+        raw_tracks = value.get("tracks")
+        if has_tracks and raw_tracks is not None and not isinstance(raw_tracks, list):
+            raise ProviderError("invalid_document", "Document tracks must be a list")
+        has_effects = "effects" in value
         raw_effects = value.get("effects")
         if raw_effects is not None and not isinstance(raw_effects, list):
             raise ProviderError("invalid_document", "Document effects must be a list")
@@ -2949,6 +2977,21 @@ class LocalProvider:
             value["original_output_enabled"], bool
         ):
             raise ProviderError("invalid_document", "Document original_output_enabled must be a boolean")
+        raw_k_source_ids: list[str] | None = None
+        if "nnk_k_source_segment_ids" in value:
+            candidate = value.get("nnk_k_source_segment_ids")
+            if candidate is None:
+                raw_k_source_ids = []
+            elif isinstance(candidate, list) and all(isinstance(item, str) and item.strip() for item in candidate):
+                raw_k_source_ids = list(dict.fromkeys(candidate))
+            else:
+                raise ProviderError("invalid_document", "Document nnk_k_source_segment_ids must be a list of non-empty strings")
+        raw_effect_ownership: Any = ...
+        if "effect_ownership" in value:
+            owner = value.get("effect_ownership")
+            if owner is not None and owner not in ("aeg", "nnk", "pending", "unknown"):
+                raise ProviderError("invalid_document", "Document effect_ownership must be aeg, nnk, pending, unknown, or null")
+            raw_effect_ownership = owner
         backup_draft = value if value.get("backup_draft") is True else None
         if backup_draft is not None and "ass_import" in backup_draft:
             ref = backup_draft["ass_import"]
@@ -2964,17 +3007,19 @@ class LocalProvider:
         try:
             saved = self.documents.save(
                 video_id,
-                expected_rev=int(value.get("rev", -1)),
-                subtitles=list(value.get("subtitles") or []),
-                tracks=list(value.get("tracks") or []),
+                expected_rev=raw_rev,
+                subtitles=list(raw_subtitles or []),
+                tracks=list(raw_tracks) if has_tracks and raw_tracks is not None else None,
                 track_meta=value.get("track_meta") if isinstance(value.get("track_meta"), Mapping) else None,
-                effects=list(raw_effects or []),
+                effects=list(raw_effects) if has_effects and raw_effects is not None else None,
                 styles=raw_styles,
                 ass_document=raw_ass_document if isinstance(raw_ass_document, Mapping) else None,
                 aeg_document=raw_aeg_document if isinstance(raw_aeg_document, Mapping) else None,
                 project_metadata=raw_project_metadata if isinstance(raw_project_metadata, Mapping) else None,
                 import_role=raw_import_role if isinstance(raw_import_role, str) else None,
                 original_output_enabled=value.get("original_output_enabled"),
+                nnk_k_source_segment_ids=raw_k_source_ids,
+                effect_ownership=raw_effect_ownership,
                 backup_draft=backup_draft,
                 aeg_styles_authoritative=value.get("aeg_styles_authoritative") is True,
                 title=str(value["title"]) if "title" in value else None,
@@ -2982,6 +3027,10 @@ class LocalProvider:
             return self.document(video_id) | {"rev": saved["rev"], "updated_at": saved["updated_at"]}
         except RevisionConflict as exc:
             raise ProviderError("revision_conflict", str(exc), http_status=409) from exc
+        except DocumentNotFound as exc:
+            raise ProviderError("document_not_found", str(exc), http_status=404) from exc
+        except DocumentError as exc:
+            raise ProviderError("invalid_document", str(exc), http_status=400) from exc
 
     def project_contents(self, value: Mapping[str, Any]) -> dict[str, Any]:
         video_id = str(value.get("video_id") or "")
@@ -3405,43 +3454,51 @@ class LocalProvider:
                     msg = str(payload.get("message") or "")
                     if any(ignored in msg for ignored in _IGNORED_WORKER_LOG_SUBSTRINGS):
                         continue
+                if event_type == "completed":
+                    with self._lock:
+                        if self.status(task_id)["state"] in {"cancelled", "interrupted"}:
+                            continue
+                    manifest = payload.get("artifacts")
+                    if isinstance(manifest, dict) and request.get("target") in SCREEN_TEXT_TARGETS:
+                        _atomic_json(task_dir / "artifacts.json", manifest)
+                        appended = self._append_screen_text(task_id, request, manifest)
+                        if appended is not None:
+                            payload = {**payload, **appended}
+                    elif isinstance(manifest, dict):
+                        _atomic_json(task_dir / "artifacts.json", manifest)
+                        video_id = str(request.get("source", {}).get("video_id") or "")
+                        # `projection: none` runs the stages and stops; a
+                        # caller asking only for artifacts must not change
+                        # the editable subtitle version.
+                        if video_id and request.get("projection", "document") != "none":
+                            projection_intent = self._task_projection_intent(task_id, request)
+                            projection_state = self._task_projection_state(task_id)
+                            self._project_manifest(
+                                video_id, request.get("source", {}), manifest,
+                                projection_intent=projection_intent,
+                                projection_intent_bound=projection_state["bound"],
+                                projection_axis=projection_state["axis"],
+                                projection_axis_bound=projection_state["bound"],
+                                source_task_id=task_id,
+                                result_task_id=str(request.get("result_task_id") or task_id),
+                            )
+                            self._write_optional_peaks(
+                                video_id,
+                                str(request.get("source", {}).get("path") or ""),
+                                float(request.get("source", {}).get("duration") or 0),
+                            )
+                    with self._lock:
+                        if self.status(task_id)["state"] in {"cancelled", "interrupted"}:
+                            continue
+                        completed = True
+                        self._append_event(task_id, "completed", payload)
+                    continue
                 with self._lock:
                     current = self.status(task_id)
                     if current["state"] in {"cancelled", "interrupted"}:
                         continue
                     if event_type in {"stage", "progress"}:
                         self._update_progress(task_id, event_type, payload)
-                    elif event_type == "completed":
-                        manifest = payload.get("artifacts")
-                        if isinstance(manifest, dict) and request.get("target") in SCREEN_TEXT_TARGETS:
-                            _atomic_json(task_dir / "artifacts.json", manifest)
-                            appended = self._append_screen_text(task_id, request, manifest)
-                            if appended is not None:
-                                payload = {**payload, **appended}
-                        elif isinstance(manifest, dict):
-                            _atomic_json(task_dir / "artifacts.json", manifest)
-                            video_id = str(request.get("source", {}).get("video_id") or "")
-                            # `projection: none` runs the stages and stops; a
-                            # caller asking only for artifacts must not change
-                            # the editable subtitle version.
-                            if video_id and request.get("projection", "document") != "none":
-                                projection_intent = self._task_projection_intent(task_id, request)
-                                projection_state = self._task_projection_state(task_id)
-                                self._project_manifest(
-                                    video_id, request.get("source", {}), manifest,
-                                    projection_intent=projection_intent,
-                                    projection_intent_bound=projection_state["bound"],
-                                    projection_axis=projection_state["axis"],
-                                    projection_axis_bound=projection_state["bound"],
-                                    source_task_id=task_id,
-                                    result_task_id=str(request.get("result_task_id") or task_id),
-                                )
-                                self._write_optional_peaks(
-                                    video_id,
-                                    str(request.get("source", {}).get("path") or ""),
-                                    float(request.get("source", {}).get("duration") or 0),
-                                )
-                        completed = True
                     elif event_type == "failed":
                         failure_message = str(payload.get("message") or "FineSub worker failed")
                         can_accept_flawed = payload.get("can_accept_flawed") is True

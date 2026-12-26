@@ -206,3 +206,64 @@ test("imported ASS output includes the derived speaker style and leaves stored s
 test("centisecond display agrees with ASS at decimal boundaries and minute rollover", () => {
   assert.deepEqual([1.2, 0.29, 0.58, 59.999, -1].map(fmt), ["00:01.20", "00:00.29", "00:00.58", "01:00.00", "00:00.00"]);
 });
+
+test("NNK save skips positioned OCR tracks, sanitizes Actor/Effect commas, preserves aeg_source_reference, and refreshes split bindings", async () => {
+  const base = fixture();
+  base.subtitles[0].aeg_source_reference = { text: "detached ja", lowConfidence: true };
+  base.tracks.push({
+    id: "ocr1",
+    name: "文字识别 1",
+    source: { kind: "screen-text", task: "t1", region: "r1", label: "r1", hash: "abc" },
+    ja: { hidden: true, style: null },
+    zh: { hidden: false, style: "文字识别 1", output: true },
+    hja: 56, hzh: 56,
+    segs: [{ id: "ocr-seg-1", t0: 1, t1: 2, ja: "看板", zh: "招牌", pos: { x: 0.5, y: 0.2, an: 8 } }],
+  });
+  const rows = await load(base);
+  rows[0].ass.zh = { ...rows[0].ass.zh, actor: "Tom, Jr\nLine", effect: "fx,1\n2" };
+  selStore.set({ curTrack: -1, sel: 0, selSet: new Set([rows[0]]) });
+  playStore.set({ t: 2 });
+  splitAtPlayhead();
+  const afterSplit = await save();
+  assert.equal(afterSplit.aeg_document.events.some(e => e.segment_id === "ocr-seg-1"), false);
+  assert.equal(afterSplit.subtitles[0].aeg_source_reference?.text, "detached ja");
+  assert.equal(afterSplit.tracks[0].zh.output, true);
+  assert.doesNotMatch(afterSplit.aeg_document.events[1].fields.name, /[,\r\n]/);
+  assert.doesNotMatch(afterSplit.aeg_document.events[1].fields.effect, /[,\r\n]/);
+
+  // Delete the parent row, save, then split the child: child must retain a valid src binding.
+  selStore.set({ curTrack: -1, sel: 0, selSet: new Set([docStore.get().segs[0]]) });
+  deleteSegment();
+  await save();
+  selStore.set({ curTrack: -1, sel: 0, selSet: new Set([docStore.get().segs[0]]) });
+  playStore.set({ t: 2.8 });
+  splitAtPlayhead();
+  const afterSecondSplit = await save();
+  const grandchild = buildAegSharedDocument(afterSecondSplit).document.events[2];
+  assert.equal(grandchild.fields.layer, "2");
+});
+
+test("batch export honors aeg_document.show_original === false and openAegForNnk tolerates raw Dialogue before Format:", () => {
+  const base = fixture();
+  base.subtitles[0].ja = "Hidden original";
+  base.aeg_document.events.push({
+    id: "ja-0", kind: "Dialogue", prefix: "Dialogue: ", ending: "\r\n",
+    format: base.aeg_document.events[1].format,
+    fields: { ...base.aeg_document.events[1].fields },
+    segment_id: base.subtitles[0].id, side: "ja",
+  });
+  const lastEventNodeIdx = base.aeg_document.nodes.findLastIndex(n => n.kind === "event");
+  base.aeg_document.nodes.splice(lastEventNodeIdx + 1, 0, { kind: "event", eventId: "ja-0", ending: "\r\n" });
+  base.aeg_document.show_original = false;
+  assert.doesNotMatch(documentAss(base), /Dialogue: .*Hidden original/);
+  assert.equal(documentSrt(base, "ja"), "");
+
+  // Raw Dialogue line appearing before Format: in [Events] stays passthrough.
+  const eventsIdx = base.aeg_document.nodes.findIndex(n => n.kind === "raw" && /^\s*\[events\]/i.test(n.text));
+  base.aeg_document.nodes.splice(eventsIdx + 1, 0, {
+    kind: "raw", text: "Dialogue: 0,0:00:00.00,0:00:01.00,Label,,0,0,0,,PreFormatRaw", ending: "\r\n",
+  });
+  const exported = documentAss(base);
+  assert.match(exported, /PreFormatRaw/);
+  assert.match(exported, /Hello, world/);
+});

@@ -16,6 +16,7 @@ import type { Seg } from '../types';
 import { CN_STYLE, ORIGIN_STYLE, ensureScreenTextStyles } from '../../subtitles/styles';
 import { carryExtras } from '../../subtitles/segment';
 import { editableAegRows, packAegRows } from '../../subtitles/aegNnk.ts';
+import { refreshOpenedAeg } from '../lib/assBase';
 import { ensureAegSegmentIDs } from '../../aeg-editor/aegDocumentFormat.ts';
 
 // 保存：手动（Ctrl+S / 保存按钮）+ 每 5 分钟自动一次（rev 乐观锁）。
@@ -59,9 +60,10 @@ function savePayload() {
   const d = docStore.get();
   const base = getLoadedDocument();
   if (!base) throw new Error("编辑文档尚未加载");
-  const packLane = (lane: { hidden: boolean; style: string | null }) => ({
+  const packLane = (lane: { hidden: boolean; style: string | null; output?: boolean }) => ({
     hidden: !!lane.hidden,
     style: lane.style || null,
+    ...(typeof lane.output === "boolean" ? { output: lane.output } : {}),
   });
   // Assign identities on the live rows so subsequent saves refer to the same events.
   if (base.aeg_document) ensureAegSegmentIDs({ subtitles: d.segs, tracks: d.tracks });
@@ -126,6 +128,35 @@ export function runAfterSave(fn: () => void) {
 let queued = false;
 let saveTimer: ReturnType<typeof setInterval> | undefined;
 
+function syncSavedAegBindings(saved: EditDocument) {
+  if (!saved.aeg_document) return;
+  refreshOpenedAeg(saved);
+  const byRowSide = new Map<string, string>();
+  for (const event of saved.aeg_document.events) {
+    if (event.segment_id && event.side) byRowSide.set(event.segment_id + "\0" + event.side, event.id);
+  }
+  const d = docStore.get();
+  const rebind = (rows: Seg[]) => {
+    for (const row of rows) {
+      const currentAss = row.ass;
+      if (!row.id || !currentAss) continue;
+      let nextAss = currentAss;
+      for (const side of ["ja", "zh"] as const) {
+        const lane = currentAss[side];
+        if (!lane) continue;
+        const eventId = byRowSide.get(row.id + "\0" + side);
+        if (eventId && (lane.src !== eventId || lane.after !== undefined)) {
+          const { after: _after, ...rest } = lane;
+          nextAss = { ...nextAss, [side]: { ...rest, src: eventId } };
+        }
+      }
+      if (nextAss !== currentAss) row.ass = nextAss;
+    }
+  };
+  rebind(d.segs);
+  for (const track of d.tracks) rebind(track.segs);
+}
+
 function applyRebaseFromServer(latest: EditDocument) {
   const d = docStore.get();
   const incomingTracks = mapDocumentTracks(editableAegRows(latest).tracks, !!latest.aeg_document);
@@ -133,6 +164,7 @@ function applyRebaseFromServer(latest: EditDocument) {
   const styles = ocrCount > 0 ? ensureScreenTextStyles(d.styles, latest.styles) : d.styles;
   setLoadedDocument(latest);
   setSaveBaseline(latest);
+  refreshOpenedAeg(latest);
   docStore.set({ rev: Number(latest.rev) || 0, tracks, styles });
   if (styles !== d.styles) setStyleSheet(styles);
   const curTrack = selStore.get().curTrack;
@@ -200,6 +232,7 @@ export async function doSave(io: SaveDocumentIO = defaultSaveIO) {
     }
     setLoadedDocument(saved);
     setSaveBaseline(saved);
+    syncSavedAegBindings(saved);
     docStore.set({ rev: saved.rev });
     notifySaved();
     const dd = new Date();

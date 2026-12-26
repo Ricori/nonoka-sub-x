@@ -54,6 +54,9 @@ func (s *WindowService) OpenVideoExport(mediaID, defaultName, ass, assNoPlates, 
 // OpenAegVideoExport opens the same native encoder window with an Aeg ASS
 // snapshot. Burned output uses the fixed VSFilterMod service.
 func (s *WindowService) OpenAegVideoExport(mediaID, defaultName, ass string, pieces []library.Range, rangeLabel string, missingFonts []string) error {
+	if err := s.prepareAegStrict(); err != nil {
+		return err
+	}
 	return s.openVideoExport(mediaID, defaultName, ass, "", "", pieces, rangeLabel, missingFonts, true)
 }
 

@@ -214,3 +214,43 @@ func TestVideoCacheHonoursARelocatedDirectory(t *testing.T) {
 		t.Fatalf("cache status after retarget = %#v", status)
 	}
 }
+
+func TestClearVideoCacheReleasesLockOnReadDirErrorAndPreservesActiveTranscode(t *testing.T) {
+	root := t.TempDir()
+	service, err := newService(root, commandMediaTools{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cacheFileID("loc_aabbccddeeff.mp4.h264.part") != "loc_aabbccddeeff" {
+		t.Fatalf("cacheFileID(.mp4.h264.part) = %q", cacheFileID("loc_aabbccddeeff.mp4.h264.part"))
+	}
+	// Point cacheDir at an invalid path containing NUL so os.ReadDir returns EINVAL (not ErrNotExist).
+	service.cacheDir = filepath.Join(root, "bad\x00dir")
+	if _, err := service.ClearVideoCache(); err == nil {
+		t.Fatal("expected ClearVideoCache to return error on invalid cacheDir")
+	}
+	// Must not deadlock on subsequent cacheMu acquisition.
+	_ = service.CacheStatus()
+
+	// Active transcode .part file must survive convergeCacheLocked.
+	realDir := filepath.Join(root, "real-cache")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	service.cacheDir = realDir
+	part := filepath.Join(realDir, "loc_112233445566.mp4.h264.part")
+	if err := os.WriteFile(part, []byte("in-progress"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, finish, ok := service.beginTranscode("loc_112233445566")
+	if !ok {
+		t.Fatal("beginTranscode failed")
+	}
+	defer finish()
+	if err := service.convergeCache(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(part); err != nil {
+		t.Fatalf("active transcode partial file was deleted: %v", err)
+	}
+}

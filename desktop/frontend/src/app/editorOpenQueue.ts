@@ -21,7 +21,7 @@ export function createEditorOpenQueue(open: (mediaID: string) => Promise<void>) 
 /** Keep the opening request pending until Wails confirms the matching editor is ready. */
 export function openEditorAndWaitForReady(
   open: () => Promise<void>,
-  subscribe: (ready: () => void) => () => void,
+  subscribe: (ready: () => void, closed: (error?: unknown) => void) => () => void,
   timeoutMs = 30_000,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -37,7 +37,7 @@ export function openEditorAndWaitForReady(
       else resolve();
     };
     try {
-      unsubscribe = subscribe(() => finish());
+      unsubscribe = subscribe(() => finish(), error => finish(error));
       if (settled) unsubscribe();
       void Promise.resolve(open()).catch(finish);
     } catch (error) {

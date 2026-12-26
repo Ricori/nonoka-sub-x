@@ -54,6 +54,15 @@ export function mapSegs(items: readonly unknown[] | null | undefined, shared = f
     if (cover) segment.cover = cover;
     const ass = normalizeSegAss(value.ass);
     if (ass) segment.ass = ass;
+    const sourceRef = (value as { aeg_source_reference?: unknown }).aeg_source_reference;
+    if (sourceRef && typeof sourceRef === "object"
+      && typeof (sourceRef as { text?: unknown }).text === "string"
+      && typeof (sourceRef as { lowConfidence?: unknown }).lowConfidence === "boolean") {
+      segment.aeg_source_reference = {
+        text: (sourceRef as { text: string }).text,
+        lowConfidence: (sourceRef as { lowConfidence: boolean }).lowConfidence,
+      };
+    }
     return segment;
   }).sort((left, right) => left.t0 - right.t0);
   // Positioned segs (on-screen text) may overlap on purpose; never trim them
@@ -74,8 +83,16 @@ export function mapDocumentTracks(rawTracks: readonly EditTrack[] | null | undef
     const out: Track = {
       id: track.id || `t${Date.now().toString(36)}${index}`,
       name: track.name || `轨道 ${index + 1}`,
-      ja: { hidden: !!track.ja?.hidden, style: track.ja?.style || null },
-      zh: { hidden: !!track.zh?.hidden, style: track.zh?.style || null },
+      ja: {
+        hidden: !!track.ja?.hidden,
+        style: track.ja?.style || null,
+        ...(typeof track.ja?.output === "boolean" ? { output: track.ja.output } : {}),
+      },
+      zh: {
+        hidden: !!track.zh?.hidden,
+        style: track.zh?.style || null,
+        ...(typeof track.zh?.output === "boolean" ? { output: track.zh.output } : {}),
+      },
       hja: clampN(Number(track.hja), ROW_MIN, ROW_MAX, ROW_H0),
       hzh: clampN(Number(track.hzh), ROW_MIN, ROW_MAX, ROW_H0),
       segs: mapSegs(track.segs, shared),
@@ -127,6 +144,16 @@ function nonOcrStylesFingerprint(styles: string | undefined): string {
  * baseline, only a background screen-text run moved the document and we can safely rebase and
  * retry once.
  */
+function nonOcrAegDocument(doc: EditDocument["aeg_document"]): unknown {
+  if (!doc) return null;
+  const ocrStyle = (node: { kind: string; name?: string }) =>
+    node.kind === "style" && typeof node.name === "string" && isScreenTextStyleName(node.name);
+  return {
+    ...doc,
+    nodes: Array.isArray(doc.nodes) ? doc.nodes.filter(node => !ocrStyle(node)) : doc.nodes,
+  };
+}
+
 export function nonOcrHash(doc: Partial<EditDocument> | null | undefined): string {
   if (!doc) return "";
   const nonOcrTracks = (doc.tracks ?? []).filter((track) => !isOcrTrack(track));
@@ -135,7 +162,7 @@ export function nonOcrHash(doc: Partial<EditDocument> | null | undefined): strin
     subtitles: doc.subtitles ?? [],
     tracks: nonOcrTracks,
     track_meta: doc.track_meta ?? null,
-    aeg_document: doc.aeg_document ?? null,
+    aeg_document: nonOcrAegDocument(doc.aeg_document),
     effects: doc.effects ?? [],
     styles: nonOcrStylesFingerprint(doc.styles),
   });

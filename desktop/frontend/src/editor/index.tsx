@@ -57,6 +57,16 @@ function EditorWindow() {
     void Events.Emit("editor:ready", id);
   }, [error]);
 
+  // 加载或报错阶段尚未挂载子编辑器，需要响应原生关闭请求，避免窗口无法关闭。
+  useEffect(() => {
+    if (media) return;
+    const id = new URLSearchParams(window.location.search).get("id") ?? "";
+    return Events.On("editor:request-close", () => {
+      void Events.Emit("editor:closed", id);
+      void desktopWindows.closeEditor();
+    });
+  }, [media]);
+
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);

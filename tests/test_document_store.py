@@ -503,3 +503,44 @@ def test_a_missing_record_is_answered_at_once(tmp_path: Path, monkeypatch) -> No
         document_store._read_json_when_free(tmp_path / "absent.json")
 
     assert slept == []
+
+
+def test_partial_save_preserves_tracks_effects_and_persists_ownership_fields(tmp_path: Path) -> None:
+    from nonoka_x.local_provider import LocalProvider
+
+    provider = LocalProvider(tmp_path / "provider")
+    provider.documents.create(
+        "loc_partial",
+        {
+            "title": "Sample",
+            "source": "demo.mp4",
+            "subtitles": [{"id": "s1", "t0": 0.0, "t1": 1.0, "ja": "a", "zh": "b"}],
+            "tracks": [{"id": "t1", "name": "Speaker", "ja": {"hidden": False, "style": None}, "zh": {"hidden": False, "style": None}, "segs": []}],
+            "effects": [{"id": "fx1", "kind": "fade"}],
+            "track_meta": {"name": "Default", "ja": {"hidden": False, "style": None}, "zh": {"hidden": False, "style": None}},
+        },
+    )
+    saved = provider.save_document(
+        "loc_partial",
+        {
+            "rev": 0,
+            "subtitles": [{"id": "s1", "t0": 0.0, "t1": 1.0, "ja": "a", "zh": "b2"}],
+            "nnk_k_source_segment_ids": ["s1"],
+            "effect_ownership": "nnk",
+        },
+    )
+    assert len(saved["tracks"]) == 1
+    assert len(saved["effects"]) == 1
+    assert saved["nnk_k_source_segment_ids"] == ["s1"]
+    assert saved["effect_ownership"] == "nnk"
+
+    cleared = provider.save_document(
+        "loc_partial",
+        {
+            "rev": saved["rev"],
+            "subtitles": saved["subtitles"],
+            "effect_ownership": None,
+        },
+    )
+    assert "effect_ownership" not in cleared
+    assert cleared["nnk_k_source_segment_ids"] == ["s1"]
