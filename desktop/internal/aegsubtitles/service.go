@@ -27,9 +27,10 @@ type subtitleRenderer interface {
 // sessions. Each Aeg preview surface opens one session; V2-11 can use the same
 // public composite method while encoding video frames.
 type Service struct {
-	mu       sync.Mutex
-	dllPath  string
-	sessions map[string]subtitleRenderer
+	ensureResources func() error
+	mu              sync.Mutex
+	dllPath         string
+	sessions        map[string]subtitleRenderer
 }
 
 func NewService() *Service {
@@ -44,7 +45,15 @@ func SetRendererResource(service *Service, dllPath string) {
 	service.mu.Unlock()
 }
 
+// SetResourceLoader configures lazy preparation before the service is published.
+func SetResourceLoader(s *Service, ensure func() error) { s.ensureResources = ensure }
+
 func (s *Service) OpenRenderer(ass string) (string, error) {
+	if s.ensureResources != nil {
+		if err := s.ensureResources(); err != nil {
+			return "", err
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.dllPath == "" {

@@ -584,6 +584,7 @@ export default function App() {
       }
       const preferences = await desktopPreferences.get();
       const editorMode: EditorMode = preferences.editorMode === "aeg" ? "aeg" : "nnk";
+      if (editorMode === "aeg") await desktopWindows.prepareAeg();
       await openEditorWindowAndWaitForReady(mediaID, editorMode);
     });
   }
@@ -2002,12 +2003,29 @@ export default function App() {
     }
   }, [refresh, selectTranscriptionEngine]);
 
-  const selectEditorMode = useCallback((mode: EditorMode) => {
-    setEditorMode(mode);
-    void desktopPreferences.save({ editorMode: mode }).catch((value) => {
-      setKeysMessage(`默认编辑器未能保存：${value instanceof Error ? value.message : String(value)}`);
-    });
-  }, []);
+  const [checkingEditor, setCheckingEditor] = useState(false);
+  const [editorModeMessage, setEditorModeMessage] = useState("");
+  const selectingEditorRef = useRef(false);
+  const selectEditorMode = useCallback(async (mode: EditorMode) => {
+    if (selectingEditorRef.current) return;
+    if (mode === editorMode) {
+      setEditorModeMessage("");
+      return;
+    }
+    selectingEditorRef.current = true;
+    setEditorModeMessage("");
+    setCheckingEditor(mode === "aeg");
+    try {
+      if (mode === "aeg") await desktopWindows.prepareAeg();
+      await desktopPreferences.save({ editorMode: mode });
+      setEditorMode(mode);
+    } catch (error) {
+      setEditorModeMessage(`默认编辑器未更改。${errorText(error)}`);
+    } finally {
+      selectingEditorRef.current = false;
+      setCheckingEditor(false);
+    }
+  }, [editorMode]);
 
   const cancelRuntimeInstall = useCallback(async () => {
     setProvisionMessage("");
@@ -2518,6 +2536,9 @@ export default function App() {
               onSelectEngine={selectTranscriptionEngine}
               onBoostEngine={boostTranscriptionEngine}
               editorMode={editorMode}
+              checkingEditor={checkingEditor}
+              editorModeMessage={editorModeMessage}
+              onDismissEditorModeMessage={() => setEditorModeMessage("")}
               onSelectEditorMode={selectEditorMode}
               onOpenAccount={() => setSection("account")}
               runtime={{

@@ -102,6 +102,16 @@ export function PickScreenColor(): $CancellablePromise<string> {
 }
 
 /**
+ * PrepareAeg checks the native dependencies before switching or opening a draft.
+ * A fresh check performed right before OpenEditor or SwitchAegDraft transfers
+ * once to the newly opened editor window so normal opens do not run the full
+ * pack, LuaJIT, and VSFilterMod probes twice back-to-back.
+ */
+export function PrepareAeg(): $CancellablePromise<void> {
+    return $Call.ByID(3023178092);
+}
+
+/**
  * RequestQuit exits the app. A running export or an open editor is asked to
  * close first, and its closing hook resumes the quit unless CancelQuit ran.
  */

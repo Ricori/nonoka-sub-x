@@ -14,8 +14,8 @@ import (
 	"github.com/Ricori/nonoka-x/desktop/internal/aegaudio"
 	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
 	"github.com/Ricori/nonoka-x/desktop/internal/assstyles"
-	"github.com/Ricori/nonoka-x/desktop/internal/batchqueue"
 	"github.com/Ricori/nonoka-x/desktop/internal/automation"
+	"github.com/Ricori/nonoka-x/desktop/internal/batchqueue"
 	"github.com/Ricori/nonoka-x/desktop/internal/cloud"
 	"github.com/Ricori/nonoka-x/desktop/internal/hotpatch"
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
@@ -97,6 +97,13 @@ func Run(assets fs.FS) error {
 	if resourceRoot == "" {
 		resourceRoot = packagedResourceRoot()
 	}
+	var ensureAeg func() error
+	var pack *aegPack
+	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+		pack = newAegPack(dataDirectory, aegBase, aegWindowsDigest)
+		resourceRoot = pack.root
+		ensureAeg = pack.ensure
+	}
 	automationRuntimeDirectory := ""
 	automationDirectory := ""
 	if resourceRoot != "" {
@@ -107,6 +114,7 @@ func Run(assets fs.FS) error {
 	automationService, err := automation.NewService(automation.Config{
 		DataDirectory:       dataDirectory,
 		RuntimeDirectory:    automationRuntimeDirectory,
+		EnsureResources:     ensureAeg,
 		AutomationDirectory: automationDirectory,
 		EventEmitter: func(name string, payload any) {
 			if applicationInstance != nil {
@@ -129,6 +137,7 @@ func Run(assets fs.FS) error {
 		return aegaudio.Source{Path: path, ProtectedPaths: protectedPaths}, nil
 	})
 	aegSubtitleService := aegsubtitles.NewService()
+	aegsubtitles.SetResourceLoader(aegSubtitleService, ensureAeg)
 	if resourceRoot != "" {
 		aegsubtitles.SetRendererResource(aegSubtitleService, filepath.Join(resourceRoot, "subtitle-renderer", "windows-amd64", "VSFilterMod.dll"))
 	}
@@ -222,6 +231,9 @@ func Run(assets fs.FS) error {
 		defer diagnosticService.Close()
 	}
 	windowService := NewWindowService(preferencesService, libraryService, aegSubtitleService)
+	if pack != nil {
+		windowService.prepareAeg = func() error { return pack.prepareEditor(aegSubtitleService) }
+	}
 	storageService := NewStorageService(dataDirectory, manager, libraryService)
 	updateService, err := selfupdate.New(dataDirectory)
 	if err != nil {

@@ -20,6 +20,28 @@ NNK 预览和导出 ASS 时使用当前稿的事件顺序、模板和样式。�
 
 Aeg 的「显示原文」同时决定 Aeg 视频预览和导出里的原文显隐。NNK 继续按各自轨道的显隐设置输出。
 
-## Windows 构建
+## Windows x64 资源与故障处理
 
-Windows x64 的 Aeg 预览和带字幕视频导出使用随仓库提供的 VSFilterMod r5.2.6。构建和运行时都会校验 DLL 的 SHA-256，打包时会附上许可证和对应源码地址。发布 Windows 二进制时，请在下载处同时提供该源码地址。[VSFilterMod 来源与许可证](../desktop/build/resources/subtitle-renderer/windows-amd64/LICENSES/README.md)
+GitHub Release 仅分发单个 EXE。首次选择或打开 Aeg 时，客户端从 nonoka 服务器下载约 2 MB 的固定版本资源包，内含 LuaJIT、内置 Lua 脚本、VSFilterMod r5.2.6 和许可声明。首次使用需要联网。资源与整包更新及热补丁分开管理。
+
+默认缓存目录为 `%APPDATA%\Nonoka X\aeg-resources\<SHA-256>`，指定 `NONOKA_DATA_DIR` 时改用该数据目录。自定义脚本请放在数据目录下的 `automation/autoload` 和 `automation/include`，不要改动版本缓存。
+
+每次进入 Aeg 都要核对资源文件，运行 LuaJIT 兼容性检查，并用示例 ASS 实际打开渲染器。缓存完整时可离线使用，解压文件损坏时优先从已校验的本地压缩包修复。资源准备失败时禁止进入 Aeg，可重试或选择 Nonoka 工作台。用户自定义脚本的单独报错不影响编辑器启动。
+
+维护者在 Windows x64 的 `desktop` 目录执行以下命令构建和发布资源。仅在资源变化时执行。发布脚本使用现有 R2 配置，上传后从公开地址下载并校验。将生成的 `internal/app/aeg-windows-amd64.sha256` 随客户端提交。更换哈希需要重新构建 EXE。
+
+```powershell
+task common:build:automation-runtime GOOS=windows GOARCH=amd64
+python scripts/build-aeg-resources.py
+node scripts/publish-aeg-resources.mjs
+```
+
+[VSFilterMod 许可与对应源码](../desktop/build/resources/subtitle-renderer/windows-amd64/LICENSES/README.md)
+
+## TODO · macOS 恢复 Aeg 支持
+
+macOS 暂时禁用 Aeg。已有 Aeg 默认偏好按 NNK 打开普通稿件，禁止通过备份入口绕过限制。macOS 打包无需构建 LuaJIT。
+
+- [ ] 为 Apple Silicon 和 Intel 分别提供固定版本的 LuaJIT、内置脚本和兼容的字幕渲染器，验证 Lua 5.2 兼容选项、FFI、签名、公证与运行权限。
+- [ ] 接入自托管分发，验证首次下载、完整性校验、断网启动、损坏修复和升级回退。
+- [ ] 在两种架构的实机上验证预览、压制、Automation、备份恢复和 NNK 互转，再同步解除设置、偏好保存及编辑器入口限制。

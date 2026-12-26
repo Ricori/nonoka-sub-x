@@ -78,32 +78,20 @@ tasks:
       - npm run dev -- --port {{.VITE_PORT}} --strictPort
 
   build:automation-runtime:
-    summary: Builds the pinned LuaJIT runtime with the Aegisub compatibility profile
+    summary: Prepares the pinned LuaJIT runtime with the Aegisub compatibility profile
     vars:
       RUNTIME_EXECUTABLE: '{{if eq .GOOS "windows"}}luajit.exe{{else}}luajit{{end}}'
     sources:
       - build/tools/automationruntime/main.go
       - third_party/luajit.lock.json
+      - third_party/luajit/windows-amd64.zip
     generates:
       - ../.tools/automation-runtime/bin/{{.GOOS}}-{{.GOARCH}}/{{.RUNTIME_EXECUTABLE}}
     cmds:
       - '"{{.GO}}" run ./build/tools/automationruntime -project-root .. -desktop-root . -goos {{.GOOS}} -goarch {{.GOARCH}}'
 
-  build:universal-macos-automation:
-    summary: Builds both pinned LuaJIT runtimes for a shared macOS archive
-    cmds:
-      - task: build:automation-runtime
-        vars: { GOOS: darwin, GOARCH: amd64 }
-      - task: build:automation-runtime
-        vars: { GOOS: darwin, GOARCH: arm64 }
-
   stage:resources:
-    summary: Stages the Python sidecar, native engines, LuaJIT Automation, and fixed Aeg renderer
-    deps:
-      - task: '{{if eq .UNIVERSAL_MACOS "true"}}build:universal-macos-automation{{else}}build:automation-runtime{{end}}'
-        vars:
-          GOOS: '{{.GOOS}}'
-          GOARCH: '{{.GOARCH}}'
+    summary: Stages the sidecar and engines without optional Aeg resources
     run: once
     # Single-architecture and universal macOS builds share this output directory.
     method: '{{if eq .GOOS "darwin"}}none{{else}}checksum{{end}}'
@@ -123,7 +111,6 @@ tasks:
       - ../src/nonoka_x/**/*
       - exclude: ../src/nonoka_x/**/__pycache__/**/*
       - exclude: ../src/nonoka_x/**/*.pyc
-      - internal/app/automation/**/*
       # The engine packages (plan 4.6 item 33): each one's manifest, code and FineSub sources.
       - ../engines/*/PACKAGE.json
       - ../engines/*/adapter/**/*
@@ -135,11 +122,6 @@ tasks:
       - ../engines/*/PROMPT_LICENSE.md
       - ../engines/*/UPSTREAM.json
       - build/tools/stage/main.go
-      - '{{.STAGE_VSFILTERMOD | default "build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll"}}'
-      - build/resources/subtitle-renderer/windows-amd64/LICENSES/**/*
-      - build/tools/automationruntime/main.go
-      - third_party/luajit.lock.json
-      - ../.tools/automation-runtime/bin/**/*
     generates:
       - internal/app/bundled/nonoka_x/STAGED.json
       - internal/app/bundled/nonoka_x/resources.zip
@@ -147,13 +129,7 @@ tasks:
       - >-
         "{{.GO}}" run ./build/tools/stage -repository .. -output internal/app/bundled/nonoka_x
         -python "{{.STAGE_PYTHON}}"
-        {{if eq .UNIVERSAL_MACOS "true"}}
-        -automation-runtime "../.tools/automation-runtime/bin/darwin-amd64"
-        -automation-runtime "../.tools/automation-runtime/bin/darwin-arm64"
-        {{else}}
-        -automation-runtime "../.tools/automation-runtime/bin/{{.GOOS}}-{{.GOARCH}}"
-        {{end}}
-        {{if and (eq .GOOS "windows") (eq .GOARCH "amd64")}}-vsfiltermod "{{.STAGE_VSFILTERMOD | default "build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll"}}"{{end}}
+        -external-aeg
 
   generate:icons:
     summary: Generates PNG, ICNS, and ICO icons for Nonoka Sub X

@@ -2,7 +2,10 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -25,6 +28,7 @@ type lockFile struct {
 	AegisubReference    string `json:"aegisubReferenceCommit"`
 	AegisubDeclared     string `json:"aegisubDeclaredRevision"`
 	CompatibilityDefine string `json:"compatibilityDefine"`
+	WindowsAMD64SHA256  string `json:"windowsAmd64SHA256"`
 	License             string `json:"license"`
 }
 
@@ -51,14 +55,15 @@ func main() {
 	desktopRoot := flag.String("desktop-root", ".", "desktop directory containing the lock file")
 	goos := flag.String("goos", runtime.GOOS, "target operating system")
 	goarch := flag.String("goarch", runtime.GOARCH, "target architecture")
+	fromSource := flag.Bool("from-source", false, "rebuild LuaJIT from the pinned source even when a prebuilt runtime exists")
 	flag.Parse()
-	if err := build(*projectRoot, *desktopRoot, *goos, *goarch); err != nil {
+	if err := build(*projectRoot, *desktopRoot, *goos, *goarch, *fromSource); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func build(projectRoot, desktopRoot, goos, goarch string) error {
+func build(projectRoot, desktopRoot, goos, goarch string, fromSource bool) error {
 	projectRoot, err := filepath.Abs(projectRoot)
 	if err != nil {
 		return fmt.Errorf("resolve project root: %w", err)
@@ -85,6 +90,69 @@ func build(projectRoot, desktopRoot, goos, goarch string) error {
 	}
 
 	toolRoot := filepath.Join(projectRoot, ".tools", "automation-runtime")
+	outputRoot := filepath.Join(toolRoot, "bin", goos+"-"+goarch)
+	if err := requireChildPath(toolRoot, outputRoot); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outputRoot), 0o755); err != nil {
+		return err
+	}
+	stagingRoot, err := os.MkdirTemp(filepath.Dir(outputRoot), goos+"-"+goarch+".staging-")
+	if err != nil {
+		return err
+	}
+	defer removeAllWithRetry(stagingRoot)
+	if goos == "windows" && !fromSource {
+		err = stagePrebuilt(filepath.Join(desktopRoot, "third_party", "luajit", "windows-amd64.zip"), stagingRoot, lock)
+	} else {
+		err = stageSource(toolRoot, stagingRoot, goos, goarch, lock)
+	}
+	if err != nil {
+		return err
+	}
+	executable := "luajit"
+	if goos == "windows" {
+		executable += ".exe"
+	}
+	if err := verifyBuiltRuntime(filepath.Join(stagingRoot, executable)); err != nil {
+		return err
+	}
+	if err := removeAllWithRetry(outputRoot); err != nil {
+		return fmt.Errorf("replace LuaJIT runtime: %w", err)
+	}
+	if err := renameWithRetry(stagingRoot, outputRoot); err != nil {
+		return fmt.Errorf("install LuaJIT runtime: %w", err)
+	}
+	fmt.Printf("Prepared %s %s for %s/%s\n", lock.Name, lock.Revision, goos, goarch)
+	return nil
+}
+
+func stagePrebuilt(path, stagingRoot string, lock lockFile) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read prebuilt LuaJIT: %w", err)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != lock.WindowsAMD64SHA256 {
+		return errors.New("prebuilt LuaJIT SHA-256 mismatch")
+	}
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	identity, err := fs.ReadFile(archive, "REVISION.txt")
+	want := fmt.Sprintf("%s\nrevision=%s\ncompatibility_define=%s\nbuild_mode=static\n", lock.Name, lock.Revision, lock.CompatibilityDefine)
+	if err != nil || !bytes.HasPrefix(identity, []byte(want)) {
+		return errors.New("prebuilt LuaJIT does not match the pinned revision and profile")
+	}
+	for _, name := range []string{"luajit.exe", "COPYRIGHT", "jit/vmdef.lua"} {
+		if info, err := fs.Stat(archive, name); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("invalid prebuilt LuaJIT file %s", name)
+		}
+	}
+	return os.CopyFS(stagingRoot, archive)
+}
+
+func stageSource(toolRoot, stagingRoot, goos, goarch string, lock lockFile) error {
 	sourceRoot := filepath.Join(toolRoot, "luajit-src")
 	if err := ensurePinnedSource(sourceRoot, lock); err != nil {
 		return err
@@ -117,23 +185,6 @@ func build(projectRoot, desktopRoot, goos, goarch string) error {
 		executableName += ".exe"
 	}
 	builtExecutable := filepath.Join(sourceDir, executableName)
-	if err := verifyBuiltRuntime(builtExecutable); err != nil {
-		return err
-	}
-	outputRoot := filepath.Join(toolRoot, "bin", goos+"-"+goarch)
-	if err := requireChildPath(toolRoot, outputRoot); err != nil {
-		return err
-	}
-	stagingRoot := outputRoot + ".staging"
-	if err := requireChildPath(toolRoot, stagingRoot); err != nil {
-		return err
-	}
-	if err := removeAllWithRetry(stagingRoot); err != nil {
-		return fmt.Errorf("reset LuaJIT runtime staging directory: %w", err)
-	}
-	if err := os.MkdirAll(stagingRoot, 0o755); err != nil {
-		return fmt.Errorf("create LuaJIT runtime staging directory: %w", err)
-	}
 	if err := copyFile(builtExecutable, filepath.Join(stagingRoot, executableName)); err != nil {
 		return fmt.Errorf("stage LuaJIT executable: %w", err)
 	}
@@ -147,13 +198,6 @@ func build(projectRoot, desktopRoot, goos, goarch string) error {
 	if err := os.WriteFile(filepath.Join(stagingRoot, "REVISION.txt"), []byte(metadata), 0o644); err != nil {
 		return fmt.Errorf("write LuaJIT revision metadata: %w", err)
 	}
-	if err := removeAllWithRetry(outputRoot); err != nil {
-		return fmt.Errorf("replace LuaJIT runtime: %w", err)
-	}
-	if err := renameWithRetry(stagingRoot, outputRoot); err != nil {
-		return fmt.Errorf("install LuaJIT runtime: %w", err)
-	}
-	fmt.Printf("Built %s %s for %s/%s\n", lock.Name, lock.Revision, goos, goarch)
 	return nil
 }
 

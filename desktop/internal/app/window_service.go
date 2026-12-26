@@ -58,6 +58,9 @@ type WindowService struct {
 	preferences            *preferences.Service
 	library                *library.Service
 	aegSubtitles           *aegsubtitles.Service
+	prepareAeg             func() error
+	aegPreparedAt          time.Time
+	aegEntryVerified       bool
 }
 
 func NewWindowService(preferencesService *preferences.Service, libraryService *library.Service, aegSubtitleService *aegsubtitles.Service) *WindowService {
@@ -86,8 +89,43 @@ func (s *WindowService) attach(app *application.App, home *application.WebviewWi
 	}
 }
 
+const aegEntryHandoffWindow = 10 * time.Second
+
+func (s *WindowService) prepareAegStrict() error {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" || s.prepareAeg == nil {
+		return errors.New("当前平台暂不支持 Aeg 编辑器，请使用 Nonoka 工作台")
+	}
+	return s.prepareAeg()
+}
+
+// PrepareAeg checks the native dependencies before switching or opening a draft.
+// A fresh check performed right before OpenEditor or SwitchAegDraft transfers
+// once to the newly opened editor window so normal opens do not run the full
+// pack, LuaJIT, and VSFilterMod probes twice back-to-back.
+func (s *WindowService) PrepareAeg() error {
+	s.mu.Lock()
+	if s.editor != nil && s.aegEntryVerified {
+		s.aegEntryVerified = false
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	if err := s.prepareAegStrict(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.editor == nil {
+		s.aegPreparedAt = time.Now()
+	}
+	s.mu.Unlock()
+	return nil
+}
+
 // SwitchAegDraft transfers an unsaved document once across the editor page reload.
 func (s *WindowService) SwitchAegDraft(from, id string, draft map[string]any) error {
+	if err := s.prepareAegStrict(); err != nil {
+		return err
+	}
 	entry, err := s.library.Get(id)
 	if err != nil {
 		return err
@@ -102,6 +140,7 @@ func (s *WindowService) SwitchAegDraft(from, id string, draft map[string]any) er
 	}
 	s.editorID = id
 	s.backupDraft = draft
+	s.aegEntryVerified = true
 	s.editor.SetTitle("Nonoka X · " + entry.Title)
 	return nil
 }
@@ -168,6 +207,12 @@ func (s *WindowService) OpenEditor(id string) error {
 		// ready. The WindowManager creation hook is installed before this window
 		// is run, so startup failures cannot race hook installation.
 		s.editor = editor
+		if !s.aegPreparedAt.IsZero() && time.Since(s.aegPreparedAt) <= aegEntryHandoffWindow {
+			s.aegEntryVerified = true
+		} else {
+			s.aegEntryVerified = false
+		}
+		s.aegPreparedAt = time.Time{}
 		s.mu.Unlock()
 		break
 	}
@@ -283,6 +328,8 @@ func (s *WindowService) installEditorHooks(editor *application.WebviewWindow) {
 		s.editor = nil
 		s.editorID = ""
 		s.backupDraft = nil
+		s.aegEntryVerified = false
+		s.aegPreparedAt = time.Time{}
 		s.editorVisible = false
 		s.editorStartState = application.WindowStateNormal
 		s.activateEditorTracking = nil

@@ -93,6 +93,11 @@ func (s *Service) AutomationDirectories() map[string]string {
 // inspected in its own sandboxed Lua state and failures remain visible as
 // script rows with a reason.
 func (s *Service) RescanAutoload(reloadAll bool) []ScriptInfo {
+	if s.ensureResources != nil {
+		if err := s.ensureResources(); err != nil {
+			return []ScriptInfo{{Name: "Aeg", Reason: err.Error()}}
+		}
+	}
 	directories := []string{}
 	if s.bundledAutoload != "" {
 		directories = append(directories, s.bundledAutoload)
@@ -155,7 +160,7 @@ func (s *Service) ReloadAll() []ScriptInfo {
 		}
 	}
 	autoload := s.RescanAutoload(true)
-	if len(autoload) == 1 && autoload[0].Name == "autoload" && autoload[0].Reason != "" {
+	if len(autoload) == 1 && !autoload[0].Loaded && (autoload[0].Name == "autoload" || autoload[0].Name == "Aeg") && autoload[0].Reason != "" {
 		return append(s.ScriptSnapshot(), autoload...)
 	}
 	return autoload

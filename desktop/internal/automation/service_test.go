@@ -474,6 +474,69 @@ func TestTrustGrantAndRevocationPersistAcrossServiceRestart(t *testing.T) {
 	}
 }
 
+func TestRuntimeProbeRecoversAfterRepair(t *testing.T) {
+	realDir := testLuaRuntimeDirectory(t)
+	tempRuntime := t.TempDir()
+	name := "luajit"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	target := filepath.Join(tempRuntime, name)
+	if err := os.WriteFile(target, []byte("not-an-executable"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(Config{DataDirectory: t.TempDir(), RuntimeDirectory: tempRuntime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.runtimeExecutable(); err == nil {
+		t.Fatal("corrupt runtime was accepted")
+	}
+	realBytes, err := os.ReadFile(filepath.Join(realDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, realBytes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := service.runtimeExecutable(); err != nil || got != target {
+		t.Fatalf("repaired runtime failed after transient probe failure: got=%q err=%v", got, err)
+	}
+}
+
+func TestReloadAllPreservesManualScriptsWhenResourcesFail(t *testing.T) {
+	failEnsure := false
+	service, err := NewService(Config{
+		DataDirectory: t.TempDir(),
+		EnsureResources: func() error {
+			if failEnsure {
+				return os.ErrNotExist
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manualPath := filepath.Join(t.TempDir(), "manual.lua")
+	writeLua(t, manualPath, `aegisub.register_macro("Manual", "", function() end)`)
+	service.storeScriptFailure(manualPath, false, os.ErrInvalid)
+	failEnsure = true
+	scripts := service.ReloadAll()
+	var sawManual, sawAeg bool
+	for _, item := range scripts {
+		if item.Path == manualPath {
+			sawManual = true
+		}
+		if item.Name == "Aeg" && item.Reason != "" {
+			sawAeg = true
+		}
+	}
+	if !sawManual || !sawAeg {
+		t.Fatalf("ReloadAll lost manual script or Aeg error: %#v", scripts)
+	}
+}
+
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	runtimeDirectory := testLuaRuntimeDirectory(t)

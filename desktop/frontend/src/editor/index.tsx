@@ -35,6 +35,7 @@ function EditorWindow() {
     Promise.all([mediaLibrary.get(id), desktopPreferences.get()])
       .then(async ([entry, preferences]) => {
         const editorMode: EditorMode = window.location.hash === "#backup" || preferences.editorMode === "aeg" ? "aeg" : "nnk";
+        if (editorMode === "aeg") await desktopWindows.prepareAeg();
         if (editorMode === "nnk") {
           const { loadShortcuts } = await import("./lib/shortcuts.ts");
           loadShortcuts(preferences.editorShortcuts);

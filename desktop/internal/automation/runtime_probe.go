@@ -25,6 +25,9 @@ assert(ffi.new("automation_runtime_probe[1]")[0].value == 0, "LuaJIT FFI is unav
 print("luajit-automation-profile-ok")
 `
 
+// CheckRuntime probes a verified interpreter before opening the Aeg editor.
+func CheckRuntime(executable string) error { return verifyRuntime(executable) }
+
 func verifyRuntime(executable string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), runtimeProbeTimeout)
 	defer cancel()

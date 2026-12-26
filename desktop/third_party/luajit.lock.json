@@ -5,5 +5,6 @@
   "aegisubReferenceCommit": "f437ba4f547fdb0e02432f1c45a4da25e51035f8",
   "aegisubDeclaredRevision": "v2.1",
   "compatibilityDefine": "LUAJIT_ENABLE_LUA52COMPAT",
+  "windowsAmd64SHA256": "2a6dead81813ca6d41cda684515f1c73e5a73a0a21224dc1c8cad65c607f7633",
   "license": "MIT"
 }

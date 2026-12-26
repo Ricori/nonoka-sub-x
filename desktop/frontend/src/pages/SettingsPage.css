@@ -8,15 +8,20 @@
 }
 
 .editor-mode-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  display: grid;
+  gap: 10px;
   padding: 14px 20px;
   overflow: visible;
 }
 
-.editor-mode-card > strong {
+.editor-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.editor-mode-row > strong {
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
@@ -25,6 +30,21 @@
 .editor-mode-card .custom-select {
   flex: 0 1 220px;
   min-width: 170px;
+}
+
+.editor-mode-status {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.editor-mode-notice {
+  margin: 0;
+}
+
+.editor-mode-notice .notice-text {
+  white-space: pre-line;
 }
 
 .unavailable-card { min-height: 0; padding: 16px 20px; }

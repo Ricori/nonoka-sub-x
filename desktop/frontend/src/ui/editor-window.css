@@ -306,6 +306,12 @@ body.light .editor-window-error {
   color: #383344;
 }
 
+.editor-window-error span {
+  max-width: min(560px, 86vw);
+  text-align: center;
+  white-space: pre-line;
+}
+
 .editor-window-error button {
   border: 1px solid var(--line);
   border-radius: 7px;

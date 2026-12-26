@@ -86,12 +86,13 @@ func main() {
 		return nil
 	})
 	vsfilterMod := flag.String("vsfiltermod", "", "fixed AMD64 VSFilterMod CSRI renderer DLL")
+	external := flag.Bool("external-aeg", false, "use the on-demand Windows Aeg pack")
 	flag.Parse()
 	repo, err := filepath.Abs(*repository)
 	must(err)
 	destination, err := filepath.Abs(*output)
 	must(err)
-	must(stage(repo, destination, *python, automationRuntimes, *vsfilterMod))
+	must(stage(repo, destination, *python, automationRuntimes, *vsfilterMod, *external))
 }
 
 // archiveName is the compressed resource tree; go:embed itself compresses nothing.
@@ -99,13 +100,13 @@ const archiveName = "resources.zip"
 
 // stage assembles the resources in a temporary directory, then writes them to destination
 // as one archive next to STAGED.json.
-func stage(repo, destination, python string, automationRuntimes []string, vsfilterMod string) error {
+func stage(repo, destination, python string, automationRuntimes []string, vsfilterMod string, external bool) error {
 	tree, err := os.MkdirTemp("", "nonoka-stage-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tree)
-	staged, err := assemble(repo, tree, python, automationRuntimes, vsfilterMod)
+	staged, err := assemble(repo, tree, python, automationRuntimes, vsfilterMod, external)
 	if err != nil {
 		return err
 	}
@@ -129,7 +130,7 @@ func stage(repo, destination, python string, automationRuntimes []string, vsfilt
 }
 
 // assemble copies the resources into tree, precompiles the engine code and lists the files by path.
-func assemble(repo, tree, python string, automationRuntimes []string, vsfilterMod string) ([]stagedFile, error) {
+func assemble(repo, tree, python string, automationRuntimes []string, vsfilterMod string, external bool) ([]stagedFile, error) {
 	var copied []stagedFile
 	for _, entry := range entries(repo) {
 		if err := copyEntry(filepath.Join(repo, filepath.FromSlash(entry)), filepath.Join(tree, filepath.FromSlash(entry)), tree, &copied); err != nil {
@@ -141,6 +142,13 @@ func assemble(repo, tree, python string, automationRuntimes []string, vsfilterMo
 		return nil, err
 	}
 	copied = append(copied, compiled...)
+	if external {
+		if len(automationRuntimes) != 0 || vsfilterMod != "" {
+			return nil, fmt.Errorf("external Aeg conflicts with bundled resources")
+		}
+		sort.Slice(copied, func(i, j int) bool { return copied[i].Path < copied[j].Path })
+		return copied, nil
+	}
 	automationResources := filepath.Join(repo, "desktop", "internal", "app", "automation")
 	if err := copyEntry(automationResources, filepath.Join(tree, "automation"), tree, &copied); err != nil {
 		return nil, fmt.Errorf("stage Aeg Automation scripts: %w", err)

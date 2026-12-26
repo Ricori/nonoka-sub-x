@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sync"
 	"unicode/utf8"
 
@@ -108,6 +109,9 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 		mode, ok := value.(string)
 		if !ok || (mode != "nnk" && mode != "aeg") {
 			return s.data, errors.New("编辑模式必须为 nnk 或 aeg")
+		}
+		if mode == "aeg" && !aegEditorSupportedFor(runtime.GOOS, runtime.GOARCH) {
+			return s.data, errors.New(aegUnsupportedMessage(runtime.GOOS))
 		}
 		next.EditorMode = mode
 	}
@@ -269,9 +273,7 @@ func (s *Service) load() {
 	if state.EditorTheme != "dark" && state.EditorTheme != "light" {
 		state.EditorTheme = "dark"
 	}
-	if state.EditorMode != "nnk" && state.EditorMode != "aeg" {
-		state.EditorMode = "nnk"
-	}
+	state.EditorMode = normalizeEditorModeFor(state.EditorMode, runtime.GOOS, runtime.GOARCH)
 	if state.LibraryView != "grid" && state.LibraryView != "list" {
 		state.LibraryView = "grid"
 	}
@@ -350,6 +352,24 @@ func aegStyleCatalogMap(value any) (map[string]string, error) {
 		}
 	}
 	return catalogs, nil
+}
+
+func aegEditorSupportedFor(goos, goarch string) bool {
+	return goos == "windows" && goarch == "amd64"
+}
+
+func aegUnsupportedMessage(goos string) string {
+	if goos == "darwin" {
+		return "macOS 暂不支持 Aeg 编辑器"
+	}
+	return "当前平台暂不支持 Aeg 编辑器"
+}
+
+func normalizeEditorModeFor(mode, goos, goarch string) string {
+	if !aegEditorSupportedFor(goos, goarch) || (mode != "nnk" && mode != "aeg") {
+		return "nnk"
+	}
+	return mode
 }
 
 func writeAtomic(path string, value State) error {

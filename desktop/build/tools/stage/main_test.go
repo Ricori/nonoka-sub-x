@@ -106,7 +106,7 @@ func TestStagingTwiceGivesTheSameFiles(t *testing.T) {
 	automationRuntime, vsfilterMod := stagingAegResources(t, repo)
 	first, second := filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), "b")
 	for _, destination := range []string{first, second} {
-		if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod); err != nil {
+		if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -143,7 +143,7 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 	python := stagingInterpreter(t, repo)
 	automationRuntime, vsfilterMod := stagingAegResources(t, repo)
 	destination := t.TempDir()
-	if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod); err != nil {
+	if err := stage(repo, destination, python, []string{automationRuntime}, vsfilterMod, false); err != nil {
 		t.Fatal(err)
 	}
 	_, staged := readManifest(t, destination)
@@ -244,7 +244,7 @@ func TestAnotherInterpreterVersionIsRefused(t *testing.T) {
 	if err := os.WriteFile(name, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err := stage(repo, filepath.Join(t.TempDir(), "out"), name, nil, "")
+	err := stage(repo, filepath.Join(t.TempDir(), "out"), name, nil, "", false)
 	if err == nil || !strings.Contains(err.Error(), "3.11.9") {
 		t.Fatalf("want a refusal naming the version, got %v", err)
 	}

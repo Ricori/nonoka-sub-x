@@ -17,8 +17,15 @@ func TestPreferencesPersistValidatedPartialUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := service.Save(map[string]any{"homeTheme": "dark", "editorTheme": "light", "editorMode": "aeg", "sidebarCollapsed": true})
-	if err != nil || updated.HomeTheme != "dark" || updated.EditorTheme != "light" || updated.EditorMode != "aeg" || !updated.SidebarCollapsed || updated.LibraryView != "grid" {
+	mode := "aeg"
+	if !aegEditorSupportedFor(runtime.GOOS, runtime.GOARCH) {
+		mode = "nnk"
+		if _, err := service.Save(map[string]any{"editorMode": "aeg"}); err == nil {
+			t.Fatal("unsupported platform accepted Aeg")
+		}
+	}
+	updated, err := service.Save(map[string]any{"homeTheme": "dark", "editorTheme": "light", "editorMode": mode, "sidebarCollapsed": true})
+	if err != nil || updated.HomeTheme != "dark" || updated.EditorTheme != "light" || updated.EditorMode != mode || !updated.SidebarCollapsed || updated.LibraryView != "grid" {
 		t.Fatalf("updated = %#v, %v", updated, err)
 	}
 	reloaded, err := New(root)
@@ -34,6 +41,23 @@ func TestPreferencesPersistValidatedPartialUpdates(t *testing.T) {
 	info, err := os.Stat(filepath.Join(root, "preferences.json"))
 	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
 		t.Fatalf("preferences permissions = %v, %v", info.Mode().Perm(), err)
+	}
+}
+
+func TestEditorModePlatformNormalization(t *testing.T) {
+	if !aegEditorSupportedFor("windows", "amd64") || normalizeEditorModeFor("aeg", "windows", "amd64") != "aeg" {
+		t.Fatal("windows/amd64 should allow Aeg")
+	}
+	for _, platform := range [][2]string{{"darwin", "arm64"}, {"darwin", "amd64"}, {"windows", "arm64"}, {"linux", "amd64"}} {
+		if aegEditorSupportedFor(platform[0], platform[1]) {
+			t.Fatalf("%s/%s should not support Aeg", platform[0], platform[1])
+		}
+		if got := normalizeEditorModeFor("aeg", platform[0], platform[1]); got != "nnk" {
+			t.Fatalf("%s/%s normalized aeg to %q, want nnk", platform[0], platform[1], got)
+		}
+	}
+	if !strings.Contains(aegUnsupportedMessage("darwin"), "macOS") {
+		t.Fatalf("unexpected darwin message: %q", aegUnsupportedMessage("darwin"))
 	}
 }
 

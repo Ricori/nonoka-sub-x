@@ -27,6 +27,7 @@ var ErrRuntimeUnavailable = errors.New("LuaJIT automation runtime is unavailable
 // Config identifies the private data directory and the staged LuaJIT runtime.
 // RuntimeDirectory contains the executable and LuaJIT's trusted jit modules.
 type Config struct {
+	EnsureResources     func() error
 	DataDirectory       string
 	RuntimeDirectory    string
 	AutomationDirectory string
@@ -74,6 +75,7 @@ type RunResult struct {
 // It deliberately has no hook from ASS import, preview, or NNK plugin loading:
 // a script runs only after an explicit RunScript call.
 type Service struct {
+	ensureResources  func() error
 	runtimeDirectory string
 	dataDirectory    string
 	bundledAutoload  string
@@ -82,14 +84,14 @@ type Service struct {
 	protocolToken    string
 	trust            *trustStore
 
-	mu           sync.Mutex
-	active       map[string]map[uint64]*activeRun
-	activeByID   map[string]*activeRun
-	scripts      map[string]ScriptInfo
-	nextRun      uint64
-	shuttingDown bool
-	runtimeProbe sync.Once
-	runtimeError error
+	mu                  sync.Mutex
+	active              map[string]map[uint64]*activeRun
+	activeByID          map[string]*activeRun
+	scripts             map[string]ScriptInfo
+	nextRun             uint64
+	shuttingDown        bool
+	probeMu             sync.Mutex
+	runtimeVerifiedPath string
 }
 
 type activeRun struct {
@@ -148,6 +150,7 @@ func NewService(config Config) (*Service, error) {
 	}
 	return &Service{
 		runtimeDirectory: runtimeDirectory,
+		ensureResources:  config.EnsureResources,
 		dataDirectory:    dataDirectory,
 		bundledAutoload:  bundledAutoload,
 		includeRoots:     includeRoots,
@@ -334,6 +337,11 @@ func waitForRuns(active []*activeRun) error {
 }
 
 func (s *Service) runtimeExecutable() (string, error) {
+	if s.ensureResources != nil {
+		if err := s.ensureResources(); err != nil {
+			return "", err
+		}
+	}
 	if s.runtimeDirectory == "" {
 		return "", ErrRuntimeUnavailable
 	}
@@ -348,12 +356,15 @@ func (s *Service) runtimeExecutable() (string, error) {
 		}
 		return "", fmt.Errorf("%w: %s: %v", ErrRuntimeUnavailable, executable, err)
 	}
-	s.runtimeProbe.Do(func() {
-		s.runtimeError = verifyRuntime(executable)
-	})
-	if s.runtimeError != nil {
-		return "", fmt.Errorf("%w: %v", ErrRuntimeUnavailable, s.runtimeError)
+	s.probeMu.Lock()
+	if s.runtimeVerifiedPath != executable {
+		if err := verifyRuntime(executable); err != nil {
+			s.probeMu.Unlock()
+			return "", fmt.Errorf("%w: %v", ErrRuntimeUnavailable, err)
+		}
+		s.runtimeVerifiedPath = executable
 	}
+	s.probeMu.Unlock()
 	return executable, nil
 }
 

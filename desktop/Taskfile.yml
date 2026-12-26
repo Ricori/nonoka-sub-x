@@ -65,6 +65,7 @@ tasks:
     cmds:
       - task: common:ensure:embed-dir
       - task: common:build:automation-runtime
+        platforms: [windows]
       - '"{{.GO}}" test ./...'
       - task: common:generate:bindings
       - task: common:stage:resources

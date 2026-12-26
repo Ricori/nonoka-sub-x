@@ -1,3 +1,4 @@
+import { System } from "@wailsio/runtime";
 import { useEffect, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import type { FineSubSettingsState } from "../bridge/settings.ts";
@@ -56,6 +57,9 @@ interface SettingsPageProps {
   onSelectEngine: (engine: string) => void;
   onBoostEngine: (engine: string) => Promise<void>;
   editorMode: EditorMode;
+  checkingEditor: boolean;
+  editorModeMessage: string;
+  onDismissEditorModeMessage: () => void;
   onSelectEditorMode: (mode: EditorMode) => void;
   onOpenAccount: () => void;
   runtime: Omit<Parameters<typeof RuntimeSection>[0], "storage" | "storageProgress" | "storageBusy" | "storageMessage" | "onDismissStorageMessage" | "onChooseStorage" | "onRelocateStorage" | "onResetStorage" | "onCancelStorage" | "onOpenStorage" | "runtimeCache">;
@@ -104,6 +108,9 @@ export function SettingsPage(props: SettingsPageProps) {
     onSelectEngine,
     onBoostEngine,
     editorMode,
+    checkingEditor,
+    editorModeMessage,
+    onDismissEditorModeMessage,
     onSelectEditorMode,
     onOpenAccount,
     runtime,
@@ -134,17 +141,35 @@ export function SettingsPage(props: SettingsPageProps) {
 
   const corrector = capabilities?.correction_engines?.[0] ?? null;
   const correctorIssue = !capabilities ? "本地服务尚未启动" : corrector && !corrector.ready ? corrector.issues[0]?.message ?? "尚未就绪" : "";
+  const wailsEnv = (typeof window !== "undefined" ? (window as Window & { _wails?: { environment?: { OS?: string; Arch?: string } } })._wails?.environment : undefined);
+  const isMac = System.IsMac();
+  const aegUnsupported = isMac || (Boolean(wailsEnv?.OS) && (wailsEnv?.OS !== "windows" || (Boolean(wailsEnv?.Arch) && wailsEnv.Arch !== "amd64")));
+  const aegLabel = isMac ? "Aeg（macOS 暂不可用）" : aegUnsupported ? "Aeg（当前平台暂不可用）" : "Aeg";
 
   return (
     <section className="keys-layout">
       <Group anchor="editor" title="字幕编辑器">
         <article className="panel editor-mode-card">
-          <strong>默认编辑器</strong>
-          <CustomSelect<EditorMode>
-            ariaLabel="默认字幕编辑器"
-            value={editorMode}
-            options={[{ value: "nnk", label: "NNK" }, { value: "aeg", label: "Aeg" }]}
-            onChange={onSelectEditorMode}
+          <div className="editor-mode-row">
+            <strong>默认编辑器</strong>
+            <CustomSelect<EditorMode>
+              ariaLabel="默认字幕编辑器"
+              value={editorMode}
+              options={[
+                { value: "nnk", label: "Nonoka工作台（默认）" },
+                { value: "aeg", label: aegLabel, disabled: aegUnsupported },
+              ]}
+              disabled={checkingEditor}
+              onChange={onSelectEditorMode}
+            />
+          </div>
+          {checkingEditor && <p className="editor-mode-status" role="status">正在检查编辑器资源，首次使用 Aeg 需下载约 2 MB…</p>}
+          <Notice
+            className="keys-message editor-mode-notice"
+            message={editorModeMessage}
+            tone="warn"
+            autoDismissMs={0}
+            onDismiss={onDismissEditorModeMessage}
           />
         </article>
       </Group>

@@ -3,6 +3,15 @@ import { WindowService } from "../../bindings/github.com/Ricori/nonoka-x/desktop
 export const desktopWindows = {
   switchAegDraft: WindowService.SwitchAegDraft,
   takeAegDraft: WindowService.TakeAegDraft,
+  async prepareAeg() {
+    try {
+      await WindowService.PrepareAeg();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Aeg 暂不可用。请重试或在设置中选择 Nonoka 工作台。
+${reason}`);
+    }
+  },
   openEditor: WindowService.OpenEditor,
   closeEditor: WindowService.CloseEditor,
   openVideoExport: WindowService.OpenVideoExport,
