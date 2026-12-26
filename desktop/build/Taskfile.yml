@@ -136,6 +136,7 @@ tasks:
       - ../engines/*/UPSTREAM.json
       - build/tools/stage/main.go
       - '{{.STAGE_VSFILTERMOD | default "build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll"}}'
+      - build/resources/subtitle-renderer/windows-amd64/LICENSES/**/*
       - build/tools/automationruntime/main.go
       - third_party/luajit.lock.json
       - ../.tools/automation-runtime/bin/**/*

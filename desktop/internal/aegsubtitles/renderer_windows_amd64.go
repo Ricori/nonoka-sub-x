@@ -19,7 +19,7 @@ import (
 	"unsafe"
 )
 
-const vsFilterModSHA256 = "103e7c6f4ac0994eaaaabc39ca1cdbc033770f8f51feb5454b844d5b97bdeab8"
+const vsFilterModSHA256 = "87a9c3c1ab7614eda22b8fb367840a87fd34c0c7fb92d7c4d3aa6bb0b2a6ee6b"
 const vsFilterModRendererName = "vsfiltermod_textsub"
 const csriFormatBGRX = 0x102
 

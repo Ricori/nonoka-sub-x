@@ -225,6 +225,11 @@ func TestTheEnginePackagesAreStagedPrecompiledAndNothingElse(t *testing.T) {
 	if got := resources["subtitle-renderer/windows-amd64/VSFilterMod.dll"]; got != vsfilterModSHA256 {
 		t.Errorf("staged VSFilterMod SHA-256 = %q, want %q", got, vsfilterModSHA256)
 	}
+	for _, name := range []string{"README.md", "GPL-3.0.txt", "BaseClasses.txt", "libpng.txt", "VirtualDub.txt", "zlib.txt"} {
+		if _, ok := archived["subtitle-renderer/windows-amd64/LICENSES/"+name]; !ok {
+			t.Errorf("VSFilterMod license file %s was not staged", name)
+		}
+	}
 }
 
 func TestAnotherInterpreterVersionIsRefused(t *testing.T) {

@@ -74,7 +74,7 @@ func entries(repo string) []string {
 // every engine process reads: the transcription package runs on that interpreter, and the
 // launcher that runs the other two is the same minor version (bytecode is per minor version).
 const interpreterManifest = "src/nonoka_x/resources/runtime-manifest.windows-x64.json"
-const vsfilterModSHA256 = "103e7c6f4ac0994eaaaabc39ca1cdbc033770f8f51feb5454b844d5b97bdeab8"
+const vsfilterModSHA256 = "87a9c3c1ab7614eda22b8fb367840a87fd34c0c7fb92d7c4d3aa6bb0b2a6ee6b"
 
 func main() {
 	repository := flag.String("repository", "..", "repository root")
@@ -176,9 +176,13 @@ func assemble(repo, tree, python string, automationRuntimes []string, vsfilterMo
 		if digest != vsfilterModSHA256 {
 			return nil, fmt.Errorf("VSFilterMod SHA-256 mismatch: expected %s, got %s", vsfilterModSHA256, digest)
 		}
-		destinationPath := filepath.Join(tree, "subtitle-renderer", "windows-amd64", "VSFilterMod.dll")
-		if err := copyEntry(rendererSource, destinationPath, tree, &copied); err != nil {
+		rendererDirectory := filepath.Join(tree, "subtitle-renderer", "windows-amd64")
+		if err := copyEntry(rendererSource, filepath.Join(rendererDirectory, "VSFilterMod.dll"), tree, &copied); err != nil {
 			return nil, fmt.Errorf("stage fixed Aeg renderer: %w", err)
+		}
+		licenses := filepath.Join(repo, "desktop", "build", "resources", "subtitle-renderer", "windows-amd64", "LICENSES")
+		if err := copyEntry(licenses, filepath.Join(rendererDirectory, "LICENSES"), tree, &copied); err != nil {
+			return nil, fmt.Errorf("stage Aeg renderer licenses: %w", err)
 		}
 	}
 	sort.Slice(copied, func(i, j int) bool { return copied[i].Path < copied[j].Path })

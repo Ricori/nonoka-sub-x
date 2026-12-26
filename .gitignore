@@ -5,7 +5,6 @@ __pycache__/
 .venv/
 .local/
 /.tools/
-/desktop/build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll
 dist/
 node_modules/
 !desktop/frontend/dist/

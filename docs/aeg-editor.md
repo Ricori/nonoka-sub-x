@@ -20,4 +20,4 @@ Aeg 的「显示原文」同时决定 Aeg 视频预览和导出里的原文显�
 
 ## Windows 构建
 
-Windows x64 的 Aeg 预览和带字幕视频导出使用 VSFilterMod 的 CSRI 接口。源码检出需要额外提供构建所验证的 DLL。将其放到 `desktop/build/resources/subtitle-renderer/windows-amd64/VSFilterMod.dll`，或向 `task windows:build` 传入 `STAGE_VSFILTERMOD` 绝对路径。构建工具校验 DLL 的 SHA-256 为 `103e7c6f4ac0994eaaaabc39ca1cdbc033770f8f51feb5454b844d5b97bdeab8`。发布构建需先配置该资源的来源。
+Windows x64 的 Aeg 预览和带字幕视频导出使用随仓库提供的 VSFilterMod r5.2.6。构建和运行时都会校验 DLL 的 SHA-256，打包时会附上许可证和对应源码地址。发布 Windows 二进制时，请在下载处同时提供该源码地址。[VSFilterMod 来源与许可证](../desktop/build/resources/subtitle-renderer/windows-amd64/LICENSES/README.md)
