@@ -23,6 +23,7 @@ import { desktopWindows } from "../bridge/windows.ts";
 import { localProviderBridge, sidecarStatus } from "../bridge/wails.ts";
 import { desktopBatchQueue } from "../bridge/batchQueue.ts";
 import { BatchQueue, batchRemaining, type BatchHost } from "../home/batchQueue.ts";
+import { planRemoval, removalBlocked, runRemoval } from "../home/libraryRemoval.ts";
 import { executionModeFor } from "../home/defaultRequest.ts";
 import { startProviderTask } from "../home/pipelineController.ts";
 import { CloudExecutionProvider, isRelayTaskId } from "../providers/cloudProvider.ts";
@@ -211,6 +212,8 @@ export default function App() {
   const [accountMessage, setAccountMessage] = useState("");
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [dialogBusy, setDialogBusy] = useState(false);
+  const [librarySelection, setLibrarySelection] = useState<ReadonlySet<string> | null>(null);
+  useEffect(() => { if (section !== "library") setLibrarySelection(null); }, [section]);
   const [transcriptionMedia, setTranscriptionMedia] = useState<MediaEntry | null>(null);
   const [transcriptionBusy, setTranscriptionBusy] = useState(false);
   const [transcriptionError, setTranscriptionError] = useState("");
@@ -1681,10 +1684,44 @@ export default function App() {
     setDialog({ kind: "cloud-remove", entry });
   }, []);
 
+  const mediaBusy = (id: string) => activeTaskByMedia.has(id) || adoptingMedia.has(id)
+    || batchQueue.current().items.some((item) => item.mediaId === id && item.status === "running");
+  const mediaBusyRef = useRef(mediaBusy);
+  mediaBusyRef.current = mediaBusy;
+
+  const removeSelected = useCallback((items: LibraryItem[]) => {
+    setDialog({ kind: "remove-many", plan: planRemoval(items, cloudMedia), deleteCloud: false });
+  }, [cloudMedia]);
+
   const submitDialog = useCallback(async () => {
     if (!dialog) return;
     setDialogBusy(true);
     try {
+      if (dialog.kind === "remove-many") {
+        const { removedMedia, deletedCloud, failed } = await runRemoval(dialog.plan, dialog.deleteCloud, {
+          busy: (id) => mediaBusyRef.current(id),
+          removeMedia: async (id) => {
+            await mediaLibrary.remove(id, false);
+            batchQueue.remove(id);
+          },
+          deleteCloud: (id) => cloudAccount.deleteLibraryEntry(id),
+        });
+        const gone = new Set(deletedCloud);
+        setCloudMedia((current) => current.filter((entry) => !gone.has(entry.id)));
+        setTaskHistory((current) => current.filter((item) => !gone.has(item.taskId)));
+        // What could not go stays ticked, so it can be tried again.
+        setLibrarySelection(failed.length > 0 ? new Set(failed.map((item) => item.key)) : null);
+        const done = [
+          removedMedia.length > 0 ? `已移除 ${removedMedia.length} 个视频` : "",
+          deletedCloud.length > 0 ? `已删除 ${deletedCloud.length} 份云端字幕` : "",
+        ].filter(Boolean).join("，");
+        setLibraryMessage(failed.length === 0
+          ? okNotice(`${done}。`)
+          : warnNotice(`${done ? `${done}，` : ""}${failed.length} 个没有成功：${failed.map((item) => `${item.title}（${item.message}）`).join("；")}`));
+        setDialog(null);
+        await Promise.all([loadLibrary(), deletedCloud.length > 0 ? loadCloud({ background: true }) : null]);
+        return;
+      }
       if (dialog.kind === "rename") {
         const title = dialog.value.trim();
         if (!title || title === dialog.entry.title) {
@@ -1694,6 +1731,7 @@ export default function App() {
         await mediaLibrary.rename(dialog.entry.id, title);
       } else if (dialog.kind === "remove") {
         await mediaLibrary.remove(dialog.entry.id, false);
+        batchQueue.remove(dialog.entry.id);
       } else if (dialog.kind === "delete-subtitles") {
         const { entry, cloudEntry, scope } = dialog;
         // The cloud copy first: if that refusal comes back, the local one the
@@ -1733,7 +1771,7 @@ export default function App() {
     } finally {
       setDialogBusy(false);
     }
-  }, [cloudMedia, dialog, loadCloud, loadLibrary]);
+  }, [batchQueue, cloudMedia, dialog, loadCloud, loadLibrary]);
 
   const relinkMedia = useCallback(async (entry: MediaEntry) => {
     try {
@@ -2357,6 +2395,10 @@ export default function App() {
               onDeleteCloud={deleteCloudMedia}
               onRelink={relinkMedia}
               onDismissMessage={() => setLibraryMessage(noNotice)}
+              selection={librarySelection}
+              setSelection={setLibrarySelection}
+              removalBlocked={(item) => removalBlocked(item, mediaBusy, adoptingCloud)}
+              onRemoveSelected={removeSelected}
             />
           )}
 
