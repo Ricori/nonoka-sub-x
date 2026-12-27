@@ -53,7 +53,7 @@ export interface FineSubModelRoute {
 
 export interface FineSubModelProvider {
   id: FineSubModelProviderID;
-  // api：自带 API Key；local：本机 CLI 订阅；cloud：Nonoka Cloud 账号免费提供，登录后可用。
+  // api：自带 API Key；local：本机 CLI 订阅；cloud：用 Nonoka Cloud 账号的 LLM 次数，登录且有剩余时可用。
   kind: "api" | "local" | "cloud";
   label: string;
   mode: "select" | "input";

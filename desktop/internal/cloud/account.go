@@ -7,13 +7,17 @@ import (
 )
 
 // AccountPublisher hands the signed-in account to the local engine: the
-// backend and key, or two empty strings once signed out.
+// backend and session token, or two empty strings once signed out or out of
+// LLM requests.
 //
-// A signed-in key is served a free model at /v1/llm on the Tokyo server, and
-// the engine offers it as one more provider ("Nonoka Cloud"). The engine reads every
-// credential from its own settings, so it has to be told when the account
-// changes rather than asking this package for it on each call.
+// An account with LLM requests left is served models at /v1/llm on the Tokyo
+// server, and the engine offers them as one more provider ("Nonoka Cloud").
+// The engine reads every credential from its own settings, so it has to be
+// told when the account changes rather than asking this package on each call.
 type AccountPublisher func(ctx context.Context, backend, key string) error
+
+// handedAccount is what the engine was last told.
+type handedAccount struct{ backend, key string }
 
 const accountPublishTimeout = 10 * time.Second
 
@@ -38,14 +42,17 @@ func (s *Service) publishAccountState() {
 		return
 	}
 	s.mu.RLock()
-	current := s.session
+	current := handedAccount{s.session.Backend, s.session.Key}
+	if s.session.Key == "" || s.llmSpent {
+		current = handedAccount{}
+	}
 	s.mu.RUnlock()
 	if s.publishedValid && s.published == current {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), accountPublishTimeout)
 	defer cancel()
-	if err := s.publishAccount(ctx, current.Backend, current.Key); err != nil {
+	if err := s.publishAccount(ctx, current.backend, current.key); err != nil {
 		log.Printf("cloud: cannot hand the account to the local engine: %v", err)
 		return
 	}

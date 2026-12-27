@@ -4,7 +4,7 @@ import type { FineSubSettingsState } from "../bridge/settings.ts";
 import type { CacheStatus } from "../bridge/library.ts";
 import type { RelocationProgress, StorageDestination, StorageStatus, StorageTarget } from "../bridge/storage.ts";
 import { StorageLocationsCard } from "../components/StorageLocationsCard.tsx";
-import { LlmConfigurationCard } from "../components/LlmConfigurationCard.tsx";
+import { type CloudLlmAccount, LlmConfigurationCard } from "../components/LlmConfigurationCard.tsx";
 import { ProxySettingsCard } from "../components/ProxySettingsCard.tsx";
 import { RuntimeSection } from "../components/RuntimeSection.tsx";
 import { TranscriptionEngineSection } from "../components/TranscriptionEngineSection.tsx";
@@ -48,6 +48,7 @@ interface SettingsPageProps {
   onDismissMessage: () => void;
   onDismissCacheMessage: () => void;
   onDismissStorageMessage: () => void;
+  cloudAccount: CloudLlmAccount;
   capabilities: Capabilities | null;
   engines: EngineChoice[];
   transcriptionEngine: string;
@@ -70,6 +71,7 @@ function Group({ anchor, title, children }: { anchor: SettingsAnchor; title: str
 export function SettingsPage(props: SettingsPageProps) {
   const {
     settings,
+    cloudAccount,
     drafts,
     busy,
     message,
@@ -188,6 +190,7 @@ export function SettingsPage(props: SettingsPageProps) {
             modelRouting={modelRouting}
             searchKeys={searchKeys}
             correctorIssue={correctorIssue}
+            cloudAccount={cloudAccount}
             drafts={drafts}
             busy={busy}
             message={messageSource === "model" ? message : ""}

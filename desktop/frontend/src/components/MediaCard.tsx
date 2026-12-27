@@ -430,7 +430,7 @@ export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAss
             <span className="badge tone-accent">{adopting ? "取回字幕中" : "仅云端"}</span>
           </div>
         </div>
-        <span className="media-col media-col-res">{entry.ownerName || "云端"}</span>
+        <span className="media-col media-col-res">云端</span>
         <span className="media-col media-col-size">—</span>
         <span className="media-col media-col-dur">{entry.duration > 0 ? formatDuration(entry.duration) : "—"}</span>
         <span className="media-col media-col-date">{formatDate(entry.updatedAt)}</span>

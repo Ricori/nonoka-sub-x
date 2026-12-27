@@ -316,10 +316,11 @@ _HTTP_NATIVE_SEARCH_PROVIDERS: frozenset[str] = frozenset(
     {"anthropic", *_HTTP_NATIVE_SEARCH_REQUESTS}
 )
 
-# The free model a signed-in Nonoka Cloud account is served at `/v1/llm` on the
+# The models a signed-in Nonoka Cloud account is served at `/v1/llm` on the
 # Tokyo server (nonoka-sub-cloud/tokyo_llm), an OpenAI-compatible relay that
-# checks the key against the backend. Nobody types its
-# credentials: the desktop hands the signed-in account over whenever it changes
+# takes one request off the account's balance per call. Nobody types its
+# credentials: the desktop hands the signed-in account over whenever it changes,
+# and takes it back when the balance is spent
 # (`FineSubSettings.set_cloud_account`), so the two settings are neither in
 # KEY_SPECS nor in SETTING_NAMES and SaveKeys refuses them. Signed out, both are
 # empty, the provider is unavailable and its catalog row is not emitted.
@@ -353,9 +354,9 @@ CLOUD_PROVIDER: Mapping[str, Any] = {
         "kimi-k2.6",
         "qwen3.8-flash",
     ),
-    "note": "由 Nonoka Cloud 账号免费提供，无需 API Key，也不消耗转写余量；退出登录后不可用。",
+    "note": "使用 Nonoka Cloud 账号的云端 LLM 次数，每次请求扣 1 次，无需 API Key；次数用完或退出登录后不可用。",
 }
-#: What a cloud key may contain: the backend's own key pattern. Anything else
+#: What a cloud session token may contain. Anything else
 #: could not have signed in, and a `,` or `:` would split in the env file.
 _CLOUD_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{1,256}$")
 

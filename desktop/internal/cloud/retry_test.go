@@ -82,7 +82,7 @@ func loggedInService(t *testing.T, backend string) *Service {
 	}
 	t.Cleanup(service.Close)
 	service.fetchBackoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
-	if _, err := service.Login(backend, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: backend, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	return service

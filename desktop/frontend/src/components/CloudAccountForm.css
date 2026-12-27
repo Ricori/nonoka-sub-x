@@ -1,0 +1,13 @@
+.cloud-account-form { display: grid; gap: 14px; max-width: 420px; margin-top: 18px; }
+.cloud-account-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--line-soft); }
+.cloud-account-tabs button { margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; padding: 0 2px 9px; background: none; color: var(--mut); font-size: 13px; cursor: pointer; }
+.cloud-account-tabs button.active { border-bottom-color: var(--accent); color: var(--text); }
+.cloud-account-form label { display: grid; gap: 7px; color: var(--mut); font-size: 12px; }
+.cloud-account-form input:not([type="checkbox"]) { width: 100%; min-width: 0; height: 38px; border: 1px solid var(--line); border-radius: 9px; padding: 0 11px; background: color-mix(in srgb, var(--bg) 72%, var(--panel)); color: var(--text); outline: none; }
+.cloud-account-form input:not([type="checkbox"]):focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }
+.cloud-account-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.cloud-account-form .cloud-account-check { display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+.cloud-account-hint { margin: 0; color: var(--mut); font-size: 12px; line-height: 1.6; }
+.cloud-account-actions { display: flex; align-items: center; gap: 14px; }
+.cloud-account-form .text-link { justify-self: start; border: 0; padding: 0; background: none; color: var(--accent); font-size: 12px; cursor: pointer; }
+.cloud-account-form .cloud-account-notice { margin: 0; }

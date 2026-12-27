@@ -7,7 +7,7 @@ import { mediaLibrary } from "../bridge/library.ts";
 import type { CacheStatus, ImportResult, MediaEntry } from "../bridge/library.ts";
 import type { RelocationProgress, StorageDestination, StorageStatus, StorageTarget } from "../bridge/storage.ts";
 import { storageLocations } from "../bridge/storage.ts";
-import { cloudAccount, cloudLibraryOf, DEFAULT_CLOUD_BACKEND, hasCloudSubtitles } from "../bridge/cloud.ts";
+import { cloudAccount, cloudErrorText, cloudLibraryOf, hasCloudSubtitles } from "../bridge/cloud.ts";
 import type { CloudEntry, CloudSession } from "../bridge/cloud.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
 import type { FineSubSettingsState } from "../bridge/settings.ts";
@@ -37,7 +37,7 @@ import { WindowDropOverlay } from "../components/WindowDropOverlay.tsx";
 import type { DroppedFiles } from "./droppedFiles.ts";
 import { AccountPage } from "../pages/AccountPage.tsx";
 import { AboutPage } from "../pages/AboutPage.tsx";
-import { AdminKeysPage } from "../pages/AdminKeysPage.tsx";
+import { AdminUsersPage } from "../pages/AdminUsersPage.tsx";
 import { SettingsPage, type SettingsAnchor } from "../pages/SettingsPage.tsx";
 import { shouldAutoCompleteExistingUser } from "../components/onboarding.ts";
 import { BOOST_ENGINE, engineChoices } from "../components/engineChoices.ts";
@@ -76,7 +76,7 @@ const isPermanentSyncFailure = (detail: string) =>
 const cloudCoverAttemptLimit = 3;
 
 /** Form-style pages read better as one left-aligned column than stretched across a wide window. */
-const narrowSections = new Set<Section>(["keys", "plugins", "account", "adminKeys"]);
+const narrowSections = new Set<Section>(["keys", "plugins", "account", "adminUsers"]);
 
 const errorText = (value: unknown) => value instanceof Error ? value.message : String(value ?? "");
 // What a local cover was cut from: a relink or a re-import changes it, and only
@@ -112,7 +112,7 @@ function NavIcon({ kind }: { kind: NavigationSection }) {
     tasks: "M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5",
     batch: "M4 6h2m3 0h11M4 12h2m3 0h11M4 18h2m3 0h11",
     plugins: "M8 3v4m8-4v4M6 7h12v4a6 6 0 0 1-5 5.9V21h-2v-4.1A6 6 0 0 1 6 11V7Z",
-    adminKeys: "M8.5 14.5 14 9m-1.5-2.5a3.5 3.5 0 1 1 5 5l-1 1-2-2-2 2-2-2-2 2-2.5-2.5 1-1Z",
+    adminUsers: "M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 8a6 6 0 0 1 12 0M16 5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3 5.5",
     settings:
       "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm0-5v2m0 13v2m8.5-8.5h-2m-13 0h-2m15-6.5-1.4 1.4M6.9 17.1l-1.4 1.4m13 0-1.4-1.4M6.9 6.9 5.5 5.5",
     about: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-10v6m0-10v.01",
@@ -204,7 +204,6 @@ export default function App() {
   const [cloudLoading, setCloudLoading] = useState(true);
   const [cloudSync, setCloudSync] = useState<CloudSyncState>({ linked: false, phase: "idle", syncedAt: 0, error: "" });
   const [syncDisabled, setSyncDisabled] = useState<ReadonlySet<string>>(() => new Set());
-  const [loginKey, setLoginKey] = useState("");
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountMessage, setAccountMessage] = useState("");
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -1014,7 +1013,7 @@ export default function App() {
       activeStates.has(task.snapshot.state) && task.taskId !== item.taskId
       && (task.mediaId === item.mediaId || (item.request.provider === "local" && task.provider === "local"))),
     start: async (request, entry) => {
-      if (request.provider === "cloud" && !cloudSession?.authenticated) throw new Error("请先使用 Key 登录云端账户");
+      if (request.provider === "cloud" && !cloudSession?.authenticated) throw new Error("请先登录云端账户");
       // An axis left by an earlier import must not shape this run.
       await documents.setAxis(entry.id, null).catch(() => undefined);
       return startProviderTask(request.provider === "local" ? localProvider : cloudProvider, request, reportStartFailure);
@@ -1189,10 +1188,12 @@ export default function App() {
   // sign-in state settles the settings snapshot is read again for the
   // provider list to follow it.
   const cloudAuthenticated = cloudSession?.authenticated;
+  // Out of LLM requests, the provider goes away as if signed out.
+  const cloudLlmSpent = cloudSession?.llmRemaining === 0;
   useEffect(() => {
     if (cloudAuthenticated === undefined) return;
     void fineSubSettings.read().then(setSettings).catch(() => undefined);
-  }, [cloudAuthenticated]);
+  }, [cloudAuthenticated, cloudLlmSpent]);
 
   const actOnHistoryTask = useCallback(async (item: TaskHistoryEntry, action: "cancel" | "resume" | "accept-flawed") => {
     const taskProvider = item.provider === "local" ? localProvider : cloudProvider;
@@ -1395,7 +1396,7 @@ export default function App() {
     setTranscriptionError("");
     try {
       if (engine === "cloud" && !cloudSession?.authenticated) {
-        throw new Error("请先使用 Key 登录云端账户");
+        throw new Error("请先登录云端账户");
       }
       // 投影是消费这条轴的一方，云端任务的产物也在本机投影，所以两种运行环境都记在
       // 本地文档旁边。没有轴时也要写一次：上一次导入留下的轴不该改变这一次的结果。
@@ -1559,9 +1560,10 @@ export default function App() {
   // does not upload the same historical result over and over.
   // Only against a listing that actually arrived and is current: judged
   // against an empty or offline one, every finished task looks unacknowledged.
+  const syncBlocked = cloudSession?.syncBlocked ?? "";
   const cloudReachable = cloudSync.syncedAt > 0 && cloudSync.phase !== "offline";
   useEffect(() => {
-    if (!cloudSession?.authenticated || cloudLoading || !cloudReachable) return;
+    if (!cloudSession?.authenticated || cloudLoading || !cloudReachable || syncBlocked === "sync_disabled") return;
     const now = Date.now();
     const latestByFingerprint = new Map<string, { item: TaskHistoryEntry; entry: MediaEntry }>();
     for (const item of taskHistory) {
@@ -1583,7 +1585,9 @@ export default function App() {
         && remote.status === "completed"
         && remote.source === "local_sync"
         && Date.parse(remote.updatedAt) >= Date.parse(item.snapshot.updated_at));
-      return !acknowledged;
+      // 空间满了只收已有条目的更新，新字幕等腾出空间再传。
+      const refused = syncBlocked === "sync_full" && !cloudMedia.some((remote) => remote.fingerprint === entry.fingerprint);
+      return !acknowledged && !refused;
     });
     if (candidates.length === 0) return;
     candidates.forEach(({ item }) => syncedTasks.current.add(item.taskId));
@@ -1611,7 +1615,7 @@ export default function App() {
       }
       if (uploaded > 0) void loadCloud({ background: true });
       if (firstError) {
-        setAccountMessage(`自动同步失败：${firstError}`);
+        setAccountMessage(`自动同步失败：${cloudErrorText(firstError)}`);
         return;
       }
       setAccountMessage(uploaded === 0
@@ -1620,7 +1624,7 @@ export default function App() {
           ? `已自动同步 ${uploaded} 个本机字幕；另有 ${suppressed} 个按云端删除设置保留在本机。`
           : uploaded === 1 ? "本机字幕已自动同步到云端。" : `已自动同步 ${uploaded} 个本机字幕到云端。`);
     })();
-  }, [cloudLoading, cloudMedia, cloudReachable, cloudSession?.authenticated, loadCloud, media, syncDisabled, taskHistory]);
+  }, [cloudLoading, cloudMedia, cloudReachable, cloudSession?.authenticated, loadCloud, media, syncBlocked, syncDisabled, taskHistory]);
 
   const renameMedia = useCallback((entry: MediaEntry) => {
     setDialog({ kind: "rename", entry, value: entry.title });
@@ -1750,15 +1754,13 @@ export default function App() {
     }
   }, [loadLibrary]);
 
-  const login = useCallback(async ({ stay = false }: { stay?: boolean } = {}) => {
+  const signedIn = useCallback(async (session: CloudSession) => {
     setAccountBusy(true);
     setCloudLoading(true);
     setAccountMessage("");
     cloudSyncSeq.current += 1;
     try {
-      const session = await cloudAccount.login(DEFAULT_CLOUD_BACKEND, loginKey);
       setCloudSession(session);
-      setLoginKey("");
       setCloudMedia(await cloudLibraryOf(session));
       cloudListed.current = true;
       setCloudSync({ linked: true, phase: "idle", syncedAt: Date.now(), error: "" });
@@ -1770,14 +1772,14 @@ export default function App() {
           ? `登录成功，但自动同步检查失败：${session.syncError}`
           : `登录成功，已合并视频库并补同步 ${session.synced ?? 0} 个本地字幕${session.syncFailed ? `，${session.syncFailed} 个失败` : ""}。`,
       );
-      if (!stay) setSection("library");
+      setSection("library");
     } catch (value) {
-      setAccountMessage(value instanceof Error ? value.message : String(value));
+      setAccountMessage(cloudErrorText(value));
     } finally {
       setAccountBusy(false);
       setCloudLoading(false);
     }
-  }, [cloudProvider, loginKey]);
+  }, [cloudProvider]);
 
   const logout = useCallback(async () => {
     await cloudAccount.logout();
@@ -2063,8 +2065,8 @@ export default function App() {
             ? activeMountedPlugin?.tool.title ?? "插件工具"
             : section === "account"
               ? "云端账户"
-              : section === "adminKeys"
-                ? "Key 管理"
+              : section === "adminUsers"
+                ? "用户管理"
                 : section === "about"
                   ? "关于"
                   : "设置";
@@ -2162,8 +2164,8 @@ export default function App() {
             <NavIcon kind="settings" />
             <span className="nav-text">设置</span>
           </button>
-          {cloudSession?.admin && <button className={section === "adminKeys" ? "active" : ""} title="Key 管理" onClick={() => setSection("adminKeys")}>
-            <NavIcon kind="adminKeys" />
+          {cloudSession?.admin && <button className={section === "adminUsers" ? "active" : ""} title="用户管理" onClick={() => setSection("adminUsers")}>
+            <NavIcon kind="adminUsers" />
             <span className="nav-text">Key 管理</span>
           </button>}
           <button className={section === "about" ? "active" : ""} title="关于" onClick={() => setSection("about")}>
@@ -2201,7 +2203,7 @@ export default function App() {
             {cloudLoading ? <span className="account-spinner" aria-hidden="true" /> : <span className={`status-dot ${cloudSession?.authenticated ? "online" : ""}`} />}
             <div>
               <strong>Nonoka Cloud</strong>
-              <small>{cloudLoading ? "正在验证账户" : !cloudSession?.authenticated ? "未登录 · 点击登录" : `${cloudSession.name || "未命名 Key"}`}</small>
+              <small>{cloudLoading ? "正在验证账户" : !cloudSession?.authenticated ? "未登录 · 点击登录" : cloudSession.name || cloudSession.email || "已登录"}</small>
             </div>
             <svg className="sidebar-provider-chevron" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M6.2 3.8 10.4 8l-4.2 4.2" />
@@ -2437,6 +2439,7 @@ export default function App() {
           {section === "keys" && (
             <SettingsPage
               settings={settings}
+              cloudAccount={{ authenticated: cloudAuthenticated === true, llmRemaining: cloudSession?.llmRemaining ?? undefined }}
               drafts={keyDraft}
               busy={keysBusy}
               message={keysMessage}
@@ -2491,10 +2494,10 @@ export default function App() {
             />
           )}
 
-          {section === "adminKeys" && cloudSession?.admin && <AdminKeysPage />}
+          {section === "adminUsers" && cloudSession?.admin && <AdminUsersPage selfId={cloudSession.userId ?? ""} />}
 
           {section === "account" && (
-            <AccountPage session={cloudSession} media={cloudMedia} loginKey={loginKey} busy={accountBusy} message={accountMessage} onLoginKeyChange={setLoginKey} onLogin={() => login()} onLogout={logout} onDismissMessage={() => setAccountMessage("")} />
+            <AccountPage session={cloudSession} busy={accountBusy} message={accountMessage} onSignedIn={signedIn} onLogout={logout} onDismissMessage={() => setAccountMessage("")} />
           )}
 
           {section === "about" && <AboutPage update={selfUpdate} />}

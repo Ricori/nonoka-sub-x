@@ -14,7 +14,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +27,7 @@ func TestStartFailureCategories(t *testing.T) {
 		want string
 	}{
 		{&httpStatusError{Status: 403, Detail: "转写任务余量不足"}, "quota_exceeded"},
+		{&httpStatusError{Status: 403, Code: "transcribe_quota"}, "quota_exceeded"},
 		{&httpStatusError{Status: 403, Detail: "private detail"}, "auth_failed"},
 		{&httpStatusError{Status: 401}, "auth_failed"},
 		{&httpStatusError{Status: 429}, "rate_limited"},
@@ -228,7 +228,7 @@ func TestLoginLibraryAndArtifactSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session, err := service.Login(server.URL, "login-key"); err != nil || !session.Authenticated {
+	if session, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil || !session.Authenticated {
 		t.Fatalf("login = %#v, %v", session, err)
 	}
 	if session, err := service.RefreshSession(); err != nil || session.Remaining == nil || *session.Remaining != 3 {
@@ -247,65 +247,6 @@ func TestLoginLibraryAndArtifactSync(t *testing.T) {
 	}
 	if err := service.Logout(); err != nil || service.Session().Authenticated {
 		t.Fatalf("logout = %v, %#v", err, service.Session())
-	}
-}
-
-func TestAdminKeyManagement(t *testing.T) {
-	root := t.TempDir()
-	identifier := "custom-secret"
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.Header.Get("Authorization") != "Bearer admin-token" {
-			http.Error(writer, `{"detail":"unauthorized"}`, http.StatusUnauthorized)
-			return
-		}
-		writer.Header().Set("Content-Type", "application/json")
-		switch {
-		case request.Method == http.MethodGet && request.URL.Path == "/v1/session":
-			_, _ = writer.Write([]byte(`{"authenticated":true,"admin":true,"name":"管理员","remaining":null,"running":0}`))
-		case request.Method == http.MethodGet && request.URL.Path == "/v1/library":
-			_, _ = writer.Write([]byte(`{"videos":[]}`))
-		case request.Method == http.MethodGet && request.URL.Path == "/v1/admin/keys":
-			_, _ = writer.Write([]byte(`{"keys":[{"id":"` + identifier + `","name":"剪辑组","key":"demo-secret","keyPreview":"demo-secret","remaining":3,"submitted":2,"running":1}]}`))
-		case request.Method == http.MethodPost && request.URL.Path == "/v1/admin/keys":
-			var body map[string]any
-			_ = json.NewDecoder(request.Body).Decode(&body)
-			if body["name"] != "字幕组" || body["key"] != "custom-secret" || body["remaining"] != float64(5) {
-				http.Error(writer, `{"detail":"invalid body"}`, http.StatusBadRequest)
-				return
-			}
-			_, _ = writer.Write([]byte(`{"id":"` + identifier + `","name":"字幕组","keyPreview":"custom-secret","remaining":5,"key":"custom-secret","generated":false}`))
-		case request.Method == http.MethodPut && request.URL.Path == "/v1/admin/keys/"+identifier:
-			_, _ = writer.Write([]byte(`{"id":"` + identifier + `","name":"终审组","key":"custom-secret","keyPreview":"custom-secret","remaining":8}`))
-		case request.Method == http.MethodDelete && request.URL.Path == "/v1/admin/keys/"+identifier:
-			_, _ = writer.Write([]byte(`{"removed":"` + identifier + `"}`))
-		default:
-			http.NotFound(writer, request)
-		}
-	}))
-	defer server.Close()
-
-	service, err := New(root, fakeProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, err := service.Login(server.URL, "admin-token")
-	if err != nil || !session.Admin || session.Name != "管理员" || session.Remaining != nil {
-		t.Fatalf("admin login = %#v, %v", session, err)
-	}
-	keys, err := service.AdminKeys()
-	if err != nil || len(keys) != 1 || keys[0].Name != "剪辑组" || keys[0].Key != "demo-secret" || keys[0].Running != 1 {
-		t.Fatalf("admin keys = %#v, %v", keys, err)
-	}
-	issued, err := service.CreateAdminKey("字幕组", "custom-secret", 5)
-	if err != nil || issued.ID != "custom-secret" || issued.Key != "custom-secret" || issued.Name != "字幕组" {
-		t.Fatalf("issued key = %#v, %v", issued, err)
-	}
-	updated, err := service.UpdateAdminKey(identifier, "终审组", 8)
-	if err != nil || updated.Remaining != 8 {
-		t.Fatalf("updated key = %#v, %v", updated, err)
-	}
-	if err := service.DeleteAdminKey(identifier); err != nil {
-		t.Fatalf("delete key: %v", err)
 	}
 }
 
@@ -357,7 +298,7 @@ func TestDeleteLibraryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.DeleteLibraryEntry(identifier); err != nil {
@@ -480,7 +421,7 @@ func TestLoginMergesExistingLocalDocumentsAndSkipsRemoteFingerprints(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := service.Login(server.URL, "login-key")
+	session, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"})
 	if err != nil || session.Synced != 1 || session.SyncFailed != 0 || session.CloudVideos != 1 || syncCalls != 1 {
 		t.Fatalf("first merge = %#v, calls=%d, err=%v", session, syncCalls, err)
 	}
@@ -563,7 +504,7 @@ func TestRefreshDoesNotUndoADeletionMadeElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session, err := service.Login(server.URL, "login-key"); err != nil || session.SyncSkipped != 1 || syncCalls != 0 {
+	if session, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil || session.SyncSkipped != 1 || syncCalls != 0 {
 		t.Fatalf("login = %#v, calls=%d, err=%v", session, syncCalls, err)
 	}
 
@@ -667,7 +608,7 @@ func TestSyncSwitchHoldsSubtitlesBackUntilSwitchedOn(t *testing.T) {
 	if err := service.SetSyncEnabled("fingerprint", false); err != nil {
 		t.Fatal(err)
 	}
-	if session, err := service.Login(server.URL, "login-key"); err != nil || session.Synced != 0 || syncCalls != 0 {
+	if session, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil || session.Synced != 0 || syncCalls != 0 {
 		t.Fatalf("login with sync off = %#v, calls=%d, err=%v", session, syncCalls, err)
 	}
 	// A new run does not lapse the switch the way it lapses a suppression.
@@ -694,84 +635,6 @@ func TestSyncSwitchHoldsSubtitlesBackUntilSwitchedOn(t *testing.T) {
 	}
 	if disabled := service.SyncDisabled(); len(disabled) != 0 {
 		t.Fatalf("disabled after switching on = %#v", disabled)
-	}
-}
-
-func TestRealModalLoginMergesAnIsolatedLocalLibrary(t *testing.T) {
-	keyPath := os.Getenv("NONOKA_MODAL_TEST_KEY_FILE")
-	if keyPath == "" {
-		t.Skip("set NONOKA_MODAL_TEST_KEY_FILE to run the deployed Modal integration")
-	}
-	keyResponse, err := os.ReadFile(keyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var issued struct {
-		Key string `json:"key"`
-	}
-	if err := json.Unmarshal(keyResponse, &issued); err != nil || issued.Key == "" {
-		t.Fatalf("invalid generated key file: %v", err)
-	}
-
-	root := t.TempDir()
-	taskID := "0123456789abcdef0123456789abcdef"
-	localID := "loc_0123456789ab"
-	fingerprint := "modal-sync-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	artifactRoot := filepath.Join(root, "tasks", taskID, "workspace")
-	if err := os.MkdirAll(artifactRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	artifactPath := filepath.Join(artifactRoot, "final.srt")
-	if err := os.WriteFile(artifactPath, []byte("1\n00:00:00,000 --> 00:00:01,000\n真实同步验证\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	manifest := artifactManifest{
-		TaskID: taskID, EngineCommit: "modal-integration",
-		Artifacts: map[string]struct {
-			URI string `json:"uri"`
-		}{"final_srt": {URI: localFileURI(artifactPath)}, "correction_json": {URI: localFileURI(artifactPath)}},
-	}
-	documentRoot := filepath.Join(root, "documents", localID)
-	if err := os.MkdirAll(documentRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	encodedManifest, _ := json.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(documentRoot, "artifacts.json"), encodedManifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(documentRoot, "document.json"), []byte(`{"schema":1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	encodedLibrary, _ := json.Marshal([]library.Entry{{
-		ID: localID, SourcePath: artifactPath, Title: "Modal 同步验证", Fingerprint: fingerprint,
-		Duration: 1, AddedAt: time.Now().UnixMilli(), Available: true,
-	}})
-	if err := os.WriteFile(filepath.Join(root, "library.json"), encodedLibrary, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	catalog, err := library.New(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service, err := New(root, fakeProvider{}, catalog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint := os.Getenv("NONOKA_MODAL_ENDPOINT")
-	if endpoint == "" {
-		endpoint = "https://ricori--nonoka-x-cloud-api.modal.run"
-	}
-	session, err := service.Login(endpoint, issued.Key)
-	if err != nil || session.Synced != 1 || session.SyncFailed != 0 {
-		t.Fatalf("real login merge = %#v, %v", session, err)
-	}
-	remote, err := service.Library()
-	if err != nil || len(remote) != 1 || remote[0].Fingerprint != fingerprint {
-		t.Fatalf("real merged library = %#v, %v", remote, err)
-	}
-	refreshed, err := service.RefreshSession()
-	if err != nil || refreshed.SyncSkipped != 1 || refreshed.Synced != 0 {
-		t.Fatalf("real idempotent refresh = %#v, %v", refreshed, err)
 	}
 }
 
@@ -849,7 +712,7 @@ func TestStartTaskKeepsUploadUnlessBackendRefusedTask(t *testing.T) {
 			service.extractor = func(_ context.Context, _, output string) error {
 				return os.WriteFile(output, []byte("audio-fixture"), 0o600)
 			}
-			if _, err := service.Login(server.URL, "login-key"); err != nil {
+			if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := service.StartTask("loc_0123456789ab", map[string]any{"target": "raw-srt"}); err == nil {
@@ -916,7 +779,7 @@ func TestStartTaskSendsTheSeparationSwitch(t *testing.T) {
 			service.extractor = func(_ context.Context, _, output string) error {
 				return os.WriteFile(output, []byte("audio-fixture"), 0o600)
 			}
-			if _, err := service.Login(server.URL, "login-key"); err != nil {
+			if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 				t.Fatal(err)
 			}
 			_, _ = service.StartTask("loc_0123456789ab", test.options)
@@ -972,7 +835,7 @@ func TestAdoptLibraryEntryProjectsSubtitlesTranscribedElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.AdoptLibraryEntry(taskID, "loc_0123456789ab"); err != nil {
@@ -1133,7 +996,7 @@ func TestAdoptLibraryEntryServesSubtitlesWhileANewAttemptIsUnfinished(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.AdoptLibraryEntry(taskID, "loc_0123456789ab"); err != nil {
@@ -1207,7 +1070,7 @@ func TestSessionCarriesTheLibraryAndDropsTheExtraRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := service.Login(server.URL, "login-key"); err != nil {
+			if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 				t.Fatal(err)
 			}
 			libraryHits = 0
@@ -1350,7 +1213,7 @@ func TestStreamingSyncSkipsUnchangedArtifactsAndCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	entry, err := service.SyncLocalTask(taskID, "loc_0123456789ab", "fp-same", "demo", 120)
@@ -1423,7 +1286,7 @@ func TestMergeLocalLibraryStopsPermanentFailuresUntilArtifactsChange(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if initCalls != 1 {
@@ -1516,7 +1379,7 @@ func TestMergeLocalLibraryBacksOffTransientFailures(t *testing.T) {
 	service.now = func() time.Time { return clock }
 	service.syncRetryBackoff = []time.Duration{time.Minute, 5 * time.Minute}
 
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if initCalls != 1 {

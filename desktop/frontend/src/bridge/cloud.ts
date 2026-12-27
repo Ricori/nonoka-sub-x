@@ -1,7 +1,9 @@
 import { Service as CloudService } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/cloud/index.js";
-import type { AdminKey as CloudAdminKey, Entry as CloudEntry, IssuedAdminKey, Session as CloudSession } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/cloud/models.js";
+import type { AdminUser as CloudAdminUser, AdminUserPatch, Entry as CloudEntry, Session as CloudSession } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/cloud/models.js";
 
-export type { CloudAdminKey, CloudEntry, CloudSession, IssuedAdminKey };
+export type { CloudAdminUser, CloudEntry, CloudSession };
+/** Only the fields being changed. */
+export type CloudAdminUserPatch = Partial<AdminUserPatch>;
 
 // Whether a cloud entry has subtitles to hand back, which is not the same
 // question as whether its newest attempt succeeded. Re-transcribing media
@@ -19,10 +21,28 @@ export function hasCloudSubtitles(entry: CloudEntry | null | undefined): entry i
 
 export const DEFAULT_CLOUD_BACKEND = "https://cloud.nonoka.online";
 
+/** What went wrong, in the backend's words without the status the Go side puts before them. */
+export function cloudErrorText(value: unknown): string {
+  const text = value instanceof Error ? value.message : String(value ?? "操作失败");
+  if (text.includes("call cloud backend:")) return "连不上云端，请检查网络后再试。";
+  return text.replace(/^.*?cloud HTTP \d+: /s, "");
+}
+
+/** Why new subtitles stay on this machine; empty while they sync. */
+export function syncBlockedText(blocked: string | undefined): string {
+  if (blocked === "sync_full") return "云端同步空间已满，新字幕只保存在本机。删除一些云端字幕后会继续同步。";
+  if (blocked === "sync_disabled") return "云端同步已被管理员停用，新字幕只保存在本机。";
+  return "";
+}
+
 export const cloudAccount = {
   session: CloudService.Session,
   refreshSession: CloudService.RefreshSession,
+  sendCode: CloudService.SendCode,
+  register: CloudService.Register,
   login: CloudService.Login,
+  resetPassword: CloudService.ResetPassword,
+  changePassword: CloudService.ChangePassword,
   logout: CloudService.Logout,
   async library(): Promise<CloudEntry[]> {
     return (await CloudService.Library()) ?? [];
@@ -46,12 +66,12 @@ export const cloudAccount = {
   retryTask: CloudService.RetryTask,
   resumeTask: CloudService.ResumeTask,
   taskArtifacts: CloudService.TaskArtifacts,
-  async adminKeys(): Promise<CloudAdminKey[]> {
-    return (await CloudService.AdminKeys()) ?? [];
+  async adminUsers(query: string, limit: number, offset: number): Promise<{ users: CloudAdminUser[]; total: number }> {
+    const page = await CloudService.AdminUsers(query, limit, offset);
+    return { users: page.users ?? [], total: page.total };
   },
-  createAdminKey: CloudService.CreateAdminKey,
-  updateAdminKey: CloudService.UpdateAdminKey,
-  deleteAdminKey: CloudService.DeleteAdminKey,
+  updateAdminUser: (id: string, patch: CloudAdminUserPatch): Promise<CloudAdminUser> => CloudService.UpdateAdminUser(id, patch as AdminUserPatch),
+  deleteAdminUser: CloudService.DeleteAdminUser,
 };
 
 // The library as of a session response. `/v1/session` returns it beside the

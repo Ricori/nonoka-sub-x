@@ -1,0 +1,28 @@
+.admin-users-layout { display: grid; gap: 18px; color: var(--text); }
+.admin-users-panel { display: grid; gap: 17px; padding: 24px 26px; }
+.admin-users-heading { display: flex; align-items: center; gap: 14px; }
+.admin-users-heading input { flex: 1 1 auto; max-width: 340px; }
+.admin-users-heading small { margin-left: auto; color: var(--faint); font-size: 12px; }
+.admin-users-panel input:not([type="checkbox"]) { width: 100%; min-width: 0; height: 36px; border: 1px solid var(--line); border-radius: 9px; padding: 0 11px; background: color-mix(in srgb, var(--bg) 72%, var(--panel)); color: var(--text); outline: none; }
+.admin-users-panel input:not([type="checkbox"]):focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }
+.admin-users-panel input:disabled { opacity: .5; }
+.admin-users-message { margin: 0; }
+.admin-users-list { display: grid; gap: 10px; }
+.admin-user-row { display: grid; gap: 13px; border: 1px solid var(--line-soft); border-radius: 13px; padding: 15px; background: color-mix(in srgb, var(--bg) 58%, var(--panel)); }
+.admin-user-row.disabled { border-style: dashed; }
+.admin-user-row header { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.admin-user-row header strong { overflow-wrap: anywhere; font-size: 13px; }
+.admin-user-row small { color: var(--faint); font-size: 11px; }
+.admin-user-row header small { margin-left: auto; }
+.admin-user-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 11px; }
+.admin-user-fields label { display: grid; align-content: start; gap: 7px; color: var(--mut); font-size: 11px; }
+.admin-user-number { display: grid; grid-template-columns: minmax(64px, 1fr) auto auto; gap: 6px; }
+.admin-user-number button { padding: 0 8px; }
+.admin-user-switches { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12px; }
+.admin-user-switches label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.admin-user-row footer { display: flex; align-items: center; justify-content: flex-end; gap: 11px; }
+.admin-user-row footer small { margin-right: auto; }
+.admin-users-pages { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.admin-users-empty { padding: 36px; border: 1px dashed var(--line); border-radius: 12px; color: var(--faint); text-align: center; font-size: 12px; }
+.admin-user-delete-dialog p { color: var(--mut); font-size: 12px; line-height: 1.6; }
+.admin-user-row footer .danger-link { font-size: 12px; }

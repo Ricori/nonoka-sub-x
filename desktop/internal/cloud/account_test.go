@@ -33,7 +33,7 @@ func TestAccountIsHandedToTheEngineWhenItChanges(t *testing.T) {
 		return nil
 	})
 
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 1 || calls[0] != (handed{server.URL, "login-key"}) {
