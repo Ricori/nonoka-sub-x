@@ -270,7 +270,7 @@ FineSub 相对 `UPSTREAM.json` 记录的上游版本（`v0.9.0`，`c9aa3b2`）�
 
 同步 0.7.2（2026-12-06）；不是原补丁栈里的补丁
 
-**改了什么、为什么**：说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`lines.py` 只有合并字幕的上限 `CUE_CHARS`，`relink.py` 只有三个常量，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹；向量运算改成纯 Python；`relink` 的常量从薄壳取。
+**改了什么、为什么**：说话人裁判（`llm/stages/speaker_judge/`、`speech/diarization/judgments.py`）为云端转写的任务读一份声纹比较（`speech/joint/voices.py`，`<名字>-joint-voices.json`），用来提示哪些轨声音相近、给合并把关。`speech/joint/` 已迁出（0010），纠错包又跑在没有 numpy、torch 的启动器 Python 上，算不了声纹。所以纠错包带一个薄壳 `finesub/speech/joint/`：`__init__.py` 只有后端名常量，`model.py` 只有 `UNKNOWN_SPEAKER`，`lines.py` 提供合并字幕的上限 `CUE_CHARS` 和合并文本及逐词时间轴时使用的 `spaced`（与 `nonoka_x.transcription.lines` 的空格规则保持一致），`relink.py` 只有三个常量，`voices.py` 是上游原件改三处：`ensure` 不解码音频、不算声纹；向量运算改成纯 Python；`relink` 的常量从薄壳取。
 
 声纹比较由转写那一侧算好（`nonoka_x.transcription.voices`，在能解码音频的 Python 环境层里），作为结果的私有附件交过来，适配器按行标识核对后放在 stable 旁边（`voices.attached_path`），`ensure` 只加上档位和校验键（`tests/test_voice_hand_over.py`）。没有附件时（没装 Python 环境层，或旧任务）写一份不带余弦的比较：裁判不给声音相近的提示，合并只凭台词，两条轨同时说话的比例照算，仍能挡掉同时说话的两条轨，这正是上游「声纹不可用」时的行为。
 
