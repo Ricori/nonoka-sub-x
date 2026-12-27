@@ -233,6 +233,14 @@ export function SaveSubtitleAs(defaultName: string, content: string, encoding: s
 }
 
 /**
+ * SaveSubtitleBesideMedia writes one subtitle file into the folder of the
+ * entry's own video and returns its path.
+ */
+export function SaveSubtitleBesideMedia(id: string, name: string, content: string): $CancellablePromise<string> {
+    return $Call.ByID(44682343, id, name, content);
+}
+
+/**
  * SaveSubtitleToFolder writes one subtitle file into a picked folder and returns
  * its path.
  */

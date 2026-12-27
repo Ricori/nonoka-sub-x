@@ -1,7 +1,7 @@
 package library
 
-// Writing many subtitle files into one folder the user picked once. A name that
-// is taken becomes "name (2)"; an existing file is never replaced.
+// Writing many subtitle files, into one folder the user picked once or beside
+// each video. A name that is taken becomes "name (2)"; an existing file is never replaced.
 
 import (
 	"errors"
@@ -49,6 +49,16 @@ func (s *Service) SaveSubtitleToFolder(folder, name, content string) (string, er
 		return "", errors.New("the output folder no longer exists; choose it again")
 	}
 	return WriteNewSubtitle(folder, name, []byte(content))
+}
+
+// SaveSubtitleBesideMedia writes one subtitle file into the folder of the
+// entry's own video and returns its path.
+func (s *Service) SaveSubtitleBesideMedia(id, name, content string) (string, error) {
+	folder := s.sourceDirectory(id)
+	if folder == "" {
+		return "", errors.New("找不到视频所在的文件夹")
+	}
+	return s.SaveSubtitleToFolder(folder, name, content)
 }
 
 // WriteNewSubtitle creates name in folder, or the first free "name (n)" beside
