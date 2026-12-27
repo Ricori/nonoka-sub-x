@@ -79,19 +79,19 @@
   },
   {
    "symbol": "finesub.llm.correction_mode:recorded_choice",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:332"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:334"
   },
   {
    "symbol": "finesub.llm.correction_mode:started",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:332"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:334"
   },
   {
    "symbol": "finesub.llm.correction_request:CorrectionRequest",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:648"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:652"
   },
   {
    "symbol": "finesub.llm.correction_translation:run_correction_task",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:649"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:653"
   },
   {
    "symbol": "finesub.llm.glossary_store:<module>",
@@ -120,6 +120,14 @@
   {
    "symbol": "finesub.llm.knowledge.base:active_knowledge_run",
    "used_at": "engines/finesub-correct/adapter/finesub_knowledge/client.py:188, engines/finesub-correct/adapter/finesub_knowledge/client.py:310, engines/finesub-correct/adapter/finesub_knowledge/client.py:328"
+  },
+  {
+   "symbol": "finesub.llm.output_tags:find_top_level_tag_spans",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/prepare_reply.py:20"
+  },
+  {
+   "symbol": "finesub.llm.output_tags:last_complete_answer",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/prepare_reply.py:20"
   },
   {
    "symbol": "finesub.llm.rate_limit:ModelRateLimiter",
@@ -151,7 +159,7 @@
   },
   {
    "symbol": "finesub.llm.routing.model_routes:default_model_routes",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:302"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:304"
   },
   {
    "symbol": "finesub.llm.routing.model_routes:load_model_routes",
@@ -159,7 +167,7 @@
   },
   {
    "symbol": "finesub.llm.routing.profiles:resolve_profile",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:650"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:654"
   },
   {
    "symbol": "finesub.llm.side_tracks.tracks:KIND_CHAT",
@@ -172,6 +180,14 @@
   {
    "symbol": "finesub.llm.side_tracks.tracks:add_track",
    "used_at": "engines/finesub-correct/adapter/finesub_correct/side_tracks.py:30"
+  },
+  {
+   "symbol": "finesub.llm.stages.prepare_task:<module>",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/prepare_reply.py:37"
+  },
+  {
+   "symbol": "finesub.llm.stages.prepare_task:parse_prepare_reply",
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/prepare_reply.py:39, engines/finesub-correct/adapter/finesub_correct/prepare_reply.py:50"
   },
   {
    "symbol": "finesub.paths:<module>",
@@ -187,11 +203,11 @@
   },
   {
    "symbol": "finesub.reporting:current_reporter",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:539, engines/finesub-correct/adapter/finesub_knowledge/client.py:189, engines/finesub-correct/adapter/finesub_knowledge/client.py:200"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:543, engines/finesub-correct/adapter/finesub_knowledge/client.py:189, engines/finesub-correct/adapter/finesub_knowledge/client.py:200"
   },
   {
    "symbol": "finesub.reporting:quieted_libraries",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:179, engines/finesub-correct/adapter/finesub_correct/engine.py:376, engines/finesub-correct/adapter/finesub_correct/engine.py:393"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:179, engines/finesub-correct/adapter/finesub_correct/engine.py:378, engines/finesub-correct/adapter/finesub_correct/engine.py:395"
   },
   {
    "symbol": "finesub.reporting:reporter_delivers",
@@ -199,11 +215,11 @@
   },
   {
    "symbol": "finesub.reporting:reporting_to",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:179, engines/finesub-correct/adapter/finesub_correct/engine.py:376, engines/finesub-correct/adapter/finesub_correct/engine.py:393"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/__main__.py:179, engines/finesub-correct/adapter/finesub_correct/engine.py:378, engines/finesub-correct/adapter/finesub_correct/engine.py:395"
   },
   {
    "symbol": "finesub.speech.diarization.evidence:evidence_path",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:114, engines/finesub-correct/adapter/finesub_correct/engine.py:556"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:116, engines/finesub-correct/adapter/finesub_correct/engine.py:560"
   },
   {
    "symbol": "finesub.speech.diarization.labels:relabel_cell",
@@ -215,35 +231,35 @@
   },
   {
    "symbol": "finesub.speech.joint.voices:attached_path",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:236"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:238"
   },
   {
    "symbol": "finesub.stages:_pipeline_options",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:377"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:379"
   },
   {
    "symbol": "finesub.stages:_prepare_run",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:377"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:379"
   },
   {
    "symbol": "finesub.stages:_run_diarization_stage",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:540"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:544"
   },
   {
    "symbol": "finesub.stages:default_pipeline_paths",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:107, engines/finesub-correct/adapter/finesub_correct/engine.py:394"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:109, engines/finesub-correct/adapter/finesub_correct/engine.py:396"
   },
   {
    "symbol": "finesub.stages:resolve_llm_media_for_source",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:662"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:666"
   },
   {
    "symbol": "finesub.stages:run_post_stable",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:394"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:396"
   },
   {
    "symbol": "finesub.subtitles.line_groups:in_order",
-   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:203, engines/finesub-correct/adapter/finesub_correct/engine.py:237"
+   "used_at": "engines/finesub-correct/adapter/finesub_correct/engine.py:205, engines/finesub-correct/adapter/finesub_correct/engine.py:239"
   }
  ],
  "optional": [

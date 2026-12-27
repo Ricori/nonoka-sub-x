@@ -36,6 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from .prepare_reply import install_prepare_reply_policy
+
 ENGINE_ID = "finesub"
 
 #: The native artifacts this engine reads, under the keys FineSub's
@@ -420,6 +422,8 @@ class FineSubCorrection:
             if stage in LLM_TARGETS and _stable_is_empty(Path(paths.stable_json)):
                 self._log("识别结果为空，跳过 LLM 纠错翻译，输出空字幕")
                 stage = "raw-srt"
+            if stage in LLM_TARGETS:
+                install_prepare_reply_policy()
 
             paths = run_post_stable(
                 str(job["source"]),
@@ -682,6 +686,7 @@ def run_source_text(
     if side_track is not None:
         extra["side_track"] = side_track
     extra.update(extras(options))
+    install_prepare_reply_policy()
     outcome = run_correction_task(CorrectionRequest(
         stable_json=stable_json,
         output_path=output,
