@@ -865,7 +865,8 @@ def install_gemini_overlay_policy() -> None:
         return
 
     def _thinking_config(model_name: str, budget: Any, level: Any = None) -> Any:
-        if "gemini-4" in (model_name or "").lower():
+        # Helium's id carries no generation number for FineSub to read.
+        if any(name in (model_name or "").lower() for name in ("gemini-4", "gemini-helium")):
             return original_thinking("gemini-3", budget, level)
         return original_thinking(model_name, budget, level)
 
