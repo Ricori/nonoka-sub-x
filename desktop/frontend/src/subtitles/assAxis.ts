@@ -19,6 +19,7 @@
 // 它们塞错列——而单语轴根本不需要猜。
 
 import { parseAssFile } from './ass/file.ts';
+import { ownTracksOf } from './ass/trackMarks.ts';
 
 export type AxisKind = "empty" | "ja" | "zh" | "bi";
 
@@ -27,7 +28,7 @@ export interface AxisRow {
   t1: number;
   ja: string;
   zh: string;
-  /** 说话人（取自 ASS 的 Style 名，一人一个样式）；"" = 这份轴没标 */
+  /** 说话人（取自 ASS 的 Style 名，一人一个样式；本软件导出的取自 Name，即轨道名）；"" = 这份轴没标 */
   spk: string;
   /** ASS 轴：这一行对应的事件（"e" + 序号）。几条事件并成一行时取文件里最先出现的那条 */
   src?: string;
@@ -78,13 +79,15 @@ function cleanAssText(raw: string): string {
     .join("\n");
 }
 
-interface RawEvent { t0: number; t1: number; text: string; style: string; index?: number }
+interface RawEvent { t0: number; t1: number; text: string; style: string; track?: string; index?: number }
 
 function parseAssEvents(text: string): { events: RawEvent[]; skipped: number } {
   const events: RawEvent[] = [];
   let skipped = 0;
   // 走 ass/file.ts 的解析：Format 行决定各字段的下标，事件序号与「打开 ASS」的 id 一致
-  parseAssFile(text).events.forEach((event, index) => {
+  const file = parseAssFile(text);
+  const own = ownTracksOf(file);
+  file.events.forEach((event, index) => {
     if (event.type.toLowerCase() !== "dialogue") return;   // Comment: 行是被注释掉的，不算产物
     const style = (event.fields.style ?? "").trim();
     // 注释轨是给打轴人自己看的排版说明，不是台词——整条丢掉
@@ -92,7 +95,7 @@ function parseAssEvents(text: string): { events: RawEvent[]; skipped: number } {
     const t0 = parseTime(event.fields.start ?? "");
     const t1 = parseTime(event.fields.end ?? "");
     if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) { skipped++; return; }
-    events.push({ t0, t1, text: cleanAssText(event.fields.text ?? ""), style, index });
+    events.push({ t0, t1, text: cleanAssText(event.fields.text ?? ""), style, track: own?.actorOf(event) ?? undefined, index });
   });
   return { events, skipped };
 }
@@ -118,7 +121,7 @@ function parseSrtEvents(text: string): { events: RawEvent[]; skipped: number } {
   return { events, skipped };
 }
 
-// 说话人一律读 **Style** 列，不读 Name。这是这套轴的实际约定：人名写在样式上
+// 外来文件的说话人一律读 **Style** 列，不读 Name。这是这套轴的实际约定：人名写在样式上
 // （比如 优花 / haru / 芽衣），一人一个样式，颜色也跟着走。Name 列则装什么的都有
 // ——实测有把整句日文原文写进去的轴（89 行 89 个不同值），拿它当说话人会在编辑器里炸出
 // 几十条空轨。
@@ -132,6 +135,14 @@ function styleIsSpeaker(events: RawEvent[]): boolean {
   return distinct.size >= 2 && distinct.size <= MAX_SPEAKERS && distinct.size * 2 <= events.length;
 }
 
+/** 本软件导出的文件：轨道就是说话人。超出上限的归进主轨，否则后端会整份不分轨 */
+function speakerTracks(events: RawEvent[]): Set<string> {
+  const time = new Map<string, number>();
+  for (const e of events) if (e.track) time.set(e.track, (time.get(e.track) ?? 0) + (e.t1 - e.t0));
+  const names = [...time].sort((a, b) => b[1] - a[1]).slice(0, MAX_SPEAKERS).map(([name]) => name);
+  return new Set(names.length >= 2 ? names : []);
+}
+
 /**
  * 解析一份字幕文件，合成 [{t0,t1,ja,zh,spk}] 并判定类型。
  *
@@ -143,10 +154,12 @@ export function parseAxisFile(text: string, filename = ""): AxisParse {
   const isAss = /\.(ass|ssa)$/i.test(filename) || /^\s*\[script info\]/im.test(text)
     || /^\s*dialogue\s*:/im.test(text);
   const { events, skipped } = isAss ? parseAssEvents(text) : parseSrtEvents(text);
-  const byStyle = styleIsSpeaker(events);
+  const own = events.some(e => e.track);
+  const tracks = speakerTracks(events);
+  const byStyle = !own && styleIsSpeaker(events);
   // Default/JP/CN/origin 这些排版样式不是人：留空当「没标」，免得编辑器里多出一条叫 Default 的轨
   const spkOf = (e: RawEvent) =>
-    byStyle && !NON_SPEAKER_STYLES.has(e.style.toLowerCase()) ? e.style : "";
+    own ? (e.track && tracks.has(e.track) ? e.track : "") : byStyle && !NON_SPEAKER_STYLES.has(e.style.toLowerCase()) ? e.style : "";
   events.sort((x, y) => x.t0 - y.t0 || x.t1 - y.t1);
 
   // 先只收「这一行有哪几段文字」，语种归列等判完类型再说（见文件头最后一段）

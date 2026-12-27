@@ -7,6 +7,7 @@ import { layoutRich, richAssText } from './ass/layoutRich.ts';
 import { SOFT_BREAK, type InlineOp } from './ass/eventText.ts';
 import { srtText } from './ass/srt.ts';
 import { formatToken, tag, type TagToken } from './ass/tags.ts';
+import { TrackMarker } from './ass/trackMarks.ts';
 import type { Piece } from './pieces.ts';
 import { fxLineOf, type FxLine } from './fxLine.ts';
 import { layoutBlock, layoutPositioned } from './layout.ts';
@@ -814,6 +815,9 @@ function coloredOf(source: SubtitleSource, sheet: StyleSheet): { source: Subtitl
 
 function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildAssOptions): string {
   const lines = outputLinesOf(source, sheet);
+  // A saved file says which track each line is from, so it opens again as it was
+  const marker = options.render ? null : new TrackMarker(lines);
+  if (marker) for (const line of lines) line.name = marker.actorOf(line.trackId) ?? line.name;
   const evs: string[] = options.plates === "omit" ? []
     : plateEvents(lines, sheet, true, options.plates === "unerased");
   // Text is written in timeline order so speakers interleave in the file. Each cue's events stay
@@ -824,6 +828,7 @@ function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildA
     const prefix = transformTag(L);
     const lineKey = `${L.trackId}\u0001${L.lang}\u0001${L.style}\u0001${L.name}\u0001${JSON.stringify(L.effects)}`;
     for (const e of cuesOf(L, sheet)) {
+      marker?.use(L.trackId, L.lang, e.style);
       const make = () => {
         const style = sheet.styleMap[e.style];
         const placed = style && e.segment.pos ? positionedCueOf(e.segment, L, lines, sheet) : null;
@@ -851,7 +856,7 @@ function buildAssBody(source: SubtitleSource, sheet: StyleSheet, options: BuildA
   }
   cues.sort((a, b) => a.t0 - b.t0);
   for (const cue of cues) evs.push(...cue.events);
-  return assHeadOf(sheet) + ASS_EVENTS_HEAD + evs.join("\n") + "\n";
+  return assHeadOf(sheet, marker?.line()) + ASS_EVENTS_HEAD + evs.join("\n") + "\n";
 }
 
 /**
