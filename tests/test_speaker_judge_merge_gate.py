@@ -11,7 +11,8 @@ from __future__ import annotations
 import unittest
 from collections import Counter
 
-from finesub.speech.diarization.judgments import _Merging
+from finesub.speech.diarization.judgments import Judgments, _Merging
+from finesub.speech.diarization.product import merged_text, product
 from finesub.speech.joint import voices
 
 
@@ -27,6 +28,29 @@ def _merging(*, spans, support=None, against=None, cos=None) -> _Merging:
         refused=[],
         cos=cos or (lambda a, b: None),
     )
+
+
+class LineMergeTest(unittest.TestCase):
+    def test_merge_text_matches_transcription_spacing(self) -> None:
+        from nonoka_x.transcription.lines import spaced
+
+        for left, right in [("What?", "I"), ("你好", "世界"), ("はい", "です"), ("café", "2"),
+                            ("the", "****"), ("＊＊", "word"), ("*", "word"), ("...", "OK"), ("", "OK")]:
+            with self.subTest(left=left, right=right):
+                expected = left + (" " if spaced(left, right) else "") + right
+                self.assertEqual(merged_text([left, right]), expected)
+
+    def test_merge_updates_word_spacing_and_text_together(self) -> None:
+        rows = [
+            {"id": key, "text": text, "start": i, "end": i + 1,
+             "words": [{"word": text, "start": i, "end": i + 1, "space_before": False}]}
+            for i, (key, text) in enumerate([("a", "What?"), ("b", "I")])
+        ]
+        result = product(rows, Judgments(moved={}, line_merges=(("a", "b"),)))
+        line, = result.lines
+        self.assertEqual(line.row["text"], "What? I")
+        self.assertTrue(line.row["words"][1]["space_before"])
+        self.assertFalse(rows[1]["words"][0]["space_before"])
 
 
 class MergeGateTest(unittest.TestCase):
