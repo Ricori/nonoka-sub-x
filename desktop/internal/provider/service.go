@@ -566,6 +566,40 @@ func (s *Service) SaveDocument(videoID string, document map[string]any) (map[str
 	return result, err
 }
 
+// DocumentHistory lists a document's earlier versions, newest first.
+func (s *Service) DocumentHistory(videoID string) (map[string]any, error) {
+	endpoint, err := documentEndpoint(videoID, "history")
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
+	return result, err
+}
+
+// DocumentVersion reads one earlier version of a document.
+func (s *Service) DocumentVersion(videoID string, version int) (map[string]any, error) {
+	endpoint, err := versionEndpoint(videoID, version)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodGet, endpoint, nil, &result)
+	return result, err
+}
+
+// RestoreDocument makes an earlier version the document again. rev is the
+// revision the caller has open; a newer one on disk is a conflict.
+func (s *Service) RestoreDocument(videoID string, version, rev int) (map[string]any, error) {
+	endpoint, err := versionEndpoint(videoID, version)
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = s.provider.DoJSON(context.Background(), http.MethodPost, endpoint+"/restore", map[string]any{"rev": rev}, &result)
+	return result, err
+}
+
 // SetDocumentAxis records the imported subtitle axis a run on this video must
 // land on, or clears it when axis is nil. It is stored beside the document
 // rather than carried in the TaskRequest because the projection consumes it,
@@ -683,6 +717,13 @@ func taskEndpoint(taskID, suffix string) (string, error) {
 		endpoint += "/" + suffix
 	}
 	return endpoint, nil
+}
+
+func versionEndpoint(videoID string, version int) (string, error) {
+	if version < 0 {
+		return "", errors.New("invalid document version")
+	}
+	return documentEndpoint(videoID, "history/"+strconv.Itoa(version))
 }
 
 func documentEndpoint(videoID, suffix string) (string, error) {

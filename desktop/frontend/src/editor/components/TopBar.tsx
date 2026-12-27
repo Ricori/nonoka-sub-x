@@ -8,7 +8,7 @@ import type { SrtLang } from '../lib/srtBuild';
 import { docStore, laneNames } from '../store/docStore';
 import { openExport } from '../lib/openExport';
 import { manualSave, saveStore } from '../store/saveStore';
-import { showCtx } from '../store/uiStore';
+import { modalStore, showCtx } from '../store/uiStore';
 import { videoStore } from '../store/videoStore';
 
 /**
@@ -39,13 +39,15 @@ export function TopBar() {
       <div className="topbar-side l">
         <div className="brand"><b>Nonoka Sub X</b><span>字幕工作台</span></div>
       </div>
-      <div className="filechip"><span className="dot"></span><span id="filetitle">{title}</span></div>
+      <div className="filechip"><span className="dot"></span><span id="filetitle" title={title}>{title}</span></div>
       <div className="topbar-side r">
         <span className={"savestate" + (stateCls ? " " + stateCls : "")} id="savestate">{stateText}</span>
         <div className="btn-group">
           <button className="btn" id="themebtn" title="切换亮/暗主题" onClick={toggleTheme}>
             {theme === "light" ? "☀" : "☾"}
           </button>
+          <button className="btn" id="btn-history" title="查看和恢复以前保存的字幕"
+            onClick={() => modalStore.set({ historyOpen: true })}>历史版本</button>
           <button className="btn" id="btn-export" title="导出字幕或视频" disabled={expBusy}
             onClick={e => showCtx(e, [
               { label: "导出 ASS 字幕", onClick: () => void runExport(exportAss) },

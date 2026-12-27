@@ -11,6 +11,7 @@ import { VideoStage } from './components/VideoStage';
 import { ApplyStyleModal } from './components/modals/ApplyStyleModal';
 import { AskModal } from './components/modals/AskModal';
 import { CloseModal } from './components/modals/CloseModal';
+import { HistoryModal } from './components/modals/HistoryModal';
 import { KaraokeModal } from './components/modals/KaraokeModal';
 import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { StyleManagerModal } from './components/modals/StyleManagerModal';
@@ -90,6 +91,7 @@ export function EditorApp() {
       <ApplyStyleModal />
       <KaraokeModal />
       <ShortcutsModal />
+      <HistoryModal />
       <AskModal />
       <ContextMenu />
       <Toast />
