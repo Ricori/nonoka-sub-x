@@ -57,6 +57,7 @@ const languageOptions = [
   ["ja", "日语"],
   ["zh", "中文"],
   ["en", "英语"],
+  ["ko", "韩语"],
   ["auto", "自动检测"],
 ] as const;
 
