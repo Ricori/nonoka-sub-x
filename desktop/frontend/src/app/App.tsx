@@ -1,4 +1,6 @@
 import type { AssOpenPlan } from "../subtitles/ass/opened.ts";
+import { addSubtitles, assTracks, rowTracks } from "../subtitles/addTracks.ts";
+import { styleSheetText } from "../subtitles/document.ts";
 import { reportStartFailure } from "../bridge/wails.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Events } from "@wailsio/runtime";
@@ -26,12 +28,13 @@ import { startProviderTask } from "../home/pipelineController.ts";
 import { CloudExecutionProvider, isRelayTaskId } from "../providers/cloudProvider.ts";
 import { LocalExecutionProvider } from "../providers/localProvider.ts";
 import type { Capabilities, TaskAxis, TaskRequest, TaskSnapshot } from "../providers/types.ts";
+import { assStyles } from "../bridge/assStyles.ts";
 import { documents } from "../bridge/documents.ts";
 import { CloseDialog } from "../components/CloseDialog.tsx";
 import { MediaDialog } from "../components/MediaDialog.tsx";
 import type { NoticeTone } from "../components/Notice.tsx";
 import { TranscriptionDialog } from "../components/TranscriptionDialog.tsx";
-import { AXIS_FILE_ACCEPT, AssImportDialog, pickFile, readAxisSource, type AxisSource } from "../components/AssImportDialog.tsx";
+import { AXIS_FILE_ACCEPT, AssImportDialog, pickFile, readAxisSource, type AssImportMode, type AxisSource } from "../components/AssImportDialog.tsx";
 import { UpdateButton, UpdateOverlay, useSelfUpdate } from "../components/UpdateCenter.tsx";
 import { WindowDropOverlay } from "../components/WindowDropOverlay.tsx";
 import type { DroppedFiles } from "./droppedFiles.ts";
@@ -1358,7 +1361,8 @@ export default function App() {
 
   // 中文轴 / 双语轴：文字已经齐了，什么都不用算，直接落成可编辑文档。
   // ASS 文件走「打开 ASS」的完整导入：标签、样式和原文件都留着，导出时没改过的行原样写回。
-  const importAxis = useCallback(async (media: MediaEntry, axis: TaskAxis, opened?: AssOpenPlan) => {
+  // 加为新轨道：读出现有文档，把新字幕接在后面存回去。
+  const importAxis = useCallback(async (media: MediaEntry, axis: TaskAxis, mode: AssImportMode, opened?: AssOpenPlan) => {
     setAssImportBusy(true);
     setAssImportError("");
     try {
@@ -1369,7 +1373,12 @@ export default function App() {
         fingerprint: media.fingerprint,
         duration: media.duration,
       };
-      if (opened) await documents.importAss({ ...target, ass: opened.ass, document: opened.document });
+      if (mode === "add") {
+        const [current, fallback] = await Promise.all([documents.read(media.id), assStyles.get().catch(() => "")]);
+        const added = opened ? assTracks(opened.imported) : rowTracks(axis.rows);
+        await documents.saveImported(media.id,
+          addSubtitles(current, styleSheetText(current.styles, fallback), added, axis.filename ?? ""));
+      } else if (opened) await documents.importAss({ ...target, ass: opened.ass, document: opened.document });
       else await documents.importAxis({ ...target, axis });
       setAssImport(null);
       // An editor open on this media reloads the new document
@@ -1378,7 +1387,7 @@ export default function App() {
         ? { ...item, documentAvailable: true, documentRemoved: false }
         : item));
       const count = opened ? opened.imported.stats.editable : axis.rows.length;
-      setLibraryMessage(okNotice(`已导入 ${count} 条字幕，可以直接编辑。`));
+      setLibraryMessage(okNotice(mode === "add" ? `已把 ${count} 条字幕加为新轨道，原来的字幕没有动。` : `已导入 ${count} 条字幕，可以直接编辑。`));
       void mediaLibrary.cacheMedia(media.id).then(() => Promise.all([loadLibrary(), loadCacheStatus()])).catch(() => {
         void loadLibrary();
       });
