@@ -32,6 +32,7 @@ from .document_store import (
     DocumentNotFound,
     DocumentStore,
     RevisionConflict,
+    VersionNotFound,
     _atomic_json,
     _read_json_when_free,
 )
@@ -2279,7 +2280,8 @@ class LocalProvider:
         except AxisError as exc:
             raise ProviderError("invalid_axis", str(exc)) from exc
         document = self.documents.create(
-            video_id, projection, replace_default=True, generated_track_prefixes=GENERATED_TRACK_PREFIXES
+            video_id, projection, replace_default=True, generated_track_prefixes=GENERATED_TRACK_PREFIXES,
+            reason="import",
         )
         # Nothing was decoded for this video, so no waveform exists yet. The
         # editor's timeline falls back to a synthetic envelope without one,
@@ -2378,7 +2380,29 @@ class LocalProvider:
                 effects=list(raw_effects or []),
                 title=str(value["title"]) if "title" in value else None,
                 styles=raw_styles,
+                # An import that adds tracks saves like the editor, but its undo point is kept longer
+                reason="import" if value.get("before") == "import" else "",
             )
+        except RevisionConflict as exc:
+            raise ProviderError("revision_conflict", str(exc), http_status=409) from exc
+
+    def document_history(self, video_id: str) -> dict[str, Any]:
+        self.document(video_id)
+        return {"schema": 1, "video_id": video_id, "versions": self.documents.versions(video_id)}
+
+    def document_version(self, video_id: str, rev: int) -> dict[str, Any]:
+        self.document(video_id)
+        try:
+            return self.documents.version(video_id, rev)
+        except VersionNotFound as exc:
+            raise ProviderError("version_not_found", "这个历史版本已经不在了", http_status=404) from exc
+
+    def restore_document(self, video_id: str, rev: int, value: Mapping[str, Any]) -> dict[str, Any]:
+        self.document(video_id)
+        try:
+            return self.documents.restore(video_id, rev, expected_rev=int(value.get("rev", -1)))
+        except VersionNotFound as exc:
+            raise ProviderError("version_not_found", "这个历史版本已经不在了", http_status=404) from exc
         except RevisionConflict as exc:
             raise ProviderError("revision_conflict", str(exc), http_status=409) from exc
 
@@ -2899,6 +2923,7 @@ class LocalProvider:
             artifacts=manifest,
             replace_default=True,
             generated_track_prefixes=GENERATED_TRACK_PREFIXES,
+            reason="task",
         )
 
     def _described(self, manifest: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -41,7 +41,7 @@ function resetTransientState() {
   });
   modalStore.set({
     bootDone: false, closeOpen: false, stylesOpen: false, applyFrom: null, karaokeOpen: false,
-    shortcutsOpen: false, sideTab: "subtitle",
+    shortcutsOpen: false, historyOpen: false, sideTab: "subtitle",
   });
   ctxStore.set({ menu: null });
   askStore.set({ dialog: null });
@@ -121,7 +121,7 @@ async function applyDocument(videoID: string, data: EditDocument, peaks: Peaks |
   return { segs };
 }
 
-/** 文档在后端被整份换掉之后（主界面导入字幕）：重新读回来，撤销历史清空 */
+/** 文档在后端被整份换掉之后（主界面导入字幕、恢复历史版本）：重新读回来，撤销历史清空 */
 export async function reloadDocument() {
   const videoID = getVid();
   const [data, peaks] = await Promise.all([documents.read(videoID), documents.peaks(videoID)]);

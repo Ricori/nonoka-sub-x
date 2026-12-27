@@ -88,6 +88,23 @@ class AssImportTests(unittest.TestCase):
             self.provider.document_ass("loc_1")
         self.assertEqual(raised.exception.code, "ass_not_found")
 
+    def test_history_reads_and_restores_through_the_provider(self) -> None:
+        self.provider.import_axis({"video_id": "loc_1", "title": "片子",
+                                   "axis": {"kind": "bi", "rows": [{"t0": 0, "t1": 1, "ja": "い", "zh": "咦"}]}})
+        document = self.provider.import_axis(payload())
+        added = self.provider.save_document("loc_1", {**document, "before": "import"})
+        self.assertNotIn("before", added)
+        listed = self.provider.document_history("loc_1")["versions"]
+        self.assertEqual([(v["rev"], v["before"]) for v in listed], [(1, "import"), (0, "import")])
+        self.assertEqual(self.provider.document_version("loc_1", 0)["subtitles"][0]["zh"], "咦")
+        with self.assertRaises(ProviderError) as raised:
+            self.provider.restore_document("loc_1", 0, {"rev": 1})
+        self.assertEqual(raised.exception.code, "revision_conflict")
+        with self.assertRaises(ProviderError) as raised:
+            self.provider.document_version("loc_1", 7)
+        self.assertEqual(raised.exception.code, "version_not_found")
+        self.assertEqual(self.provider.restore_document("loc_1", 0, {"rev": 2})["subtitles"][0]["zh"], "咦")
+
     def test_malformed_imports_are_refused(self) -> None:
         for bad in (
             payload(ass={"text": "", "encoding": "utf-8"}),
@@ -164,6 +181,14 @@ class AssRouteTests(unittest.TestCase):
         document = self.call("POST", "/v1/documents/import", payload())
         self.assertEqual(self.call("GET", "/v1/documents/loc_1/ass"),
                          {"schema": 1, "video_id": "loc_1", "sha": document["ass_import"]["sha"], "text": TEXT})
+
+    def test_history_routes(self) -> None:
+        self.call("POST", "/v1/documents/import", payload())
+        self.call("POST", "/v1/documents/import", payload(title="第二次"))
+        listed = self.call("GET", "/v1/documents/loc_1/history")
+        self.assertEqual([v["rev"] for v in listed["versions"]], [0])
+        self.assertEqual(self.call("GET", "/v1/documents/loc_1/history/0")["title"], "片子")
+        self.assertEqual(self.call("POST", "/v1/documents/loc_1/history/0/restore", {"rev": 1})["rev"], 2)
 
 
 if __name__ == "__main__":
