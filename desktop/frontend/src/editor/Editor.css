@@ -113,6 +113,8 @@ body.light {
 .professional-editor .app {
   height: 100vh;
   display: grid;
+  /* 长文件名不能撑宽整列，否则字幕跟随滚动会把左侧控件移出窗口。 */
+  grid-template-columns: minmax(0, 1fr);
   /* 首行必须等于 .topbar 的实际高度（48px，与 main.js TITLEBAR_H 一致），
          否则网格会把顶栏裁掉一截或在下面空出一条缝 */
   grid-template-rows: 48px minmax(0, 1fr) auto 26px;
@@ -4502,9 +4504,8 @@ body.ctx-open .professional-editor .topbar {
   display: block;
   width: 100%;
   height: 100vh;
-  min-width: 960px;
   min-height: 620px;
-  overflow: hidden;
+  overflow: clip;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
