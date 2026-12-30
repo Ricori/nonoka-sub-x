@@ -685,6 +685,64 @@ def concurrent_requests(root, monkeypatch):
         ffmpeg.assert_clean()
 
 
+def proxy_bypass_loopback(root, monkeypatch):
+    import httpx
+    from finesub import api_http
+
+    proxy_hits: list[str] = []
+
+    class TrapProxy(BaseHTTPRequestHandler):
+        def _reject(self):
+            proxy_hits.append(self.path)
+            self.send_response(502)
+            self.end_headers()
+
+        do_GET = _reject
+        do_POST = _reject
+        do_CONNECT = _reject
+
+        def log_message(self, *_args):
+            pass
+
+    proxy_server = ThreadingHTTPServer(("127.0.0.1", 0), TrapProxy)
+    proxy_thread = threading.Thread(target=proxy_server.serve_forever, daemon=True)
+    proxy_thread.start()
+    try:
+        proxy_url = f"http://127.0.0.1:{proxy_server.server_port}"
+        bridge.install_proxy_policy({"policy": True, "url": proxy_url})
+        with endpoint(lambda _path, _body: (200, SSE)) as (url, seen):
+            from finesub.llm import media_upload
+
+            routes = apply(root, base_url=url)
+            path = clip(root)
+            ffmpeg = FakeFFmpeg(root, monkeypatch)
+            with role_client(routes) as client:
+                local = window(client, path, threading.Event())
+                ref = media_upload.with_media_duration(local, 4)
+                result = complete(client, ref)
+            assert result.content == "校正"
+            assert len(seen) == 1
+            check_video_request(seen[0], root)
+            assert proxy_hits == [], f"loopback video request leaked to proxy: {proxy_hits}"
+            ffmpeg.assert_clean()
+
+            with api_http.api_http_client(timeout=5.0) as http:
+                for local_url in (
+                    f"{url}/chat/completions",
+                    "http://localhost:8099/v1/chat/completions",
+                    "http://[::1]:8099/v1/chat/completions",
+                ):
+                    transport = http._transport_for_url(httpx.URL(local_url))
+                    assert getattr(transport._pool, "_proxy_url", None) is None
+                # Non-loopback requests must still follow the configured system proxy.
+                remote = http.get("http://example.invalid/proxy-check")
+                assert remote.status_code == 502
+            assert proxy_hits == ["http://example.invalid/proxy-check"]
+    finally:
+        proxy_server.shutdown()
+        proxy_server.server_close()
+
+
 SCENARIOS = {
     "early-import": partial(installation, early=True),
     "late-import": partial(installation, early=False),
@@ -696,6 +754,7 @@ SCENARIOS = {
     "transport-retries": transport_retries,
     "passthrough": passthrough,
     "concurrent-requests": concurrent_requests,
+    "proxy-bypass-loopback": proxy_bypass_loopback,
 }
 
 

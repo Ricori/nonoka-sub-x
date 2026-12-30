@@ -265,19 +265,40 @@ class _VisionMessages(list[dict[str, Any]]):
     """Only this request's converted messages bypass the shared text flattener."""
 
 
+# Keep loopback traffic direct even when `api_http.client_kwargs()` pins an explicit
+# HTTP proxy with `trust_env=False` (which otherwise ignores `NO_PROXY`).
+_LOOPBACK_DIRECT_MOUNTS: dict[str, None] = {
+    "http://localhost": None,
+    "https://localhost": None,
+    "http://127.0.0.1": None,
+    "https://127.0.0.1": None,
+    "http://[::1]": None,
+    "https://[::1]": None,
+}
+
+
 def install_openai_compat_video_overlay() -> None:
     """Install once, resolving opt-in rows from the current run on each use."""
 
+    from finesub import api_http
     from finesub.llm import media_upload, provider_transports
     from finesub.llm.routing import capabilities, model_catalog, model_routes
 
     parse = model_catalog._entry_from_table
     if getattr(parse, _INSTALLED_ATTRIBUTE, False):
         return
+    client_kwargs = api_http.client_kwargs
     supports = capabilities.endpoint_supports
     upload = media_upload.window_media_ref
     flatten = provider_transports._plain_messages
     generate = provider_transports.openai_compat_generate
+
+    @wraps(client_kwargs)
+    def loopback_direct_client_kwargs() -> dict[str, Any]:
+        kwargs = dict(client_kwargs())
+        if kwargs.get("proxy"):
+            kwargs["mounts"] = {**_LOOPBACK_DIRECT_MOUNTS, **(kwargs.get("mounts") or {})}
+        return kwargs
 
     @wraps(parse)
     def entry_from_table(fact_id: str, raw: Mapping[str, Any], **kwargs: Any) -> Any:
@@ -327,6 +348,7 @@ def install_openai_compat_video_overlay() -> None:
         return generate(**kwargs)
 
     setattr(entry_from_table, _INSTALLED_ATTRIBUTE, True)
+    api_http.client_kwargs = loopback_direct_client_kwargs
     model_catalog._entry_from_table = entry_from_table
     capabilities.endpoint_supports = endpoint_supports
     media_upload.window_media_ref = window_media_ref
