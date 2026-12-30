@@ -405,6 +405,9 @@ CLASSIFICATION: tuple[Variable, ...] = (
            "the local agent CLIs' own configuration directories and certificates (D16); the CLI's login is "
            "a boundary of the hermetic run (plan 4.5 item 31)",
            *AGENT_CLI_NAMES),
+    *_rows("system", frozenset((CORRECTION,)),
+           "sampling rate, frame count and size limits for local OpenAI-compatible video correction",
+           "NONOKA_OPENAI_VIDEO_FPS", "NONOKA_OPENAI_VIDEO_MAX_FRAMES", "NONOKA_OPENAI_VIDEO_MAX_EDGE"),
     # -- nonoka: written here ---------------------------------------------------------------------------------
     Variable("PATH", "nonoka", ALL_PROCESSES,
              "the tool layer's ffmpeg / ffprobe / tokcount directories, for the correction the local agent CLIs' "
