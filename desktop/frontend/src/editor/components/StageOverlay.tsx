@@ -146,6 +146,7 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
   // Placed by its own tags: dragging writes its \pos and \frz; no margins to resize
   const tagged = box.tagPlaced && !box.seg.pos;
   const only = tagged || lineOnly(box) || !!box.seg.pos;
+  const bounds = only ? box.block.content : box.block;
   const grab = (kind: "move" | "resize" | "rotate", handle?: Handle) =>
     (event: React.PointerEvent) => {
       event.stopPropagation();
@@ -204,17 +205,17 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
 
       <div className={"sel-box" + (dragging ? " dragging" : "")}
         style={{
-          left: pct(box.block.left, X),
-          top: pct(box.block.top, Y),
-          width: pct(box.block.width, X),
-          height: pct(box.block.height, Y),
+          left: pct(bounds.left, X),
+          top: pct(bounds.top, Y),
+          width: pct(bounds.width, X),
+          height: pct(bounds.height, Y),
           transform: angle ? `rotate(${-angle}deg)` : undefined,
-          transformOrigin: box.block.width && box.block.height
-            ? `${((anchor.x - box.block.left) / box.block.width) * 100}% `
-              + `${((anchor.y - box.block.top) / box.block.height) * 100}%`
+          transformOrigin: bounds.width && bounds.height
+            ? `${((anchor.x - bounds.left) / bounds.width) * 100}% `
+              + `${((anchor.y - bounds.top) / bounds.height) * 100}%`
             : "center",
         }}
-        onPointerDown={grab("move")}
+        onPointerDown={event => { if (!event.altKey) grab("move")(event); }}
         onClick={event => event.stopPropagation()}
         onDoubleClick={event => {
           event.stopPropagation();
@@ -233,9 +234,12 @@ export function StageOverlay({ stageRef }: { stageRef: React.RefObject<HTMLDivEl
           onPointerDown={grabScale} onClick={event => event.stopPropagation()}
           onDoubleClick={event => event.stopPropagation()} />}
 
+        {/* 单句框贴着文字，调宽柄仍在真正的左右边距上。 */}
         {!box.positioned && !tagged && HANDLES.map(handle => (
           <span key={handle} className={"sel-handle h-" + handle}
-            style={{ cursor: "ew-resize" }}
+            style={{ cursor: "ew-resize", left: bounds.width
+              ? pct(box.block.left - bounds.left + (handle === "e" ? box.block.width : 0), bounds.width)
+              : undefined }}
             title="拖动调整文本框宽度（按住 Alt 取消吸附）"
             onPointerDown={grab("resize", handle)}
             onClick={event => event.stopPropagation()}

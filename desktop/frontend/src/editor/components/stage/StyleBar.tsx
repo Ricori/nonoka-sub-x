@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { shallowEqual } from '../../../home/lib/createStore';
 import { getPlayRes, getStyleNames, resolveStyle } from '../../ass';
 import { video } from '../../lib/media';
-import { boxForLane } from '../../lib/stageHit';
+import { boxForLane, laneOfBox } from '../../lib/stageHit';
 import type { LaneRef } from '../../lib/stageHit';
 import {
   applyTemplate, laneMetaOf, laneTemplate, patchLaneStyle, saveLaneAsTemplate, segTemplate, setSegStyle, styleFields, styleLineSpacing,
@@ -28,7 +28,7 @@ import { resamplePlayRes } from '../../lib/playRes';
 import { isLineField, withLineDefaults } from '../../../subtitles/ass/lineEdit';
 import type { Seg } from '../../types';
 import { selStore } from '../../store/selectionStore';
-import { leaveStyleScope, setStyleScope, stageStore } from '../../store/stageStore';
+import { leaveStyleScope, selectLane, setStyleScope, stageStore } from '../../store/stageStore';
 import type { StyleScope } from '../../store/stageStore';
 
 /**
@@ -159,7 +159,10 @@ export function StyleBar({ lane }: { lane: LaneRef }) {
                 ? [{ value: "sel" as StyleScope, label: `选中 ${selected.length} 句`, title: "只改选中的这几句" }]
                 : []),
             ]}
-            onPick={setStyleScope} />
+            onPick={next => {
+              setStyleScope(next);
+              if (next === "line" && box?.seg) selectLane(laneOfBox(box));
+            }} />
         </PropRow>}
         {single && <LineStyleRow box={box} seg={single} />}
         {!lineMode && <PropRow label="样式模板">

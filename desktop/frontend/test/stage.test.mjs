@@ -12,7 +12,7 @@ import {
 } from "../src/editor/store/stageStore.ts";
 import { modalStore } from "../src/editor/store/uiStore.ts";
 import { boxForLane, hitTest, subtitleBoxesAt } from "../src/editor/lib/stageHit.ts";
-import { lineOnly, nudgeSelection, styleAngle } from "../src/editor/lib/stageDrag.ts";
+import { lineOnly, nudgeSelection, onStagePointerDown, shouldSwallowStageClick, styleAngle } from "../src/editor/lib/stageDrag.ts";
 import { patchStyle } from "../src/editor/lib/styleEdit.ts";
 import { resetHistory, undo } from "../src/editor/lib/history.ts";
 import { parseSheet } from "../src/subtitles/styles.ts";
@@ -155,6 +155,57 @@ test("two bottom-aligned lanes are stacked, not drawn on top of each other", () 
   assert.equal(zh.shifted, 0, "先画的那条停在自己的边距上");
   assert.ok(ja.shifted < 0, "后画的被顶上去了");
   assert.equal(ja.block.top + ja.block.height, zh.block.top, "顶到贴着前一条的上沿");
+});
+
+test("non-overlapping text keeps its margins even on the same side", () => {
+  load();
+  patchStyle("origin", { alignment: 3, marginv: 30 });
+  patchStyle("cn", { alignment: 1 });
+  assert.equal(subtitleBoxesAt()[1].shifted, 0);
+  patchStyle("cn", { alignment: 3, marginv: 250 });
+  assert.equal(subtitleBoxesAt()[1].shifted, 0);
+});
+
+test("direct text wins over nearby padding and rotated style text is selectable", () => {
+  load();
+  const [zh, ja] = subtitleBoxesAt();
+  const r = zh.block.content;
+  ja.block.content = { ...r, top: r.top + r.height + 8 };
+  const scale = { sx: .25, sy: .25 };
+  const x = r.left + r.width / 2, y = r.top + r.height;
+  assert.equal(hitTest([zh, ja], x, y - 1, undefined, scale), zh);
+  assert.equal(hitTest([zh, ja], x, y + 2, undefined, scale), zh);
+  assert.equal(hitTest([zh, ja], x, y + 6, undefined, scale), ja);
+  patchStyle("cn", { angle: 90 });
+  assert.equal(hitTest(subtitleBoxesAt(), x - 35, y + 40)?.lang, "zh");
+});
+
+test("a small subtitle edge drag writes only that line and consumes playback clicks", t => {
+  load({ segs: [{ t0: 1, t1: 3, ja: "", zh: "课长在偷拍" }] });
+  patchStyle("cn", { alignment: 8, fontsize: 49 });
+  setStyleScope("line");
+  const stage = new EventTarget();
+  const { x, y } = getStyleSheet().playRes;
+  stage.getBoundingClientRect = () => ({ left: 10, top: 20, width: x / 4, height: y / 4 });
+  stage.setPointerCapture = () => {};
+  const [box] = subtitleBoxesAt();
+  const down = { button: 0, clientX: 10 + x / 8, clientY: 20 + box.block.top / 4 - 5, preventDefault() {} };
+  const old = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame];
+  t.after(() => { [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = old; });
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  assert.equal(onStagePointerDown(down, stage), true);
+  assert.equal(stageStore.get().sel.lang, "zh");
+  stage.dispatchEvent(Object.assign(new Event("pointermove"), { ...down, clientY: down.clientY + 10, altKey: true }));
+  stage.dispatchEvent(new Event("pointerup"));
+  assert.equal(shouldSwallowStageClick(down), true);
+  assert.deepEqual(docStore.get().segs[0].ass.zh.line.position.v, [x / 2, box.block.top + 40]);
+  assert.equal(field("cn", "marginv"), "30");
+  const blank = { ...down, clientY: 150 };
+  assert.equal(onStagePointerDown(blank, stage), false);
+  assert.equal(shouldSwallowStageClick({ ...blank, clientY: 160 }), true);
+  assert.equal(onStagePointerDown(blank, stage), false);
+  assert.equal(shouldSwallowStageClick(blank), false);
 });
 
 test("nudging moves this track's own copy of the style, keeping the box width, and leaves the template alone", () => {

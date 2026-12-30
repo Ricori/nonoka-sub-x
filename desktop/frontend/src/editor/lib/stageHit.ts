@@ -1,5 +1,5 @@
 import { cuesOf, generatorOf, hasDrawingOf, placedLookOf, positionedCueOf, richLaneOf, takesFx } from '../../subtitles/build';
-import { bandBlock, layoutBlock, vGroupOf } from '../../subtitles/layout';
+import { bandBlock, hGroupOf, layoutBlock, vGroupOf } from '../../subtitles/layout';
 import type { BlockRect } from '../../subtitles/layout';
 import { drawScale, parseDrawing } from '../../subtitles/ass/drawing';
 import { layoutRich, positionAt, type RichLayout } from '../../subtitles/ass/layoutRich';
@@ -21,7 +21,7 @@ import type { Lang, Seg } from '../types';
  * - 字宽是 canvas 量出来逼近 libass 的（见 metrics.ts），有几个像素的出入；
  * - libass 的碰撞避让这里只做了简易模拟（见下），复杂场合会对不齐。
  *
- * 两者都只影响**画出来的框**。拖动落盘的数值是按位移增量算的，不吃这些误差。
+ * 命中时按预览像素留出容差，减少度量误差导致的漏选。
  */
 export interface SubtitleBox {
   /** outputLines 里的下标，也就是堆叠次序：越大越靠上层 */
@@ -71,22 +71,32 @@ export const sameLane = (a: LaneRef | null, b: LaneRef | null) =>
  * 这里只处理本编辑器会发出的那种事件（全是 Layer 0、没有 \pos、默认碰撞模式）。
  * Positioned boxes are skipped: libass never moves \pos events out of the way.
  */
-function avoidCollisions(boxes: SubtitleBox[], playResY: number) {
-  let floor = playResY;      // 下对齐组：已占用区域的上沿
-  let ceiling = 0;           // 上对齐组：已占用区域的下沿
+function avoidCollisions(boxes: SubtitleBox[]) {
+  const placed: SubtitleBox[] = [];
   for (const box of boxes) {
     if (box.positioned) continue;
     const group = vGroupOf(box.align);
-    if (group === 1) {
-      const overflow = box.block.top + box.block.height - floor;
-      if (overflow > 0) shift(box, -overflow);
-      floor = box.block.top;
-    } else if (group === 3) {
-      const overflow = ceiling - box.block.top;
-      if (overflow > 0) shift(box, overflow);
-      ceiling = box.block.top + box.block.height;
+    if (group === 2) continue;
+    // 只避让实际相交的文字，按移动方向依次检查，避免推入下一块。
+    const rect = box.block.content;
+    const obstacles = placed.filter(other => vGroupOf(other.align) === group)
+      .map(other => other.block.content)
+      .filter(r => rect.left < r.left + r.width && r.left < rect.left + rect.width)
+      .sort((a, b) => group === 1 ? b.top + b.height - a.top - a.height : a.top - b.top);
+    for (const r of obstacles) {
+      if (rect.top >= r.top + r.height || r.top >= rect.top + rect.height) continue;
+      shift(box, group === 1 ? r.top - rect.height - rect.top : r.top + r.height - rect.top);
     }
+    placed.push(box);
   }
+}
+
+export function anchorOf(block: BlockRect, align: number) {
+  const h = hGroupOf(align), v = vGroupOf(align);
+  return {
+    x: block.left + (h === 1 ? 0 : h === 2 ? block.width / 2 : block.width),
+    y: block.top + (v === 3 ? 0 : v === 2 ? block.height / 2 : block.height),
+  };
 }
 
 function shift(box: SubtitleBox, dy: number) {
@@ -219,7 +229,12 @@ export function subtitleBoxesAt(t = playStore.get().t): SubtitleBox[] {
       });
     }
   });
-  avoidCollisions(boxes, sheet.playRes.y);
+  avoidCollisions(boxes);
+  for (const box of boxes) {
+    if (box.rotation) continue;
+    const deg = angleOf(box.styleName);
+    if (deg) box.rotation = { deg, ...anchorOf(box.block, box.align) };
+  }
   return boxes;
 }
 
@@ -272,7 +287,7 @@ export function editBoxFor(lane: LaneRef & { seg: Seg }): SubtitleBox | null {
 }
 
 /** 命中测试只查文字紧致区域（content），避免默认全宽文本框拦截空白处的播放/暂停点击 */
-const inside = (box: SubtitleBox, px: number, py: number) => {
+const distanceToText = (box: SubtitleBox, px: number, py: number, sx: number, sy: number) => {
   let x = px, y = py;
   if (box.rotation) {
     // Into the box's own frame: turn the point back by the box's rotation (ASS turns
@@ -282,8 +297,9 @@ const inside = (box: SubtitleBox, px: number, py: number) => {
     x = r.x + dx * Math.cos(a) - dy * Math.sin(a);
     y = r.y + dx * Math.sin(a) + dy * Math.cos(a);
   }
-  return x >= box.block.content.left && x <= box.block.content.left + box.block.content.width
-    && y >= box.block.content.top && y <= box.block.content.top + box.block.content.height;
+  const r = box.block.content;
+  return Math.hypot(Math.max(r.left - x, x - r.left - r.width, 0) * sx,
+    Math.max(r.top - y, y - r.top - r.height, 0) * sy);
 };
 
 /**
@@ -294,8 +310,17 @@ const inside = (box: SubtitleBox, px: number, py: number) => {
  * 命中选中后再展开完整宽度的文本框。
  */
 export function hitTest(boxes: SubtitleBox[], x: number, y: number,
-  cycleFrom?: number | SubtitleBox): SubtitleBox | null {
-  const hits = boxes.filter(box => inside(box, x, y));
+  cycleFrom?: number | SubtitleBox, scale?: { sx: number; sy: number }): SubtitleBox | null {
+  // 直接命中优先，其次选 6 个 CSS 像素内最近的文字，同距才按层级轮换。
+  let nearest = scale ? 6 : 0;
+  const hits: SubtitleBox[] = [];
+  for (const box of boxes) {
+    const distance = distanceToText(box, x, y, scale?.sx ?? 1, scale?.sy ?? 1);
+    if (distance > nearest) continue;
+    if (distance < nearest) hits.length = 0;
+    nearest = distance;
+    hits.push(box);
+  }
   if (!hits.length) return null;
   if (cycleFrom === undefined) return hits[hits.length - 1];
   // Several boxes can share one outputLines index (positioned segs); a box pins its own seg
