@@ -235,6 +235,26 @@ def test_mai2_and_scribe_lines_are_widened_and_chinese_takes_clause_evidence(clo
         assert records[backend, "zh"]["clause_bonus"] == L.CLAUSE_BONUS and "clause_bonus" not in records[backend, "en"]
 
 
+def test_sbd_loads_sentencepiece_bytes_from_unicode_path(tmp_path, monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    directory = tmp_path / "nonoka 离线"
+    directory.mkdir()
+    (directory / sbd.EXPOSED).touch()
+    (directory / "sp.model").write_bytes(b"\x00\xffmodel")
+    monkeypatch.setattr(sbd, "_directory", lambda: directory)
+    spm = Mock()
+    monkeypatch.setitem(sys.modules, "sentencepiece", spm)
+    monkeypatch.setitem(sys.modules, "onnx", Mock())
+    ort = Mock()
+    ort.InferenceSession.return_value.get_outputs.return_value = []
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+
+    sbd.SbdModel()
+    spm.SentencePieceProcessor.return_value.LoadFromSerializedProto.assert_called_once_with(b"\x00\xffmodel")
+
+
 def test_the_sentence_boundary_model_is_tried_once_and_a_failure_builds_the_lines_without_it(
         cloud_source, tmp_path, monkeypatch):
 

@@ -74,6 +74,9 @@ class SbdModel:
         except ImportError as error:
             raise SbdUnavailable(f"{error.name} is not installed (the Python environment layer)") from error
         directory = _directory()
+        # SentencePiece's native file loader can report NOT_FOUND for Unicode paths on Windows.
+        self._sp = spm.SentencePieceProcessor()
+        self._sp.LoadFromSerializedProto((directory / "sp.model").read_bytes())
         original, exposed = directory / "model.onnx", directory / EXPOSED
         if not exposed.exists():
             model = onnx.load(original)
@@ -85,8 +88,6 @@ class SbdModel:
             temporary.replace(exposed)
         self._session = ort.InferenceSession(str(exposed), providers=["CPUExecutionProvider"])
         self._names = [o.name for o in self._session.get_outputs()]
-        self._sp = spm.SentencePieceProcessor()
-        self._sp.load(str(directory / "sp.model"))
 
     def tokenize(self, text: str) -> tuple[list[int], list[tuple[int, int]]]:
         """(ids, spans) with spans in characters (`offset_mapping`; the `proto` form counts UTF-8 bytes)."""
