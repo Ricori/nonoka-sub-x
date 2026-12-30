@@ -156,11 +156,72 @@ test("a model that declares no media stays unavailable, whoever serves it", () =
 });
 
 test("an API provider no longer rides on a packaged Gemini tail", () => {
-  // 手填模型没有能力声明，引擎按纯文本登记。0.4.2 时代后面还挂着打包的 Gemini
+  // 未授权的视频和单独音频都不能交给兼容提供商。0.4.2 时代后面还挂着打包的 Gemini
   // 候选，配了付费 Key 就仍然可行；`[llm.preferred_targets]` 把那条尾巴去掉了，
   // 所以这一格现在就是纯文本。
   const state = routing({ provider: "openai-compat", model: "vendor/large" });
   assert.equal(routeServesMedia(state, "correction", "supportsAudio"), false);
+});
+
+const vision = { provider: "openai-compat", model: "qwen3.5-vl" };
+function videoSettings(value, enabled = true) {
+  return {
+    openaiCompatSupportsVideo: enabled,
+    baseUrls: [
+      { name: "OPENAI_BASE_URL", value: "http://localhost/v1" },
+      { name: "OPENAI_COMPAT_BASE_URL", value, defaultValue: "http://localhost/v1" },
+    ],
+  };
+}
+
+test("兼容提供商旧快照和未明确启用的设置都不授权视频", () => {
+  const state = routing(vision);
+  const address = "http://localhost:8080/v1";
+  const { baseUrls } = videoSettings(address);
+  for (const settings of [undefined, { baseUrls }, videoSettings(address, false), videoSettings(address, "true"), videoSettings(address, 1)]) {
+    assert.equal(routeServesMedia(state, "correction", "supportsVideo", settings), false);
+  }
+  assert.equal(routeServesMedia(state, "correction", "supportsVideo", { openaiCompatSupportsVideo: true, baseUrls: [] }), false);
+  assert.equal(routeServesMedia(routing({ ...vision, model: "" }), "correction", "supportsVideo", videoSettings(address)), false);
+});
+
+test("只为已启用的本机兼容纠错路由放行画面，不授权音频、原生搜索或其他环节", () => {
+  const state = routing({ ...vision, model: "custom/local-model" });
+  for (const address of ["http://localhost", "HTTPS://LOCALHOST:443/v1", "http://127.0.0.1:1/v1/", "https://[::1]", "http://[::1]:65535/api/v1"]) {
+    const settings = videoSettings(address);
+    assert.equal(routeServesMedia(state, "correction", "supportsVideo", settings), true, address);
+    assert.equal(routeServesMedia(state, "correction", "supportsAudio", settings), false);
+    assert.equal(routeServesMedia(state, "research", "supportsVideo", settings), false);
+    assert.equal(routeServesNativeSearch(state, "correction"), false);
+  }
+});
+
+test("拒绝远端、伪装本地域名、非规范主机和端口，即使其他地址或默认值为本机", () => {
+  const state = routing(vision);
+  for (const address of [
+    "", "localhost:8080", "file://localhost/v1", "http://192.0.2.1", "https://remote.invalid/v1",
+    "http://localhost.invalid", "http://localhost.", "http://127.0.0.1.invalid", "http://[::1]extra",
+    "http://user@localhost", "http://localhost@192.0.2.1", "http://localhost\\remote.invalid",
+    "http://127.0.0.2", "http://127.1", "http://2130706433", "http://0x7f000001", "http://%6cocalhost",
+    "http://::1", "http://[0:0:0:0:0:0:0:1]", "http://[::1]:", "http://localhost:bad",
+    "http://localhost:0", "http://localhost:080", "http://localhost:65536",
+    "http://local\thost", "http://localhost/v1\n", "http://localhost/a b", "http://localhost/|",
+    "http://localhost/v1?", "http://localhost/?q=1", "http://localhost/#fragment",
+  ]) {
+    assert.equal(routeServesMedia(state, "correction", "supportsVideo", videoSettings(address)), false, address);
+  }
+});
+
+test("纠错覆盖优先，未完整指定时回退全局，开关不改变其他提供商的能力", () => {
+  const settings = videoSettings("http://localhost:8000/v1");
+  const serves = (fallback, correction) => routeServesMedia(routing(fallback, { correction }), "correction", "supportsVideo", settings);
+  const text = { provider: codex.id, model: codex.defaultModel };
+  assert.equal(serves(text, vision), true);
+  assert.equal(serves(vision, { ...text, model: "" }), true);
+  assert.equal(serves(vision, text), false);
+  assert.equal(serves(vision, { provider: gemini.id, model: gemini.defaultModel }), false);
+  assert.equal(serves(vision, { provider: geminiPaid.id, model: geminiPaid.defaultModel }), true);
+  assert.equal(serves(text, { ...vision, model: "" }), false);
 });
 
 test("the task override decides its own cell, the global default the rest", () => {

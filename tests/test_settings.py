@@ -5,7 +5,9 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -92,6 +94,54 @@ def _spec_fields(row: dict) -> tuple:
     )
 
 
+@contextmanager
+def _windows_agent_search(local_app_data: str):
+    # Replacing os.name globally also changes how pathlib parses the real
+    # temporary directory on POSIX. Only the settings module needs Windows.
+    windows = SimpleNamespace(name="nt", environ={"LOCALAPPDATA": local_app_data})
+    with patch("nonoka_x.settings.os", windows), patch("nonoka_x.settings.shutil.which", return_value=None):
+        yield
+
+
+class ModelSpecTests(unittest.TestCase):
+    def test_local_qwen_specs_match_bare_and_decorated_model_ids(self) -> None:
+        from nonoka_x.model_specs import normalize_model_id, spec_for
+
+        for model, label, window, output, thinking in (
+            ("qwen4-35b-a3b", "Qwen4-35B-A3B", 1_048_576, 131_072, "xhigh,high,low"),
+            ("qwen3.8-flash-next", "Qwen3.8-Flash-Next", 262_144, 65_536, "xhigh,medium,low"),
+            ("qwen3.5-vl", "Qwen3.5-VL", 262_144, 32_768, "false"),
+            ("qwen2.5-vl", "Qwen2.5-VL", 128_000, 32_768, "false"),
+        ):
+            with self.subTest(model=model):
+                spec = spec_for(model)
+                self.assertEqual(spec.display_name, label)
+                self.assertEqual((spec.max_input_tokens, spec.max_output_tokens), (window, output))
+                self.assertEqual(spec.context_window, window)
+                self.assertEqual((spec.thinking, spec.token_scale), (thinking, 1.15))
+                decorated = f" Qwen/{label}-Q4_K_M:local "
+                self.assertEqual(normalize_model_id(decorated), f"{model}-q4_k_m")
+                self.assertEqual(spec_for(decorated), spec)
+
+    def test_local_qwen_prefixes_leave_other_models_on_their_original_specs(self) -> None:
+        from nonoka_x.model_specs import UNKNOWN_MODEL_SPEC, spec_for
+
+        for model, label, max_input, max_output in (
+            ("qwen4-max-preview", "Qwen4-Max", 1_000_000, 262_144),
+            ("qwen4-plus", "Qwen4", 1_000_000, 131_072),
+            ("qwen4-35b", "Qwen4", 1_000_000, 131_072),
+            ("qwen3.8-max", "Qwen3.8-Max", 1_000_000, 131_072),
+            ("qwen3.8-flash", "Qwen3.8", 1_000_000, 65_536),
+            ("qwen3.5", "Qwen", 131_072, 16_384),
+            ("qwen2.5-instruct", "Qwen", 131_072, 16_384),
+        ):
+            with self.subTest(model=model):
+                spec = spec_for(model)
+                self.assertEqual((spec.display_name, spec.max_input_tokens, spec.max_output_tokens),
+                                 (label, max_input, max_output))
+        self.assertIs(spec_for("vendor/not-qwen3.5-vl"), UNKNOWN_MODEL_SPEC)
+
+
 class FineSubSettingsTests(unittest.TestCase):
     def setUp(self) -> None:
         # `_derive` points this process at what a worker is handed.
@@ -158,6 +208,41 @@ class FineSubSettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaisesRegex(ValueError, "must be an http"):
                 FineSubSettings(temporary).update_keys({"OPENAI_BASE_URL": "not-a-url"})
+
+    def test_openai_compat_video_round_trips_as_a_non_secret_boolean(self) -> None:
+        from nonoka_x.config import ConfigStore
+
+        name = "openaiCompatSupportsVideo"
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = FineSubSettings(temporary)
+            self.assertIs(settings.snapshot()[name], False)
+            for value in (True, False, True, None):
+                with self.subTest(value=value):
+                    snapshot = settings.update_keys({name: value})
+                    self.assertIs(snapshot[name], value is True)
+                    self.assertIs(ConfigStore.open(temporary).snapshot()[name], value is True)
+                    self.assertNotIn(name, {item["name"] for item in snapshot["keys"]})
+                    self.assertNotIn(name, settings.values())
+                    self.assertFalse(settings.secret_store.exists())
+                    saved = settings.settings_store.read()
+                    if value is None:
+                        self.assertEqual(saved, {"schema": 1})
+                    else:
+                        self.assertIs(saved["llm"][name], value)
+
+    def test_openai_compat_video_rejects_non_booleans_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = FineSubSettings(temporary)
+            for value in (0, 1, 1.0, "true", "false", "1", "", [], {}):
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(ValueError, "openaiCompatSupportsVideo must be a boolean or null"):
+                        settings.update_keys({
+                            "OPENAI_COMPAT_API_KEY": "stub",
+                            "OPENAI_COMPAT_BASE_URL": "http://localhost/v1",
+                            "openaiCompatSupportsVideo": value,
+                        })
+                    self.assertFalse(settings.settings_store.exists())
+                    self.assertFalse(settings.secret_store.exists())
 
     def test_model_routing_writes_custom_catalog_and_task_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, patch.dict(
@@ -635,8 +720,8 @@ class FineSubSettingsTests(unittest.TestCase):
                     }
                 )
                 self.assertTrue(snapshot["llmReady"])
-            with patch("nonoka_x.settings.shutil.which", return_value=None), patch(
-                "nonoka_x.settings.os.name", "posix"
+            with patch("nonoka_x.settings.shutil.which", return_value=None), patch.dict(
+                os.environ, {"LOCALAPPDATA": ""}
             ):
                 self.assertFalse(settings.snapshot()["llmReady"])
 
@@ -987,9 +1072,7 @@ class FineSubSettingsTests(unittest.TestCase):
             staging = app / ".staging-abcdef"
             staging.mkdir()
             (staging / "codex.exe").write_bytes(b"")
-            with patch.dict(os.environ, {"LOCALAPPDATA": temporary}, clear=False), patch(
-                "nonoka_x.settings.shutil.which", return_value=None
-            ), patch("nonoka_x.settings.os.name", "nt"):
+            with _windows_agent_search(temporary):
                 from nonoka_x.settings import local_agent_executable, local_agent_path_entries
 
                 self.assertEqual(local_agent_executable("local-codex"), live / "codex.exe")
@@ -1000,9 +1083,7 @@ class FineSubSettingsTests(unittest.TestCase):
             bin_dir = Path(temporary) / "agy" / "bin"
             bin_dir.mkdir(parents=True)
             (bin_dir / "agy.exe").write_bytes(b"")
-            with patch.dict(os.environ, {"LOCALAPPDATA": temporary}, clear=False), patch(
-                "nonoka_x.settings.shutil.which", return_value=None
-            ), patch("nonoka_x.settings.os.name", "nt"):
+            with _windows_agent_search(temporary):
                 from nonoka_x.settings import local_agent_executable, local_agent_path_entries
 
                 self.assertEqual(local_agent_executable("local-agy"), bin_dir / "agy.exe")
@@ -1016,9 +1097,7 @@ class FineSubSettingsTests(unittest.TestCase):
             ide = Path(temporary) / "Programs" / "antigravity"
             ide.mkdir(parents=True)
             (ide / "Antigravity.exe").write_bytes(b"")
-            with patch.dict(os.environ, {"LOCALAPPDATA": temporary}, clear=False), patch(
-                "nonoka_x.settings.shutil.which", return_value=None
-            ), patch("nonoka_x.settings.os.name", "nt"):
+            with _windows_agent_search(temporary):
                 from nonoka_x.settings import local_agent_executable
 
                 self.assertIsNone(local_agent_executable("local-agy"))
@@ -1117,6 +1196,96 @@ class FineSubSettingsTests(unittest.TestCase):
                 item for item in snapshot["baseUrls"] if item["name"] == "OPENAI_BASE_URL"
             )
             self.assertFalse(official["customized"])
+
+    def test_openai_compat_video_requires_an_explicit_opt_in_and_a_loopback_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = FineSubSettings(temporary)
+            settings.update_keys({
+                "OPENAI_COMPAT_API_KEY": "stub",
+                "OPENAI_COMPAT_BASE_URL": "http://127.0.0.1:8000/v1",
+                "LLM_DEFAULT_PROVIDER": "openai-compat",
+                "LLM_DEFAULT_MODEL": "Qwen/Qwen3.8-Flash-Next:local",
+            })
+
+            def check_row(expected_video: bool) -> None:
+                endpoint, = FineSubSettings(temporary).llm_context()["endpoints"]
+                self.assertEqual(endpoint["provider"], "openai-compat")
+                self.assertIs(endpoint["row"]["supports_video"], expected_video)
+                self.assertIs(endpoint["row"]["supports_audio"], False)
+
+            check_row(False)
+            settings.update_keys({"openaiCompatSupportsVideo": True})
+            check_row(True)
+            for address, expected in (
+                ("https://localhost/v1", True),
+                ("http://LOCALHOST:8080/v1/", True),
+                ("http://[::1]:8000/v1", True),
+                ("https://remote.invalid/v1", False),
+                ("http://localhost.invalid/v1", False),
+                ("http://127.0.0.2/v1", False),
+                ("http://localhost:0/v1", False),
+                ("http://localhost:65536/v1", False),
+                ("http://localhost:bad/v1", False),
+                ("http://127.0.0.1/v1", True),
+            ):
+                with self.subTest(address=address):
+                    snapshot = settings.update_keys({"OPENAI_COMPAT_BASE_URL": address})
+                    self.assertIs(snapshot["openaiCompatSupportsVideo"], True)
+                    check_row(expected)
+            for flag in (False, True, None):
+                settings.update_keys({"openaiCompatSupportsVideo": flag})
+                check_row(flag is True)
+            settings.update_keys({"openaiCompatSupportsVideo": True, "OPENAI_COMPAT_BASE_URL": None})
+            self.assertEqual(settings.llm_context()["endpoints"], [])
+
+    def test_openai_compat_video_does_not_authorize_a_rejected_route_or_another_provider(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = FineSubSettings(temporary)
+            address = "http://localhost:8000/v1"
+            model = "qwen4-35b-a3b"
+            settings.update_keys({
+                "OPENAI_COMPAT_API_KEY": "stub",
+                "OPENAI_COMPAT_BASE_URL": address,
+                "LLM_DEFAULT_PROVIDER": "openai-compat",
+                "LLM_DEFAULT_MODEL": model,
+            })
+            with self.assertRaisesRegex(ValueError, "Unknown LLM provider"):
+                settings.update_keys({"openaiCompatSupportsVideo": True, "LLM_DEFAULT_PROVIDER": "invalid"})
+            self.assertIs(settings.snapshot()["openaiCompatSupportsVideo"], False)
+            self.assertIs(settings.llm_context()["endpoints"][0]["row"]["supports_video"], False)
+            settings.update_keys({
+                "OPENAI_API_KEY": "stub",
+                "OPENAI_BASE_URL": address,
+                "LLM_ROUTE_RESEARCH_PROVIDER": "openai",
+                "LLM_ROUTE_RESEARCH_MODEL": model,
+                "openaiCompatSupportsVideo": True,
+            })
+            self.assertEqual(set(settings.secret_values()), {"OPENAI_API_KEY", "OPENAI_COMPAT_API_KEY"})
+            rows = {item["provider"]: item["row"] for item in settings.llm_context()["endpoints"]}
+            self.assertIs(rows["openai"]["supports_video"], False)
+            self.assertIs(rows["openai-compat"]["supports_video"], True)
+
+    def test_openai_compat_video_reaches_the_correction_catalog_and_can_be_revoked(self) -> None:
+        from finesub.llm.routing.model_catalog import default_model_catalog
+
+        with tempfile.TemporaryDirectory() as temporary:
+            settings = FineSubSettings(temporary)
+            settings.update_keys({
+                "OPENAI_COMPAT_API_KEY": "stub",
+                "OPENAI_COMPAT_BASE_URL": "http://[::1]:8000/v1",
+                "LLM_ROUTE_CORRECTION_PROVIDER": "openai-compat",
+                "LLM_ROUTE_CORRECTION_MODEL": "Qwen/Qwen3.8-Flash-Next-Q4:local",
+                "openaiCompatSupportsVideo": True,
+            })
+            for enabled in (True, False):
+                if not enabled:
+                    settings.update_keys({"openaiCompatSupportsVideo": None})
+                _derive(temporary)
+                entry = next(item for item in default_model_catalog() if item.provider_tier == "NONOKA_OPENAI_COMPAT")
+                self.assertEqual(entry.display_name, "Qwen3.8-Flash-Next")
+                self.assertEqual(entry.context_window, 262_144)
+                self.assertIs(entry.supports_video, enabled)
+                self.assertIs(entry.supports_audio, False)
 
     def test_gpt6_http_routes_carry_declared_limits_and_reasoning(self) -> None:
         from finesub.llm.routing.model_catalog import default_model_catalog
@@ -1226,8 +1395,7 @@ class FineSubSettingsTests(unittest.TestCase):
             self.assertEqual(entry.max_input_tokens, 1_000_000)
             self.assertEqual(entry.thinking_levels, ("high", "low", "low"))
             self.assertAlmostEqual(entry.token_scale, 1.15)
-            # Media stays off whatever the model can do: the compat transport
-            # is text-only, and the catalog rejects a row that claims otherwise.
+            # A remote compat endpoint cannot receive local video frames.
             self.assertFalse(entry.supports_audio)
             self.assertFalse(entry.supports_video)
 

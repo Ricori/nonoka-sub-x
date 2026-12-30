@@ -8,7 +8,8 @@ in FineSub's formats.
     {
       "schema": 1,
       "llm": {"routes": {"default":    {"provider": "...", "model": "..."},
-                         "correction": {...}, "research": {...}, "knowledge": {...}}},
+                         "correction": {...}, "research": {...}, "knowledge": {...}},
+              "openaiCompatSupportsVideo": true},
       "baseUrls": {"GEMINI_BASE_URL": "...", "OPENAI_COMPAT_BASE_URL": "..."},
       "cloud": {"llmBaseUrl": "https://..."},
       "engineOptions": {"gemini-transcribe": {"paid": true}, "moss-diarization-aligner": {"rows": "mai2"}}
@@ -38,6 +39,7 @@ FILE_NAME = "settings.json"
 #: The routes the settings page saves, in the order they are written out.
 ROUTES = ("default", "correction", "research", "knowledge")
 ROUTE_FIELDS = ("provider", "model")
+OPENAI_COMPAT_SUPPORTS_VIDEO = "openaiCompatSupportsVideo"
 
 _LOCK_TIMEOUT_SECONDS = 10.0
 
@@ -49,9 +51,13 @@ class SettingsStoreError(RuntimeError):
 def _check(document: Any, where: str) -> dict[str, Any]:
     if not isinstance(document, dict) or document.get("schema") != SCHEMA:
         raise SettingsStoreError(f"{where} has an unknown schema")
-    routes = (document.get("llm") or {}).get("routes") if isinstance(document.get("llm") or {}, dict) else None
-    if document.get("llm") is not None and not isinstance(document.get("llm"), dict):
+    llm = document.get("llm")
+    if llm is not None and not isinstance(llm, dict):
         raise SettingsStoreError(f"{where}: llm is not an object")
+    llm = llm or {}
+    if OPENAI_COMPAT_SUPPORTS_VIDEO in llm and not isinstance(llm[OPENAI_COMPAT_SUPPORTS_VIDEO], bool):
+        raise SettingsStoreError(f"{where}: llm.{OPENAI_COMPAT_SUPPORTS_VIDEO} is not a boolean")
+    routes = llm.get("routes")
     if routes is not None:
         if not isinstance(routes, dict):
             raise SettingsStoreError(f"{where}: llm.routes is not an object")
@@ -80,7 +86,8 @@ def _pruned(document: dict[str, Any]) -> dict[str, Any]:
     """Drop empty strings and the containers they leave empty; routes and sections in their fixed order."""
 
     result: dict[str, Any] = {"schema": SCHEMA}
-    routes = ((document.get("llm") or {}).get("routes")) or {}
+    llm = document.get("llm") or {}
+    routes = llm.get("routes") or {}
     kept_routes: dict[str, dict[str, str]] = {}
     for name in ROUTES:
         route = routes.get(name) or {}
@@ -89,6 +96,8 @@ def _pruned(document: dict[str, Any]) -> dict[str, Any]:
             kept_routes[name] = kept
     if kept_routes:
         result["llm"] = {"routes": kept_routes}
+    if OPENAI_COMPAT_SUPPORTS_VIDEO in llm:
+        result.setdefault("llm", {})[OPENAI_COMPAT_SUPPORTS_VIDEO] = llm[OPENAI_COMPAT_SUPPORTS_VIDEO]
     for section in ("baseUrls", "cloud"):
         values = {name: value for name, value in (document.get(section) or {}).items() if value}
         if values:
@@ -182,6 +191,7 @@ def set_section_value(document: dict[str, Any], section: str, name: str, value: 
 
 __all__ = [
     "FILE_NAME",
+    "OPENAI_COMPAT_SUPPORTS_VIDEO",
     "ROUTES",
     "ROUTE_FIELDS",
     "SCHEMA",

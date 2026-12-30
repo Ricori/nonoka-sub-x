@@ -354,7 +354,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
     // 替换整条链，后面不再挂任何兜底。所以这里问的是选中的那个模型自己收不收，
     // 与有没有 Gemini Key 无关。引擎 0.6.0 起只剩纠错窗读媒体：本地检索的请求轮
     // 与交付在同一条对话里、由同一个模型完成，所以只看「纠错与翻译」这一格。
-    const serves = (capability: MediaCapability) => !keys || routeServesMedia(keys.modelRouting, "correction", capability);
+    const serves = (capability: MediaCapability) => !keys || routeServesMedia(keys.modelRouting, "correction", capability, keys);
     return {
       // 只认已保存的全局模型：装了 codex CLI、或在设置里选了却没保存，都不算配置好。
       // 这一项不放宽：读不到设置就当没配，纠错与翻译不许打开。
@@ -409,20 +409,24 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
     : diarization === "off" ? ""
       : diarizationOnCpu ? "本次在 CPU 上运行，约为音频时长的五分之一" : "";
 
-  /** 音视频不可用时，说清是哪一格挡住的——两格用的可能不是同一个模型。 */
+  /** 音视频不可用时，按已保存的纠错路由说明原因。 */
   const mediaHint = useCallback((capability: MediaCapability): string => {
     const label = capability === "supportsAudio" ? "音频" : "视频多模态";
     if (!settings) return `当前模型不支持${label}。`;
-    const serves = (routeID: string) => routeServesMedia(settings.modelRouting, routeID, capability);
-    const freePool = (routeID: string) => routeForTaskGroup(settings.modelRouting, routeID).provider === "gemini-free";
+    const route = routeForTaskGroup(settings.modelRouting, "correction");
     // 挡住的是配额还是能力？免费池那条与能力位无关，而且现在改 Key 也救不回来：
     // 钉住的是免费池那个目标本身，换 Key 不会换掉它。所以这句指向的是改这一格，
     // 不再是「去设置里填付费 Key」。排在前面，否则会落到下面那句、把用户支去
     // 「改用支持的模型」——而他选的模型明明声明了支持，照着改不会有任何效果。
-    if (freePool("correction")) {
+    if (route.provider === "gemini-free") {
       return `Gemini 免费池不承担${label}窗：整段媒体要先传上 Files API，免费额度下极易撞上 503 与超时，而钉住的模型后面已经没有兜底接手。请到设置里把「纠错与翻译」改指到付费池的 Gemini 模型，或指到自带${label}能力的本地 CLI 模型（例如本地 Antigravity 的 Gemini 3.7 Flash）。`;
     }
-    if (!serves("correction")) {
+    if (!routeServesMedia(settings.modelRouting, "correction", capability, settings)) {
+      if (route.provider === "openai-compat") {
+        return capability === "supportsAudio"
+          ? "OpenAI 兼容提供商不支持单独音频纠错。"
+          : "请在设置中为 OpenAI 兼容提供商保存本机回环地址，加载视觉模块并开启「支持视频画面纠错」。";
+      }
       return `「纠错与翻译」当前使用的模型不支持${label}：引擎 0.5.0 起，钉住的模型做不了的调用会直接失败而不是改走别人，所以请到设置里把这一格改指到支持${label}的模型（例如本地 Antigravity 的 Gemini 3.7 Flash，或付费池的 Gemini）。`;
     }
     return `当前模型不支持${label}。`;

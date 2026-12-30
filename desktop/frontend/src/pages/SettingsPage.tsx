@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import type { FineSubSettingsState } from "../bridge/settings.ts";
+import type { FineSubSettingsState, FineSubSettingsUpdates } from "../bridge/settings.ts";
 import type { CacheStatus } from "../bridge/library.ts";
 import type { RelocationProgress, StorageDestination, StorageStatus, StorageTarget } from "../bridge/storage.ts";
 import { StorageLocationsCard } from "../components/StorageLocationsCard.tsx";
@@ -35,7 +35,7 @@ interface SettingsPageProps {
   storageBusy: boolean;
   storageMessage: string;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
-  onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
+  onSaveKey: (updates: FineSubSettingsUpdates, name: string) => Promise<void>;
   onSaveEngineOption: (engine: string, options: Record<string, boolean | string | null>, name: string) => Promise<void>;
   onSaveCacheLimit: (limit: number) => Promise<void>;
   onClearCache: () => Promise<void>;
@@ -117,7 +117,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const runtimeCache = useRuntimeCache(`${runtimeLocation?.directory ?? ""}|${runtimeLocation?.bytes ?? 0}`, onRefreshStorage);
 
   const [messageSource, setMessageSource] = useState<"engine" | "model">("model");
-  const saveFrom = (source: "engine" | "model") => (updates: Record<string, string | null>, name: string) => {
+  const saveFrom = (source: "engine" | "model") => (updates: FineSubSettingsUpdates, name: string) => {
     setMessageSource(source);
     return onSaveKey(updates, name);
   };
@@ -188,6 +188,7 @@ export function SettingsPage(props: SettingsPageProps) {
             keys={keys}
             baseUrls={baseUrls}
             modelRouting={modelRouting}
+            openaiCompatSupportsVideo={settings.openaiCompatSupportsVideo}
             searchKeys={searchKeys}
             correctorIssue={correctorIssue}
             cloudAccount={cloudAccount}

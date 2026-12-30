@@ -92,6 +92,10 @@
    min-width: 0;
 }
 
+.llm-row-field:has(.llm-row-hint) {
+   font-size: 13px;
+}
+
 .llm-row-hint {
    margin: 0;
    padding-left: 2px;
@@ -108,7 +112,7 @@
    justify-self: end;
 }
 
-.llm-row input,
+.llm-row input:not([type="checkbox"]),
 .llm-route-controls input {
    width: 100%;
    min-width: 0;
@@ -122,7 +126,7 @@
    outline: none;
 }
 
-.llm-row input:focus,
+.llm-row input:not([type="checkbox"]):focus,
 .llm-route-controls input:focus {
    border-color: var(--accent-border);
    box-shadow: 0 0 0 3px var(--accent-dim);

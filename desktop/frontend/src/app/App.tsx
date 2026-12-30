@@ -12,7 +12,7 @@ import { storageLocations } from "../bridge/storage.ts";
 import { cloudAccount, cloudErrorText, cloudLibraryOf, hasCloudSubtitles } from "../bridge/cloud.ts";
 import type { CloudEntry, CloudSession } from "../bridge/cloud.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
-import type { FineSubSettingsState } from "../bridge/settings.ts";
+import type { FineSubSettingsState, FineSubSettingsUpdates } from "../bridge/settings.ts";
 import { fineSubRuntime } from "../bridge/runtime.ts";
 import type { OptionalLayerId, PythonBootstrapState, RuntimeCleanupPlan, RuntimeInstallTarget, RuntimeLayerId, RuntimeProvisionState } from "../bridge/runtime.ts";
 import { desktopPreferences } from "../bridge/preferences.ts";
@@ -1840,17 +1840,16 @@ export default function App() {
     setAccountMessage("已退出；本地媒体库保持不变。");
   }, []);
 
-  const saveKeys = useCallback(async (updates: Record<string, string | null>, keyName: string) => {
-    const payload = Object.fromEntries(Object.entries(updates).map(([name, value]) => [name, typeof value === "string" ? value.trim() : value]));
-    if (!Object.keys(payload).length) {
+  const saveKeys = useCallback(async (updates: FineSubSettingsUpdates, keyName: string) => {
+    if (!Object.keys(updates).length) {
       setKeysMessage("请输入 Key 后再保存。");
       return;
     }
     setKeysBusy(true);
     setKeysMessage("");
     try {
-      setSettings(await fineSubSettings.saveKeys(payload));
-      setKeyDraft((current) => Object.fromEntries(Object.entries(current).filter(([name]) => !Object.hasOwn(payload, name))));
+      setSettings(await fineSubSettings.saveKeys(updates));
+      setKeyDraft((current) => Object.fromEntries(Object.entries(current).filter(([name]) => !Object.hasOwn(updates, name))));
       setKeysMessage(`${keyName} 已保存。`);
       await refresh();
     } catch (value) {

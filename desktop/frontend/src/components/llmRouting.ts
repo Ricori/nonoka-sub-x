@@ -1,4 +1,4 @@
-import type { FineSubModelProvider, FineSubModelProviderID, FineSubModelRoute, FineSubModelRoutingState } from "../bridge/settings.ts";
+import type { FineSubModelProvider, FineSubModelProviderID, FineSubModelRoute, FineSubModelRoutingState, FineSubSettingsState } from "../bridge/settings.ts";
 
 export function routeSettingName(routeID: string, field: "provider" | "model") {
   return routeID === "default"
@@ -153,6 +153,13 @@ export function routeServesNativeSearch(routing: FineSubModelRoutingState, route
   return provider.models.find((item) => item.id === route.model)?.supportsNativeSearch === true;
 }
 
+/** 与后端一致，先校验原始地址，避免 URL 把 127.1、十六进制 IP 等归一化成回环地址。 */
+export function isLocalVideoEndpoint(baseUrl: string | undefined): boolean {
+  if (typeof baseUrl !== "string" || /[\s\x00-\x1f\x7f\x85\\|?#]/.test(baseUrl)) return false;
+  const match = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::([1-9]\d{0,4}))?(?:\/|$)/i.exec(baseUrl);
+  return !!match && (!match[1] || Number(match[1]) <= 65535);
+}
+
 /** 这一格能不能承担音频或视频窗。
  *
  * 只看这一格自己声明的能力，没有「后面还有谁」这回事。引擎 0.5.0 起，
@@ -171,11 +178,18 @@ export function routeServesMedia(
   routing: FineSubModelRoutingState,
   routeID: string,
   capability: MediaCapability,
+  settings?: Pick<FineSubSettingsState, "openaiCompatSupportsVideo" | "baseUrls">,
 ): boolean {
   const route = routeForTaskGroup(routing, routeID);
   if (!route.provider || !route.model) return false;
   if (route.provider === "gemini-free") return false;
   const provider = routing.providers.find((item) => item.id === route.provider);
   if (!provider) return false;
+  if (provider.id === "openai-compat") {
+    // 本地兼容端点只收纠错窗口的抽帧，不接收音轨，也不根据模型名推断视觉能力。
+    return routeID === "correction" && capability === "supportsVideo"
+      && settings?.openaiCompatSupportsVideo === true
+      && isLocalVideoEndpoint(settings.baseUrls?.find((url) => url.name === "OPENAI_COMPAT_BASE_URL")?.value);
+  }
   return provider.models.find((item) => item.id === route.model)?.[capability] === true;
 }

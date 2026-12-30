@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
-import type { FineSubBaseUrlState, FineSubKeyState, FineSubModelProvider, FineSubModelRoute, FineSubModelRoutingState } from "../bridge/settings.ts";
+import type { FineSubBaseUrlState, FineSubKeyState, FineSubModelProvider, FineSubModelRoute, FineSubModelRoutingState, FineSubSettingsUpdates } from "../bridge/settings.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
 import { quotaHintText } from "./quotaHint.ts";
 import type { ProviderChoice } from "./llmRouting.ts";
-import { choiceIdOf, effectiveRoute, hasDraft, loadModelMemory, modelTestTimeoutSeconds, pickModelForProvider, preferredMember, providerChoices, routeSettingName, saveModelMemory } from "./llmRouting.ts";
+import { choiceIdOf, effectiveRoute, hasDraft, isLocalVideoEndpoint, loadModelMemory, modelTestTimeoutSeconds, pickModelForProvider, preferredMember, providerChoices, routeSettingName, saveModelMemory } from "./llmRouting.ts";
 import { InfoTip } from "./InfoTip.tsx";
 import { Mark } from "./Mark.tsx";
 import { CustomSelect } from "./CustomSelect.tsx";
 import { Notice } from "./Notice.tsx";
 import type { NoticeTone } from "./Notice.tsx";
 import { CodexLoginRow } from "./CodexLoginRow.tsx";
+import "./TranscriptionDialog.css"; // 复用任务设置的 .block-switch
 import "./LlmConfigurationCard.css";
 
 interface LlmConfigurationCardProps {
   keys: FineSubKeyState[];
   baseUrls: FineSubBaseUrlState[];
   modelRouting: FineSubModelRoutingState;
+  openaiCompatSupportsVideo?: boolean;
   /** 联网搜索凭据（已过滤掉 HF_TOKEN）。 */
   searchKeys?: FineSubKeyState[];
   correctorIssue?: string;
@@ -27,7 +29,7 @@ interface LlmConfigurationCardProps {
   messageTone?: NoticeTone;
   onDismissMessage?: () => void;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
-  onSave: (updates: Record<string, string | null>, name: string) => Promise<void>;
+  onSave: (updates: FineSubSettingsUpdates, name: string) => Promise<void>;
 }
 
 /** The Nonoka Cloud account as this card needs it. No `llmRemaining` is unlimited. */
@@ -48,6 +50,7 @@ export function LlmConfigurationCard({
   keys,
   baseUrls,
   modelRouting,
+  openaiCompatSupportsVideo,
   searchKeys = [],
   correctorIssue = "",
   cloudAccount,
@@ -120,6 +123,17 @@ export function LlmConfigurationCard({
   const credentialNames = new Set(modelRouting.providers.flatMap((provider) => [provider.keyName, provider.customEndpoint ? provider.baseUrlName : ""].filter(Boolean)));
   const searchKeyNames = new Set(searchKeys.map((item) => item.name));
 
+  // 开关属于提供商。若只有纠错环节选中该提供商，就在弹窗中编辑和保存。
+  const correction = effectiveRoute("correction", savedRouteOf("correction"), drafts);
+  const videoOwner = selected?.id === "openai-compat" ? "global"
+    : correction.provider === "openai-compat" ? "correction" : null;
+  const savedVideo = openaiCompatSupportsVideo === true;
+  const [videoDraft, setVideoDraft] = useState<boolean>();
+  // 保存失败也会结束 onSave，只有快照确认更改后才清掉草稿。切换提供商不携带未保存的授权。
+  useEffect(() => setVideoDraft(undefined), [savedVideo, videoOwner]);
+  const videoEnabled = videoDraft ?? savedVideo;
+  const videoDirty = videoEnabled !== savedVideo;
+
   // 外层卡片保存：全局模型 + 提供商 Key / Base URL
   const globalKeyUpdates = Object.fromEntries(
     keys.flatMap((item) => credentialNames.has(item.name) && drafts[item.name]?.trim() ? [[item.name, drafts[item.name].trim()]] : []),
@@ -137,8 +151,10 @@ export function LlmConfigurationCard({
       return hasDraft(drafts, name) ? [[name, drafts[name].trim() || null]] : [];
     }),
   ) as Record<string, string | null>;
-  const globalUpdates = { ...globalKeyUpdates, ...globalUrlUpdates, ...globalRouteUpdates };
-  const globalDirty = Object.keys(globalUpdates).length > 0;
+  const globalUpdates: FineSubSettingsUpdates = { ...globalKeyUpdates, ...globalUrlUpdates, ...globalRouteUpdates };
+  const modelDirty = Object.keys(globalUpdates).length > 0;
+  if (videoOwner === "global" && videoDirty) globalUpdates.openaiCompatSupportsVideo = videoEnabled;
+  const globalDirty = modelDirty || globalUpdates.openaiCompatSupportsVideo !== undefined;
 
   // 弹窗保存：按环节指定模型 + 联网搜索凭据
   const taskRouteUpdates = Object.fromEntries(
@@ -150,7 +166,8 @@ export function LlmConfigurationCard({
   const searchUpdates = Object.fromEntries(
     searchKeys.flatMap((item) => searchKeyNames.has(item.name) && drafts[item.name]?.trim() ? [[item.name, drafts[item.name].trim()]] : []),
   ) as Record<string, string>;
-  const modalUpdates = { ...taskRouteUpdates, ...searchUpdates };
+  const modalUpdates: FineSubSettingsUpdates = { ...taskRouteUpdates, ...searchUpdates };
+  if (videoOwner === "correction" && videoDirty) modalUpdates.openaiCompatSupportsVideo = videoEnabled;
   const modalDirty = Object.keys(modalUpdates).length > 0;
 
   const blocker = !selected
@@ -313,6 +330,38 @@ export function LlmConfigurationCard({
     : "";
 
   const isLlmReady = !correctorIssue && globalReady;
+  const videoUrl = videoOwner === "global" && selected
+    ? urlValue(selected).trim()
+    : baseUrls.find((url) => url.name === "OPENAI_COMPAT_BASE_URL")?.value;
+  const videoControl = (
+    <label className="llm-row">
+      <span className="llm-row-label"><strong>本机视觉</strong></span>
+      <span className="llm-row-field">
+        <span id="llm-video-label">支持视频画面纠错（需本地模型已加载视觉模块 / mmproj）</span>
+        <span className="llm-row-hint" id="llm-video-hint">
+          仅限本机回环地址（localhost、127.0.0.1、[::1]）。默认每 4 秒抽 1 帧（0.25 fps），帧率越高，显存占用通常越大。
+        </span>
+        {videoEnabled && !isLocalVideoEndpoint(videoUrl) && (
+          <span className="llm-row-hint unavailable">当前 Base URL 不是有效的本机回环地址，保存后仍无法使用视频纠错。</span>
+        )}
+      </span>
+      <span className="block-switch">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-labelledby="llm-video-label"
+          aria-describedby="llm-video-hint"
+          checked={videoEnabled}
+          disabled={busy}
+          onChange={(event) => {
+            onDismissMessage?.();
+            setVideoDraft(event.target.checked);
+          }}
+        />
+        <i aria-hidden="true" />
+      </span>
+    </label>
+  );
 
   return (
     <>
@@ -412,6 +461,7 @@ export function LlmConfigurationCard({
               )}
             </>
           )}
+          {videoOwner === "global" && videoControl}
         </section>
 
         <div className="llm-config-footer">
@@ -459,7 +509,7 @@ export function LlmConfigurationCard({
             <button
               type="button"
               className="primary-button"
-              disabled={busy || !globalReady || !globalDirty}
+              disabled={busy || !globalDirty || (modelDirty && !globalReady)}
               onClick={() => {
                 setTestState(null);
                 void onSave(globalUpdates, "全局模型配置");
@@ -508,6 +558,7 @@ export function LlmConfigurationCard({
                         {renderTaskRoute(item.id, item.route)}
                       </div>
                     ))}
+                    {videoOwner === "correction" && videoControl}
                   </div>
                 ) : (
                   <p className="engine-key-unknown">请先在外部卡片完成全局模型配置后再按环节覆盖。</p>

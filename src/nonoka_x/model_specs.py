@@ -52,12 +52,9 @@ not the route, that decides how much it can read and write. The ``thinking``
 column follows the same rule -- both transports carry an effort word, only under
 different names (``reasoning_effort`` vs ``output_config.effort``).
 
-Two fields are deliberately absent. ``supports_audio``/``supports_video`` are
-always false here because the packaged HTTP transports are text-only
-(``finesub.llm.provider_transports`` flattens every message to plain text) --
-the catalog parser rejects a row of these kinds that claims otherwise, whatever
-the model itself can do. And rate limits stay blank: they are per-account, not
-per-model, so the catalog defaults (100 rpm / 4M tpm) are the honest answer.
+Media capabilities belong to the route. Only an explicit setting on a local
+OpenAI-compatible endpoint permits video frames. A model id alone never does.
+Rate limits are per account, so the catalog defaults apply.
 """
 
 from __future__ import annotations
@@ -195,6 +192,16 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     ("deepseek-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
     ("deepseek-v4.1-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
     # -- Qwen -------------------------------------------------------------
+    # Local checkpoints share the context between prompt and completion.
+    # Native windows from Qwen's config.json on huggingface.co/Qwen (2026-12-29).
+    # Keep the Qwen4 and 3.8 family output budgets without assuming RoPE scaling.
+    ("qwen4-35b-a3b", ModelSpec("Qwen4-35B-A3B", 1_048_576, 131_072, "xhigh,high,low", 1.15, 75, 1_048_576)),
+    ("qwen3.8-flash-next", ModelSpec("Qwen3.8-Flash-Next", 262_144, 65_536, "xhigh,medium,low", 1.15, 68, 262_144)),
+    # The 3.5-VL alias uses Qwen3.5-35B-A3B's native window. For 2.5-VL
+    # use Qwen2.5-VL-7B-Instruct's max_position_embeddings. Budget 32K for
+    # completion on both, with no reasoning_effort parameter.
+    ("qwen3.5-vl", ModelSpec("Qwen3.5-VL", 262_144, 32_768, "false", 1.15, 60, 262_144)),
+    ("qwen2.5-vl", ModelSpec("Qwen2.5-VL", 128_000, 32_768, "false", 1.15, 60, 128_000)),
     # Qwen4 (DashScope / Bailian): 1M context, 262,144 combined reasoning +
     # answer ceiling in thinking mode (131,072 non-thinking). Official
     # reasoning_effort levels are low / high / xhigh (medium maps to high
@@ -229,9 +236,8 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # the full cap would let one stuck call hold its window for almost 6 hours.
     ("muse-ember", ModelSpec("Muse Ember", 1_048_576, 131_072, context_window=1_048_576)),
     # -- Gemini through an OpenAI-compatible gateway ----------------------
-    # The packaged Gemini providers have their own catalog rows; this only
-    # covers a Gemini model reached through a third-party compat endpoint,
-    # which cannot carry media whatever the model itself supports.
+    # The packaged Gemini providers have their own catalog rows. These rows
+    # cover Gemini models reached through third-party compat endpoints.
     ("gemini-4", ModelSpec("Gemini 4", 1_000_000, 65_536, "true", 1.0, 80)),
     ("gemini-3", ModelSpec("Gemini 3", 1_000_000, 65_536, "true", 1.0, 75)),
     ("gemini-", ModelSpec("Gemini", 1_000_000, 65_536, "true", 1.0, 70)),

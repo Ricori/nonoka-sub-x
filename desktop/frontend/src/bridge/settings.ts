@@ -10,11 +10,18 @@ export interface FineSubKeyState {
   storage: "missing" | "protected" | "plaintext" | "unreadable";
 }
 
+/** 保存载荷包含独立的布尔设置，输入框草稿仍只存字符串。 */
+export type FineSubSettingsUpdates = Record<string, string | boolean | null> & {
+  openaiCompatSupportsVideo?: boolean | null;
+};
+
 export interface FineSubSettingsState {
   schema: 1;
   keys: FineSubKeyState[];
   baseUrls: FineSubBaseUrlState[];
   modelRouting: FineSubModelRoutingState;
+  /** 兼容提供商的视频授权。旧快照缺省为关闭，实际可用性还要核对本机地址。 */
+  openaiCompatSupportsVideo?: boolean;
   llmKeyConfigured: boolean;
   // 已保存的全局模型是否可用：选好提供商与模型，且凭据或本地 CLI 到位。
   llmReady: boolean;
@@ -105,8 +112,12 @@ export interface FineSubModelTestResult {
 
 export const fineSubSettings = {
   read: () => ProviderService.Settings() as Promise<unknown> as Promise<FineSubSettingsState>,
-  saveKeys: (keys: Record<string, string | null>) =>
-    ProviderService.SaveKeys(keys) as Promise<unknown> as Promise<FineSubSettingsState>,
+  saveKeys: (updates: FineSubSettingsUpdates) => {
+    const payload = Object.fromEntries(
+      Object.entries(updates).map(([name, value]) => [name, typeof value === "string" ? value.trim() : value]),
+    );
+    return ProviderService.SaveKeys(payload) as Promise<unknown> as Promise<FineSubSettingsState>;
+  },
   saveEngineOptions: (engine: string, options: Record<string, boolean | string | null>) =>
     ProviderService.SaveEngineOptions(engine, options) as Promise<unknown> as Promise<FineSubSettingsState>,
   codexLogin: (action: "" | "login" | "cancel" | "logout") =>
