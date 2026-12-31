@@ -2,14 +2,19 @@ package library
 
 import (
 	"context"
+	"fmt"
 	"image/png"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/testsupport"
 )
 
 func TestEditorExportAudioArgs(t *testing.T) {
@@ -298,5 +303,68 @@ func TestRunEraseIntermediateCancelsTask(t *testing.T) {
 	}
 	if engine.startedReq["target"] != "screen-text-inpaint" {
 		t.Fatalf("unexpected target: %v", engine.startedReq["target"])
+	}
+}
+
+func TestAegPNGExportPreservesPresentationTimes(t *testing.T) {
+	dir := t.TempDir()
+	testsupport.UseMediaTools(t, dir)
+	if err := os.Mkdir(filepath.Join(dir, "frames"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBGRXPNG(filepath.Join(dir, "frames", "sample.png"), 64, 64, make([]byte, 64*64*4)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		ms   []int
+	}{
+		{"60fps", []int{0, 16, 33, 50, 66, 83, 100}},
+		{"25fps", []int{0, 40, 80, 120, 160}},
+		{"single", []int{0, 120}},
+		{"vfr", []int{0, 10, 50, 120, 170, 200}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var manifest strings.Builder
+			manifest.WriteString("ffconcat version 1.0\n")
+			for i, ms := range tc.ms {
+				if err := writeAegFrameFile(&manifest, "sample.png"); err != nil {
+					t.Fatal(err)
+				}
+				if i+1 < len(tc.ms) {
+					fmt.Fprintf(&manifest, "duration %s\n", formatConcatDuration(float64(tc.ms[i+1]-ms)/1000))
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "frames.ffconcat"), []byte(manifest.String()), 0600); err != nil {
+				t.Fatal(err)
+			}
+			n := len(tc.ms) - 1
+			args := buildAegEditorExportArgs(aegEditorExportJob{
+				manifest: "frames.ffconcat", output: "output.mp4", preset: "fast", crf: 18,
+				container: exportContainers["mp4"], duration: float64(tc.ms[n]) / 1000,
+			})
+			cmd := exec.Command("ffmpeg", args...)
+			cmd.Dir = dir
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, output)
+			}
+			probe := exec.Command("ffprobe", "-v", "error", "-select_streams", "v",
+				"-show_entries", "frame=pts_time:stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", "output.mp4")
+			probe.Dir = dir
+			output, err := probe.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			values := strings.Fields(string(output))
+			if len(values) != len(tc.ms) {
+				t.Fatalf("expected frame PTS and duration %v ms, got %s", tc.ms, output)
+			}
+			for i, ms := range tc.ms {
+				seconds, err := strconv.ParseFloat(values[i], 64)
+				if err != nil || math.Abs(seconds*1000-float64(ms)) > 0.5 {
+					t.Fatalf("expected %v ms, got %s", tc.ms, output)
+				}
+			}
+		})
 	}
 }

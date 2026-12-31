@@ -293,6 +293,14 @@ func planAegFrameSamples(frameTimes []float64, pieces []Range) ([]aegFrameSample
 	return samples, nil
 }
 
+// Each PNG otherwise opens at 25 fps, rounding distinct presentation times
+// onto the same tick before the encoder sees them. Match the millisecond
+// precision of VideoFrameTimes, including the repeated end marker.
+func writeAegFrameFile(out io.Writer, path string) error {
+	_, err := fmt.Fprintf(out, "file 'frames/%s'\noption framerate 1000\n", filepath.Base(path))
+	return err
+}
+
 func (s *Service) renderAegFrames(
 	ctx context.Context,
 	ffmpeg, work, source, framesDirectory, manifest string,
@@ -377,8 +385,10 @@ func (s *Service) renderAegFrames(
 			if err := writeBGRXPNG(lastOutputPath, width, height, composited); err != nil {
 				return err
 			}
-			if _, err := fmt.Fprintf(output, "file 'frames/%s'\nduration %s\n",
-				filepath.Base(lastOutputPath), formatConcatDuration(samples[sampleIndex].duration)); err != nil {
+			if err := writeAegFrameFile(output, lastOutputPath); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintf(output, "duration %s\n", formatConcatDuration(samples[sampleIndex].duration)); err != nil {
 				return err
 			}
 			rendered++
@@ -402,7 +412,7 @@ func (s *Service) renderAegFrames(
 	if lastOutputPath == "" {
 		return errors.New("video export range contains no decoded frames")
 	}
-	if _, err := fmt.Fprintf(output, "file 'frames/%s'\n", filepath.Base(lastOutputPath)); err != nil {
+	if err := writeAegFrameFile(output, lastOutputPath); err != nil {
 		return err
 	}
 	if err := output.Flush(); err != nil {
@@ -495,6 +505,11 @@ func buildAegEditorExportArgs(job aegEditorExportJob) []string {
 	if encoder.args == nil {
 		encoder = softwareExportEncoder
 	}
+	// Preserve reordered PTS/DTS. The repeated end marker is excluded by -t,
+	// so the last packet must fill the remaining decode timeline explicitly.
+	end := "round(" + formatConcatDuration(job.duration) + "/TB)+STARTDTS"
+	durations := `if(gt(NEXT_DTS\,DTS)\,NEXT_DTS-DTS\,` + end + "-DTS)"
+	args = append(args, "-bsf:v", "setts=pts=PTS:dts=DTS:duration="+durations)
 	args = append(args, "-sn", "-dn")
 	args = append(args, encoder.args(job.crf, job.preset)...)
 	args = append(args, job.audioArgs...)
