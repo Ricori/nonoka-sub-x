@@ -22,18 +22,18 @@ Aeg 的「显示原文」同时决定 Aeg 视频预览和导出里的原文显�
 
 ## Windows x64 资源与故障处理
 
-GitHub Release 仅分发单个 EXE。首次选择或打开 Aeg 时，客户端从 nonoka 服务器下载约 2 MB 的固定版本资源包，内含 LuaJIT、内置 Lua 脚本、VSFilterMod r5.2.6 和许可声明。首次使用需要联网。资源与整包更新及热补丁分开管理。
+Windows x64 的单文件 EXE 内置约 2 MB 的 Aeg 资源包，包含 LuaJIT、内置 Lua 脚本、VSFilterMod r5.2.6 和许可声明。首次进入 Aeg 时从 EXE 解压，无需联网。其他平台和热补丁不携带此包。
 
 默认缓存目录为 `%APPDATA%\Nonoka X\aeg-resources\<SHA-256>`，指定 `NONOKA_DATA_DIR` 时改用该数据目录。自定义脚本请放在数据目录下的 `automation/autoload` 和 `automation/include`，不要改动版本缓存。
 
-每次进入 Aeg 都要核对资源文件，运行 LuaJIT 兼容性检查，并用示例 ASS 实际打开渲染器。缓存完整时可离线使用，解压文件损坏时优先从已校验的本地压缩包修复。资源准备失败时禁止进入 Aeg，可重试或选择 Nonoka 工作台。用户自定义脚本的单独报错不影响编辑器启动。
+每次进入 Aeg 都要核对资源文件，运行 LuaJIT 兼容性检查，并用示例 ASS 实际打开渲染器。每次检查内置包的 SHA-256，发现解压文件缺失、损坏或多出文件时，从 EXE 自动重建资源目录。资源准备失败时禁止进入 Aeg，可重试或选择 Nonoka 工作台。用户自定义脚本的单独报错不影响编辑器启动。
 
-维护者在 Windows x64 的 `desktop` 目录执行以下命令构建和发布资源。仅在资源变化时执行。发布脚本使用现有 R2 配置，上传后从公开地址下载并校验。将生成的 `internal/app/aeg-windows-amd64.sha256` 随客户端提交。更换哈希需要重新构建 EXE。
+普通构建直接使用仓库中的压缩包。维护者更新资源时，在 Windows x64 的 `desktop` 目录运行以下命令，将生成的 `internal/app/aeg-windows-amd64.zip` 和 `internal/app/aeg-windows-amd64.sha256` 一起提交并重新构建 EXE。
 
 ```powershell
 task common:build:automation-runtime GOOS=windows GOARCH=amd64
 python scripts/build-aeg-resources.py
-node scripts/publish-aeg-resources.mjs
+python scripts/build-aeg-resources.py --check
 ```
 
 [VSFilterMod 许可与对应源码](../desktop/build/resources/subtitle-renderer/windows-amd64/LICENSES/README.md)

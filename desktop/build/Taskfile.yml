@@ -91,7 +91,7 @@ tasks:
       - '"{{.GO}}" run ./build/tools/automationruntime -project-root .. -desktop-root . -goos {{.GOOS}} -goarch {{.GOARCH}}'
 
   stage:resources:
-    summary: Stages the sidecar and engines without optional Aeg resources
+    summary: Stages the sidecar and engines separately from the embedded Windows Aeg pack
     run: once
     # Single-architecture and universal macOS builds share this output directory.
     method: '{{if eq .GOOS "darwin"}}none{{else}}checksum{{end}}'

@@ -4,40 +4,32 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
 	"fmt"
-	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
-	"github.com/Ricori/nonoka-x/desktop/internal/automation"
-	"github.com/Ricori/nonoka-x/desktop/internal/netproxy"
-	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
+	"github.com/Ricori/nonoka-x/desktop/internal/automation"
 )
 
-//go:embed aeg-windows-amd64.sha256
-var aegWindowsDigest string
-
-const aegBase = "https://cloudfile.nonoka.online/desktop-updates/aeg/windows-amd64/"
 const aegLimit = 16 << 20
 
 // Only the Windows x64 client uses this pack. Keep user autoload files outside
 // the versioned tree so repairing a pack never replaces user scripts.
 type aegPack struct {
-	root, url, digest string
-	prepareMu         sync.Mutex
-	mu                sync.Mutex
-	ready             bool
+	root, digest string
+	archive      []byte
+	prepareMu    sync.Mutex
+	mu           sync.Mutex
+	ready        bool
 }
 
-func newAegPack(dataDir, base, digest string) *aegPack {
+func newAegPack(dataDir, digest string, archive []byte) *aegPack {
 	digest = strings.TrimSpace(digest)
-	return &aegPack{root: filepath.Join(dataDir, "aeg-resources", digest), url: base + digest + ".zip", digest: digest}
+	return &aegPack{root: filepath.Join(dataDir, "aeg-resources", digest), digest: digest, archive: archive}
 }
 
 const probeASS = `[Script Info]
@@ -81,93 +73,28 @@ func (p *aegPack) ensure() error {
 	defer p.mu.Unlock()
 	return p.prepareLocked()
 }
+
 func (p *aegPack) prepareLocked() error {
 	if p.ready {
 		return nil
 	}
 	if err := p.install(); err != nil {
-		return fmt.Errorf("Aeg 资源准备失败，请检查网络并重试：%w", err)
+		return fmt.Errorf("Aeg 本地资源准备失败：%w", err)
 	}
 	p.ready = true
 	return nil
 }
 
-func (p *aegPack) download() ([]byte, error) {
-	client := netproxy.NewClient(90 * time.Second)
-	defer client.CloseIdleConnections()
-	resp, err := client.Get(p.url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, aegLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > aegLimit {
-		return nil, fmt.Errorf("Aeg 资源包体积超过上限")
-	}
-	return data, nil
-}
-
-func (p *aegPack) readOfflinePack() []byte {
-	directory := offlineSubdirectory(filepath.Join("files", strings.ToLower(p.digest)))
-	if directory == "" {
-		return nil
-	}
-	entries, err := os.ReadDir(directory)
-	if err != nil || len(entries) != 1 || !entries[0].Type().IsRegular() {
-		return nil
-	}
-	candidate := filepath.Join(directory, entries[0].Name())
-	info, err := os.Lstat(candidate)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > aegLimit {
-		return nil
-	}
-	data, err := os.ReadFile(candidate)
-	if err != nil || !p.valid(data) {
-		return nil
-	}
-	return data
-}
-
-func (p *aegPack) valid(data []byte) bool {
-	return len(data) > 0 && len(data) <= aegLimit && fmt.Sprintf("%x", sha256.Sum256(data)) == p.digest
-}
-
 func (p *aegPack) install() error {
-	if raw, err := hex.DecodeString(p.digest); err != nil || len(raw) != sha256.Size {
-		return fmt.Errorf("invalid Aeg digest")
+	if len(p.archive) == 0 || len(p.archive) > aegLimit || fmt.Sprintf("%x", sha256.Sum256(p.archive)) != p.digest {
+		return fmt.Errorf("内置 Aeg 资源包 SHA-256 校验失败，请重新安装应用")
 	}
-	cache := filepath.Join(p.root, "pack.zip")
-	var data []byte
-	if info, err := os.Lstat(cache); err == nil && info.Mode().IsRegular() && info.Size() <= aegLimit {
-		data, _ = os.ReadFile(cache)
-	}
-	cached := p.valid(data)
-	if !cached {
-		if offlineData := p.readOfflinePack(); offlineData != nil {
-			data = offlineData
-		} else {
-			var err error
-			data, err = p.download()
-			if err != nil {
-				return err
-			}
-			if !p.valid(data) {
-				return fmt.Errorf("Aeg SHA-256 校验失败")
-			}
-		}
-	}
-	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	z, err := zip.NewReader(bytes.NewReader(p.archive), int64(len(p.archive)))
 	if err != nil {
 		return err
 	}
 	base := filepath.Dir(p.root)
-	if cached && packIntact(p.root, z) {
+	if packIntact(p.root, z) {
 		pruneAegPackVersions(base, filepath.Base(p.root))
 		return nil
 	}
@@ -188,11 +115,7 @@ func (p *aegPack) install() error {
 			return err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "pack.zip"), data, 0600); err != nil {
-		return err
-	}
-	// Move any damaged root aside before swapping the fresh staging tree into
-	// place so a transient rename error or loaded DLL never deletes pack.zip.
+	// Keep the old tree available for rollback if the swap fails.
 	var backup string
 	if _, statErr := os.Lstat(p.root); statErr == nil {
 		backup = filepath.Join(base, ".backup-"+filepath.Base(tmp))
@@ -229,7 +152,7 @@ func pruneAegPackVersions(base, keep string) {
 	}
 }
 
-// Compare every extracted file with the pinned archive once per process.
+// Compare every extracted file with the pinned archive on editor entry.
 // Reject extra files as well, including injected autoload scripts.
 func packIntact(root string, z *zip.Reader) bool {
 	count := 0
@@ -246,7 +169,7 @@ func packIntact(root string, z *zip.Reader) bool {
 		count++
 		return nil
 	})
-	if err != nil || count != len(z.File)+1 {
+	if err != nil || count != len(z.File) {
 		return false
 	}
 	for _, f := range z.File {

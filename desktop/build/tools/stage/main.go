@@ -86,7 +86,7 @@ func main() {
 		return nil
 	})
 	vsfilterMod := flag.String("vsfiltermod", "", "fixed AMD64 VSFilterMod CSRI renderer DLL")
-	external := flag.Bool("external-aeg", false, "use the on-demand Windows Aeg pack")
+	external := flag.Bool("external-aeg", false, "omit Aeg from sidecar resources; the Windows x64 executable embeds it separately")
 	flag.Parse()
 	repo, err := filepath.Abs(*repository)
 	must(err)

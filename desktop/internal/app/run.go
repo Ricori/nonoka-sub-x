@@ -98,9 +98,8 @@ func Run(assets fs.FS) error {
 		resourceRoot = packagedResourceRoot()
 	}
 	var ensureAeg func() error
-	var pack *aegPack
-	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
-		pack = newAegPack(dataDirectory, aegBase, aegWindowsDigest)
+	pack := platformAegPack(dataDirectory)
+	if pack != nil {
 		resourceRoot = pack.root
 		ensureAeg = pack.ensure
 	}

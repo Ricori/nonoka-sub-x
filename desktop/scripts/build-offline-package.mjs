@@ -124,16 +124,6 @@ export async function buildOfflinePack({
     for (const asset of bootstrapAssets().filter(item => item.url.includes("windows"))) {
       await place(`files/${asset.sha256}/${fileName(asset.url)}`, asset);
     }
-    const aegDigest = readFileSync(path.join(repository, "desktop/internal/app/aeg-windows-amd64.sha256"), "utf8").trim();
-    if (!/^[0-9a-f]{64}$/.test(aegDigest)) {
-      throw new Error(`invalid aeg-windows-amd64.sha256 digest: ${aegDigest}`);
-    }
-    const localAegPack = path.join(repository, "dist/aeg/windows-amd64", `${aegDigest}.zip`);
-    await place(`files/${aegDigest}/${aegDigest}.zip`, {
-      local: existsSync(localAegPack) ? localAegPack : "",
-      url: `https://cloudfile.nonoka.online/desktop-updates/aeg/windows-amd64/${aegDigest}.zip`,
-      sha256: aegDigest,
-    });
     for (const { url } of pythonBuilds(uv, ["windows/x86_64"])) {
       const [tag, name] = decodeURIComponent(new URL(url).pathname).split("/").slice(-2);
       await place(`python/${tag}/${name}`, { url });

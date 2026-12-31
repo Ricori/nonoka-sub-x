@@ -51,15 +51,15 @@ if len(payload) > AEG_PACK_LIMIT_BYTES:
     raise ValueError(f"Aeg pack size {len(payload)} exceeds limit {AEG_PACK_LIMIT_BYTES}")
 digest = hashlib.sha256(payload).hexdigest()
 pinned_path = desktop / "internal/app/aeg-windows-amd64.sha256"
+archive = pinned_path.with_suffix(".zip")
 if check_only:
+    if archive.read_bytes() != payload:
+        raise ValueError("embedded Aeg archive differs from the build inputs")
     pinned = pinned_path.read_text(encoding="ascii").strip()
     if digest != pinned:
         raise ValueError(f"pinned aeg-windows-amd64.sha256 ({pinned}) != built digest ({digest})")
     print("OK", digest, len(files), len(payload))
 else:
-    dest = desktop.parent / "dist/aeg" / target
-    dest.mkdir(parents=True, exist_ok=True)
-    archive = dest / (digest + ".zip")
     archive.write_bytes(payload)
     pinned_path.write_text(digest + "\n", encoding="ascii", newline="\n")
     print(archive, len(files), archive.stat().st_size)

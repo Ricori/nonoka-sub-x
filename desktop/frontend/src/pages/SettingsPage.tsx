@@ -175,7 +175,7 @@ export function SettingsPage(props: SettingsPageProps) {
               onChange={onSelectEditorMode}
             />
           </div>
-          {checkingEditor && <p className="editor-mode-status" role="status">正在检查编辑器资源，首次使用 Aeg 需下载约 2 MB…</p>}
+          {checkingEditor && <p className="editor-mode-status" role="status">正在检查并准备内置 Aeg 资源…</p>}
           <Notice
             className="keys-message editor-mode-notice"
             message={editorModeMessage}

@@ -5,19 +5,19 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
-	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/aegsubtitles"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func TestAegPackRetryCacheAndRepair(t *testing.T) {
+func TestAegPackIntegrityAndRepair(t *testing.T) {
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
 	const file = "automation/autoload/test.lua"
@@ -32,29 +32,15 @@ func TestAegPackRetryCacheAndRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/"+digest+".zip" {
-			t.Errorf("unexpected URL %s", r.URL.Path)
-		}
-		if calls.Add(1) == 1 {
-			w.Write([]byte("wrong"))
-			return
-		}
-		w.Write(b.Bytes())
-	}))
-	defer server.Close()
 	root := t.TempDir()
-	p := newAegPack(root, server.URL+"/", digest)
-	if calls.Load() != 0 {
-		t.Fatal("eager fetch")
-	}
+	p := newAegPack(root, digest, []byte("wrong"))
 	if p.ensure() == nil {
 		t.Fatal("accepted corrupt pack")
 	}
 	if _, err := os.Stat(p.root); !os.IsNotExist(err) {
 		t.Fatal("partial installation")
 	}
+	p.archive = b.Bytes()
 	var group sync.WaitGroup
 	for range 5 {
 		group.Go(func() {
@@ -64,15 +50,11 @@ func TestAegPackRetryCacheAndRepair(t *testing.T) {
 		})
 	}
 	group.Wait()
-	if calls.Load() != 2 {
-		t.Fatal("duplicate requests")
-	}
-	server.Close()
 	f := filepath.Join(p.root, file)
 	if err := os.WriteFile(f, []byte("junk"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := newAegPack(root, server.URL+"/", digest).ensure(); err != nil {
+	if err := newAegPack(root, digest, b.Bytes()).ensure(); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(f); err != nil || string(data) != "test" {
@@ -82,7 +64,7 @@ func TestAegPackRetryCacheAndRepair(t *testing.T) {
 	if err := os.MkdirAll(stale, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := newAegPack(root, server.URL+"/", digest).ensure(); err != nil {
+	if err := newAegPack(root, digest, b.Bytes()).ensure(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -90,14 +72,17 @@ func TestAegPackRetryCacheAndRepair(t *testing.T) {
 	}
 }
 
-func TestAegPackPublished(t *testing.T) {
-	dir := os.Getenv("NONOKA_TEST_AEG_PACK_DIR")
-	if dir == "" {
-		t.Skip("requires published pack")
+func TestAegEmbeddedPack(t *testing.T) {
+	dir := t.TempDir()
+	p := platformAegPack(dir)
+	if p == nil {
+		if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+			t.Fatal("missing Windows x64 Aeg pack")
+		}
+		t.Skip("Windows x64 only")
 	}
-	p := newAegPack(dir, aegBase, aegWindowsDigest)
-	if err := p.ensure(); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(p.root); !os.IsNotExist(err) {
+		t.Fatal("unexpected eager installation")
 	}
 	renderer := aegsubtitles.NewService()
 	aegsubtitles.SetRendererResource(renderer, filepath.Join(p.root, "subtitle-renderer", "windows-amd64", "VSFilterMod.dll"))
@@ -108,6 +93,38 @@ func TestAegPackPublished(t *testing.T) {
 	for _, name := range []string{"automation-runtime/windows-amd64/luajit.exe", "automation/autoload/kara-templater.lua", "subtitle-renderer/windows-amd64/VSFilterMod.dll"} {
 		if _, err := os.Stat(filepath.Join(p.root, name)); err != nil {
 			t.Fatal(err)
+		}
+	}
+	script := filepath.Join(p.root, "automation/autoload/kara-templater.lua")
+	original, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Verify byte comparisons even if the damaged file has the same length.
+	damaged := bytes.Clone(original)
+	damaged[0] ^= 1
+	if err := os.WriteFile(script, damaged, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.prepareEditor(renderer); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(script); err != nil || !bytes.Equal(got, original) {
+		t.Fatal("script was not repaired")
+	}
+	extra := filepath.Join(p.root, "automation/autoload/extra.lua")
+	legacy := filepath.Join(p.root, "pack.zip")
+	for _, path := range []string{extra, legacy} {
+		if err := os.WriteFile(path, []byte("stale"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.prepareEditor(renderer); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{extra, legacy} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected file after repair: %s", path)
 		}
 	}
 }
@@ -136,55 +153,6 @@ func TestAegEntryBlockedWhenUnavailable(t *testing.T) {
 	}
 	if unsupported.OpenAegVideoExport("a", "a.mp4", "ass", nil, "", nil) == nil {
 		t.Fatal("accepted Aeg video export on unsupported platform")
-	}
-}
-
-func TestAegPackInstallsFromOfflinePack(t *testing.T) {
-	var b bytes.Buffer
-	z := zip.NewWriter(&b)
-	const file = "automation/autoload/test.lua"
-	w, err := z.Create(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = w.Write([]byte("offline-test")); err != nil {
-		t.Fatal(err)
-	}
-	if err = z.Close(); err != nil {
-		t.Fatal(err)
-	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))
-	packDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(packDir, "pack.json"), []byte(`{"schema":2}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	targetDir := filepath.Join(packDir, "files", digest)
-	if err := os.MkdirAll(targetDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(targetDir, digest+".zip"), b.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(offlinePackEnvironment, packDir)
-
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		http.Error(w, "offline", http.StatusServiceUnavailable)
-	}))
-	defer server.Close()
-
-	root := t.TempDir()
-	p := newAegPack(root, server.URL+"/", digest)
-	if err := p.ensure(); err != nil {
-		t.Fatalf("expected offline pack install to succeed: %v", err)
-	}
-	if calls.Load() != 0 {
-		t.Fatalf("unexpected network downloads = %d, want 0", calls.Load())
-	}
-	got, err := os.ReadFile(filepath.Join(p.root, file))
-	if err != nil || string(got) != "offline-test" {
-		t.Fatalf("offline installed file = %q, err = %v", got, err)
 	}
 }
 
