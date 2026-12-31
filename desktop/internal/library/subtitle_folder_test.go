@@ -40,6 +40,24 @@ func TestSaveSubtitleToFolderRefusesBadInput(t *testing.T) {
 	}
 }
 
+func TestSaveSubtitleBesideMediaUsesEachVideosFolder(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	service := &Service{entries: []Entry{
+		{ID: "loc_000000000001", SourcePath: filepath.Join(first, "a.mp4")},
+		{ID: "loc_000000000002", SourcePath: filepath.Join(t.TempDir(), "erased.mp4"), ErasedFrom: filepath.Join(second, "b.mp4")},
+		{ID: "loc_000000000003", SourcePath: filepath.Join(first, "gone", "c.mp4")},
+	}}
+	for id, folder := range map[string]string{"loc_000000000001": first, "loc_000000000002": second} {
+		path, err := service.SaveSubtitleBesideMedia(id, "x.srt", "text")
+		if err != nil || path != filepath.Join(folder, "x.srt") {
+			t.Fatalf("%s saved to %q, %v; want folder %q", id, path, err, folder)
+		}
+	}
+	if path, err := service.SaveSubtitleBesideMedia("loc_000000000003", "x.srt", "text"); err == nil {
+		t.Fatalf("a video whose folder is gone was written to %q", path)
+	}
+}
+
 func TestSafeSubtitleName(t *testing.T) {
 	cases := map[string]string{
 		`【歌枠】a/b:c?.srt`: "【歌枠】a_b_c_.srt",

@@ -106,7 +106,7 @@ export function useDesktopEvents() {
       return;
     }
     void reloadDocument()
-      .then(() => toast("已换成主界面导入的字幕"))
+      .then(() => toast("已载入主界面导入的字幕"))
       .catch((error) => toast("读取导入的字幕失败：" + errText(error), true));
   }), []);
 

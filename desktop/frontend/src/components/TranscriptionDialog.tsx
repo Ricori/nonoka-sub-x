@@ -10,6 +10,7 @@ import type { Capabilities, DiarizationLevel, GpuTier, KnowledgeSubject, TaskAxi
 import type { FineSubSettingsState } from "../bridge/settings.ts";
 import type { ExecutionMode } from "../app/types.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { QuotaHint } from "./QuotaHint.tsx";
 import { baseEngine, BOOST_ENGINE } from "./engineChoices.ts";
 import type { SettingsAnchor } from "../pages/SettingsPage.tsx";
 import { CustomSelect } from "./CustomSelect.tsx";
@@ -56,6 +57,7 @@ const languageOptions = [
   ["ja", "日语"],
   ["zh", "中文"],
   ["en", "英语"],
+  ["ko", "韩语"],
   ["auto", "自动检测"],
 ] as const;
 
@@ -777,6 +779,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
         </div>
         <span className="cloud-submit-track" aria-hidden="true"><i /></span>
       </div>}
+      {!batch && engine === "cloud" && cloudRemaining === 0 && <QuotaHint lead="云端转写剩余 0 次，重跑没取到结果的视频不扣次。" />}
       {error && <p className="transcription-error" role="alert">{error}</p>}
     </div>
   );
@@ -790,6 +793,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
         {settingsBody}
         {replacing > 0 && <p className="batch-warning">{`选中的视频里有 ${replacing} 个已有字幕，处理完会替换掉`}</p>}
         {shortOfRuns && <p className="batch-warning">{`选了 ${count} 个，云端只剩 ${cloudRemaining} 次；次数用完后剩下的会失败`}</p>}
+        {shortOfRuns && <QuotaHint />}
         <footer className="transcription-actions">
           <p className="task-plan" title={summary}><span>每个视频将会</span><em>{summary}</em></p>
           <button className="primary-button" disabled={startBlocked || count === 0} onClick={enqueue}>{count === 0 ? "先选择视频" : `开始处理（${count} 个）`}</button>

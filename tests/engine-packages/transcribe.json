@@ -119,7 +119,7 @@
   },
   {
    "symbol": "finesub.llm.llm_runtime:_thinking_config",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:863, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:873",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:863, engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:874",
    "present": false
   },
   {
@@ -159,12 +159,12 @@
   },
   {
    "symbol": "finesub.llm.routing.model_routes:install_runtime_preferred",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:892",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:893",
    "present": true
   },
   {
    "symbol": "finesub.llm.routing.model_routes:parse_llm_model_args",
-   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:892",
+   "used_at": "engines/finesub-transcribe/adapter/finesub_transcribe/bridge.py:893",
    "present": true
   },
   {

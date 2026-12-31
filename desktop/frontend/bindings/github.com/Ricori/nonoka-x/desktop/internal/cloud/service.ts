@@ -9,8 +9,8 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function AdminKeys(): $CancellablePromise<$models.AdminKey[] | null> {
-    return $Call.ByID(276349047);
+export function AdminUsers(query: string, limit: number, offset: number): $CancellablePromise<$models.AdminUsersPage> {
+    return $Call.ByID(2034279941, query, limit, offset);
 }
 
 /**
@@ -51,6 +51,10 @@ export function Capabilities(): $CancellablePromise<{ [_ in string]?: any } | nu
     return $Call.ByID(3696689414);
 }
 
+export function ChangePassword(oldPassword: string, password: string): $CancellablePromise<void> {
+    return $Call.ByID(1208903153, oldPassword, password);
+}
+
 /**
  * ClearTaskFiles frees what ended tasks left on disk, relays and local tasks
  * alike, except those in keep. It lives here because only the relay records
@@ -68,12 +72,11 @@ export function Close(): $CancellablePromise<void> {
     return $Call.ByID(2902547332);
 }
 
-export function CreateAdminKey(name: string, key: string, remaining: number): $CancellablePromise<$models.IssuedAdminKey> {
-    return $Call.ByID(801980322, name, key, remaining);
-}
-
-export function DeleteAdminKey(identifier: string): $CancellablePromise<void> {
-    return $Call.ByID(2229846721, identifier);
+/**
+ * DeleteAdminUser removes an account with everything it stored.
+ */
+export function DeleteAdminUser(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1025675949, id);
 }
 
 export function DeleteLibraryEntry(identifier: string): $CancellablePromise<void> {
@@ -93,10 +96,14 @@ export function ListTasks(): $CancellablePromise<{ [_ in string]?: any } | null>
     return $Call.ByID(3120945530);
 }
 
-export function Login(backend: string, key: string): $CancellablePromise<$models.Session> {
-    return $Call.ByID(2839007341, backend, key);
+export function Login(backend: string, email: string, password: string): $CancellablePromise<$models.Session> {
+    return $Call.ByID(2839007341, backend, email, password);
 }
 
+/**
+ * Logout ends the session on the backend if it can be reached, and here
+ * either way.
+ */
 export function Logout(): $CancellablePromise<void> {
     return $Call.ByID(1186244438);
 }
@@ -105,12 +112,35 @@ export function RefreshSession(): $CancellablePromise<$models.Session> {
     return $Call.ByID(2180018389);
 }
 
+/**
+ * Register opens an account and signs in to it. claimStored claims the key
+ * this desktop was signed in with before accounts; legacyKey is one typed in.
+ */
+export function Register(backend: string, email: string, code: string, password: string, name: string, legacyKey: string, claimStored: boolean): $CancellablePromise<$models.Session> {
+    return $Call.ByID(1733422569, backend, email, code, password, name, legacyKey, claimStored);
+}
+
+/**
+ * ResetPassword sets a new password from a mailed code. Every device is signed
+ * out by it, this one included at its next request.
+ */
+export function ResetPassword(backend: string, email: string, code: string, password: string): $CancellablePromise<void> {
+    return $Call.ByID(979240374, backend, email, code, password);
+}
+
 export function ResumeTask(taskID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1161210866, taskID);
 }
 
 export function RetryTask(taskID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(3307484943, taskID);
+}
+
+/**
+ * SendCode mails a code; purpose is register or reset.
+ */
+export function SendCode(backend: string, email: string, purpose: string): $CancellablePromise<void> {
+    return $Call.ByID(2310441459, backend, email, purpose);
 }
 
 export function Session(): $CancellablePromise<$models.Session> {
@@ -178,6 +208,6 @@ export function ThumbnailDataURL(videoID: string): $CancellablePromise<string> {
     return $Call.ByID(2513509053, videoID);
 }
 
-export function UpdateAdminKey(identifier: string, name: string, remaining: number): $CancellablePromise<$models.AdminKey> {
-    return $Call.ByID(2841892863, identifier, name, remaining);
+export function UpdateAdminUser(id: string, patch: $models.AdminUserPatch): $CancellablePromise<$models.AdminUser> {
+    return $Call.ByID(786857379, id, patch);
 }

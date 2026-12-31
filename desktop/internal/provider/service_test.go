@@ -257,6 +257,31 @@ func TestServiceMapsAxisEndpoints(t *testing.T) {
 	}
 }
 
+func TestServiceMapsHistoryEndpoints(t *testing.T) {
+	transport := &fakeCaller{}
+	service, err := New(transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = service.DocumentHistory("loc_1")
+	_, _ = service.DocumentVersion("loc_1", 7)
+	_, _ = service.RestoreDocument("loc_1", 7, 12)
+	want := []call{
+		{method: "GET", endpoint: "/v1/documents/loc_1/history"},
+		{method: "GET", endpoint: "/v1/documents/loc_1/history/7"},
+		{method: "POST", endpoint: "/v1/documents/loc_1/history/7/restore", body: map[string]any{"rev": 12}},
+	}
+	if !reflect.DeepEqual(transport.calls, want) {
+		t.Fatalf("calls = %#v\nwant  = %#v", transport.calls, want)
+	}
+	if _, err := service.DocumentVersion("loc_1", -1); err == nil {
+		t.Fatal("expected a negative version to fail")
+	}
+	if _, err := service.RestoreDocument("../loc_1", 7, 12); err == nil {
+		t.Fatal("expected a path in the document id to fail")
+	}
+}
+
 func TestServiceRejectsAxisPathInjectionBeforeTransport(t *testing.T) {
 	transport := &fakeCaller{}
 	service, _ := New(transport)

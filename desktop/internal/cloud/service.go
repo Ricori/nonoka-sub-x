@@ -24,7 +24,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Ricori/nonoka-x/desktop/internal/library"
 	"github.com/Ricori/nonoka-x/desktop/internal/managedtools"
@@ -67,7 +66,7 @@ var validTaskID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var validLibraryID = regexp.MustCompile(`^vid_[0-9a-f]{24}$`)
 var validUploadID = regexp.MustCompile(`^upl_[0-9a-f]{32}$`)
 var validLocalMediaID = regexp.MustCompile(`^loc_[0-9a-f]{12}$`)
-var validPlaintextKey = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,256}$`)
+var validUserID = regexp.MustCompile(`^[A-Za-z0-9._~-]{1,256}$`)
 
 type providerCaller interface {
 	DoJSON(context.Context, string, string, any, any) error
@@ -96,14 +95,30 @@ type Session struct {
 	Authenticated bool   `json:"authenticated"`
 	Backend       string `json:"backend,omitempty"`
 	Admin         bool   `json:"admin,omitempty"`
+	UserID        string `json:"userId,omitempty"`
+	Email         string `json:"email,omitempty"`
 	Name          string `json:"name,omitempty"`
-	Remaining     *int   `json:"remaining,omitempty"`
-	Running       int    `json:"running"`
-	Synced        int    `json:"synced,omitempty"`
-	SyncSkipped   int    `json:"syncSkipped,omitempty"`
-	SyncFailed    int    `json:"syncFailed,omitempty"`
-	CloudVideos   int    `json:"cloudVideos,omitempty"`
-	SyncError     string `json:"syncError,omitempty"`
+	// Left to spend. nil is unlimited, or a backend that does not say.
+	Remaining    *int `json:"remaining,omitempty"`
+	LlmRemaining *int `json:"llmRemaining,omitempty"`
+	// Signed out: a key from before accounts is still here to be claimed.
+	HasLegacyKey bool `json:"hasLegacyKey,omitempty"`
+	// Signed out by the backend rather than here: session_invalid or legacy_key.
+	SignedOutBy string `json:"signedOutBy,omitempty"`
+	// nil from a backend older than sync limits, which has none.
+	SyncEnabled     *bool `json:"syncEnabled,omitempty"`
+	SyncMaxEntries  int   `json:"syncMaxEntries,omitempty"`
+	SyncMaxBytes    int64 `json:"syncMaxBytes,omitempty"`
+	SyncUsedEntries int   `json:"syncUsedEntries,omitempty"`
+	SyncUsedBytes   int64 `json:"syncUsedBytes,omitempty"`
+	// Why new subtitles are not going up: sync_full or sync_disabled.
+	SyncBlocked string `json:"syncBlocked,omitempty"`
+	Running     int    `json:"running"`
+	Synced      int    `json:"synced,omitempty"`
+	SyncSkipped int    `json:"syncSkipped,omitempty"`
+	SyncFailed  int    `json:"syncFailed,omitempty"`
+	CloudVideos int    `json:"cloudVideos,omitempty"`
+	SyncError   string `json:"syncError,omitempty"`
 	// The library, as /v1/session now returns it beside the session fields.
 	// Deliberately without omitempty: a nil slice means the backend did not
 	// send one and the caller has to ask /v1/library, while an empty slice
@@ -135,8 +150,6 @@ type Entry struct {
 	EngineCommit  string   `json:"engineCommit,omitempty"`
 	CreatedAt     string   `json:"createdAt"`
 	UpdatedAt     string   `json:"updatedAt"`
-	OwnerID       string   `json:"ownerId,omitempty"`
-	OwnerName     string   `json:"ownerName,omitempty"`
 }
 
 // HasSubtitles reports whether the entry has a subtitle set to hand over.
@@ -149,36 +162,25 @@ func (e Entry) HasSubtitles() bool {
 	return len(e.ArtifactNames) > 0
 }
 
-type AdminKey struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Key        string `json:"key"`
-	KeyPreview string `json:"keyPreview"`
-	Remaining  int    `json:"remaining"`
-	Submitted  int    `json:"submitted,omitempty"`
-	Running    int    `json:"running,omitempty"`
-	CreatedAt  string `json:"createdAt,omitempty"`
-}
-
-type IssuedAdminKey struct {
-	AdminKey
-	Key       string `json:"key"`
-	Generated bool   `json:"generated"`
-}
-
 // remoteSeenState is the fingerprint set of the last library listing this
 // desktop received, and when. It is what tells "never reached the cloud" apart
 // from "deleted there by another device": both look the same in a listing, but
 // only the first may be uploaded again. Account is a digest of the backend and
-// key, so signing in with another key starts from an empty set.
+// account, so signing in with another one starts from an empty set.
 type remoteSeenState struct {
 	Account      string   `json:"account"`
 	ListedAt     int64    `json:"listedAt"`
 	Fingerprints []string `json:"fingerprints"`
 }
 
+// accountTag outlives a session: every sign-in gets a new token. An account
+// that claimed a legacy key has that key as its id, so its tag never changed.
 func accountTag(session storedSession) string {
-	sum := sha256.Sum256([]byte(session.Backend + "\x00" + session.Key))
+	id := session.UserID
+	if id == "" {
+		id = session.Key
+	}
+	sum := sha256.Sum256([]byte(session.Backend + "\x00" + id))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -215,9 +217,16 @@ type syncCommitRequest struct {
 	Artifacts    map[string]syncArtifactSpec `json:"artifacts"`
 }
 
+// storedSession is cloud-session.json. Key is the session token, or, until the
+// backend turns it away, a Nonoka key from before accounts; without it the
+// rest is what a signed-out desktop remembers for the next sign-in.
 type storedSession struct {
-	Backend string `json:"backend"`
-	Key     string `json:"key"`
+	Backend     string `json:"backend"`
+	Key         string `json:"key"`
+	UserID      string `json:"userId,omitempty"`
+	Email       string `json:"email,omitempty"`
+	LegacyKey   string `json:"legacyKey,omitempty"`
+	SignedOutBy string `json:"signedOutBy,omitempty"`
 }
 
 // libraryArtifacts are what the cloud library holds of one task, by manifest
@@ -308,8 +317,10 @@ type Service struct {
 	// publishMu serialises hand-overs so an older one cannot land last.
 	publishMu      sync.Mutex
 	publishAccount AccountPublisher
-	published      storedSession
+	published      handedAccount
 	publishedValid bool
+	// The last session said no LLM requests are left. Guarded by mu.
+	llmSpent bool
 }
 
 func New(dataDirectory string, provider providerCaller, resolvers ...mediaResolver) (*Service, error) {
@@ -545,7 +556,7 @@ func (s *Service) submitCloudJobTracked(localID string, options map[string]any, 
 		UploadURL   string `json:"uploadUrl"`
 		ContentType string `json:"contentType"`
 	}
-	if err := s.authenticatedDo(context.Background(), http.MethodPost, "/v1/uploads/init", map[string]any{"filename": filepath.Base(path) + ".m4a", "bytes": stat.Size()}, &initialized); err != nil {
+	if err := s.authenticatedDo(context.Background(), http.MethodPost, "/v1/uploads/init", map[string]any{"filename": filepath.Base(path) + ".m4a", "bytes": stat.Size(), "fingerprint": fingerprint}, &initialized); err != nil {
 		return "", err
 	}
 	if !validUploadID.MatchString(initialized.ObjectID) {
@@ -683,8 +694,8 @@ func startFailureCode(err error) string {
 		case 402:
 			return "quota_exceeded"
 		case 403:
-			// Older Modal deployments expose this fixed quota message without a code.
-			if status.Detail == "转写任务余量不足" {
+			// Older deployments expose this fixed quota message without a code.
+			if status.Code == codeTranscribeQuota || status.Detail == "转写任务余量不足" {
 				return "quota_exceeded"
 			}
 			return "auth_failed"
@@ -989,73 +1000,6 @@ func (s *Service) taskAction(taskID, action string) (map[string]any, error) {
 	return result, err
 }
 
-func (s *Service) Session() Session {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return Session{Authenticated: s.session.Key != "", Backend: s.session.Backend}
-}
-
-func (s *Service) RefreshSession() (Session, error) {
-	s.publishAccountState()
-	s.mu.RLock()
-	stored := s.session
-	s.mu.RUnlock()
-	if stored.Backend == "" || stored.Key == "" {
-		return Session{Authenticated: false}, nil
-	}
-	var result Session
-	if err := s.do(context.Background(), stored, http.MethodGet, "/v1/session", nil, &result); err != nil {
-		return Session{}, err
-	}
-	result.Authenticated = true
-	result.Backend = stored.Backend
-	s.mergeLocalLibrary(&result)
-	return result, nil
-}
-
-func (s *Service) Login(backend, key string) (Session, error) {
-	resolved, err := validBackend(backend)
-	if err != nil {
-		return Session{}, err
-	}
-	key = strings.TrimSpace(key)
-	if key == "" || len(key) > 256 {
-		return Session{}, errors.New("cloud key must contain 1 to 256 characters")
-	}
-	var result Session
-	if err := s.do(context.Background(), storedSession{Backend: resolved, Key: key}, http.MethodGet, "/v1/session", nil, &result); err != nil {
-		return Session{}, err
-	}
-	result.Authenticated = true
-	result.Backend = resolved
-	s.mu.Lock()
-	previous := s.session
-	s.session = storedSession{Backend: resolved, Key: key}
-	if err := s.saveLocked(); err != nil {
-		s.session = previous
-		s.mu.Unlock()
-		return Session{}, err
-	}
-	s.syncFailures = map[string]syncFailureState{}
-	s.mu.Unlock()
-	s.publishAccountState()
-	s.mergeLocalLibrary(&result)
-	return result, nil
-}
-
-func (s *Service) Logout() error {
-	s.mu.Lock()
-	s.session = storedSession{}
-	s.syncFailures = map[string]syncFailureState{}
-	err := os.Remove(s.configPath)
-	s.mu.Unlock()
-	s.publishAccountState()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 func (s *Service) Library() ([]Entry, error) {
 	var envelope struct {
 		Videos []Entry `json:"videos"`
@@ -1117,65 +1061,12 @@ func (s *Service) DeleteLibraryEntry(identifier string) error {
 		}
 		return err
 	}
+	s.mu.Lock()
+	// Room was made, so what was refused for the lack of it may try again.
+	s.syncFailures = map[string]syncFailureState{}
+	s.mu.Unlock()
 	_ = os.Remove(filepath.Join(s.thumbRoot, identifier+".jpg"))
 	return nil
-}
-
-func (s *Service) AdminKeys() ([]AdminKey, error) {
-	var envelope struct {
-		Keys []AdminKey `json:"keys"`
-	}
-	if err := s.authenticatedDo(context.Background(), http.MethodGet, "/v1/admin/keys", nil, &envelope); err != nil {
-		return nil, err
-	}
-	if envelope.Keys == nil {
-		envelope.Keys = []AdminKey{}
-	}
-	return envelope.Keys, nil
-}
-
-func (s *Service) CreateAdminKey(name, key string, remaining int) (IssuedAdminKey, error) {
-	name = strings.TrimSpace(name)
-	key = strings.TrimSpace(key)
-	if name == "" || utf8.RuneCountInString(name) > 100 {
-		return IssuedAdminKey{}, errors.New("key name must contain 1 to 100 characters")
-	}
-	if !validPlaintextKey.MatchString(key) {
-		return IssuedAdminKey{}, errors.New("custom key must contain 1 to 256 URL-safe characters")
-	}
-	if remaining < 0 || remaining > 1_000_000 {
-		return IssuedAdminKey{}, errors.New("remaining must be between 0 and 1000000")
-	}
-	var result IssuedAdminKey
-	err := s.authenticatedDo(context.Background(), http.MethodPost, "/v1/admin/keys", map[string]any{
-		"name": name, "key": key, "remaining": remaining,
-	}, &result)
-	return result, err
-}
-
-func (s *Service) UpdateAdminKey(identifier, name string, remaining int) (AdminKey, error) {
-	name = strings.TrimSpace(name)
-	if !validPlaintextKey.MatchString(identifier) {
-		return AdminKey{}, errors.New("invalid key id")
-	}
-	if name == "" || utf8.RuneCountInString(name) > 100 {
-		return AdminKey{}, errors.New("key name must contain 1 to 100 characters")
-	}
-	if remaining < 0 || remaining > 1_000_000 {
-		return AdminKey{}, errors.New("remaining must be between 0 and 1000000")
-	}
-	var result AdminKey
-	err := s.authenticatedDo(context.Background(), http.MethodPut, "/v1/admin/keys/"+identifier, map[string]any{
-		"name": name, "remaining": remaining,
-	}, &result)
-	return result, err
-}
-
-func (s *Service) DeleteAdminKey(identifier string) error {
-	if !validPlaintextKey.MatchString(identifier) {
-		return errors.New("invalid key id")
-	}
-	return s.authenticatedDo(context.Background(), http.MethodDelete, "/v1/admin/keys/"+identifier, nil, nil)
 }
 
 // SyncLocalTask reads only artifacts reported by the Local Provider and only
@@ -1337,14 +1228,7 @@ func (s *Service) putLibraryArtifact(ctx context.Context, videoID, name, path st
 		return &transientError{fmt.Errorf("read library artifact upload response: %w", err)}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var failure struct {
-			Detail string `json:"detail"`
-		}
-		_ = json.Unmarshal(payload, &failure)
-		if failure.Detail == "" {
-			failure.Detail = strings.TrimSpace(string(payload))
-		}
-		return &httpStatusError{Status: response.StatusCode, Detail: failure.Detail}
+		return s.signOutIfRefused(session, statusError(response.StatusCode, payload))
 	}
 	return nil
 }
@@ -1374,14 +1258,7 @@ func (s *Service) putLibraryThumbnail(ctx context.Context, videoID string, jpeg 
 		return &transientError{fmt.Errorf("read library thumbnail response: %w", err)}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var failure struct {
-			Detail string `json:"detail"`
-		}
-		_ = json.Unmarshal(payload, &failure)
-		if failure.Detail == "" {
-			failure.Detail = strings.TrimSpace(string(payload))
-		}
-		return &httpStatusError{Status: response.StatusCode, Detail: failure.Detail}
+		return s.signOutIfRefused(session, statusError(response.StatusCode, payload))
 	}
 	return nil
 }
@@ -1532,7 +1409,7 @@ func (s *Service) syncArtifactManifestWithOptions(manifest artifactManifest, loc
 }
 
 // mergeLocalLibrary uploads completed local subtitle artifacts that are not
-// already represented by the authenticated key's remote fingerprint set. It
+// already represented by the signed-in account's remote fingerprint set. It
 // never uploads source video and does not spend cloud task quota.
 func (s *Service) mergeLocalLibrary(session *Session) {
 	catalog, ok := s.media.(interface{ List() []library.Entry })
@@ -1571,6 +1448,7 @@ func (s *Service) mergeLocalLibrary(session *Session) {
 			seenBefore[fingerprint] = struct{}{}
 		}
 	}
+	session.SyncBlocked = syncBlocked(*session)
 	for _, entry := range catalog.List() {
 		if !entry.DocumentAvailable || entry.Fingerprint == "" || !validLocalMediaID.MatchString(entry.ID) {
 			continue
@@ -1589,6 +1467,11 @@ func (s *Service) mergeLocalLibrary(session *Session) {
 				continue
 			}
 		}
+		// Past here is only what the cloud does not have yet, and it takes nothing new.
+		if session.SyncBlocked != "" {
+			session.SyncSkipped++
+			continue
+		}
 		data, readErr := os.ReadFile(filepath.Join(s.root, "documents", entry.ID, "artifacts.json"))
 		if readErr != nil {
 			session.SyncFailed++
@@ -1600,6 +1483,13 @@ func (s *Service) mergeLocalLibrary(session *Session) {
 			continue
 		}
 		synced, syncErr := s.syncArtifactManifestWithOptions(manifest, entry.ID, entry.Fingerprint, entry.Title, entry.Duration, true)
+		if code := syncBlockedBy(syncErr); code != "" {
+			// The rest would be refused too. This one now waits out its backoff,
+			// so a smaller one gets its turn at the next refresh.
+			session.SyncBlocked = code
+			session.SyncSkipped++
+			continue
+		}
 		if syncErr != nil {
 			session.SyncFailed++
 			continue
@@ -1612,6 +1502,7 @@ func (s *Service) mergeLocalLibrary(session *Session) {
 		session.Synced++
 	}
 	session.CloudVideos = len(remote) + session.Synced
+	session.SyncUsedEntries += session.Synced
 	if session.Synced > 0 {
 		// Only now is the list the caller was handed actually out of date, and
 		// only on the first refresh after a local run -- so the re-read is paid
@@ -1750,7 +1641,7 @@ func (s *Service) authenticatedDo(ctx context.Context, method, path string, body
 	if session.Backend == "" || session.Key == "" {
 		return errors.New("cloud login is required")
 	}
-	return s.do(ctx, session, method, path, body, result)
+	return s.signOutIfRefused(session, s.do(ctx, session, method, path, body, result))
 }
 
 // httpStatusError is a response the backend (or its gateway) actually sent, as
@@ -1759,10 +1650,23 @@ func (s *Service) authenticatedDo(ctx context.Context, method, path string, body
 type httpStatusError struct {
 	Status int
 	Detail string
+	Code   string
 }
 
 func (e *httpStatusError) Error() string {
 	return fmt.Sprintf("cloud HTTP %d: %s", e.Status, e.Detail)
+}
+
+func statusError(status int, payload []byte) error {
+	var failure struct {
+		Detail string `json:"detail"`
+		Code   string `json:"code"`
+	}
+	_ = json.Unmarshal(payload, &failure)
+	if failure.Detail == "" {
+		failure.Detail = strings.TrimSpace(string(payload))
+	}
+	return &httpStatusError{Status: status, Detail: failure.Detail, Code: failure.Code}
 }
 
 func (s *Service) do(ctx context.Context, session storedSession, method, path string, body, result any) error {
@@ -1778,7 +1682,9 @@ func (s *Service) do(ctx context.Context, session storedSession, method, path st
 	if err != nil {
 		return err
 	}
-	request.Header.Set("Authorization", "Bearer "+session.Key)
+	if session.Key != "" {
+		request.Header.Set("Authorization", "Bearer "+session.Key)
+	}
 	request.Header.Set("Accept", "application/json")
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
@@ -1796,14 +1702,7 @@ func (s *Service) do(ctx context.Context, session storedSession, method, path st
 		return errors.New("cloud response exceeds size limit")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		var failure struct {
-			Detail string `json:"detail"`
-		}
-		_ = json.Unmarshal(payload, &failure)
-		if failure.Detail == "" {
-			failure.Detail = strings.TrimSpace(string(payload))
-		}
-		return &httpStatusError{Status: response.StatusCode, Detail: failure.Detail}
+		return statusError(response.StatusCode, payload)
 	}
 	if result != nil {
 		if err := json.Unmarshal(payload, result); err != nil {
@@ -2158,8 +2057,8 @@ func validBackend(value string) (string, error) {
 // damaged all mean the same thing here -- no state -- and `value` is left as
 // the caller initialised it.
 //
-// Nothing these files hold is irreplaceable: the session is a key the user
-// can enter again, and the suppressions rebuild from use. What
+// Nothing these files hold is irreplaceable: the session is one the user
+// can open again, and the suppressions rebuild from use. What
 // refusing to start over one of them costs is the whole desktop, which is how
 // a zero-byte `cloud-sync-suppressions.json` turned into `unexpected end of
 // JSON input` before main() had drawn a window. The writer cannot produce that
@@ -2185,7 +2084,8 @@ func (s *Service) load() {
 	var stored storedSession
 	if readState(s.configPath, &stored) {
 		backend, backendErr := validBackend(stored.Backend)
-		if backendErr == nil && strings.TrimSpace(stored.Key) != "" {
+		remembered := stored.Key != "" || stored.Email != "" || stored.LegacyKey != ""
+		if backendErr == nil && remembered {
 			stored.Backend = backend
 			s.session = stored
 			if retiredBackend(backend) {

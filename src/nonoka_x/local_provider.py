@@ -39,6 +39,7 @@ from .document_store import (
     DocumentStore,
     RevisionConflict,
     _ASS_SHA_RE,
+    VersionNotFound,
     _atomic_json,
     _read_json_when_free,
 )
@@ -2851,6 +2852,7 @@ class LocalProvider:
                 video_id,
                 projection,
                 result_mode=result_mode,
+                reason="import",
                 target_document_id=target_document_id,
                 expected_revision=expected_revision,
                 preserve_user_state=raw_preserve_user_state is not False,
@@ -3021,6 +3023,7 @@ class LocalProvider:
                 nnk_k_source_segment_ids=raw_k_source_ids,
                 effect_ownership=raw_effect_ownership,
                 backup_draft=backup_draft,
+                reason="import" if value.get("before") == "import" else "",
                 aeg_styles_authoritative=value.get("aeg_styles_authoritative") is True,
                 title=str(value["title"]) if "title" in value else None,
             )
@@ -3031,6 +3034,26 @@ class LocalProvider:
             raise ProviderError("document_not_found", str(exc), http_status=404) from exc
         except DocumentError as exc:
             raise ProviderError("invalid_document", str(exc), http_status=400) from exc
+
+    def document_history(self, video_id: str) -> dict[str, Any]:
+        self.document(video_id)
+        return {"schema": 1, "video_id": video_id, "versions": self.documents.versions(video_id)}
+
+    def document_version(self, video_id: str, rev: int) -> dict[str, Any]:
+        self.document(video_id)
+        try:
+            return self.documents.version(video_id, rev)
+        except VersionNotFound as exc:
+            raise ProviderError("version_not_found", "这个历史版本已经不在了", http_status=404) from exc
+
+    def restore_document(self, video_id: str, rev: int, value: Mapping[str, Any]) -> dict[str, Any]:
+        self.document(video_id)
+        try:
+            return self.documents.restore(video_id, rev, expected_rev=int(value.get("rev", -1)))
+        except VersionNotFound as exc:
+            raise ProviderError("version_not_found", "这个历史版本已经不在了", http_status=404) from exc
+        except RevisionConflict as exc:
+            raise ProviderError("revision_conflict", str(exc), http_status=409) from exc
 
     def project_contents(self, value: Mapping[str, Any]) -> dict[str, Any]:
         video_id = str(value.get("video_id") or "")
@@ -3713,6 +3736,7 @@ class LocalProvider:
                 expected_revision=expected_revision,
                 preserve_user_state=preserve_user_state,
                 artifacts=manifest,
+                reason="task",
                 label=("任务结果（编辑冲突，未替换）" if expected_revision is not None else "任务结果"),
                 source_task_id=result_task_id or source_task_id,
                 preserve_conflict_result=bool(source_task_id),

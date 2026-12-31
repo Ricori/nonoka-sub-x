@@ -287,7 +287,7 @@ func newRelayService(t *testing.T, provider providerCaller) (*Service, *relayBac
 	service.extractor = func(_ context.Context, _, output string) error {
 		return os.WriteFile(output, []byte("audio-fixture"), 0o600)
 	}
-	if _, err := service.Login(backend.server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: backend.server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	return service, backend, root
@@ -735,7 +735,7 @@ func TestCapabilitiesAreTheRelays(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(service.Close)
-	if _, err := service.Login(server.URL, "login-key"); err != nil {
+	if _, err := service.signIn(storedSession{Backend: server.URL, Key: "login-key"}); err != nil {
 		t.Fatal(err)
 	}
 	capabilities, err := service.Capabilities()

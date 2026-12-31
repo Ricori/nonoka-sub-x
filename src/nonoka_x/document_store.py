@@ -18,6 +18,12 @@ from typing import Any, Callable, Iterable, Iterator, Mapping
 
 _ASS_SHA_RE = re.compile(r"^[0-9a-f]{16}$")
 
+#: Snapshot field saying what replaced that version; never part of a live document.
+_BEFORE_KEY = "history_before"
+#: Versions a whole new document replaced: kept apart from `history_limit`, the newest few.
+_KEPT_BEFORE = frozenset({"import", "task"})
+_KEPT_LIMIT = 20
+
 
 def _preserve_mapped_empty_styles(current: Mapping[str, Any], updated: dict[str, Any]) -> None:
     """Keep explicit ASS empties when a row serializer omits empty overrides."""
@@ -50,6 +56,10 @@ class DocumentNotFound(DocumentError):
     pass
 
 
+class VersionNotFound(DocumentError):
+    pass
+
+
 class RevisionConflict(DocumentError):
     def __init__(self, expected: int, actual: int) -> None:
         super().__init__(f"document revision conflict: expected {expected}, current {actual}")
@@ -66,6 +76,26 @@ def _backup_revision(document: Mapping[str, Any], fallback: int) -> int:
         return int(document.get("rev", fallback))
     except (TypeError, ValueError):
         return fallback
+
+
+def _ass_sha(document: Mapping[str, Any]) -> str:
+    ref = document.get("ass_import")
+    return str(ref.get("sha") or "") if isinstance(ref, Mapping) else ""
+
+
+def _history_entry(document: Mapping[str, Any], path: Path) -> dict[str, Any]:
+    """What the version list shows of a snapshot, so listing does not parse every one again."""
+
+    lanes = [document.get("subtitles"), *(track.get("segs") for track in document.get("tracks") or ())]
+    stat = path.stat()
+    return {
+        "saved_at": str(document.get("updated_at") or document.get("created_at") or ""),
+        "lines": sum(len(lane or ()) for lane in lanes),
+        "before": str(document.get(_BEFORE_KEY) or ""),
+        "ass": _ass_sha(document),
+        "size": stat.st_size,
+        "mtime": stat.st_mtime_ns,
+    }
 
 
 def _correct_only(document: Mapping[str, Any]) -> bool:
@@ -212,12 +242,14 @@ class DocumentStore:
         artifacts: Mapping[str, Any] | None = None,
         replace_default: bool = False,
         generated_track_prefixes: tuple[str, ...] = (),
+        reason: str = "",
     ) -> dict[str, Any]:
         if replace_default:
             return self.apply_result(
                 video_id,
                 projection,
                 result_mode="replace",
+                reason=reason,
                 artifacts=artifacts,
                 generated_track_prefixes=generated_track_prefixes,
             )
@@ -248,6 +280,7 @@ class DocumentStore:
         projection: Mapping[str, Any],
         *,
         result_mode: str,
+        reason: str = "",
         target_document_id: str | None = None,
         expected_revision: int | None = None,
         artifacts: Mapping[str, Any] | None = None,
@@ -378,9 +411,7 @@ class DocumentStore:
                 # as an ordinary save. Legacy replacement-snapshot versions
                 # remain indexed and readable, but are no longer created.
                 if current is not None:
-                    incoming_ass = incoming.get("ass_import")
-                    incoming_sha = str(incoming_ass.get("sha") or "") if isinstance(incoming_ass, Mapping) else ""
-                    self._snapshot(target_directory, current, keep_ass_sha=incoming_sha)
+                    self._snapshot(target_directory, current, before=reason, keep_ass_sha=_ass_sha(incoming))
                 _atomic_json(target_directory / "original.json", incoming)
                 if artifacts is None:
                     (target_directory / "artifacts.json").unlink(missing_ok=True)
@@ -908,7 +939,7 @@ class DocumentStore:
 
         raise DocumentNotFound(result_document_id)
 
-    def versions(self, media_id: str) -> list[dict[str, Any]]:
+    def retained_versions(self, media_id: str) -> list[dict[str, Any]]:
         self.split_document_id(media_id)
         if "--v--" in media_id:
             raise DocumentError("versions require a media id")
@@ -931,7 +962,7 @@ class DocumentStore:
             }
             self._set_version_metadata(current_option, current)
             options.append(current_option)
-        for entry in self.versions(media_id):
+        for entry in self.retained_versions(media_id):
             if not isinstance(entry, Mapping):
                 continue
             document_id = str(entry.get("document_id") or "")
@@ -988,7 +1019,7 @@ class DocumentStore:
                     "created_at": updated_at,
                 })
 
-            for entry in self.versions(media_id):
+            for entry in self.retained_versions(media_id):
                 if not isinstance(entry, Mapping):
                     continue
                 document_id = str(entry.get("document_id") or "")
@@ -1049,6 +1080,7 @@ class DocumentStore:
                 raise DocumentError(f"backup {backup_id!r} is not a JSON object")
 
             draft = copy.deepcopy(backup)
+            draft.pop(_BEFORE_KEY, None)
             for key in ("version_id", "created_at", "updated_at", "source", "fp"):
                 if key in current:
                     draft[key] = current[key]
@@ -1133,6 +1165,7 @@ class DocumentStore:
         title: str | None = None,
         backup_draft: Mapping[str, Any] | None = None,
         aeg_styles_authoritative: bool = False,
+        reason: str = "",
     ) -> dict[str, Any]:
         media_id, _version_id = self.split_document_id(video_id)
         with self._lock(media_id):
@@ -1140,9 +1173,8 @@ class DocumentStore:
             actual = int(current.get("rev", 0))
             if expected_rev != actual:
                 raise RevisionConflict(expected_rev, actual)
-            backup_ass = backup_draft.get("ass_import") if backup_draft is not None else None
-            backup_sha = str(backup_ass.get("sha") or "") if isinstance(backup_ass, Mapping) else ""
-            self._snapshot(self.directory(video_id), current, keep_ass_sha=backup_sha)
+            backup_sha = _ass_sha(backup_draft) if backup_draft is not None else ""
+            self._snapshot(self.directory(video_id), current, before=reason, keep_ass_sha=backup_sha)
             updated = copy.deepcopy(current)
             if backup_draft is not None:
                 # The pre-save snapshot retains the task result. User-restored
@@ -1287,7 +1319,7 @@ class DocumentStore:
                 incoming["rev"] = int(current.get("rev", 0)) + 1
                 incoming["created_at"] = current.get("created_at", _timestamp())
                 # The new source is already on disk but not yet referenced by document.json.
-                self._snapshot(directory, current, keep_ass_sha=sha)
+                self._snapshot(directory, current, before="import", keep_ass_sha=sha)
             else:
                 incoming["rev"] = 0
                 incoming["created_at"] = _timestamp()
@@ -1352,20 +1384,111 @@ class DocumentStore:
         with self._lock(video_id):
             _atomic_json(self.directory(video_id) / "peaks.json", dict(peaks))
 
-    def _snapshot(self, directory: Path, document: Mapping[str, Any], *, keep_ass_sha: str = "") -> None:
+    def versions(self, video_id: str) -> list[dict[str, Any]]:
+        """The document's earlier versions, newest first."""
+
+        media_id, _ = self.split_document_id(video_id)
+        with self._lock(media_id):
+            index = self._history_index(self.directory(video_id), self.read(video_id))
+            return [
+                {"rev": rev, **{key: entry[key] for key in ("saved_at", "lines", "before")}}
+                for rev, entry in sorted(index.items(), reverse=True)
+            ]
+
+    def version(self, video_id: str, rev: int) -> dict[str, Any]:
+        path = self.directory(video_id) / "history" / f"{int(rev):08d}.json"
+        try:
+            value = _read_json_when_free(path)
+        except FileNotFoundError as exc:
+            raise VersionNotFound(f"{video_id} has no version {rev}") from exc
+        if not isinstance(value, dict):
+            raise DocumentError(f"version {rev} of {video_id!r} is not a JSON object")
+        value.pop(_BEFORE_KEY, None)
+        return value
+
+    def restore(self, video_id: str, rev: int, *, expected_rev: int) -> dict[str, Any]:
+        """Make an earlier version the document again; the current one goes to history first."""
+
+        media_id, _ = self.split_document_id(video_id)
+        with self._lock(media_id):
+            current = self.read(video_id)
+            actual = int(current.get("rev", 0))
+            if expected_rev != actual:
+                raise RevisionConflict(expected_rev, actual)
+            restored = self.version(video_id, rev)
+            # These follow the media, which may have been renamed or moved since
+            for key in ("video_id", "title", "source", "fp", "created_at"):
+                if key in current:
+                    restored[key] = current[key]
+            # A user-restored draft must not masquerade as a replayed task result.
+            restored.pop("source_task_id", None)
+            restored["rev"] = actual + 1
+            restored["updated_at"] = _timestamp()
+            directory = self.directory(video_id)
+            # Written before pruning: the restored version's own snapshot may be the one that goes
+            self._write_snapshot(directory, current, "restore")
+            _atomic_json(directory / "document.json", restored)
+            self._prune_history(directory, restored)
+            return restored
+
+    def _snapshot(self, directory: Path, document: Mapping[str, Any], *, before: str = "", keep_ass_sha: str = "") -> None:
+        self._write_snapshot(directory, document, before)
+        self._prune_history(directory, None, keep_ass_sha=keep_ass_sha)
+
+    def _write_snapshot(self, directory: Path, document: Mapping[str, Any], before: str) -> None:
         revision = int(document.get("rev", 0))
-        history = directory / "history"
-        _atomic_json(history / f"{revision:08d}.json", document)
-        snapshots = sorted(history.glob("*.json"))
-        pruned = False
-        for stale in snapshots[: -self.history_limit]:
-            try:
-                stale.unlink(missing_ok=True)
-                pruned = True
-            except OSError:
-                # A transient Windows reader lock on an old snapshot must not fail an active save.
+        value = {**document, _BEFORE_KEY: before} if before else document
+        _atomic_json(directory / "history" / f"{revision:08d}.json", value)
+
+    def _history_index(self, directory: Path, current: Mapping[str, Any] | None) -> dict[int, dict[str, Any]]:
+        """Summaries of every snapshot by revision, cached in `history-index.json`."""
+
+        path = directory / "history-index.json"
+        try:
+            cached = _read_json_when_free(path)
+        except (OSError, ValueError):
+            cached = None
+        if not isinstance(cached, dict):
+            cached = {}
+        index: dict[int, dict[str, Any]] = {}
+        for snapshot in (directory / "history").glob("*.json"):
+            if not snapshot.stem.isdigit():
                 continue
-        if pruned:
+            entry = cached.get(snapshot.stem)
+            stat = snapshot.stat()
+            if not isinstance(entry, dict) or (entry.get("size"), entry.get("mtime")) != (stat.st_size, stat.st_mtime_ns):
+                try:
+                    entry = _history_entry(_read_json_when_free(snapshot), snapshot)
+                except (OSError, ValueError, AttributeError, TypeError):
+                    continue  # unreadable: not offered, and left on disk
+            index[int(snapshot.stem)] = entry
+        # Snapshots from before `history_before`: a changed ASS file means an import replaced them.
+        # Kept in the cache, since the next version it is told by may be pruned first.
+        shas = {rev: entry["ass"] for rev, entry in index.items()}
+        if current is not None:
+            shas[int(current.get("rev", 0))] = _ass_sha(current)
+        for rev, entry in index.items():
+            if not entry["before"] and shas.get(rev + 1) and shas[rev + 1] != entry["ass"]:
+                index[rev] = {**entry, "before": "import"}
+        fresh = {f"{rev:08d}": entry for rev, entry in index.items()}
+        if fresh != cached:
+            _atomic_json(path, fresh)
+        return index
+
+    def _prune_history(self, directory: Path, current: Mapping[str, Any] | None, *, keep_ass_sha: str = "") -> None:
+        if len(list((directory / "history").glob("*.json"))) <= self.history_limit:
+            return
+        index = self._history_index(directory, current)
+        kept = sorted(rev for rev, entry in index.items() if entry["before"] in _KEPT_BEFORE)
+        plain = sorted(set(index) - set(kept))
+        stale = kept[:-_KEPT_LIMIT] + plain[: -self.history_limit]
+        for rev in stale:
+            try:
+                (directory / "history" / f"{rev:08d}.json").unlink(missing_ok=True)
+            except OSError:
+                # A Windows reader may temporarily hold the old snapshot open.
+                continue
+        if stale:
             self._prune_ass_blobs(directory, keep_ass_sha=keep_ass_sha)
 
     def _prune_ass_blobs(self, directory: Path, *, keep_ass_sha: str) -> None:

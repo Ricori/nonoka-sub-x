@@ -316,10 +316,11 @@ _HTTP_NATIVE_SEARCH_PROVIDERS: frozenset[str] = frozenset(
     {"anthropic", *_HTTP_NATIVE_SEARCH_REQUESTS}
 )
 
-# The free model a signed-in Nonoka Cloud account is served at `/v1/llm` on the
+# The models a signed-in Nonoka Cloud account is served at `/v1/llm` on the
 # Tokyo server (nonoka-sub-cloud/tokyo_llm), an OpenAI-compatible relay that
-# checks the key against the backend. Nobody types its
-# credentials: the desktop hands the signed-in account over whenever it changes
+# takes one request off the account's balance per call. Nobody types its
+# credentials: the desktop hands the signed-in account over whenever it changes,
+# and takes it back when the balance is spent
 # (`FineSubSettings.set_cloud_account`), so the two settings are neither in
 # KEY_SPECS nor in SETTING_NAMES and SaveKeys refuses them. Signed out, both are
 # empty, the provider is unavailable and its catalog row is not emitted.
@@ -353,9 +354,9 @@ CLOUD_PROVIDER: Mapping[str, Any] = {
         "kimi-k2.6",
         "qwen3.8-flash",
     ),
-    "note": "由 Nonoka Cloud 账号免费提供，无需 API Key，也不消耗转写余量；退出登录后不可用。",
+    "note": "使用 Nonoka Cloud 账号的云端 LLM 次数，每次请求扣 1 次，无需 API Key；次数用完或退出登录后不可用。",
 }
-#: What a cloud key may contain: the backend's own key pattern. Anything else
+#: What a cloud session token may contain. Anything else
 #: could not have signed in, and a `,` or `:` would split in the env file.
 _CLOUD_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{1,256}$")
 
@@ -376,8 +377,7 @@ _GEMINI_TIERS: Mapping[str, str] = {"gemini-free": "GEMINI_FREE", "gemini-paid":
 #: `model_catalog.toml`. Each entry is `(fact_id, catalog_row)` in FineSub's
 #: `model_catalog.toml` schema, shown ahead of the packaged rows in each pool.
 #: 0.7.1 and later package the free tier's Hydrogen with these same values; its entry
-#: stays for the label and the first place in the free pool's list (0.9.0's free Helium
-#: is packaged only, so it follows).
+#: stays for the label and the first place in the free pool's list.
 #: `FineSubSettings.llm_context` emits a row into the derived
 #: `model_catalog.toml` only when a saved route selects it; `bridge.py` wires
 #: unclaimed Gemini rows as `gemini_rest` targets and enables `thinkingLevel`
@@ -402,6 +402,25 @@ GEMINI_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]]
                 "capability": "medium",
             },
         ),
+        # Patches the packaged row, whose `gemini-4-helium` is not an id Google serves.
+        "gemini/gemini-helium": (
+            "gemini-free-4-helium",
+            {
+                "provider_tier": "GEMINI_FREE",
+                "display_name": "4 Helium",
+                "api_model_id": "gemini/gemini-helium",
+                "max_input_tokens": 194_000,
+                "supports_audio": True,
+                "supports_video": True,
+                "supports_native_search": False,
+                "thinking": ["medium", "medium", "low"],
+                "rpm": 5,
+                "tpm": 250_000,
+                "rpd": 20,
+                "is_free": True,
+                "capability": "medium",
+            },
+        ),
     },
     "gemini-paid": {
         "gemini/gemini-4-hydrogen": (
@@ -410,6 +429,21 @@ GEMINI_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]]
                 "provider_tier": "GEMINI_PAID",
                 "display_name": "4 Hydrogen",
                 "api_model_id": "gemini/gemini-4-hydrogen",
+                "max_input_tokens": 1_048_576,
+                "context_window": 1_048_576,
+                "supports_audio": True,
+                "supports_video": True,
+                "thinking": ["medium", "medium", "low"],
+                "rpm": 1000,
+                "capability": "medium",
+            },
+        ),
+        "gemini/gemini-helium": (
+            "gemini-paid-4-helium",
+            {
+                "provider_tier": "GEMINI_PAID",
+                "display_name": "4 Helium",
+                "api_model_id": "gemini/gemini-helium",
                 "max_input_tokens": 1_048_576,
                 "context_window": 1_048_576,
                 "supports_audio": True,
@@ -471,10 +505,16 @@ GEMINI_OVERLAY_MODELS: Mapping[str, Mapping[str, tuple[str, Mapping[str, Any]]]]
 #: FineSub's locked catalog for internal uses (Gemma search, media probe).
 HIDDEN_GEMINI_MODELS: Mapping[str, frozenset[str]] = {
     "gemini-free": frozenset({
+        "gemini/gemini-4-helium",
         "gemini/gemini-3.1-flash-lite",
         "gemini/gemini-2.5-flash",
         "gemini/gemma-4-31b-it",
     }),
+}
+
+#: Gemini model ids once offered under a wrong name, and the id that replaces each.
+RENAMED_GEMINI_MODELS: Mapping[str, Mapping[str, str]] = {
+    "gemini-free": {"gemini/gemini-4-helium": "gemini/gemini-helium"},
 }
 
 MODEL_PROVIDERS = frozenset(set(API_PROVIDER_BY_ID) | set(LOCAL_AGENT_PROVIDERS) | {CLOUD_PROVIDER_ID})
@@ -825,7 +865,7 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
     """The `[nonoka_models]` writes that bring a saved config up to date.
 
     Pure: the caller decides whether to persist them. Empty when nothing is
-    stale, so applying it again is a no-op. Three kinds of staleness:
+    stale, so applying it again is a no-op. Four kinds of staleness:
 
     * a local-agent model the engine stopped packaging -- moved to the
       provider's default, so a saved route never names a target the routing
@@ -834,7 +874,9 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
       default, which is the model that would answer anyway, so the windows
       are planned against its limits and the next save is not refused;
     * a model outside an API provider's closed list (DeepSeek's was typed by
-      hand before) -- moved to that list's default.
+      hand before) -- moved to that list's default;
+    * a Gemini model offered under a wrong id (`RENAMED_GEMINI_MODELS`) --
+      moved to the right one.
     """
 
     current = {key: value for key, value in config.items() if value not in (None, "")}
@@ -844,6 +886,9 @@ def migrate_model_config(config: Mapping[str, Any]) -> dict[str, str | None]:
         models = _listed_models(route["provider"])
         if models and route["model"] and route["model"] not in models:
             updates[f"{prefix}_model"] = models[0]
+        renamed = RENAMED_GEMINI_MODELS.get(route["provider"], {}).get(route["model"])
+        if renamed:
+            updates[f"{prefix}_model"] = renamed
     return updates
 
 

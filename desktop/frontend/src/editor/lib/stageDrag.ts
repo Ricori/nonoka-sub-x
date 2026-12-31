@@ -1,5 +1,5 @@
 import { DEFAULT_MARGIN_H } from '../../subtitles/constants';
-import { hGroupOf, ignoresMarginV, marginsForBlock, vGroupOf } from '../../subtitles/layout';
+import { ignoresMarginV, marginsForBlock } from '../../subtitles/layout';
 import type { BlockRect, Rect } from '../../subtitles/layout';
 import { inkMetricsOf } from '../../subtitles/metrics';
 import { getPlayRes, getStyleSheet } from '../ass';
@@ -11,7 +11,8 @@ import { clearStageSelection, selectLane, stageStore } from '../store/stageStore
 import { videoStore } from '../store/videoStore';
 import type { Handle } from '../store/stageStore';
 import { pushHistory } from './history';
-import { boxForLane, editBoxFor, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './stageHit';
+import { anchorOf, boxForLane, editBoxFor, hitTest, laneOfBox, sameLane, subtitleBoxesAt } from './stageHit';
+export { anchorOf };
 import type { SubtitleBox } from './stageHit';
 import { ownStyleOf, patchStyle, styleFields } from './styleEdit';
 import { writeSegPos } from './segPos';
@@ -92,26 +93,21 @@ function tagLineOf(box: SubtitleBox, block: BlockRect): TagLine | null {
 let session: Session | null = null;
 /** 命中字幕时吞掉紧随其后的那次 click —— pointerdown 和 click 是两个事件，stopPropagation 拦不住 */
 let swallowClick = false;
+let blankStart: { x: number; y: number } | null = null;
 let frame = 0;
 let pending: PointerEvent | null = null;
 
-export const shouldSwallowStageClick = () => {
-  if (!swallowClick) return false;
+export const shouldSwallowStageClick = (event?: React.MouseEvent) => {
+  // 漏选时也不要把拖拽手势当成播放点击。
+  const dragged = blankStart && event && Math.hypot(event.clientX - blankStart.x, event.clientY - blankStart.y) >= 4;
+  blankStart = null;
+  const swallow = swallowClick || !!dragged;
   swallowClick = false;
-  return true;
+  return swallow;
 };
 
 const toPlayRes = (rect: DOMRect, sx: number, sy: number, clientX: number, clientY: number) =>
   ({ x: (clientX - rect.left) / sx, y: (clientY - rect.top) / sy });
-
-/** 样式的对齐锚点——libass 的 \frz 默认绕它转，选中框也按它做旋转原点 */
-export function anchorOf(block: BlockRect, align: number) {
-  const h = hGroupOf(align), v = vGroupOf(align);
-  return {
-    x: block.left + (h === 1 ? 0 : h === 2 ? block.width / 2 : block.width),
-    y: block.top + (v === 3 ? 0 : v === 2 ? block.height / 2 : block.height),
-  };
-}
 
 const screenAngleAt = (pivot: { x: number; y: number }, x: number, y: number) =>
   Math.atan2(y - pivot.y, x - pivot.x) * 180 / Math.PI;
@@ -370,6 +366,8 @@ export function styleAngle(name: string): number {
  * .stage 原来的 onClick 照常切播放。
  */
 export function onStagePointerDown(event: React.PointerEvent, stage: HTMLElement): boolean {
+  swallowClick = false;
+  blankStart = null;
   if (event.button !== 0 || playStore.get().playing) return false;
   const sheet = getStyleSheet();
   const rect = stage.getBoundingClientRect();
@@ -380,8 +378,10 @@ export function onStagePointerDown(event: React.PointerEvent, stage: HTMLElement
   const cycleFrom = event.altKey && current
     ? boxes.find(box => sameLane(box, current) && (!current.seg || box.seg === current.seg))
     : undefined;
-  const hit = hitTest(boxes, point.x, point.y, cycleFrom);
+  const hit = hitTest(boxes, point.x, point.y, cycleFrom,
+    { sx: rect.width / sheet.playRes.x, sy: rect.height / sheet.playRes.y });
   if (!hit) {
+    blankStart = { x: event.clientX, y: event.clientY };
     // 点在画面空白处：取消选中（这次点击照常切播放/暂停）
     if (current) clearStageSelection();
     return false;
@@ -433,7 +433,8 @@ export function onStageDoubleClick(event: React.MouseEvent, stage: HTMLElement):
   const rect = stage.getBoundingClientRect();
   const point = toPlayRes(rect, rect.width / sheet.playRes.x, rect.height / sheet.playRes.y,
     event.clientX, event.clientY);
-  const hit = hitTest(subtitleBoxesAt(), point.x, point.y);
+  const hit = hitTest(subtitleBoxesAt(), point.x, point.y, undefined,
+    { sx: rect.width / sheet.playRes.x, sy: rect.height / sheet.playRes.y });
   if (!hit?.seg) return false;
   if (!openInlineEditForBox(hit)) return false;
   event.preventDefault();

@@ -8,7 +8,16 @@ import type { MediaEntry } from "../bridge/library.ts";
 import { formatDate, formatDuration, formatSize } from "../app/format.ts";
 import type { ViewMode } from "../app/types.ts";
 
+/** 多选移除：给了它，点卡片就是勾选，菜单和悬停操作都收起来。 */
+export interface CardSelection {
+  checked: boolean;
+  /** 不能选的原因；空串就是能选 */
+  blocked: string;
+  onToggle: () => void;
+}
+
 interface LocalMediaCardProps {
+  selection?: CardSelection;
   entry: MediaEntry;
   view: ViewMode;
   thumbnail?: string;
@@ -57,6 +66,22 @@ function tidySeparators(items: MenuItem[]): MenuItem[] {
   if (result[result.length - 1] === "separator") result.pop();
   return result;
 }
+
+function CardCheck() {
+  return (
+    <span className="card-check" aria-hidden="true">
+      <svg viewBox="0 0 16 16"><path d="m3.6 8.4 3 3 5.8-6.4" /></svg>
+    </span>
+  );
+}
+
+const cardRole = (selection?: CardSelection) => selection
+  ? { role: "checkbox", "aria-checked": selection.checked, "aria-disabled": selection.blocked !== "" }
+  : { role: "button" };
+
+const cardClass = (selection: CardSelection | undefined, menuOpen: boolean) => selection
+  ? ` selecting${selection.checked ? " is-selected" : ""}${selection.blocked ? " is-locked" : ""}`
+  : menuOpen ? " menu-open" : "";
 
 interface MenuAnchor {
   x: number;
@@ -207,7 +232,7 @@ function MediaPlaceholderIcon({ kind }: { kind: "video" | "audio" | "cloud" }) {
 }
 
 export function LocalMediaCard(props: LocalMediaCardProps) {
-  const { entry, view, thumbnail, running, adopting, runningProgress, cloudEntry, canStart, cloudLinked, syncEnabled, onOpen, onStart, onCancel, onRename, onDeleteSubtitles, onToggleSync, onRemove, onAdoptCloud, onRelink } = props;
+  const { selection, entry, view, thumbnail, running, adopting, runningProgress, cloudEntry, canStart, cloudLinked, syncEnabled, onOpen, onStart, onCancel, onRename, onDeleteSubtitles, onToggleSync, onRemove, onAdoptCloud, onRelink } = props;
   // Subtitles adopted from the cloud before the video reached this machine.
   // The entry is unavailable like a missing file, but nothing was lost, so it
   // reads as "no video yet" rather than "文件丢失".
@@ -226,6 +251,10 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
   };
 
   const handleCardClick = () => {
+    if (selection) {
+      if (!selection.blocked) selection.onToggle();
+      return;
+    }
     if (menu.isOpen || running || adopting) return;
     if (!entry.available) {
       void onRelink(entry);
@@ -272,13 +301,15 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
     { label: "从媒体库移除…", danger: true, onSelect: () => onRemove(entry) },
   ];
 
-  const cardHint = running
-    ? "任务处理中，右键可取消"
-    : !entry.available
-      ? `点击关联${mediaKind}`
-      : unprocessed
-        ? "点击开始字幕任务"
-        : "点击编辑字幕";
+  const cardHint = selection
+    ? selection.blocked || undefined
+    : running
+      ? "任务处理中，右键可取消"
+      : !entry.available
+        ? `点击关联${mediaKind}`
+        : unprocessed
+          ? "点击开始字幕任务"
+          : "点击编辑字幕";
 
   const listStateBadge = running
     ? { tone: "accent", label: `处理中 ${Math.round(runningProgress)}%` }
@@ -303,13 +334,13 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
   if (view === "list") {
     return (
       <article
-        className={`media-card media-row local-card${!entry.available ? " missing-media" : ""}${unprocessed ? " unprocessed-media" : ""}${menu.isOpen ? " menu-open" : ""}`}
-        role="button"
+        className={`media-card media-row local-card${!entry.available ? " missing-media" : ""}${unprocessed ? " unprocessed-media" : ""}${cardClass(selection, menu.isOpen)}`}
+        {...cardRole(selection)}
         tabIndex={0}
         title={cardHint}
         onClick={handleCardClick}
         onKeyDown={handleKeyDown}
-        onContextMenu={menu.openAtContext}
+        onContextMenu={selection ? (event) => event.preventDefault() : menu.openAtContext}
       >
         <div className="media-row-main">
           <div className="media-thumb">
@@ -327,16 +358,18 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
         <span className="media-col media-col-dur">{entry.duration > 0 ? formatDuration(entry.duration) : "—"}</span>
         <span className="media-col media-col-date">{formatDate(entry.lastAccess || entry.addedAt)}</span>
         <div className="media-col-actions">
-          <button
-            className="card-menu-trigger"
-            type="button"
-            aria-label="更多操作"
-            aria-haspopup="menu"
-            aria-expanded={menu.isOpen}
-            onClick={menu.toggleFromButton}
-          >
-            <span /><span /><span />
-          </button>
+          {selection ? <CardCheck /> : (
+            <button
+              className="card-menu-trigger"
+              type="button"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={menu.isOpen}
+              onClick={menu.toggleFromButton}
+            >
+              <span /><span /><span />
+            </button>
+          )}
         </div>
         <CardContextMenu anchor={menu.anchor} actions={menuActions} onClose={menu.close} />
       </article>
@@ -345,13 +378,13 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
 
   return (
     <article
-      className={`media-card local-card${!entry.available ? " missing-media" : ""}${unprocessed ? " unprocessed-media" : ""}${menu.isOpen ? " menu-open" : ""}`}
-      role="button"
+      className={`media-card local-card${!entry.available ? " missing-media" : ""}${unprocessed ? " unprocessed-media" : ""}${cardClass(selection, menu.isOpen)}`}
+      {...cardRole(selection)}
       tabIndex={0}
       title={cardHint}
       onClick={handleCardClick}
       onKeyDown={handleKeyDown}
-      onContextMenu={menu.openAtContext}
+      onContextMenu={selection ? (event) => event.preventDefault() : menu.openAtContext}
     >
       <div className="media-thumb">
         {thumbnail ? <img src={thumbnail} alt="" /> : <MediaPlaceholderIcon kind={entry.audioOnly ? "audio" : "video"} />}
@@ -368,16 +401,18 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
         )}
         {entry.duration > 0 && <span className="media-duration">{formatDuration(entry.duration)}</span>}
         {running && <span className="card-progress" style={{ width: `${runningProgress}%` }} />}
-        <button
-          className="card-menu-trigger"
-          type="button"
-          aria-label="更多操作"
-          aria-haspopup="menu"
-          aria-expanded={menu.isOpen}
-          onClick={menu.toggleFromButton}
-        >
-          <span /><span /><span />
-        </button>
+        {selection ? <CardCheck /> : (
+          <button
+            className="card-menu-trigger"
+            type="button"
+            aria-label="更多操作"
+            aria-haspopup="menu"
+            aria-expanded={menu.isOpen}
+            onClick={menu.toggleFromButton}
+          >
+            <span /><span /><span />
+          </button>
+        )}
       </div>
       <div className="media-card-copy">
         <strong title={entry.sourcePath || entry.title}>{entry.title}</strong>
@@ -388,11 +423,15 @@ export function LocalMediaCard(props: LocalMediaCardProps) {
   );
 }
 
-export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAssociate, onDelete }: { entry: CloudEntry; view: ViewMode; thumbnail?: string; adopting: boolean; onEdit: (entry: CloudEntry) => Promise<void>; onAssociate: (entry: CloudEntry) => Promise<void>; onDelete: (entry: CloudEntry) => void }) {
+export function CloudMediaCard({ selection, entry, view, thumbnail, adopting, onEdit, onAssociate, onDelete }: { selection?: CardSelection; entry: CloudEntry; view: ViewMode; thumbnail?: string; adopting: boolean; onEdit: (entry: CloudEntry) => Promise<void>; onAssociate: (entry: CloudEntry) => Promise<void>; onDelete: (entry: CloudEntry) => void }) {
   const menu = useCardMenu();
   const canOpen = !adopting && hasCloudSubtitles(entry);
 
   const handleCardClick = () => {
+    if (selection) {
+      if (!selection.blocked) selection.onToggle();
+      return;
+    }
     if (menu.isOpen || !canOpen) return;
     void onAssociate(entry);
   };
@@ -417,13 +456,13 @@ export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAss
   if (view === "list") {
     return (
       <article
-        className={`media-card media-row cloud-card${menu.isOpen ? " menu-open" : ""}`}
-        role="button"
+        className={`media-card media-row cloud-card${cardClass(selection, menu.isOpen)}`}
+        {...cardRole(selection)}
         tabIndex={0}
-        title={canOpen ? "点击关联本地视频" : undefined}
+        title={selection ? selection.blocked || undefined : canOpen ? "点击关联本地视频" : undefined}
         onClick={handleCardClick}
         onKeyDown={handleKeyDown}
-        onContextMenu={menu.openAtContext}
+        onContextMenu={selection ? (event) => event.preventDefault() : menu.openAtContext}
       >
         <div className="media-row-main">
           <div className="media-thumb cloud-thumb">
@@ -434,21 +473,23 @@ export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAss
             <span className="badge tone-accent">{adopting ? "取回字幕中" : "仅云端"}</span>
           </div>
         </div>
-        <span className="media-col media-col-res">{entry.ownerName || "云端"}</span>
+        <span className="media-col media-col-res">云端</span>
         <span className="media-col media-col-size">—</span>
         <span className="media-col media-col-dur">{entry.duration > 0 ? formatDuration(entry.duration) : "—"}</span>
         <span className="media-col media-col-date">{formatDate(entry.updatedAt)}</span>
         <div className="media-col-actions">
-          <button
-            className="card-menu-trigger"
-            type="button"
-            aria-label="更多操作"
-            aria-haspopup="menu"
-            aria-expanded={menu.isOpen}
-            onClick={menu.toggleFromButton}
-          >
-            <span /><span /><span />
-          </button>
+          {selection ? <CardCheck /> : (
+            <button
+              className="card-menu-trigger"
+              type="button"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              aria-expanded={menu.isOpen}
+              onClick={menu.toggleFromButton}
+            >
+              <span /><span /><span />
+            </button>
+          )}
         </div>
         <CardContextMenu anchor={menu.anchor} actions={menuActions} onClose={menu.close} />
       </article>
@@ -457,13 +498,13 @@ export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAss
 
   return (
     <article
-      className={`media-card cloud-card${menu.isOpen ? " menu-open" : ""}`}
-      role="button"
+      className={`media-card cloud-card${cardClass(selection, menu.isOpen)}`}
+      {...cardRole(selection)}
       tabIndex={0}
-      title={canOpen ? "点击关联本地视频" : undefined}
+      title={selection ? selection.blocked || undefined : canOpen ? "点击关联本地视频" : undefined}
       onClick={handleCardClick}
       onKeyDown={handleKeyDown}
-      onContextMenu={menu.openAtContext}
+      onContextMenu={selection ? (event) => event.preventDefault() : menu.openAtContext}
     >
       <div className="media-thumb cloud-thumb">
         {thumbnail ? <img src={thumbnail} alt="" /> : <MediaPlaceholderIcon kind="cloud" />}
@@ -476,16 +517,18 @@ export function CloudMediaCard({ entry, view, thumbnail, adopting, onEdit, onAss
           </span>
         )}
         {entry.duration > 0 && <span className="media-duration">{formatDuration(entry.duration)}</span>}
-        <button
-          className="card-menu-trigger"
-          type="button"
-          aria-label="更多操作"
-          aria-haspopup="menu"
-          aria-expanded={menu.isOpen}
-          onClick={menu.toggleFromButton}
-        >
-          <span /><span /><span />
-        </button>
+        {selection ? <CardCheck /> : (
+          <button
+            className="card-menu-trigger"
+            type="button"
+            aria-label="更多操作"
+            aria-haspopup="menu"
+            aria-expanded={menu.isOpen}
+            onClick={menu.toggleFromButton}
+          >
+            <span /><span /><span />
+          </button>
+        )}
       </div>
       <div className="media-card-copy">
         <strong title={entry.title}>{entry.title}</strong>

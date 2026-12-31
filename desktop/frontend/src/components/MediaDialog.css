@@ -2,6 +2,11 @@
 .dialog { width: min(440px, 100%); border: 1px solid var(--line); border-radius: 17px; padding: 25px; background: var(--panel); box-shadow: 0 22px 70px rgba(0, 0, 0, .5); }
 .dialog h2 { margin: 6px 0 0; font-size: 19px; }
 .dialog p { margin: 18px 0; color: var(--mut); font-size: 13px; line-height: 1.6; }
+.dialog-list { display: grid; max-height: 168px; margin: 16px 0 0; border: 1px solid var(--line-soft); border-radius: 10px; padding: 5px 0; list-style: none; overflow: hidden auto; }
+.dialog-list li { overflow: hidden; padding: 4px 12px; color: var(--text); font-size: 12.5px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.dialog-list .badge { margin-left: 8px; }
+.dialog-list ~ p { margin: 12px 0; }
+.dialog p.dialog-danger { color: var(--danger); }
 .dialog-field { display: grid; gap: 8px; margin-top: 20px; color: var(--mut); font-size: 12px; }
 .dialog-field input { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: color-mix(in srgb, var(--bg) 72%, var(--panel)); color: var(--text); outline: none; }
 .dialog-field input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-dim); }

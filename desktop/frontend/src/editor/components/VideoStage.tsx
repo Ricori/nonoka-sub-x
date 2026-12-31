@@ -173,8 +173,8 @@ export function VideoStage() {
         onPointerDown={event => {
           if (stageRef.current) onStagePointerDown(event, stageRef.current);
         }}
-        onClick={() => {
-          if (shouldSwallowStageClick()) return;
+        onClick={event => {
+          if (shouldSwallowStageClick(event)) return;
           setPlaying(!playStore.get().playing);
         }}
         onDoubleClick={event => {

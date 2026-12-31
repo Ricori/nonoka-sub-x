@@ -84,6 +84,10 @@ function guessMedia(filename: string, media: readonly MediaEntry[]): string {
 
 const ADD_MEDIA = "__add_media__";
 
+/** What happens to the subtitles a media already has */
+export type AssImportMode = "replace" | "add";
+const MODES: ReadonlyArray<[AssImportMode, string]> = [["replace", "替换"], ["add", "加为新轨道"]];
+
 interface AssImportDialogProps {
   source: AxisSource;
   editorMode?: EditorMode;
@@ -96,7 +100,7 @@ interface AssImportDialogProps {
   hidden?: boolean;
   onClose: () => void;
   onAddMedia: () => Promise<MediaEntry | null>;
-  onImport: (entry: MediaEntry, source: AxisSource, opened?: AssOpenPlan) => Promise<void>;
+  onImport: (entry: MediaEntry, source: AxisSource, mode: AssImportMode, opened?: AssOpenPlan) => Promise<void>;
   onTranscribe: (entry: MediaEntry, source: AxisSource) => void;
 }
 
@@ -107,6 +111,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
   const [adding, setAdding] = useState(false);
   const [addIssue, setAddIssue] = useState("");
   const [comments, setComments] = useState(false);
+  const [picked, setPicked] = useState<AssImportMode>("replace");
   const usable = (entry: MediaEntry) => entry.available && !runningMedia.has(entry.id);
   const [mediaID, setMediaID] = useState(() => guessMedia(props.source.filename, media.filter(usable)));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -115,23 +120,29 @@ export function AssImportDialog(props: AssImportDialogProps) {
   const { parse, kind, decoded, filename } = source;
   const aeg = editorMode === "aeg" ? source.aeg : undefined;
   const entry = media.find(item => item.id === mediaID && usable(item)) ?? null;
-  const needsRun = !aeg?.completeOnly && (kind === "empty" || kind === "ja");
+  const mode: AssImportMode = entry?.documentAvailable ? picked : "replace";
+  const asTracks = mode === "add";
+  // A run rewrites the main subtitles, so added lines always go in as they are
+  const needsRun = !asTracks && !aeg?.completeOnly && (kind === "empty" || kind === "ja");
   // An SRT with nothing to fill in has no ASS to open as-is
   const canImportOnly = !needsRun || decoded !== null;
-  const plan = useMemo(() => decoded && !aeg ? planAssOpen(filename, decoded, {
+  const plan = useMemo(() => decoded && (!aeg || asTracks) ? planAssOpen(filename, decoded, {
     comments,
     ...(kind === "zh" ? { forceLang: "zh" as const } : {}),
-  }) : undefined, [aeg, comments, decoded, filename, kind]);
+  }) : undefined, [aeg, asTracks, comments, decoded, filename, kind]);
   const commentCount = plan?.imported.stats.comments ?? 0;
+  // Lines only the ASS file itself can hold; plain comments have their own checkbox
+  const left = plan ? plan.imported.stats.passthrough - (comments ? 0 : commentCount) : 0;
   const speakers = parse.speakers.length >= 2 ? parse.speakers : [];
   // Only an empty axis is recognised; overlapping lines there may swap words
-  const overlaps = kind === "empty" ? parse.overlaps : 0;
+  const overlaps = kind === "empty" && !asTracks ? parse.overlaps : 0;
   const coverage = clock(Math.max(...parse.rows.map(row => row.t1)));
   const working = busy || adding;
 
   // Same "将会 …" line as the task dialog: what the primary button does, then the alternative
   const extras = [speakers.length > 0 && `按说话人分成 ${speakers.length} 轨`, comments && commentCount > 0 && `注释放进「${COMMENT_TRACK}」轨`].filter(Boolean);
-  const summary = aeg?.completeOnly ? "完整导入 ASS"
+  const summary = asTracks ? `把 ${plan ? plan.imported.stats.editable : parse.rows.length} 条字幕加为新轨道`
+    : aeg?.completeOnly ? "完整导入 ASS"
     : kind === "empty" ? `转写补上文字（${parse.rows.length} 行）${canImportOnly ? "；也可以先只导入时间轴" : ""}`
     : kind === "ja" ? `翻译补上中文（${parse.rows.length} 行）${canImportOnly ? "；也可以先只导入原文" : ""}`
       : `直接导入 ${parse.rows.length} 条字幕${extras.length ? `，${extras.join("、")}` : ""}`;
@@ -182,7 +193,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
 
   const importOnly = () => {
     if (!entry) return;
-    void onImport(entry, source, plan);
+    void onImport(entry, source, mode, plan);
   };
 
   if (hidden) return null;
@@ -237,7 +248,7 @@ export function AssImportDialog(props: AssImportDialogProps) {
             </div>
             {!aeg?.completeOnly && <>
               <label>字幕类型<CustomSelect value={kind} disabled={working} options={(["empty", "ja", "zh", "bi"] as AxisKind[]).map((value) => ({ value, label: AXIS_KIND_LABEL[value] }))} onChange={(value) => setSource((current) => ({ ...current, kind: value }))} /></label>
-              <p className="axis-hint">{AXIS_KIND_HINT[kind]}；判断错了就在上面改</p>
+              <p className="axis-hint">{asTracks ? "" : AXIS_KIND_HINT[kind] + "；"}判断错了就在上面改</p>
             </>}
             {speakers.length > 0 && <p className="axis-hint ok">{`按 ${speakers.join("、")} 自动分轨`}</p>}
             {overlaps > 0 && <p className="axis-hint warn">{`${overlaps} 处两人同时说话：重叠处的词可能落到相邻那一行，导入后要人工校对`}</p>}
@@ -247,7 +258,19 @@ export function AssImportDialog(props: AssImportDialogProps) {
           <div className="axis-panel">
             <label>对应媒体<CustomSelect value={entry ? entry.id : ""} disabled={working} options={mediaOptions} onChange={(value) => void chooseMedia(value)} /></label>
             {addIssue && <p className="axis-hint bad">{addIssue}</p>}
-            {entry?.documentAvailable && <p className="axis-hint warn">这个媒体已有字幕，会被替换；旧字幕可以在历史里找回</p>}
+            {entry?.documentAvailable && <>
+              <div className="choice-row">
+                <span>这个媒体已有字幕</span>
+                <div role="radiogroup" aria-label="已有字幕怎么处理">
+                  {MODES.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={mode === value}
+                    className={mode === value ? "on" : undefined} disabled={working} onClick={() => setPicked(value)}>{label}</button>)}
+                </div>
+              </div>
+              <p className={"axis-hint" + (asTracks ? "" : " warn")}>{asTracks
+                ? "原来的字幕不动，新字幕放进单独的轨道"
+                : "原来的字幕会被换掉，可以在编辑器的「历史版本」里找回"}</p>
+              {asTracks && left > 0 && <p className="axis-hint warn">{`有 ${left} 行特效或复杂排版加不进来，需要的话请选「替换」`}</p>}
+            </>}
             {canImportOnly && commentCount > 0 && <label className="cleanup-check">
               <input type="checkbox" checked={comments} disabled={working} onChange={(event) => setComments(event.target.checked)} />
               <span><strong>{`把 ${commentCount} 行注释放进「${COMMENT_TRACK}」轨`}</strong><small>只显示在时间轴上，不画出来</small></span>

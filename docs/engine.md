@@ -70,6 +70,7 @@ engines/
 - **本地 CLI 没有冷却期**：上游在某个订阅连续失败后把它冻结 2 小时（存盘、跨任务），好让路由去用下一个模型；桌面端钉住一个模型，后面没有备用，冻结只会让任务直接失败，换了账号或额度恢复后也一样。纠错包的 `agent_freeze.install_agent_freeze_policy` 让所有冻结（包括旧版本留在盘上的）不生效，也不再发探测调用；CLI 的原话说额度用完时改报 `LocalAgentQuotaError`，带上重置时间，校对等阶段据此停下而不是重试。agy 的事件流里没有错误时，从 `events/stderr.log` 的 `AGY_ERROR` 取。设置页测试失败也带上 CLI 的原话（`tests/test_agent_freeze.py`），上锁文件不动。
 - **不再误报缺 tqdm**：启动器环境没有 tqdm，上锁的 `reporting._disabled_tqdm` 又在 `except` 里 `yield`，之后任何失败都会带上 `No module named 'tqdm'`。没装 tqdm 时，`net_diagnostics.install_tqdm_policy` 把它换成空操作。**何时去掉**：上游把 `yield` 移出 `except` 时。
 - **API 请求报自己的名字**：上锁文件不设 `User-Agent`，发出去的是 `python-httpx/<版本>`，有的服务按这个名字直接拒绝（B 站的 Index-Translate 公益接口回 HTTP 412 网页，经用户自己的 nginx 中转也一样）。纠错包的 `user_agent.install_user_agent_policy` 把它换成 `nonoka-sub-x`，调用方自己给了名字的不动（`tests/test_user_agent_policy.py`），上锁文件不动。**何时去掉**：上游自己设 `User-Agent` 时。
+- **准备任务把「请求」和「交付」写进同一条回复时能读**：两种回复各带一个 `<keep_entries>`，上锁的 `parse_prepare_reply` 在整段回复里找，找到两个就报错，重试也一样（#27）。纠错包的 `prepare_reply.install_prepare_reply_policy` 在纠错开始前包住它：有多个 `<keep_entries>` 时只读交付那一半，其他回复照旧（`tests/test_prepare_reply_policy.py`），上锁文件不动。**何时去掉**：同步到 FineSub 0.10.0 时，上游已修（[caca2331/finesub#29](https://github.com/caca2331/finesub/issues/29)）。
 - **网络与 LLM 失败附带连接阶段诊断**：纠错包的 `net_diagnostics.install_network_diagnostics` 在 `api_http_client` 上挂轻量的 httpcore trace，记录最近一次出站请求的阶段（TCP / TLS / 代理 CONNECT / 响应头）、对端 IP、路由、桌面端代理策略、异常原因链与解释器路径，在任务失败和设置页测试失败（含 35 秒超时）里一起透出并脱敏，同时把上游的 `config.toml` 代理提示改写成桌面端「设置 → 网络代理」（`tests/test_net_diagnostics.py`），上锁文件不动。
 
 证明在 `tests/test_engine_hermetic.py`（覆盖扫描、投毒、读取审计）、`tests/test_engine_sandbox.py`（沙箱、锚点、残留、两进程并发、`-I -B`），以及 `scripts/quality_gate.py --real` 的 `sandbox` 一项（运行前后对沙箱外的受保护位置做快照比对）。
@@ -102,6 +103,27 @@ engines/
 | **安装设施** | `finesub_bootstrap/`：转写包带原件（已删自下载），纠错包与知识库包带兼容包 | 不跟。上游若改了引擎对它的用法，由 `tests/test_runtime_pins.py` 的依赖面测试与 `tests/test_engine_packages.py` 的名单测试发现，在原件或兼容包里补上 |
 
 `scripts/finesub_align.py diff --ref <tag>` 取上游 `<tag>` 和 `UPSTREAM.json` 记录的 commit，只在关键算法路径上报告三类文件：上游在两个版本之间改了的；本地相对记录版本改过的；两边都改了、升级时要手工合的。它只出报告，不改任何文件。两份上游源码默认从 GitHub 下载源码包；`--base-dir`、`--upstream-dir` 可以指向已解压的上游仓库根目录（含 `src/finesub`），离线也能跑。
+
+#### 下次同步：0.9.0 → 0.10.0 的要点
+
+2026-12-28 对比 `v0.9.0` 与 `v0.10.0` 的结果，同步定在 0.10.1 之后的版本，做完删掉本节。
+
+**建议分两步**：先同步 LLM 与联网搜索（纠错包、知识库包），用户不用重下环境层；PyTorch 与转写部分另做。分开做时三个包的上游版本会暂时不同，而 `UPSTREAM.json`、基准锁和 `finesub_align.py` 都按同一版本检查，要先调整。
+
+第一步，LLM 与搜索：
+- **去掉 `prepare_reply.py`**：连同 `engine.py` 里的两处调用、测试和 2.1 里的那一条。
+- **搜索没搜成会停下**：断网、限流、额度用完时抛 `web_search.SearchUnservedError`，以前是悄悄继续。`finesub_correct/flawed.py` 的 `can_accept_flawed` 要认它，否则任务卡上没有「带着这一段继续」。放行的部分不写进知识库。
+- **不填 Key 也能搜**：顺序是 Exa → Parallel → Nimble → Tavily → Gemma 4，前四家先用免 Key 额度。界面现在没有 Key 就不能选「本地联网检索」（`settings.py` 的 `retrievalKeyConfigured`、`TranscriptionDialog.tsx` 的 `RETRIEVAL_KEY_HINT`），要放开，并告诉用户搜索词会发给这几家。
+- **新 Key**：`PARALLEL_KEYS`、`NIMBLE_KEYS`。要支持就加进设置页和纠错包 `PACKAGE.json` 的 `secrets`。
+- **合并冲突**：试合并只有 `llm/stages/correction/` 的 `attempts.py`、`context.py` 各一处。提示词模板没有变。
+
+第二步，PyTorch 与转写：
+- **PyTorch 2.11.0 → 2.14.1**（torchvision 0.29.1、triton-windows 3.8.0.post29，torchaudio 不变）：要重建 Python 环境层，用户要重下；识别文字可能有少量差异，要重跑真实样本。nonoka-sub-cloud 的 `modal_compute` 也钉在 2.11.0，一起评估。
+- **没有可用显卡就停下，不再自动改用 CPU**（`device.slow_steps_refusal`）：桌面端默认传 `device: "cuda"`，没显卡的用户本机转写会直接失败，要在界面上提示或给 CPU 选项。
+
+已单独做：MOSS Pro 单段上限 60 → 58 分钟（`nonoka_x/transcription/fill.py`，2026-12-28）。
+
+不跟：Apple 芯片（MLX、Metal）、命令行选项检查（`run_options.py`）、yt-dlp 自动更新（`pypi_latest.py`）。
 
 ### 3.3 常用命令
 ```bash

@@ -69,6 +69,16 @@
 .media-placeholder-svg { position: relative; z-index: 1; width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; opacity: .72; }
 .cloud-thumb { background: linear-gradient(145deg, color-mix(in srgb, var(--info) 17%, var(--panel)), color-mix(in srgb, var(--bg) 88%, var(--raised))); }
 
+/* 多选移除：勾选框占用菜单按钮的位置，悬停操作收起 */
+.library-select-bar { position: sticky; z-index: 5; top: 0; display: flex; align-items: center; gap: 8px; margin-top: 12px; border: 1px solid var(--accent-line); border-radius: var(--r-md); padding: 7px 8px 7px 14px; background: color-mix(in srgb, var(--accent) 8%, var(--panel)); color: var(--text); font-size: var(--fs-sm); }
+.library-select-bar > span { margin-right: auto; }
+.card-check { position: absolute; z-index: 4; right: 8px; top: 8px; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid rgba(255, 255, 255, .8); border-radius: 7px; background: rgba(16, 15, 24, .55); color: transparent; }
+.card-check svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.is-selected .card-check { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.library-view .media-card.is-selected .media-thumb { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.library-view .media-card.is-locked { opacity: .5; cursor: not-allowed; }
+.library-view .media-card.selecting .media-unprocessed-pill { display: none; }
+
 /* 刚导入未处理的视频：灰色蒙版，点击后直接打开开始任务弹窗 */
 .media-unprocessed-mask { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: rgba(24, 24, 34, .54); backdrop-filter: grayscale(55%) blur(1px); transition: background var(--ease); }
 .library-view .media-card:hover .media-unprocessed-mask { background: rgba(24, 24, 34, .42); }
@@ -129,6 +139,11 @@
 .list-view .media-col-actions .card-menu-trigger { position: static; width: 28px; height: 26px; border-color: transparent; background: transparent; color: var(--mut); backdrop-filter: none; }
 .list-view .media-col-actions .card-menu-trigger:hover,
 .list-view .media-row.menu-open .card-menu-trigger { border-color: var(--line-soft); background: var(--raised); color: var(--text); }
+
+.list-view .card-check { position: static; width: 20px; height: 20px; border-color: var(--line); background: transparent; }
+.list-view .is-selected .card-check { border-color: var(--accent); background: var(--accent); }
+.list-view .media-row.is-selected { border-color: var(--accent-line); background: var(--accent-dim); }
+.list-view .media-row.is-selected .media-thumb { border-color: var(--line-soft); box-shadow: none; }
 
 /* 右键 / 三点共用悬浮菜单（portal 挂在 body 上） */
 .card-menu-popover { position: fixed; z-index: 1200; display: grid; width: 176px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--panel) 96%, var(--raised)); box-shadow: 0 18px 44px rgba(0, 0, 0, .34); backdrop-filter: blur(12px); }

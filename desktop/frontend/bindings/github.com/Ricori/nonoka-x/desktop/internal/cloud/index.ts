@@ -7,8 +7,9 @@ export {
 };
 
 export type {
-    AdminKey,
+    AdminUser,
+    AdminUserPatch,
+    AdminUsersPage,
     Entry,
-    IssuedAdminKey,
     Session
 } from "./models.js";

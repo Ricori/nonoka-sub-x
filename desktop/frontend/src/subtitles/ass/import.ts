@@ -12,13 +12,15 @@
 //   text has kana), otherwise to the translation lane; a Japanese line and a Chinese line with the same start, end and Name on the same
 //   speaker become one segment. Nothing else is merged: two lines are never joined into one.
 // - Tracks: one per speaker style (the style name minus a language marker such as `-JP`)
-//   and one per typesetting style ("排版·<style>"). Within a track, events that overlap in
+//   and one per typesetting style ("排版·<style>"); in a file NNK exported, one per Name, as
+//   the tracks were (trackMarks.ts). Within a track, events that overlap in
 //   time go to extra tracks ("<name> · 2"), because a lane shows one line at a time.
 
 import { CN_STYLE, ORIGIN_STYLE } from '../styles.ts';
 import type { Lang, LaneAss, LaneMeta, SubtitleSegment, SubtitleTrack } from '../types.ts';
 import { parseEventText, type EventText } from './eventText.ts';
 import { playResOf, type AssEvent, type AssFile } from './file.ts';
+import { builtinLangOf, ownTracksOf } from './trackMarks.ts';
 
 /** More events of one style on screen at once than this: typesetting layers, not lines */
 const MAX_CONCURRENT_LINES = 8;
@@ -57,10 +59,14 @@ interface Lane {
   t0: number;
   t1: number;
   lang: Lang;
+  /** The style says the lane, rather than the text's kana */
+  sure: boolean;
   style: string;
   name: string;
   text: EventText;
   group: string;
+  /** The track's Name in a file NNK exported */
+  own?: string;
   /** a Comment line (see ImportOptions.comments) */
   comment?: boolean;
   /** Re-imported from an `nnk-fx-src` Comment line */
@@ -90,10 +96,12 @@ const ZH_MARK = new RegExp(
  * (`Haru-JP`, `CN`): kanji-only Japanese such as 元気？ has no kana to go by. Otherwise kana
  * means Japanese and anything else goes to the translation lane.
  */
-function langOf(style: string, plain: string): Lang {
+function langOf(style: string, plain: string): Pick<Lane, "lang" | "sure"> {
+  const builtin = builtinLangOf(style);
+  if (builtin) return { lang: builtin, sure: true };
   const ja = JA_MARK.test(style), zh = ZH_MARK.test(style);
-  if (ja !== zh) return ja ? "ja" : "zh";
-  return KANA.test(plain) ? "ja" : "zh";
+  if (ja !== zh) return { lang: ja ? "ja" : "zh", sure: true };
+  return { lang: KANA.test(plain) ? "ja" : "zh", sure: false };
 }
 
 const TYPESET_STYLE = /(^|[^a-z])(signs?|title|staff|screen|op|ed|logo|note|kara|karaoke|romaji)([^a-z]|$)|注释|屏注|标题|片头|片尾|歌词/i;
@@ -109,7 +117,7 @@ export const centis = (seconds: number) => Math.round(seconds * 100);
 
 function speakerOf(style: string): string {
   const trimmed = style.trim();
-  if (LANG_EXACT.test(trimmed)) return "对白";
+  if (LANG_EXACT.test(trimmed) || trimmed === ORIGIN_STYLE) return "对白";
   const stripped = trimmed.replace(LANG_SUFFIX, "").replace(LANG_PREFIX, "").trim();
   return stripped || "对白";
 }
@@ -120,13 +128,17 @@ function isTypeset(lane: Omit<Lane, "group">, layer: number): boolean {
     || inline.some(op => op.draw !== undefined));
 }
 
-/** Styles drawn by more than MAX_CONCURRENT_LINES events at once */
-function crowdedStyles(lanes: readonly { style: string; t0: number; t1: number }[]): Set<string> {
+/** What counts as one style when looking for typesetting layers: tracks NNK exported share styles */
+const crowdKey = (lane: { style: string; own?: string }) => `${lane.own ?? ""}\u0000${lane.style}`;
+
+/** Styles (see crowdKey) drawn by more than MAX_CONCURRENT_LINES events at once */
+function crowdedStyles(lanes: readonly { style: string; own?: string; t0: number; t1: number }[]): Set<string> {
   const byStyle = new Map<string, { t: number; d: number }[]>();
   for (const lane of lanes) {
-    const edges = byStyle.get(lane.style) ?? [];
+    const key = crowdKey(lane);
+    const edges = byStyle.get(key) ?? [];
     edges.push({ t: lane.t0, d: 1 }, { t: lane.t1, d: -1 });
-    byStyle.set(lane.style, edges);
+    byStyle.set(key, edges);
   }
   const out = new Set<string>();
   for (const [style, edges] of byStyle) {
@@ -205,9 +217,29 @@ export function importedStyles(file: AssFile): string {
   return `[Script Info]\nPlayResX: ${x}\nPlayResY: ${y}\n\n${body}\n`;
 }
 
+interface Draft { t0: number; t1: number; first: number; ja?: Lane; zh?: Lane }
+
+/** Keeps the groups of a file NNK exported apart from the names made up here (对白, 排版·…) */
+const OWN_GROUP = "\u0001";
+
+/**
+ * Two lines of one track at the same time that read as the same language: they are its two
+ * lanes. Kana did not settle it, so the exporter's order does: translation first.
+ */
+function splitTwins(draft: Draft, lane: Lane): boolean {
+  const first = (draft.ja ?? draft.zh)!;
+  if (first.sure && lane.sure) return false;
+  const zhFirst = first.sure ? first.lang === "zh" : lane.sure ? lane.lang === "ja" : true;
+  const [zh, ja] = zhFirst ? [first, lane] : [lane, first];
+  draft.zh = { ...zh, lang: "zh" };
+  draft.ja = { ...ja, lang: "ja" };
+  return true;
+}
+
 export function importAss(file: AssFile, options: ImportOptions = {}): ImportedAss {
   const passthrough: number[] = [];
   const candidates: Omit<Lane, "group">[] = [];
+  const own = ownTracksOf(file);
   let comments = 0;
   file.events.forEach((event, index) => {
     const f = event.fields;
@@ -226,10 +258,14 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
       return;
     }
     const text = parseEventText(f.text ?? "");
+    const style = (f.style ?? "").trim();
+    const actor = comment ? null : own?.actorOf(event) ?? null;
+    const marked = actor !== null ? own?.langOf(actor, style) : null;
     candidates.push({
-      event, index, t0, t1, text,
-      lang: !comment && options.forceLang ? options.forceLang : langOf((f.style ?? "").trim(), text.plain),
-      style: (f.style ?? "").trim(),
+      event, index, t0, t1, text, style,
+      ...(!comment && options.forceLang ? { lang: options.forceLang, sure: true }
+        : marked ? { lang: marked, sure: true } : langOf(style, text.plain)),
+      ...(actor !== null ? { own: actor } : {}),
       name: (f.name ?? "").trim(),
       ...(comment ? { comment } : {}),
       ...(fxSource ? { fxSource } : {}),
@@ -240,13 +276,13 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
   const lanes: Lane[] = [];
   for (const lane of candidates) {
     if (lane.comment) { lanes.push({ ...lane, group: COMMENT_TRACK }); continue; }
-    if (!lane.fxSource && crowded.has(lane.style)) { passthrough.push(lane.index); continue; }
+    if (!lane.fxSource && crowded.has(crowdKey(lane))) { passthrough.push(lane.index); continue; }
+    if (lane.own !== undefined) { lanes.push({ ...lane, group: OWN_GROUP + lane.own }); continue; }
     const layer = Number(lane.event.fields.layer) || 0;
     lanes.push({ ...lane, group: isTypeset(lane, layer) ? `排版·${lane.style || "Default"}` : speakerOf(lane.style) });
   }
 
   // Pair a source line with its translation: same group, start, end and Name, first come first served
-  interface Draft { t0: number; t1: number; first: number; ja?: Lane; zh?: Lane }
   const drafts: Draft[] = [];
   const open = new Map<string, Draft[]>();
   let paired = 0;
@@ -259,10 +295,29 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
       paired++;
       continue;
     }
+    // Both lanes of a track in one style, and the text did not tell them apart
+    const twin = lane.own !== undefined ? waiting.find(d => !d.ja || !d.zh) : undefined;
+    if (twin && splitTwins(twin, lane)) { paired++; continue; }
     const draft: Draft = { t0: lane.t0, t1: lane.t1, first: lane.index, [lane.lang]: lane };
     waiting.push(draft);
     open.set(key, waiting);
     drafts.push(draft);
+  }
+
+  // The exporter trims a lane's overlaps on its own, so the two halves of a line may end apart
+  const halves = new Map<string, Draft>();
+  for (const draft of [...drafts]) {
+    const lane = (draft.ja ?? draft.zh)!;
+    if (lane.own === undefined || (draft.ja && draft.zh)) continue;
+    const key = `${lane.group}\u0000${centis(draft.t0)}`;
+    const other = halves.get(key);
+    if (!other) { halves.set(key, draft); continue; }
+    if (other[lane.lang]) continue;
+    other[lane.lang] = lane;
+    other.t1 = Math.min(other.t1, draft.t1);
+    drafts.splice(drafts.indexOf(draft), 1);
+    halves.delete(key);
+    paired++;
   }
 
   // Group → sub-tracks without overlaps
@@ -273,7 +328,7 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
     list.push(draft);
     groups.set(group, list);
   }
-  interface Built { name: string; drafts: Draft[]; duration: number; typeset: boolean; comment: boolean }
+  interface Built { rank: number; name: string; drafts: Draft[]; duration: number; typeset: boolean; comment: boolean }
   const built: Built[] = [];
   for (const [group, list] of groups) {
     list.sort((a, b) => a.t0 - b.t0 || a.first - b.first);
@@ -284,17 +339,22 @@ export function importAss(file: AssFile, options: ImportOptions = {}): ImportedA
       sub.drafts.push(draft);
       sub.end = draft.t1;
     }
+    const actor = (list[0].ja ?? list[0].zh)!.own;
+    const name = actor !== undefined && own ? own.nameOf(actor) : group;
     subs.forEach((sub, i) => built.push({
-      name: i === 0 ? group : `${group} · ${i + 1}`,
+      rank: actor !== undefined && own ? own.orderOf(actor) : Infinity,
+      name: i === 0 ? name : `${name} · ${i + 1}`,
       drafts: sub.drafts,
       duration: sub.drafts.reduce((sum, d) => sum + (d.t1 - d.t0), 0),
       typeset: group.startsWith("排版·"),
       comment: group === COMMENT_TRACK,
     }));
   }
-  // The busiest dialogue track opens as the default one; the rest keep the file's first-seen order
-  const order = [...built].sort((a, b) => a.drafts[0].first - b.drafts[0].first);
-  const main = built.filter(b => !b.comment)
+  // The tracks the file lists open in that order. Otherwise the busiest dialogue track opens as
+  // the default one and the rest keep the file's first-seen order
+  const byRank = (a: Built, b: Built) => (a.rank === b.rank ? 0 : a.rank - b.rank);
+  const order = [...built].sort((a, b) => byRank(a, b) || a.drafts[0].first - b.drafts[0].first);
+  const main = order.find(b => b.rank !== Infinity) ?? built.filter(b => !b.comment)
     .sort((a, b) => Number(a.typeset) - Number(b.typeset) || b.duration - a.duration)[0];
 
   const toTrack = (b: Built) => {

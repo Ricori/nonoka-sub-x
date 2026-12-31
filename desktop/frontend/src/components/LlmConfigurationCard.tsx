@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { FineSubBaseUrlState, FineSubKeyState, FineSubModelProvider, FineSubModelRoute, FineSubModelRoutingState } from "../bridge/settings.ts";
 import { fineSubSettings } from "../bridge/settings.ts";
+import { quotaHintText } from "./quotaHint.ts";
 import type { ProviderChoice } from "./llmRouting.ts";
 import { choiceIdOf, effectiveRoute, hasDraft, loadModelMemory, modelTestTimeoutSeconds, pickModelForProvider, preferredMember, providerChoices, routeSettingName, saveModelMemory } from "./llmRouting.ts";
 import { InfoTip } from "./InfoTip.tsx";
@@ -19,6 +20,7 @@ interface LlmConfigurationCardProps {
   /** 联网搜索凭据（已过滤掉 HF_TOKEN）。 */
   searchKeys?: FineSubKeyState[];
   correctorIssue?: string;
+  cloudAccount?: CloudLlmAccount;
   drafts: Record<string, string>;
   busy: boolean;
   message?: string;
@@ -26,6 +28,12 @@ interface LlmConfigurationCardProps {
   onDismissMessage?: () => void;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   onSave: (updates: Record<string, string | null>, name: string) => Promise<void>;
+}
+
+/** The Nonoka Cloud account as this card needs it. No `llmRemaining` is unlimited. */
+export interface CloudLlmAccount {
+  authenticated: boolean;
+  llmRemaining?: number;
 }
 
 function maskedOf(key: FineSubKeyState | undefined): string {
@@ -42,6 +50,7 @@ export function LlmConfigurationCard({
   modelRouting,
   searchKeys = [],
   correctorIssue = "",
+  cloudAccount,
   drafts,
   busy,
   message = "",
@@ -51,6 +60,7 @@ export function LlmConfigurationCard({
   onSave,
 }: LlmConfigurationCardProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const cloudSpent = cloudAccount?.authenticated === true && cloudAccount.llmRemaining === 0;
   const modelMemory = useRef<Record<string, Record<string, string>>>(loadModelMemory());
 
   useEffect(() => {
@@ -146,7 +156,7 @@ export function LlmConfigurationCard({
   const blocker = !selected
     ? "先选择一个提供商"
     : selected.kind === "cloud" && !selected.available
-      ? "请先登录 Nonoka Cloud 账号"
+      ? cloudSpent ? `云端 LLM 剩余 0 次，可改用自己的 API Key。${quotaHintText}` : "请先登录 Nonoka Cloud 账号"
       : selected.requiresKey && !(selectedKey?.configured || (drafts[selected.keyName] ?? "").trim())
         ? `请填写 ${selected.label} API Key`
         : selected.customEndpoint && !urlValue(selected).trim()
@@ -184,7 +194,7 @@ export function LlmConfigurationCard({
 
   const choiceSuffix = (choice: ProviderChoice) => {
     const single = choice.members.length === 1 ? choice.members[0] : undefined;
-    if (single?.kind === "cloud") return single.available ? "（免费）" : "（需登录云端）";
+    if (single?.kind === "cloud") return cloudSpent ? "（剩余 0 次）" : !single.available ? "（需登录云端）" : cloudAccount?.llmRemaining === undefined ? "" : `（剩余 ${cloudAccount.llmRemaining} 次）`;
     if (single && !single.requiresKey) return single.available ? "（本地 CLI）" : "（未检测到 CLI）";
     return choice.members.some(isConfigured) ? "" : "（未配置）";
   };
@@ -296,7 +306,7 @@ export function LlmConfigurationCard({
   const providerHintTip = selected && !selected.requiresKey
     ? [
       selected.kind === "cloud"
-        ? `通过 Nonoka Cloud 账号运行（${selected.available ? "已登录" : "未登录"}）`
+        ? `通过 Nonoka Cloud 账号运行（${selected.available ? "已登录" : cloudSpent ? "剩余 0 次" : "未登录"}）`
         : `本机 CLI 订阅，无需 API Key（${selected.available ? "已检测到" : "未检测到"}）`,
       selected.note || "",
     ].filter(Boolean).join("\n")

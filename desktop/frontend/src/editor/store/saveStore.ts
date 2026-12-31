@@ -93,6 +93,10 @@ function savePayload() {
   });
 }
 
+/** The document as it is now, unsaved edits included, in the saved format */
+export const currentDocument = (): EditDocument | null =>
+  saveStore.get().dirty ? savePayload() as unknown as EditDocument : getLoadedDocument();
+
 export interface SaveBaseline {
   rev: number;
   nonOcrHash: string;

@@ -3,6 +3,7 @@ import test from "node:test";
 import { prepareAegDirectAssImport, buildAegSharedDocument } from "../src/aeg-editor/aegDocumentFormat.ts";
 import { importAssDocument } from "../src/subtitles/sharedDocument.ts";
 import { DEFAULT_STYLE_SHEET } from "../src/subtitles/constants.ts";
+import { addSubtitles, rowTracks } from "../src/subtitles/addTracks.ts";
 import { editableAegRows } from "../src/subtitles/aegNnk.ts";
 import { documentAss, documentSrt } from "../src/subtitles/document.ts";
 import { openedAss, planAssOpen } from "../src/subtitles/ass/opened.ts";
@@ -266,4 +267,19 @@ test("batch export honors aeg_document.show_original === false and openAegForNnk
   const exported = documentAss(base);
   assert.match(exported, /PreFormatRaw/);
   assert.match(exported, /Hello, world/);
+});
+
+test("adding tracks binds both new languages without modifying existing Aeg events", () => {
+  const base = fixture();
+  const original = structuredClone(base);
+  const added = rowTracks([{ t0: 5, t1: 6, ja: "Original", zh: "Translation" }]);
+  const saved = addSubtitles(base, base.styles, added, "extra.srt");
+  assert.deepEqual(base, original);
+  const id = saved.tracks.at(-1).segs[0].id;
+  assert.ok(id);
+  const events = saved.aeg_document.events;
+  assert.deepEqual(events.slice(0, original.aeg_document.events.length), original.aeg_document.events);
+  assert.deepEqual(events.filter(event => event.segment_id === id).map(event => event.side).sort(), ["ja", "zh"]);
+  const reopened = buildAegSharedDocument(saved).document;
+  assert.deepEqual(reopened.events.slice(-2).map(event => event.text).sort(), ["Original", "Translation"]);
 });

@@ -48,10 +48,20 @@ const FORMAT_OPTIONS: Array<{ value: SubtitleFormat; label: string }> = [
   { value: "srt-ja", label: "SRT · 仅原文" },
 ];
 
+type ExportTarget = "source" | "pick";
+
+const TARGET_OPTIONS: Array<{ value: ExportTarget; label: string }> = [
+  { value: "source", label: "存到视频所在文件夹" },
+  { value: "pick", label: "存到指定文件夹…" },
+];
+
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+
 export function BatchPage(props: BatchPageProps) {
   const { active, media, selected, setSelected, onCloud, runningTasks, queue, importing, message, messageTone } = props;
   const [query, setQuery] = useState("");
   const [format, setFormat] = useState<SubtitleFormat>("ass");
+  const [target, setTarget] = useState<ExportTarget>("source");
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState<{ text: string; tone: NoticeTone; path: string } | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -115,15 +125,17 @@ export function BatchPage(props: BatchPageProps) {
   const exportAll = async () => {
     setExportNote(null);
     try {
-      const folder = await mediaLibrary.pickSubtitleFolder();
-      if (!folder) return;
+      const folder = target === "pick" ? await mediaLibrary.pickSubtitleFolder() : null;
+      if (folder === "") return;
       setExporting(true);
       const { saved, failed: missed } = await exportSubtitles(exportable, format, folder);
       const detail = missed.map((item) => `${item.title}：${item.message}`).join("；");
+      const folders = new Set(saved.map(folderOf));
+      const place = folders.size === 1 ? [...folders][0] : "各自视频所在的文件夹";
       setExportNote({
-        text: missed.length === 0 ? `已导出 ${saved.length} 个字幕到 ${folder}` : `导出 ${saved.length} 个，失败 ${missed.length} 个。${detail}`,
+        text: missed.length === 0 ? `已导出 ${saved.length} 个字幕到 ${place}` : `导出 ${saved.length} 个，失败 ${missed.length} 个。${detail}`,
         tone: missed.length === 0 ? "success" : "warn",
-        path: saved[0] ?? "",
+        path: folders.size === 1 ? saved[0]! : "",
       });
     } catch (error) {
       setExportNote({ text: `导出失败：${error instanceof Error ? error.message : String(error)}`, tone: "warn", path: "" });
@@ -206,6 +218,7 @@ export function BatchPage(props: BatchPageProps) {
         {exportable.length > 0 && (
           <footer className="batch-export">
             <CustomSelect<SubtitleFormat> ariaLabel="导出格式" value={format} options={FORMAT_OPTIONS} onChange={setFormat} />
+            <CustomSelect<ExportTarget> ariaLabel="保存位置" value={target} options={TARGET_OPTIONS} onChange={setTarget} />
             <button type="button" className="primary-button" disabled={exporting} onClick={() => void exportAll()}>{exporting ? "正在导出…" : `导出字幕（${exportable.length} 个）`}</button>
           </footer>
         )}

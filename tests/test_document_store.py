@@ -28,19 +28,24 @@ from nonoka_x.document_store import DocumentStore, RevisionConflict, _atomic_jso
 def test_import_keeps_incoming_ass_source_when_history_rolls(tmp_path: Path) -> None:
     store = DocumentStore(tmp_path, history_limit=2)
     video = "loc_reimport"
-    store.import_ass(video, {"subtitles": []}, text="old", ref={})
-    for rev in range(2):
-        store.save(video, expected_rev=rev, subtitles=[])
+    # Imports have their own retention budget, independent of ordinary saves.
+    for rev in range(document_store._KEPT_LIMIT + 1):
+        store.import_ass(video, {"subtitles": []}, text=str(rev), ref={})
     fresh = store.import_ass(video, {"subtitles": []}, text="new", ref={})
     assert store.ass_source(video) == (fresh["ass_import"]["sha"], "new")
-    assert len(list((store.directory(video) / "history").glob("*.json"))) == 2
+    versions = store.versions(video)
+    assert len(versions) == document_store._KEPT_LIMIT
+    assert versions[-1]["rev"] == 1
 
 
 def test_restoring_oldest_backup_keeps_its_ass_source_after_history_rolls(tmp_path: Path) -> None:
     store = DocumentStore(tmp_path, history_limit=2)
     video_id = "loc_restore_ass"
-    for title in ("original", "old", "current"):
+    for title in ("original", "old"):
         store.import_ass(video_id, {"subtitles": [], "title": title}, text=title, ref={"file": title})
+    # Switch to a non-ASS draft. Rev 1 is now the only reference to "old"
+    # and will age out of ordinary history on the next restore.
+    store.save(video_id, expected_rev=1, subtitles=[], backup_draft={"title": "current"})
     current = store.save(video_id, expected_rev=2, subtitles=[])
     draft = store.read_backup(video_id, "history:00000001", expected_rev=current["rev"])
     old_sha = draft["ass_import"]["sha"]
@@ -186,7 +191,7 @@ def test_whole_replacement_skips_old_user_state_and_writes_native_history(tmp_pa
         assert replaced[field] == incoming[field], field
     assert "manual-row" not in {segment["id"] for track in replaced["tracks"] for segment in track["segs"]}
     replacement_snapshots = [
-        item for item in store.versions("loc_aeg_whole_replace")
+        item for item in store.retained_versions("loc_aeg_whole_replace")
         if item["kind"] == "replacement-snapshot"
     ]
     assert [item["document_id"] for item in replacement_snapshots] == [legacy_document_id]
@@ -544,3 +549,110 @@ def test_partial_save_preserves_tracks_effects_and_persists_ownership_fields(tmp
     )
     assert "effect_ownership" not in cleared
     assert cleared["nnk_k_source_segment_ids"] == ["s1"]
+
+
+# ── Earlier versions ────────────────────────────────────────────────
+
+
+def _projection(text: str, **more: object) -> dict:
+    return {
+        "title": "片子", "source": "D:/v.mp4", "fp": "fp1", "tracks": [], "track_meta": {},
+        "subtitles": [{"t0": 0.0, "t1": 1.0, "ja": "", "zh": text}], **more,
+    }
+
+
+def _save(store, text: str) -> dict:
+    rev = store.read("v")["rev"]
+    return store.save("v", expected_rev=rev, subtitles=[{"t0": 0.0, "t1": 1.0, "ja": "", "zh": text}])
+
+
+def test_versions_are_listed_newest_first_with_what_replaced_them(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path)
+    store.create("v", _projection("一", tracks=[{"id": "t1", "segs": [{}, {}]}]))
+    assert store.versions("v") == []
+    _save(store, "二")
+    store.create("v", _projection("三"), replace_default=True, reason="task")
+    store.import_ass("v", _projection("四"), text="[Events]\n", ref={"file": "a.ass"})
+
+    listed = store.versions("v")
+    assert [(item["rev"], item["before"], item["lines"]) for item in listed] == [(2, "import", 3), (1, "task", 3), (0, "", 3)]
+    assert all(item["saved_at"] for item in listed)
+    assert store.version("v", 1)["subtitles"][0]["zh"] == "二"
+    assert "history_before" not in store.version("v", 1)
+    with pytest.raises(document_store.VersionNotFound):
+        store.version("v", 9)
+
+
+def test_restoring_goes_forward_and_can_be_undone(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path)
+    store.create("v", _projection("旧"))
+    store.import_ass("v", _projection("新", title="改名后", source="E:/v.mp4"), text="[Events]\n", ref={"file": "a.ass"})
+
+    restored = store.restore("v", 0, expected_rev=1)
+    assert (restored["rev"], restored["subtitles"][0]["zh"]) == (2, "旧")
+    assert "ass_import" not in restored and "history_before" not in store.read("v")
+    assert (restored["title"], restored["source"]) == ("改名后", "E:/v.mp4"), "these follow the media"
+    assert [(item["rev"], item["before"]) for item in store.versions("v")] == [(1, "restore"), (0, "import")]
+
+    again = store.restore("v", 1, expected_rev=2)
+    assert again["subtitles"][0]["zh"] == "新"
+    assert store.ass_source("v") is not None, "the file the version patches is still there"
+
+
+def test_restoring_over_a_newer_save_is_refused(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path)
+    store.create("v", _projection("一"))
+    _save(store, "二")
+    with pytest.raises(document_store.RevisionConflict):
+        store.restore("v", 0, expected_rev=0)
+    assert store.read("v")["subtitles"][0]["zh"] == "二"
+
+
+def test_a_version_an_import_replaced_outlives_the_limit(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path, history_limit=3)
+    store.create("v", _projection("原来的"))
+    store.import_ass("v", _projection("导入的"), text="[Events]\n", ref={"file": "a.ass"})
+    for n in range(8):
+        _save(store, str(n))
+    assert [item["rev"] for item in store.versions("v")] == [8, 7, 6, 0]
+    assert store.version("v", 0)["subtitles"][0]["zh"] == "原来的"
+
+
+def test_snapshots_from_older_builds_are_told_by_their_ass_file(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path, history_limit=3)
+    store.create("v", _projection("原来的"))
+    store.import_ass("v", _projection("导入的"), text="[Events]\n", ref={"file": "a.ass"})
+    # What an older build left: no label, no index
+    old = tmp_path / "v" / "history" / "00000000.json"
+    _atomic_json(old, store.version("v", 0))
+    (tmp_path / "v" / "history-index.json").unlink(missing_ok=True)
+    for n in range(8):
+        _save(store, str(n))
+    assert [(item["rev"], item["before"]) for item in store.versions("v")] == [(8, ""), (7, ""), (6, ""), (0, "import")]
+
+
+def test_an_unreadable_snapshot_does_not_hide_the_rest(tmp_path: Path) -> None:
+    store = document_store.DocumentStore(tmp_path)
+    store.create("v", _projection("一"))
+    _save(store, "二")
+    _save(store, "三")
+    (tmp_path / "v" / "history" / "00000000.json").write_text("{", encoding="utf-8")
+    assert [item["rev"] for item in store.versions("v")] == [1]
+
+
+def test_aeg_backups_and_nnk_history_share_task_snapshots(tmp_path: Path) -> None:
+    store = DocumentStore(tmp_path)
+    extension = {"schema": 1, "body_format": "ass", "events": [], "nodes": []}
+    store.apply_result("v", _projection("first", aeg_document=extension), result_mode="replace",
+                       source_task_id="task-1", reason="task")
+    store.apply_result("v", _projection("second"), result_mode="replace", source_task_id="task-2",
+                       reason="task", preserve_user_state=False)
+    assert store.versions("v")[0]["before"] == "task"
+    assert store.retained_versions("v") == []
+    draft = store.read_backup("v", "history:00000000", expected_rev=1)
+    assert "history_before" not in draft
+    assert draft["aeg_document"] == extension
+    restored = store.restore("v", 0, expected_rev=1)
+    assert restored["aeg_document"] == extension
+    assert "source_task_id" not in restored
+    assert store.versions("v")[0]["before"] == "restore"

@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { hasCloudSubtitles } from "../bridge/cloud.ts";
 import type { DialogState, SubtitleDeleteScope } from "../app/types.ts";
 import "./MediaDialog.css";
 
@@ -32,7 +33,46 @@ function cloudTaskActive(dialog: Extract<DialogState, { kind: "delete-subtitles"
   return dialog.cloudEntry?.status === "queued" || dialog.cloudEntry?.status === "running";
 }
 
-export function MediaDialog({ dialog, busy, setDialog, onSubmit }: MediaDialogProps) {
+type BulkRemoval = Extract<DialogState, { kind: "remove-many" }>;
+
+function BulkRemoveDialog({ dialog, busy, setDialog, onSubmit }: Omit<MediaDialogProps, "dialog"> & { dialog: BulkRemoval }) {
+  const { local, cloudOnly, cloudCopies } = dialog.plan;
+  // 重新导入会得到新条目，本机字幕接不回来；只有留着云端那份才取得回。
+  const lost = local.filter((entry) => entry.documentAvailable && (dialog.deleteCloud
+    || !cloudCopies.some((copy) => hasCloudSubtitles(copy) && copy.fingerprint === entry.fingerprint))).length;
+  const permanent = cloudOnly.length > 0 || dialog.deleteCloud;
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialog(null); }}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <h2 id="dialog-title">移除选中的 {local.length + cloudOnly.length} 个</h2>
+        <ul className="dialog-list">
+          {local.map((entry) => <li key={`local:${entry.id}`} title={entry.title}>{entry.title}</li>)}
+          {cloudOnly.map((entry) => <li key={`cloud:${entry.id}`} title={entry.title}>{entry.title}<span className="badge tone-accent">仅云端</span></li>)}
+        </ul>
+        {local.length > 0 && <p>{local.length} 个视频会从本机媒体库移除，原视频文件不会被删除。</p>}
+        {lost > 0 && <p className="dialog-danger">其中 {lost} 个的字幕移除后就打不开了，需要的话请先导出。</p>}
+        {cloudOnly.length > 0 && <p className="dialog-danger">{cloudOnly.length} 份仅云端的字幕会永久删除，无法恢复。</p>}
+        {cloudCopies.length > 0 && (
+          <label className={`dialog-choice ${dialog.deleteCloud ? "selected" : ""}`}>
+            <input type="checkbox" checked={dialog.deleteCloud} disabled={busy} onChange={(event) => setDialog({ ...dialog, deleteCloud: event.target.checked })} />
+            <span><strong>同时永久删除这些视频的云端字幕（{cloudCopies.length} 份）</strong><small>{dialog.deleteCloud ? "删除后无法恢复。" : "不勾选的话，云端字幕会保留。"}</small></span>
+          </label>
+        )}
+        <div className="dialog-actions">
+          <button disabled={busy} onClick={() => setDialog(null)}>取消</button>
+          <button className="danger-button" disabled={busy} onClick={() => void onSubmit()}>{busy ? "处理中…" : permanent ? "移除并永久删除" : "确认移除"}</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function MediaDialog(props: MediaDialogProps) {
+  const { dialog } = props;
+  return dialog.kind === "remove-many" ? <BulkRemoveDialog {...props} dialog={dialog} /> : <SingleDialog {...props} dialog={dialog} />;
+}
+
+function SingleDialog({ dialog, busy, setDialog, onSubmit }: Omit<MediaDialogProps, "dialog"> & { dialog: Exclude<DialogState, BulkRemoval> }) {
   const isCloudRemove = dialog.kind === "cloud-remove";
   const isSubtitleRemove = dialog.kind === "delete-subtitles";
   const choices = isSubtitleRemove ? scopeChoices(dialog) : [];

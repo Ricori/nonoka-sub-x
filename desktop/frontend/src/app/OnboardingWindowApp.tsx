@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import type { Snapshot as SidecarSnapshot } from "../../bindings/github.com/Ricori/nonoka-x/desktop/internal/sidecar/models.js";
-import { cloudAccount, DEFAULT_CLOUD_BACKEND } from "../bridge/cloud.ts";
+import { cloudAccount } from "../bridge/cloud.ts";
 import type { CloudSession } from "../bridge/cloud.ts";
 import { desktopPreferences } from "../bridge/preferences.ts";
 import { fineSubRuntime } from "../bridge/runtime.ts";
@@ -63,9 +63,6 @@ export default function OnboardingWindowApp() {
   const [storageMessage, setStorageMessage] = useState("");
 
   const [cloudSession, setCloudSession] = useState<CloudSession | null>(null);
-  const [loginKey, setLoginKey] = useState("");
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountMessage, setAccountMessage] = useState("");
 
   const [keyDraft, setKeyDraft] = useState<Record<string, string>>({});
   const [keysBusy, setKeysBusy] = useState(false);
@@ -209,10 +206,11 @@ export default function OnboardingWindowApp() {
 
   // 登录态变化时刷新设置里的 LLM 提供商列表（Nonoka Cloud 提供商）
   const cloudAuthenticated = cloudSession?.authenticated;
+  const cloudLlmSpent = cloudSession?.llmRemaining === 0;
   useEffect(() => {
     if (cloudAuthenticated === undefined || !sidecar?.running) return;
     void fineSubSettings.read().then(setSettings).catch(() => undefined);
-  }, [cloudAuthenticated, sidecar?.running]);
+  }, [cloudAuthenticated, cloudLlmSpent, sidecar?.running]);
 
   const selectTranscriptionEngine = useCallback((engine: string) => {
     setTranscriptionEngine(engine);
@@ -302,21 +300,6 @@ export default function OnboardingWindowApp() {
     }
   }, [applyStorageAction]);
 
-  const login = useCallback(async () => {
-    setAccountBusy(true);
-    setAccountMessage("");
-    try {
-      const session = await cloudAccount.login(DEFAULT_CLOUD_BACKEND, loginKey);
-      setCloudSession(session);
-      setLoginKey("");
-      setAccountMessage("登录成功，已连接 Nonoka Cloud。");
-    } catch (value) {
-      setAccountMessage(value instanceof Error ? value.message : String(value));
-    } finally {
-      setAccountBusy(false);
-    }
-  }, [loginKey]);
-
   const saveKeys = useCallback(async (updates: Record<string, string | null>, keyName: string) => {
     const payload = Object.fromEntries(
       Object.entries(updates).map(([name, value]) => [name, typeof value === "string" ? value.trim() : value]),
@@ -377,12 +360,7 @@ export default function OnboardingWindowApp() {
       onRelocateStorage={relocateStorage}
       onCancelStorage={cancelStorage}
       cloudSession={cloudSession}
-      loginKey={loginKey}
-      accountBusy={accountBusy}
-      accountMessage={accountMessage}
-      onLoginKeyChange={setLoginKey}
-      onLogin={login}
-      onDismissAccountMessage={() => setAccountMessage("")}
+      onSignedIn={setCloudSession}
       settings={settings}
       drafts={keyDraft}
       keysBusy={keysBusy}

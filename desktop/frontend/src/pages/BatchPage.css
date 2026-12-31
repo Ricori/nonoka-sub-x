@@ -44,7 +44,7 @@
 .batch-remove:hover { background: var(--raised); color: var(--text); }
 
 .batch-export { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.batch-export > :first-child { width: 230px; }
+.batch-export > .custom-select { width: 230px; }
 .batch-export-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 0; color: var(--mut); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .batch-export-note.warn { color: var(--warn); }
 .batch-export-note .inline-link { border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }

@@ -80,8 +80,22 @@ export function DocumentBackups(videoID: string): $CancellablePromise<{ [_ in st
     return $Call.ByID(1494598384, videoID);
 }
 
+/**
+ * DocumentHistory lists a document's earlier versions, newest first.
+ */
+export function DocumentHistory(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1298285123, videoID);
+}
+
 export function DocumentPeaks(videoID: string): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(439805167, videoID);
+}
+
+/**
+ * DocumentVersion reads one earlier version of a document.
+ */
+export function DocumentVersion(videoID: string, version: number): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2350057995, videoID, version);
 }
 
 /**
@@ -200,6 +214,14 @@ export function RemoveUnusedRuntime(engine: string, layers: string[] | null): $C
  */
 export function ReportStartFailure(executionProvider: string, code: string): $CancellablePromise<void> {
     return $Call.ByID(2626829112, executionProvider, code);
+}
+
+/**
+ * RestoreDocument makes an earlier version the document again. rev is the
+ * revision the caller has open; a newer one on disk is a conflict.
+ */
+export function RestoreDocument(videoID: string, version: number, rev: number): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3798066359, videoID, version, rev);
 }
 
 export function ResumeTask(taskID: string): $CancellablePromise<{ [_ in string]?: any } | null> {

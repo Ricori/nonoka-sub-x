@@ -473,8 +473,8 @@ class FineSubSettingsTests(unittest.TestCase):
                 free_ids,
                 [
                     "gemini/gemini-4-hydrogen",
+                    "gemini/gemini-helium",
                     "gemini/gemini-3.8-flash",
-                    "gemini/gemini-4-helium",
                     "gemini/gemini-3.6-flash",
                     "gemini/gemini-3.5-flash-lite",
                 ],
@@ -484,6 +484,7 @@ class FineSubSettingsTests(unittest.TestCase):
                 paid_ids,
                 [
                     "gemini/gemini-4-hydrogen",
+                    "gemini/gemini-helium",
                     "gemini/gemini-4-neon",
                     "gemini/gemini-4-argon",
                     "gemini/gemini-4-carbon",
@@ -493,13 +494,13 @@ class FineSubSettingsTests(unittest.TestCase):
             )
             self.assertEqual(providers["gemini-paid"]["defaultModel"], "gemini/gemini-4-hydrogen")
             self.assertFalse(providers["gemini-free"]["models"][0]["supportsNativeSearch"])
-            for index in range(4):
+            for index in range(5):
                 self.assertTrue(providers["gemini-paid"]["models"][index]["supportsAudio"])
                 self.assertTrue(providers["gemini-paid"]["models"][index]["supportsVideo"])
                 self.assertTrue(providers["gemini-paid"]["models"][index]["supportsNativeSearch"])
 
             settings.update_keys({"GEMINI_FREE": "gemini-secret"})
-            for retired in ("gemini/gemini-3.1-flash-lite", "gemini/gemini-2.5-flash", "gemini/gemma-4-31b-it"):
+            for retired in ("gemini/gemini-4-helium", "gemini/gemini-3.1-flash-lite", "gemini/gemini-2.5-flash", "gemini/gemma-4-31b-it"):
                 with self.assertRaisesRegex(ValueError, "not available in gemini-free"):
                     settings.update_keys({
                         "LLM_DEFAULT_PROVIDER": "gemini-free",
@@ -508,7 +509,9 @@ class FineSubSettingsTests(unittest.TestCase):
 
         cases = (
             ("gemini-free", "GEMINI_FREE", "gemini/gemini-4-hydrogen", "gemini-free-4-hydrogen", 194_000, False),
+            ("gemini-free", "GEMINI_FREE", "gemini/gemini-helium", "gemini-free-4-helium", 194_000, False),
             ("gemini-paid", "GEMINI_PAID", "gemini/gemini-4-hydrogen", "gemini-paid-4-hydrogen", 1_048_576, True),
+            ("gemini-paid", "GEMINI_PAID", "gemini/gemini-helium", "gemini-paid-4-helium", 1_048_576, True),
             ("gemini-paid", "GEMINI_PAID", "gemini/gemini-4-neon", "gemini-paid-4-neon", 1_048_576, True),
             ("gemini-paid", "GEMINI_PAID", "gemini/gemini-4-argon", "gemini-paid-4-argon", 1_048_576, True),
             ("gemini-paid", "GEMINI_PAID", "gemini/gemini-4-carbon", "gemini-paid-4-carbon", 1_048_576, True),
@@ -543,6 +546,27 @@ class FineSubSettingsTests(unittest.TestCase):
                 self.assertEqual(bool(plan.candidates[0].endpoint.native_search_tool), native_search)
                 thinking = llm_runtime._thinking_config(model, None, level="medium")
                 self.assertEqual(thinking.get("thinkingLevel"), "medium")
+
+    def test_a_saved_free_helium_route_moves_to_the_id_google_serves(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+            os.environ, {"FINESUB_ENV_PROTECT": "0"}, clear=False
+        ):
+            settings = FineSubSettings(temporary)
+            settings.update_keys({"GEMINI_FREE": "gemini-secret"})
+            settings._save_model_config({
+                "default_provider": "gemini-free",
+                "default_model": "gemini/gemini-4-helium",
+                "correction_provider": "gemini-free",
+                "correction_model": "gemini/gemini-3.6-flash",
+            })
+            self.assertEqual(
+                settings.snapshot()["modelRouting"]["defaultRoute"],
+                {"provider": "gemini-free", "model": "gemini/gemini-helium"},
+            )
+            settings.refresh_model_routes()
+            config = settings.model_config()
+            self.assertEqual(config["default_model"], "gemini/gemini-helium")
+            self.assertEqual(config["correction_model"], "gemini/gemini-3.6-flash")
 
     def test_llm_is_not_ready_until_a_global_model_is_saved(self) -> None:
         # A key on its own configures nothing: without a saved global model the

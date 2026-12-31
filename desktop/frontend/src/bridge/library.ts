@@ -60,6 +60,8 @@ export const mediaLibrary = {
   /** 批量导出：选一次文件夹，逐个写进去；重名自动加序号，不覆盖 */
   pickSubtitleFolder: LibraryService.PickSubtitleFolder,
   saveSubtitleToFolder: LibraryService.SaveSubtitleToFolder,
+  /** 存到视频自己所在的文件夹，同样不覆盖 */
+  saveSubtitleBesideMedia: LibraryService.SaveSubtitleBesideMedia,
   exportVideo: LibraryService.ExportVideo,
   exportVideoRange: LibraryService.ExportVideoRange,
   cancelExport: LibraryService.CancelExport,

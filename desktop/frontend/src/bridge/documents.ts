@@ -54,6 +54,15 @@ function hasSavedIdentity(document: EditDocument, expectedID: string): boolean {
     && Number.isInteger(document.rev) && document.rev >= 0;
 }
 
+/** One earlier version of a document, as the version list shows it */
+export interface DocumentVersion {
+  rev: number;
+  savedAt: string;
+  lines: number;
+  /** What replaced this version; "" for an ordinary save */
+  before: "" | "import" | "task" | "restore";
+}
+
 export const documents = {
   async readSaved(documentID: string, signal?: AbortSignal): Promise<DocumentReadOutcome> {
     if (signal?.aborted) return { kind: "cancelled" };
@@ -132,6 +141,24 @@ export const documents = {
         ? { kind: "conflict", error }
         : { kind: "failed", error };
     }
+  },
+  /** 以前保存过的版本，新的在前 */
+  async history(videoID: string): Promise<DocumentVersion[]> {
+    const result = await ProviderService.DocumentHistory(videoID) as unknown as {
+      versions: Array<{ rev: number; saved_at: string; lines: number; before: DocumentVersion["before"] }>;
+    };
+    return result.versions.map(({ saved_at, ...version }) => ({ ...version, savedAt: saved_at }));
+  },
+  async version(videoID: string, rev: number): Promise<EditDocument> {
+    return await ProviderService.DocumentVersion(videoID, rev) as unknown as EditDocument;
+  },
+  /** 恢复到以前的版本；现在这份先存进历史。currentRev 对不上（别处保存过）会报版本冲突 */
+  async restore(videoID: string, rev: number, currentRev: number): Promise<EditDocument> {
+    return await ProviderService.RestoreDocument(videoID, rev, currentRev) as unknown as EditDocument;
+  },
+  /** 导入时加轨道：和保存一样，但导入前的那份在历史里标出来、多留一阵 */
+  async saveImported(videoID: string, document: EditDocument): Promise<EditDocument> {
+    return await ProviderService.SaveDocument(videoID, { ...document, before: "import" } as unknown as Record<string, unknown>) as unknown as EditDocument;
   },
   /** 记下这次任务要落在哪条轴上；传 null 清掉，免得上一次导入的轴影响下一次转写。 */
   async setAxis(

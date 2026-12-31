@@ -8,7 +8,7 @@
 // (a split or a line typed next to an imported one); lines made entirely in NNK (new tracks,
 // on-screen text) are built by the usual builder and appended at the end of [Events].
 
-import { buildAssFrom, fxEventsOf, outputLinesOf, type BuildAssOptions, type OutputLine } from '../build.ts';
+import { buildAssFrom, cuesOf, fxEventsOf, outputLinesOf, type BuildAssOptions, type OutputLine } from '../build.ts';
 import { resolveLaneEffects } from '../effects.ts';
 import { withSpeakerColors } from '../speakerColors.ts';
 import { assTs } from '../format.ts';
@@ -27,6 +27,7 @@ import { centis, FX_OUTPUT, FX_SOURCE, inRanges, parseAssTime } from './import.t
 import { layoutRich, richAssText } from './layoutRich.ts';
 import { rescaleEventText, resampleOf, type Resample } from './rescale.ts';
 import { tag } from './tags.ts';
+import { MARK_LINE, ownTracksOf, TrackMarker } from './trackMarks.ts';
 import { cachedLines, idOf, inBuild } from '../eventCache.ts';
 
 /** [Script Info] WrapStyle; libass reads a missing or odd value as 0 */
@@ -48,6 +49,8 @@ interface LaneOut {
   lane: LaneAss;
   hidden: boolean;
   style: string;
+  /** Written as Name */
+  actor: string | undefined;
   trackId: string;
   effects: SubtitleEffectBinding[];
 }
@@ -112,6 +115,7 @@ function lanesOf(source: SubtitleSource, sheet: StyleSheet, file: AssFile): { bo
           seg, lang, lane,
           hidden: meta[lang].hidden,
           style,
+          actor: lane.actor,
           trackId,
           effects: resolveLaneEffects(source.effects, trackId, lang),
         });
@@ -149,7 +153,7 @@ interface TextMode {
 
 /** What a lane's output depends on besides the sheet (see eventCache) */
 const laneKey = (out: LaneOut, mode: TextMode): string =>
-  [out.trackId, out.lang, out.style, out.hidden ? 1 : 0, mode.wrapStyle ?? "", JSON.stringify(out.effects),
+  [out.trackId, out.lang, out.style, out.actor ?? "", out.hidden ? 1 : 0, mode.wrapStyle ?? "", JSON.stringify(out.effects),
     out.seg.t0, out.seg.t1, idOf(out.lane), idOf(out.seg.k), out.seg[out.lang]].join("\u0001");
 
 function textOf(out: LaneOut, mode: TextMode): string {
@@ -176,7 +180,7 @@ function fieldsOf(out: LaneOut, mode: TextMode): Record<string, string> {
     start: assTs(out.seg.t0),
     end: assTs(out.seg.t1),
     style: cleanCol(out.style),
-    name: cleanCol(out.lane.actor),
+    name: cleanCol(out.actor),
     marginl: String(margin[0]),
     marginr: String(margin[1]),
     marginv: String(margin[2]),
@@ -239,7 +243,7 @@ function fxLines(out: LaneOut, format: readonly string[], mode: TextMode): strin
 
 function fxLinesOf(out: LaneOut, style: AssStyle, format: readonly string[], mode: TextMode): string[] | null {
   const line: OutputLine = {
-    arr: [], lang: out.lang, style: out.style, name: out.lane.actor ?? "",
+    arr: [], lang: out.lang, style: out.style, name: out.actor ?? "",
     meta: { hidden: false, style: out.style }, trackId: out.trackId, effects: out.effects,
   };
   const built = fxEventsOf(line, out.seg, style, mode.sheet, null);
@@ -248,7 +252,7 @@ function fxLinesOf(out: LaneOut, style: AssStyle, format: readonly string[], mod
   const source = eventLine("Comment", format, { ...fieldsOf(out, mode), effect: FX_SOURCE, text });
   return [source, ...built.map(event => eventLine("Dialogue", format, {
     layer: String(event.layer), start: assTs(event.t0), end: assTs(event.t1), style: cleanCol(out.style),
-    name: cleanCol(event.name ?? out.lane.actor), marginl: "0", marginr: "0", marginv: "0", effect: FX_OUTPUT,
+    name: cleanCol(event.name ?? out.actor), marginl: "0", marginr: "0", marginv: "0", effect: FX_OUTPUT,
     text: event.text,
   }))];
 }
@@ -288,6 +292,22 @@ function withPlayRes(body: readonly AssLine[], playRes: { x: number; y: number }
     if (at > 0 && !out[at - 1].eol) out[at - 1] = { ...out[at - 1], eol };
     out.splice(at, 0, { text: "ScaledBorderAndShadow: yes", eol });
   }
+  return out;
+}
+
+/** [Script Info] with the track list (trackMarks.ts) replaced, or added after its last line */
+function withTrackMark(body: readonly AssLine[], mark: string | null, eol: string): AssLine[] {
+  const at = body.findIndex(line => MARK_LINE.test(line.text));
+  const out = body.filter((line, i) => i === at || !MARK_LINE.test(line.text));
+  if (at >= 0) {
+    out.splice(at, 1, ...(mark ? [{ ...out[at], text: mark }] : []));
+    return out;
+  }
+  if (!mark) return out;
+  let end = out.length;
+  while (end > 0 && out[end - 1].text.trim() === "") end--;
+  if (end > 0 && !out[end - 1].eol) out[end - 1] = { ...out[end - 1], eol };
+  out.splice(end, 0, { text: mark, eol });
   return out;
 }
 
@@ -412,6 +432,18 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
   const eol = dominantEol(file);
   const format = file.eventFormat.length ? file.eventFormat : DEFAULT_EVENT_FORMAT;
   const { bound, native } = lanesOf(source, sheet, file);
+  // A file NNK exported keeps telling its tracks apart; other files keep their Names as written
+  const marker = !options.render && ownTracksOf(file) ? new TrackMarker(outputLinesOf(source, sheet)) : null;
+  if (marker) {
+    for (const out of bound) {
+      if (out.hidden || out.lane.comment) continue;
+      out.actor = marker.actorOf(out.trackId) ?? out.actor;
+      if (out.seg[out.lang].trim()) marker.use(out.trackId, out.lang, out.style);
+    }
+    for (const line of outputLinesOf(native, sheet)) {
+      for (const cue of cuesOf(line, sheet)) marker.use(line.trackId, line.lang, cue.style);
+    }
+  }
   const mode: TextMode = { sheet, wrapStyle: options.render ? fileWrapStyle(file) : undefined };
   const filePlayRes = playResOf(file);
   const resampled = sheet.playRes.x !== filePlayRes.x || sheet.playRes.y !== filePlayRes.y;
@@ -503,8 +535,10 @@ function writeImported(file: AssFile, ref: ImportRef, source: SubtitleSource, do
     out.push({ text: "", eol });
   }
   for (let i = 0; i < file.lines.length;) {
-    if (resampled && infoSection && i === infoSection.start) {
-      out.push(...withPlayRes(file.lines.slice(infoSection.start, infoSection.end), sheet.playRes, eol, scaledBorders));
+    if ((resampled || marker) && infoSection && i === infoSection.start) {
+      let info = file.lines.slice(infoSection.start, infoSection.end);
+      if (resampled) info = withPlayRes(info, sheet.playRes, eol, scaledBorders);
+      out.push(...(marker ? withTrackMark(info, marker.line(), eol) : info));
       i = infoSection.end;
     } else if (stylesSection && i === stylesSection.start) {
       out.push(...writeStyles(file.lines.slice(stylesSection.start, stylesSection.end), docStyles, used, sheet, eol));

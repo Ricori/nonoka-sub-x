@@ -1,6 +1,7 @@
 import type { Capabilities, EngineLayers, ReadinessIssue, TranscriptionEngineInfo } from "../providers/types.ts";
 import { CLOUD_TRANSCRIPTION_ENGINE, DEFAULT_TRANSCRIPTION_ENGINE } from "../providers/types.ts";
 import { transcriptionEngineLabel } from "../app/format.ts";
+import { quotaHintText } from "./quotaHint.ts";
 
 /** One row of the engine list: an engine the local provider registered, or Nonoka Cloud's FineSub. */
 export interface EngineChoice {
@@ -110,7 +111,8 @@ export function engineChoices(capabilities: Capabilities | null, cloud: { authen
     kind: "cloud-service",
     ready: cloud.authenticated,
     issues: cloud.authenticated ? [] : [{ code: "cloud_signed_out", message: "需要先登录云端账户" }],
-    billing: cloud.remaining === undefined ? "每个任务扣一次云端额度" : `每个任务扣一次云端额度，剩余 ${cloud.remaining} 次`,
+    billing: cloud.remaining === undefined ? "每个任务扣一次云端额度"
+      : cloud.remaining > 0 ? `每个任务扣一次云端额度，剩余 ${cloud.remaining} 次` : `剩余 0 次。${quotaHintText}`,
     keys: [],
     layers: { required: [], optional: [] },
   };

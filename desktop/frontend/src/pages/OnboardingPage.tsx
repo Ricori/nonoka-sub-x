@@ -26,6 +26,8 @@ import { layerLabel } from "../components/engineLayers.ts";
 import { LlmConfigurationCard } from "../components/LlmConfigurationCard.tsx";
 import { Mark } from "../components/Mark.tsx";
 import { Mascot, type MascotPose } from "../components/Mascot.tsx";
+import { CloudAccountForm } from "../components/CloudAccountForm.tsx";
+import { QuotaHint } from "../components/QuotaHint.tsx";
 import { Notice, type NoticeTone } from "../components/Notice.tsx";
 import {
   detectHardware,
@@ -136,12 +138,7 @@ export interface OnboardingPageProps {
   onRelocateStorage: (target: StorageTarget, destination: string) => Promise<void>;
   onCancelStorage: () => Promise<void>;
   cloudSession: CloudSession | null;
-  loginKey: string;
-  accountBusy: boolean;
-  accountMessage: string;
-  onLoginKeyChange: (value: string) => void;
-  onLogin: () => Promise<void>;
-  onDismissAccountMessage: () => void;
+  onSignedIn: (session: CloudSession) => void;
   settings: FineSubSettingsState | null;
   drafts: Record<string, string>;
   keysBusy: boolean;
@@ -179,12 +176,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
     onRelocateStorage,
     onCancelStorage,
     cloudSession,
-    loginKey,
-    accountBusy,
-    accountMessage,
-    onLoginKeyChange,
-    onLogin,
-    onDismissAccountMessage,
+    onSignedIn,
     settings,
     drafts,
     keysBusy,
@@ -799,42 +791,18 @@ export function OnboardingPage(props: OnboardingPageProps) {
                   {mode === "cloud" && (
                     <div className="onboarding-mode-extra" onClick={(e) => e.stopPropagation()}>
                       {cloudSession?.authenticated ? (
-                        <div className="onboarding-cloud-authed">
-                          <Mark tone="ok">已登录</Mark>
-                          <span>
-                            {cloudSession.name || "Nonoka Key"}
-                            {cloudSession.admin ? " · 管理员不限次" : cloudSession.remaining != null ? ` · 剩余 ${cloudSession.remaining} 次额度` : ""}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="onboarding-inline-form">
-                          <div className="onboarding-inline-input-row">
-                            <input
-                              type="password"
-                              autoComplete="off"
-                              autoCapitalize="none"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              placeholder="输入你的 Nonoka Key（也可之后登录）"
-                              value={loginKey}
-                              onChange={(e) => onLoginKeyChange(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              className="primary-button btn-sm"
-                              disabled={accountBusy || !loginKey.trim()}
-                              onClick={() => void onLogin()}
-                            >
-                              {accountBusy ? "验证中…" : "登录"}
-                            </button>
+                        <>
+                          <div className="onboarding-cloud-authed">
+                            <Mark tone="ok">已登录</Mark>
+                            <span>
+                              {cloudSession.name || cloudSession.email}
+                              {cloudSession.admin ? " · 管理员不限次" : cloudSession.remaining != null ? ` · 剩余 ${cloudSession.remaining} 次` : ""}
+                            </span>
                           </div>
-                          <Notice
-                            className="onboarding-inline-notice"
-                            message={accountMessage}
-                            tone={accountMessage.includes("成功") ? "success" : "warn"}
-                            onDismiss={onDismissAccountMessage}
-                          />
-                        </div>
+                          {cloudSession.remaining === 0 && <QuotaHint />}
+                        </>
+                      ) : (
+                        <CloudAccountForm session={cloudSession} onSignedIn={onSignedIn} />
                       )}
                     </div>
                   )}
@@ -1342,7 +1310,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                 </div>
               </div>
 
-              {cloudSession?.authenticated && (
+              {cloudSession?.authenticated && cloudSession.llmRemaining !== 0 && (
                 <div className="onboarding-cloud-tip">
                   <Mark tone="accent">Nonoka Cloud 已登录</Mark>
                   <span>可在下方提供商中直接选用 Nonoka Cloud 进行纠错翻译，也可填写自己的大模型 API Key。</span>
@@ -1357,6 +1325,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                     modelRouting={modelRouting}
                     searchKeys={searchKeys}
                     correctorIssue={correctorIssue}
+                    cloudAccount={{ authenticated: cloudSession?.authenticated === true, llmRemaining: cloudSession?.llmRemaining ?? undefined }}
                     drafts={drafts}
                     busy={keysBusy}
                     message={keysSource === "llm" ? keysMessage : ""}

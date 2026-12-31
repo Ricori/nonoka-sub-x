@@ -239,8 +239,8 @@ export function ensureScreenTextStyles(current: string, incoming?: string | null
 export const resolveStyleIn = (sheet: StyleSheet, name: string, lang: Lang): string =>
   sheet.styleMap[name] ? name : (lang === "ja" ? ORIGIN_STYLE : CN_STYLE);
 
-/** 预览与导出共用的 ASS 头：[Script Info] + 合并后的 [V4+ Styles] */
-export const assHeadOf = (sheet: StyleSheet) =>
+/** 预览与导出共用的 ASS 头：[Script Info]（info 是要附加的一行）+ 合并后的 [V4+ Styles] */
+export const assHeadOf = (sheet: StyleSheet, info?: string | null) =>
   "[Script Info]\nScriptType: v4.00+\n"
   + `PlayResX: ${sheet.playRes.x}\nPlayResY: ${sheet.playRes.y}\n`
-  + "WrapStyle: 2\nScaledBorderAndShadow: yes\n\n" + sheet.stylesBlock;
+  + `WrapStyle: 2\nScaledBorderAndShadow: yes\n${info ? info + "\n" : ""}\n` + sheet.stylesBlock;

@@ -3,9 +3,11 @@ import type { Dispatch, SetStateAction } from "react";
 import type { CloudEntry } from "../bridge/cloud.ts";
 import type { MediaEntry } from "../bridge/library.ts";
 import { CloudMediaCard, LocalMediaCard } from "../components/MediaCard.tsx";
+import type { CardSelection } from "../components/MediaCard.tsx";
 import { CustomSelect } from "../components/CustomSelect.tsx";
 import { Mascot } from "../components/Mascot.tsx";
 import { stageElapsedMs, taskProgress } from "../app/format.ts";
+import { itemKey } from "../home/libraryRemoval.ts";
 import { canStartMediaTask } from "../app/taskHistory.ts";
 import type { CloudSyncState, LibraryFilter, LibraryItem, SortMode, TaskHistoryEntry, ViewMode } from "../app/types.ts";
 import "./LibraryPage.css";
@@ -52,6 +54,11 @@ interface LibraryPageProps {
   onDeleteCloud: (entry: CloudEntry) => void;
   onRelink: (entry: MediaEntry) => Promise<void>;
   onDismissMessage: () => void;
+  /** 多选移除时勾中的条目；null 表示没在多选 */
+  selection: ReadonlySet<string> | null;
+  setSelection: (selection: ReadonlySet<string> | null) => void;
+  removalBlocked: (item: LibraryItem) => string;
+  onRemoveSelected: (items: LibraryItem[]) => void;
 }
 
 function syncedAgo(syncedAt: number, now: number) {
@@ -113,7 +120,29 @@ function SyncIndicator({ state, onSync }: { state: CloudSyncState; onSync: () =>
 }
 
 export function LibraryPage(props: LibraryPageProps) {
-  const { items, visibleItems, thumbnails, cloudThumbnails, remoteByFingerprint, filter, filterCounts, sort, view, busy, message, messageTone, runningTasks, adoptingMedia, adoptingCloud, syncing, cloudSync, onSync, setFilter, setSort, setView, onClearQuery, onImport, onOpen, onStart, onCancel, onRename, onDeleteSubtitles, syncDisabled, onToggleSync, onRemove, onAdoptCloud, onEditCloud, onAssociateCloud, onDeleteCloud, onRelink, onDismissMessage } = props;
+  const { items, visibleItems, thumbnails, cloudThumbnails, remoteByFingerprint, filter, filterCounts, sort, view, busy, message, messageTone, runningTasks, adoptingMedia, adoptingCloud, syncing, cloudSync, onSync, setFilter, setSort, setView, onClearQuery, onImport, onOpen, onStart, onCancel, onRename, onDeleteSubtitles, syncDisabled, onToggleSync, onRemove, onAdoptCloud, onEditCloud, onAssociateCloud, onDeleteCloud, onRelink, onDismissMessage, selection, setSelection, removalBlocked, onRemoveSelected } = props;
+  const picked = selection ? items.filter((item) => selection.has(itemKey(item)) && !removalBlocked(item)) : [];
+  const selectable = selection ? visibleItems.filter((item) => !removalBlocked(item)) : [];
+  const allPicked = selectable.length > 0 && selectable.every((item) => selection?.has(itemKey(item)));
+  const toggleAll = () => {
+    const next = new Set(selection);
+    selectable.forEach((item) => { if (allPicked) next.delete(itemKey(item)); else next.add(itemKey(item)); });
+    setSelection(next);
+  };
+  const cardSelection = (item: LibraryItem): CardSelection | undefined => {
+    if (!selection) return undefined;
+    const key = itemKey(item);
+    const blocked = removalBlocked(item);
+    return {
+      checked: !blocked && selection.has(key),
+      blocked,
+      onToggle: () => {
+        const next = new Set(selection);
+        if (!next.delete(key)) next.add(key);
+        setSelection(next);
+      },
+    };
+  };
   // A local card's cover comes from the library's own thumbnail directory, which
   // adoption now fills for media this machine has no file of. Entries adopted
   // before it did -- and media whose frame ffmpeg never produced -- fall back to
@@ -141,6 +170,7 @@ export function LibraryPage(props: LibraryPageProps) {
         })}
         <span className="toolbar-spacer" />
         {cloudSync.linked && <SyncIndicator state={cloudSync} onSync={onSync} />}
+        {items.length > 0 && <button type="button" className={selection ? "active" : ""} aria-pressed={selection !== null} title="选择多个，一起移除" onClick={() => setSelection(selection ? null : new Set())}>多选</button>}
         <CustomSelect<SortMode>
           ariaLabel="媒体排序"
           compact
@@ -164,6 +194,14 @@ export function LibraryPage(props: LibraryPageProps) {
           </button>
         </div>
       </div>
+      {selection && (
+        <div className="library-select-bar">
+          <span role="status">{picked.length > 0 ? `已选 ${picked.length} 个` : "点击卡片选择"}</span>
+          <button type="button" className="quiet-button btn-sm" disabled={selectable.length === 0} onClick={toggleAll}>{allPicked ? "取消全选" : "全选"}</button>
+          <button type="button" className="danger-button btn-sm" disabled={picked.length === 0} onClick={() => onRemoveSelected(picked)}>移除…</button>
+          <button type="button" className="quiet-button btn-sm" onClick={() => setSelection(null)}>完成</button>
+        </div>
+      )}
       <Notice className="library-message" message={message} tone={messageTone} autoDismissMs={messageTone === "warn" ? 0 : undefined} onDismiss={onDismissMessage} />
       {syncing && items.length === 0 ? (
         <div className="library-sync-state" role="status" aria-live="polite" aria-busy="true">
@@ -188,7 +226,7 @@ export function LibraryPage(props: LibraryPageProps) {
           )}
           {visibleItems.map((item) => {
             if (item.kind !== "local") {
-              return <CloudMediaCard key={`cloud:${item.entry.id}`} view={view} entry={item.entry} thumbnail={cloudThumbnails[item.entry.id]} adopting={adoptingCloud.has(item.entry.id)} onEdit={onEditCloud} onAssociate={onAssociateCloud} onDelete={onDeleteCloud} />;
+              return <CloudMediaCard key={`cloud:${item.entry.id}`} selection={cardSelection(item)} view={view} entry={item.entry} thumbnail={cloudThumbnails[item.entry.id]} adopting={adoptingCloud.has(item.entry.id)} onEdit={onEditCloud} onAssociate={onAssociateCloud} onDelete={onDeleteCloud} />;
             }
             const activeTask = runningTasks.get(item.entry.id);
             const running = activeTask !== undefined;
@@ -196,6 +234,7 @@ export function LibraryPage(props: LibraryPageProps) {
             return (
               <LocalMediaCard
                 key={`local:${item.entry.id}`}
+                selection={cardSelection(item)}
                 view={view}
                 entry={item.entry}
                 thumbnail={coverOf(item.entry)}

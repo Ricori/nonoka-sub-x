@@ -36,8 +36,8 @@ export interface ExportOutcome {
   failed: Array<{ title: string; message: string }>;
 }
 
-/** 逐个写进同一个文件夹；一个失败不影响其他。 */
-export async function exportSubtitles(entries: readonly MediaEntry[], format: SubtitleFormat, folder: string): Promise<ExportOutcome> {
+/** 逐个写进 `folder`；不给就各自存到视频旁边。一个失败不影响其他。 */
+export async function exportSubtitles(entries: readonly MediaEntry[], format: SubtitleFormat, folder: string | null): Promise<ExportOutcome> {
   const outcome: ExportOutcome = { saved: [], failed: [] };
   for (const entry of entries) {
     try {
@@ -47,7 +47,9 @@ export async function exportSubtitles(entries: readonly MediaEntry[], format: Su
       const content = lang ? documentSrt(document, lang) : await renderDocumentAss(entry.id, document);
       if (!content.trim()) throw new Error("没有这种语言的字幕");
       const name = lang ? `${base}${srtSuffix(lang, content)}.srt` : `${base}.ass`;
-      outcome.saved.push(await mediaLibrary.saveSubtitleToFolder(folder, name, content));
+      outcome.saved.push(folder === null
+        ? await mediaLibrary.saveSubtitleBesideMedia(entry.id, name, content)
+        : await mediaLibrary.saveSubtitleToFolder(folder, name, content));
     } catch (error) {
       outcome.failed.push({ title: entry.title, message: error instanceof Error ? error.message : String(error) });
     }
