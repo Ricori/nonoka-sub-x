@@ -1431,7 +1431,8 @@ class FineSubSettings:
             # module's default row, reasoning effort included; an endpoint that
             # refuses the effort is asked again without it, in the correction
             # package's process (`finesub_correct.reasoning_effort`).
-            spec = model_spec_for(model)
+            supports_video = provider == "openai-compat" and video_enabled and _local_video_endpoint(base_url)
+            spec = model_spec_for(model, local_video=supports_video)
             search_request = _HTTP_NATIVE_SEARCH_REQUESTS.get(provider)
             row: dict[str, Any] = {
                 "provider_tier": tier,
@@ -1443,7 +1444,7 @@ class FineSubSettings:
                 "max_input_tokens": spec.max_input_tokens,
                 "max_output_tokens": spec.max_output_tokens,
                 "supports_audio": False,
-                "supports_video": provider == "openai-compat" and video_enabled and _local_video_endpoint(base_url),
+                "supports_video": supports_video,
                 "supports_native_search": provider in _HTTP_NATIVE_SEARCH_PROVIDERS,
                 "thinking": _catalog_thinking(spec.thinking),
                 "token_scale": spec.token_scale,

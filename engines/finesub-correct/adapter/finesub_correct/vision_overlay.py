@@ -1,4 +1,16 @@
-"""Local video sampling and opt-in OpenAI Vision support for correction."""
+"""Local video sampling and opt-in OpenAI Vision support for correction.
+
+Frame-sampling limits (v1):
+- Upstream window clips (``finesub.media.ffmpeg.VIDEO_SAMPLE_FPS``) are already
+  pre-sampled at ``0.25 fps`` (1 frame every 4 seconds). Because frame extraction
+  reads that clip with ``-fps_mode passthrough`` and never duplicates frames,
+  setting ``NONOKA_OPENAI_VIDEO_FPS`` above ``0.25`` cannot yield more distinct
+  frames than the clip contains.
+- ``NONOKA_OPENAI_VIDEO_MAX_FRAMES`` defaults to ``12`` frames per window
+  (range ``1..64``). Longer windows whose ``duration * fps > max_frames`` are
+  uniformly subsampled across the window, so their effective sampling is sparser.
+- ``NONOKA_OPENAI_VIDEO_MAX_EDGE`` defaults to ``512`` px (range ``1..2048``).
+"""
 
 from __future__ import annotations
 
@@ -26,6 +38,15 @@ _DEFAULT_MAX_EDGE = 512
 _PROVIDER_TIER = "NONOKA_OPENAI_COMPAT"
 _PROVIDER_KIND = "openai_compat"
 _INSTALLED_ATTRIBUTE = "_nonoka_openai_compat_video_overlay"
+_LOCAL_VISION_ONLY_MARKER = "【本机视觉辅助说明（仅参考画面，不含音频）】"
+_LOCAL_VISION_ONLY_NOTICE = (
+    f"{_LOCAL_VISION_ONLY_MARKER}\n"
+    "本次请求附带了本窗口视频抽帧得到的若干 JPEG 静态画面，但**不含任何音轨，也无法重听音频**。\n"
+    "1. 请始终以 ASR 文本、时间信息与背景资料为基础进行纠错与翻译；画面仅作为视觉辅助，"
+    "用于确认角色名、游戏界面/UI 文字、对话框、屏幕字幕、专有名词写法与剧情语境。\n"
+    "2. 画面文字与实际口播可能不一致：不要把仅出现在画面上、但 ASR 中没有对应语音的文字直接写成台词，"
+    "也不要凭不存在的听觉证据随意改写或舍弃字幕；若画面能高把握纠正同音专有名词，可据此修正，否则保守保留 ASR 原意。"
+)
 
 
 def _frame_settings() -> tuple[float, int, int]:
@@ -261,6 +282,49 @@ def _window_uses_local_video(routes: Any, execution_settings: Any) -> bool:
     return False
 
 
+def _local_video_only_route(difficulty: str) -> bool:
+    """True when every reachable correction-mm target for this difficulty is local OpenAI vision."""
+
+    from finesub.llm.routing import model_routes
+
+    routes = model_routes.default_model_routes()
+    if _PROVIDER_TIER not in getattr(routes, "providers", {}):
+        return False
+    group, _ = routes.resolve_binding(routes.active_preset_id, "correction-mm", difficulty)
+    return bool(group.target_ids) and all(
+        _video_target(routes, target_id) is not None for target_id in group.target_ids
+    )
+
+
+def _with_local_vision_notice(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ensure a local vision request carries the no-audio visual-only notice in its system prompt."""
+
+    for message in messages:
+        if message.get("role") == "system":
+            content = message.get("content", "")
+            if isinstance(content, str) and _LOCAL_VISION_ONLY_MARKER in content:
+                return messages
+            if isinstance(content, list) and any(
+                isinstance(block, Mapping)
+                and block.get("type") == "text"
+                and isinstance(block.get("text"), str)
+                and _LOCAL_VISION_ONLY_MARKER in block["text"]
+                for block in content
+            ):
+                return messages
+            updated = list(messages)
+            idx = updated.index(message)
+            if isinstance(content, str):
+                new_content: Any = f"{content.rstrip()}\n\n{_LOCAL_VISION_ONLY_NOTICE}" if content.strip() else _LOCAL_VISION_ONLY_NOTICE
+            elif isinstance(content, list):
+                new_content = [*content, {"type": "text", "text": _LOCAL_VISION_ONLY_NOTICE}]
+            else:
+                return messages
+            updated[idx] = {**message, "content": new_content}
+            return updated
+    return messages
+
+
 class _VisionMessages(list[dict[str, Any]]):
     """Only this request's converted messages bypass the shared text flattener."""
 
@@ -275,6 +339,54 @@ _LOOPBACK_DIRECT_MOUNTS: dict[str, None] = {
     "http://[::1]": None,
     "https://[::1]": None,
 }
+
+
+def install_openai_compat_prompt_overlay() -> None:
+    """Align correction prompts with frames-only local vision (installed after env is populated)."""
+
+    from finesub.llm import prompt_compose
+
+    compose_system = prompt_compose.compose_correction_system
+    if getattr(compose_system, _INSTALLED_ATTRIBUTE, False):
+        return
+    compose_user = prompt_compose.compose_correction_user
+
+    @wraps(compose_system)
+    def local_vision_compose_system(profile: Any = None, *args: Any, **kwargs: Any) -> str:
+        # When correction-mm routes exclusively to local OpenAI vision (frames only, no audio),
+        # build from the text-mode prompt so no audio-relistening or audio-discard instructions
+        # are emitted, then append the explicit visual-only guidance. Gemini audio+video routes
+        # stay completely untouched.
+        if (
+            profile is not None
+            and getattr(profile, "correction_media", None) == "video"
+            and _local_video_only_route(getattr(profile, "difficulty", "intermediate"))
+        ):
+            base = compose_system(replace(profile, correction_media="text"), *args, **kwargs)
+            return f"{base.rstrip()}\n\n{_LOCAL_VISION_ONLY_NOTICE}"
+        if profile is None:
+            return compose_system(*args, **kwargs)
+        return compose_system(profile, *args, **kwargs)
+
+    @wraps(compose_user)
+    def local_vision_compose_user(profile: Any = None, *args: Any, **kwargs: Any) -> str:
+        if (
+            profile is not None
+            and getattr(profile, "correction_media", None) == "video"
+            and _local_video_only_route(getattr(profile, "difficulty", "intermediate"))
+        ):
+            return compose_user(replace(profile, correction_media="text"), *args, **kwargs)
+        if profile is None:
+            return compose_user(*args, **kwargs)
+        return compose_user(profile, *args, **kwargs)
+
+    setattr(local_vision_compose_system, _INSTALLED_ATTRIBUTE, True)
+    prompt_compose.compose_correction_system = local_vision_compose_system
+    prompt_compose.compose_correction_user = local_vision_compose_user
+    prompts_mod = sys.modules.get("finesub.llm.prompts")
+    if prompts_mod is not None:
+        prompts_mod.compose_correction_system = local_vision_compose_system
+        prompts_mod.compose_correction_user = local_vision_compose_user
 
 
 def install_openai_compat_video_overlay() -> None:
@@ -344,7 +456,8 @@ def install_openai_compat_video_overlay() -> None:
             target_id = bridge.custom_target("openai-compat", model)
             fact = _video_target(model_routes.default_model_routes(), target_id)
             if fact is not None and fact.api_model_id == model and fact.base_url == base_url.rstrip("/"):
-                kwargs["messages"] = _VisionMessages(convert_messages_for_openai_vision(messages))
+                converted = convert_messages_for_openai_vision(messages)
+                kwargs["messages"] = _VisionMessages(_with_local_vision_notice(converted))
         return generate(**kwargs)
 
     setattr(entry_from_table, _INSTALLED_ATTRIBUTE, True)
@@ -363,3 +476,5 @@ def install_openai_compat_video_overlay() -> None:
     run = sys.modules.get("finesub.llm.stages.correction.run")
     if run is not None:
         run.window_media_ref = window_media_ref
+    if "finesub.llm.prompt_compose" in sys.modules:
+        install_openai_compat_prompt_overlay()

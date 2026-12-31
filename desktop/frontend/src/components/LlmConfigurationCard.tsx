@@ -337,9 +337,9 @@ export function LlmConfigurationCard({
     <label className="llm-row">
       <span className="llm-row-label"><strong>本机视觉</strong></span>
       <span className="llm-row-field">
-        <span id="llm-video-label">支持视频画面纠错（需本地模型已加载视觉模块 / mmproj）</span>
+        <span id="llm-video-label">支持视频画面纠错（仅参考画面，不含音频；需本地模型已加载视觉模块 / mmproj）</span>
         <span className="llm-row-hint" id="llm-video-hint">
-          仅限本机回环地址（localhost、127.0.0.1、[::1]）。默认每 4 秒抽 1 帧（0.25 fps），帧率越高，显存占用通常越大。
+          仅限本机回环地址（localhost、127.0.0.1、[::1]）。上游窗口视频最高按 0.25 fps（每 4 秒 1 帧）采样，默认每窗最多 12 帧；窗口越长，实际抽帧间隔会更稀疏。
         </span>
         {videoEnabled && !isLocalVideoEndpoint(videoUrl) && (
           <span className="llm-row-hint unavailable">当前 Base URL 不是有效的本机回环地址，保存后仍无法使用视频纠错。</span>

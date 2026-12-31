@@ -192,16 +192,6 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     ("deepseek-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
     ("deepseek-v4.1-flash", ModelSpec("DeepSeek-V4.1-Flash", 1_000_000, 256_000, "high,low,low", 1.15, 70, 1_000_000)),
     # -- Qwen -------------------------------------------------------------
-    # Local checkpoints share the context between prompt and completion.
-    # Native windows from Qwen's config.json on huggingface.co/Qwen (2026-12-29).
-    # Keep the Qwen4 and 3.8 family output budgets without assuming RoPE scaling.
-    ("qwen4-35b-a3b", ModelSpec("Qwen4-35B-A3B", 1_048_576, 131_072, "xhigh,high,low", 1.15, 75, 1_048_576)),
-    ("qwen3.8-flash-next", ModelSpec("Qwen3.8-Flash-Next", 262_144, 65_536, "xhigh,medium,low", 1.15, 68, 262_144)),
-    # The 3.5-VL alias uses Qwen3.5-35B-A3B's native window. For 2.5-VL
-    # use Qwen2.5-VL-7B-Instruct's max_position_embeddings. Budget 32K for
-    # completion on both, with no reasoning_effort parameter.
-    ("qwen3.5-vl", ModelSpec("Qwen3.5-VL", 262_144, 32_768, "false", 1.15, 60, 262_144)),
-    ("qwen2.5-vl", ModelSpec("Qwen2.5-VL", 128_000, 32_768, "false", 1.15, 60, 128_000)),
     # Qwen4 (DashScope / Bailian): 1M context, 262,144 combined reasoning +
     # answer ceiling in thinking mode (131,072 non-thinking). Official
     # reasoning_effort levels are low / high / xhigh (medium maps to high
@@ -247,6 +237,22 @@ _SPECS_BY_LENGTH: tuple[tuple[str, ModelSpec], ...] = tuple(
     sorted(_MODEL_SPECS, key=lambda item: len(item[0]), reverse=True)
 )
 
+# Local open-weight VLM checkpoints served over a loopback openai-compat
+# endpoint with video vision enabled. Kept separate from ``_MODEL_SPECS`` so
+# remote APIs and text-only routes keep their original family budgets (e.g.
+# remote ``qwen3.8-flash-next`` stays on ``qwen3.8``'s 1M context).
+# Native windows from Qwen's config.json on huggingface.co/Qwen (2026-12-29).
+_LOCAL_VIDEO_MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
+    ("qwen4-35b-a3b", ModelSpec("Qwen4-35B-A3B", 1_048_576, 131_072, "xhigh,high,low", 1.15, 75, 1_048_576)),
+    ("qwen3.8-flash-next", ModelSpec("Qwen3.8-Flash-Next", 262_144, 65_536, "xhigh,medium,low", 1.15, 68, 262_144)),
+    ("qwen3.5-vl", ModelSpec("Qwen3.5-VL", 262_144, 32_768, "false", 1.15, 60, 262_144)),
+    ("qwen2.5-vl", ModelSpec("Qwen2.5-VL", 128_000, 32_768, "false", 1.15, 60, 128_000)),
+)
+
+_LOCAL_VIDEO_SPECS_BY_LENGTH: tuple[tuple[str, ModelSpec], ...] = tuple(
+    sorted(_LOCAL_VIDEO_MODEL_SPECS, key=lambda item: len(item[0]), reverse=True)
+)
+
 
 def normalize_model_id(model: str) -> str:
     """The id reduced to what the table matches on.
@@ -265,12 +271,22 @@ def normalize_model_id(model: str) -> str:
     return cleaned.strip()
 
 
-def spec_for(model: str) -> ModelSpec:
-    """The declared facts for ``model``, or the conservative unknown default."""
+def spec_for(model: str, *, local_video: bool = False) -> ModelSpec:
+    """The declared facts for ``model``, or the conservative unknown default.
+
+    When ``local_video`` is True (an opt-in loopback ``openai-compat`` route
+    with video vision enabled), local open-weight checkpoint specs are checked
+    before the global table so remote and text-only routes keep their original
+    family budgets.
+    """
 
     normalized = normalize_model_id(model)
     if not normalized:
         return UNKNOWN_MODEL_SPEC
+    if local_video:
+        for prefix, spec in _LOCAL_VIDEO_SPECS_BY_LENGTH:
+            if normalized.startswith(prefix):
+                return spec
     for prefix, spec in _SPECS_BY_LENGTH:
         if normalized.startswith(prefix):
             return spec

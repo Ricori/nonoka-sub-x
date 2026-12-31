@@ -38,7 +38,7 @@ from .net_diagnostics import (
 from .reasoning_effort import install_reasoning_effort_policy
 from .token_counter import install_token_counter_policy
 from .user_agent import install_user_agent_policy
-from .vision_overlay import install_openai_compat_video_overlay
+from .vision_overlay import install_openai_compat_prompt_overlay, install_openai_compat_video_overlay
 from .wire import ForwardingReporter, Wire, serve
 
 
@@ -126,6 +126,7 @@ def apply_context(context: Mapping[str, Any], wire: Wire) -> None:
     install_agy_check_policy()
     install_token_counter_policy()
     install_reasoning_effort_policy()
+    install_openai_compat_prompt_overlay()
     install_tqdm_policy()
     install_user_agent_policy()
     install_network_diagnostics(wire=wire, proxy=context.get("proxy"))

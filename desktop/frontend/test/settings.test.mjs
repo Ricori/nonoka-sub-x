@@ -209,6 +209,8 @@ test("任务设置根据已保存开关和地址更新纠错参考，纯音频�
   const enabled = { ...settings, openaiCompatSupportsVideo: true };
   render({ settings: enabled });
   assert.equal(option("video").disabled, false);
+  assert.match(option("video").label, /仅参考画面，不含音频/);
+  assert.match(option("video").hint, /0\.25 fps.*12 帧/);
   assert.equal(option("audio").disabled, true);
   flushSync(() => media().onChange("video"));
   assert.equal(media().value, "video");

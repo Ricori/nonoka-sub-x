@@ -743,6 +743,86 @@ def proxy_bypass_loopback(root, monkeypatch):
         proxy_server.server_close()
 
 
+def prompt_alignment(root, monkeypatch):
+    from finesub.llm import media_upload, prompts
+    from finesub.llm.routing.config import LLMRole
+    from finesub.llm.routing.profiles import resolve_profile
+    from finesub_correct.token_counter import heuristic_token_counting
+
+    profile = resolve_profile(media="video", retrieval="none")
+    user_kwargs = dict(
+        general_context_json="{}",
+        window_context="（无）",
+        entry_details="（无）",
+        previous_advice="（无）",
+        pre_round_notes="",
+        search_results="",
+        preceding_context_csv="",
+        current_asr_csv="1|0.0|1.5|こんにちは",
+        current_asr_row_count=1,
+        knowledge_enabled=False,
+        length_scale=1.0,
+    )
+
+    with endpoint(lambda _path, _body: (200, SSE)) as (url, seen):
+        routes = apply(root, base_url=url)
+        system_prompt = prompts.compose_correction_system(
+            profile, knowledge_enabled=False, length_scale=1.0,
+        )
+        user_prompt = prompts.compose_correction_user(profile, **user_kwargs)
+        path = clip(root)
+        ffmpeg = FakeFFmpeg(root, monkeypatch)
+        with role_client(routes) as client:
+            local = window(client, path, threading.Event())
+            ref = media_upload.with_media_duration(local, 4)
+            with heuristic_token_counting():
+                result = client.complete(
+                    LLMRole.AUDIO_MULTIMODAL,
+                    [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+                    task_group=GROUP, difficulty=profile.difficulty, file_ref=ref,
+                    max_tokens=100, thinking_level="medium",
+                )
+        assert result.content == "校正"
+        assert len(seen) == 1
+        sent_messages = seen[0][1]["messages"]
+        assert sent_messages[0]["role"] == "system"
+        sent_system = sent_messages[0]["content"]
+        sent_user_blocks = sent_messages[-1]["content"]
+        sent_user_text = next(block["text"] for block in sent_user_blocks if block["type"] == "text")
+        sent_images = [block for block in sent_user_blocks if block["type"] == "image_url"]
+        assert len(sent_images) == 2
+
+        assert vision._LOCAL_VISION_ONLY_MARKER in sent_system
+        assert "不含任何音轨" in sent_system
+        assert "以 ASR 文本、时间信息与背景资料为基础" in sent_system
+        for forbidden_audio in (
+            "必须重听对应音频",
+            "结合音频修正",
+            "先重听该区间音频",
+            "剪辑音频的 0 秒",
+            "说话的时间仍以音频为准",
+        ):
+            assert forbidden_audio not in sent_system
+            assert forbidden_audio not in sent_user_text
+        ffmpeg.assert_clean()
+
+    # Gemini audio+video route must keep its original audio+video prompt untouched.
+    from finesub.llm.routing import model_routes
+
+    gemini_only = model_routes.load_model_routes(user_config={"preferred_targets": {GROUP: "gemini-free-3_6-flash"}})
+    assert binding(gemini_only) == ("gemini-free-3_6-flash",)
+    monkeypatch.setattr(model_routes, "default_model_routes", lambda: gemini_only)
+    gemini_system = prompts.compose_correction_system(
+        profile, knowledge_enabled=False, length_scale=1.0,
+    )
+    gemini_user = prompts.compose_correction_user(profile, **user_kwargs)
+    assert vision._LOCAL_VISION_ONLY_MARKER not in gemini_system
+    assert "你收到的音频是原始音频" in gemini_system
+    assert "说话的时间仍以音频为准" in gemini_system
+    assert "重听" in gemini_system
+    assert "剪辑音频的 0 秒" in gemini_user
+
+
 SCENARIOS = {
     "early-import": partial(installation, early=True),
     "late-import": partial(installation, early=False),
@@ -755,6 +835,7 @@ SCENARIOS = {
     "passthrough": passthrough,
     "concurrent-requests": concurrent_requests,
     "proxy-bypass-loopback": proxy_bypass_loopback,
+    "prompt-alignment": prompt_alignment,
 }
 
 

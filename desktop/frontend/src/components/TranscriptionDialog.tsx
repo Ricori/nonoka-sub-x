@@ -425,7 +425,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
       if (route.provider === "openai-compat") {
         return capability === "supportsAudio"
           ? "OpenAI 兼容提供商不支持单独音频纠错。"
-          : "请在设置中为 OpenAI 兼容提供商保存本机回环地址，加载视觉模块并开启「支持视频画面纠错」。";
+          : "请在设置中为 OpenAI 兼容提供商保存本机回环地址，加载视觉模块并开启「支持视频画面纠错」（仅参考画面，不含音频）。";
       }
       return `「纠错与翻译」当前使用的模型不支持${label}：引擎 0.5.0 起，钉住的模型做不了的调用会直接失败而不是改走别人，所以请到设置里把这一格改指到支持${label}的模型（例如本地 Antigravity 的 Gemini 3.7 Flash，或付费池的 Gemini）。`;
     }
@@ -627,6 +627,16 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
   ].filter(Boolean).join(" · ");
   const correctionTitle = chineseSource ? "纠错与润色" : "纠错与翻译";
 
+  const localVisionOnly = Boolean(
+    settings && routeForTaskGroup(settings.modelRouting, "correction").provider === "openai-compat",
+  );
+  const videoOptionLabel = localVisionOnly ? "视频画面（仅参考画面，不含音频）" : "视频多模态";
+  const videoOptionHint = !limits.video
+    ? (entry.audioOnly ? "纯音频素材没有画面" : mediaHint("supportsVideo"))
+    : localVisionOnly
+      ? "仅参考画面，不含音频；上游窗口视频最高按 0.25 fps（每 4 秒 1 帧）采样，默认每窗最多 12 帧，长窗口实际采样会更稀疏。"
+      : undefined;
+
   const settingsBody = (
     <div className="transcription-settings">
       <section className="transcription-block" aria-labelledby="transcription-block-asr">
@@ -758,7 +768,7 @@ export function TranscriptionDialog(props: TranscriptionDialogProps) {
 
           <Fold id="llm" summary={llmFoldSummary}>
             <div className="form-grid">
-              <label>纠错参考<CustomSelect value={request.correction.media} options={[{ value: "text", label: "仅识别文本" }, { value: "audio" as const, label: "音频", disabled: !limits.audio, hint: limits.audio ? undefined : mediaHint("supportsAudio") }, ...(supportsVideo ? [{ value: "video" as const, label: "视频多模态", disabled: !limits.video, hint: limits.video ? undefined : entry.audioOnly ? "纯音频素材没有画面" : mediaHint("supportsVideo") }] : [])]} onChange={(media) => setRequest((current) => ({ ...current, correction: { ...current.correction, media } }))} /></label>
+              <label>纠错参考<CustomSelect value={request.correction.media} options={[{ value: "text", label: "仅识别文本" }, { value: "audio" as const, label: "音频", disabled: !limits.audio, hint: limits.audio ? undefined : mediaHint("supportsAudio") }, ...(supportsVideo ? [{ value: "video" as const, label: videoOptionLabel, disabled: !limits.video, hint: videoOptionHint }] : [])]} onChange={(media) => setRequest((current) => ({ ...current, correction: { ...current.correction, media } }))} /></label>
               <label>资料检索<CustomSelect value={request.correction.retrieval} options={RETRIEVAL_OPTIONS.map((option) => option.value === "local" ? { ...option, disabled: !limits.retrieval, hint: limits.retrieval ? undefined : RETRIEVAL_KEY_HINT } : option.value === "native" ? { ...option, disabled: !limits.nativeSearch, hint: limits.nativeSearch ? undefined : NATIVE_SEARCH_HINT } : option)} onChange={(retrieval) => setRequest((current) => ({ ...current, correction: { ...current.correction, retrieval } }))} /></label>
               {ownSpeakers && diarizationSelectable && <label>说话人复核<CustomSelect value={judging ? diarization : "off"} options={[
                 { value: "off" as const, label: "关闭" },

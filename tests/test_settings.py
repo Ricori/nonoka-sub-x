@@ -104,7 +104,7 @@ def _windows_agent_search(local_app_data: str):
 
 
 class ModelSpecTests(unittest.TestCase):
-    def test_local_qwen_specs_match_bare_and_decorated_model_ids(self) -> None:
+    def test_local_qwen_specs_apply_only_to_local_video_routes(self) -> None:
         from nonoka_x.model_specs import normalize_model_id, spec_for
 
         for model, label, window, output, thinking in (
@@ -114,32 +114,38 @@ class ModelSpecTests(unittest.TestCase):
             ("qwen2.5-vl", "Qwen2.5-VL", 128_000, 32_768, "false"),
         ):
             with self.subTest(model=model):
-                spec = spec_for(model)
+                spec = spec_for(model, local_video=True)
                 self.assertEqual(spec.display_name, label)
                 self.assertEqual((spec.max_input_tokens, spec.max_output_tokens), (window, output))
                 self.assertEqual(spec.context_window, window)
                 self.assertEqual((spec.thinking, spec.token_scale), (thinking, 1.15))
                 decorated = f" Qwen/{label}-Q4_K_M:local "
                 self.assertEqual(normalize_model_id(decorated), f"{model}-q4_k_m")
-                self.assertEqual(spec_for(decorated), spec)
+                self.assertEqual(spec_for(decorated, local_video=True), spec)
 
-    def test_local_qwen_prefixes_leave_other_models_on_their_original_specs(self) -> None:
+    def test_global_specs_leave_remote_and_text_routes_on_their_original_budgets(self) -> None:
         from nonoka_x.model_specs import UNKNOWN_MODEL_SPEC, spec_for
 
         for model, label, max_input, max_output in (
             ("qwen4-max-preview", "Qwen4-Max", 1_000_000, 262_144),
             ("qwen4-plus", "Qwen4", 1_000_000, 131_072),
             ("qwen4-35b", "Qwen4", 1_000_000, 131_072),
+            ("qwen4-35b-a3b", "Qwen4", 1_000_000, 131_072),
             ("qwen3.8-max", "Qwen3.8-Max", 1_000_000, 131_072),
             ("qwen3.8-flash", "Qwen3.8", 1_000_000, 65_536),
+            ("qwen3.8-flash-next", "Qwen3.8", 1_000_000, 65_536),
             ("qwen3.5", "Qwen", 131_072, 16_384),
+            ("qwen3.5-vl", "Qwen", 131_072, 16_384),
             ("qwen2.5-instruct", "Qwen", 131_072, 16_384),
+            ("qwen2.5-vl", "Qwen", 131_072, 16_384),
         ):
             with self.subTest(model=model):
                 spec = spec_for(model)
                 self.assertEqual((spec.display_name, spec.max_input_tokens, spec.max_output_tokens),
                                  (label, max_input, max_output))
+                self.assertIsNone(spec.context_window)
         self.assertIs(spec_for("vendor/not-qwen3.5-vl"), UNKNOWN_MODEL_SPEC)
+        self.assertIs(spec_for("vendor/not-qwen3.5-vl", local_video=True), UNKNOWN_MODEL_SPEC)
 
 
 class FineSubSettingsTests(unittest.TestCase):
@@ -1282,10 +1288,29 @@ class FineSubSettingsTests(unittest.TestCase):
                     settings.update_keys({"openaiCompatSupportsVideo": None})
                 _derive(temporary)
                 entry = next(item for item in default_model_catalog() if item.provider_tier == "NONOKA_OPENAI_COMPAT")
-                self.assertEqual(entry.display_name, "Qwen3.8-Flash-Next")
-                self.assertEqual(entry.context_window, 262_144)
                 self.assertIs(entry.supports_video, enabled)
                 self.assertIs(entry.supports_audio, False)
+                if enabled:
+                    self.assertEqual(entry.display_name, "Qwen3.8-Flash-Next")
+                    self.assertEqual(entry.max_input_tokens, 262_144)
+                    self.assertEqual(entry.context_window, 262_144)
+                else:
+                    # With vision disabled, text tasks keep the original Qwen3.8 1M budget.
+                    self.assertEqual(entry.display_name, "Qwen3.8")
+                    self.assertEqual(entry.max_input_tokens, 1_000_000)
+                    self.assertEqual(entry.context_window, 1_065_536)
+
+            # Remote endpoints also keep the original 1M budget even if the opt-in flag is set.
+            settings.update_keys({
+                "OPENAI_COMPAT_BASE_URL": "https://remote.invalid/v1",
+                "openaiCompatSupportsVideo": True,
+            })
+            _derive(temporary)
+            remote_entry = next(item for item in default_model_catalog() if item.provider_tier == "NONOKA_OPENAI_COMPAT")
+            self.assertIs(remote_entry.supports_video, False)
+            self.assertEqual(remote_entry.display_name, "Qwen3.8")
+            self.assertEqual(remote_entry.max_input_tokens, 1_000_000)
+            self.assertEqual(remote_entry.context_window, 1_065_536)
 
     def test_gpt6_http_routes_carry_declared_limits_and_reasoning(self) -> None:
         from finesub.llm.routing.model_catalog import default_model_catalog
