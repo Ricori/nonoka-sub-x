@@ -306,7 +306,7 @@ nonoka-sub-x/
   <img src="https://contrib.rocks/image?repo=Ricori/nonoka-sub-x" alt="Contributors" />
 </a>
 
-特别感谢 B 站 UP 主 [因果交流電灯-](https://space.bilibili.com/389007) 对本项目的推广。
+特别感谢 B 站 UP 主 [因果交流電灯-](https://space.bilibili.com/389007) 和 [川城子](https://space.bilibili.com/35225838) 对本项目的推广。
 
 ---
 
