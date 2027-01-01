@@ -28,6 +28,15 @@ export function CancelQuit(): $CancellablePromise<void> {
 }
 
 /**
+ * ChooseVideoExportDir lets the user pick an export directory from the export
+ * window and remembers it as the default for future video exports. Returns ""
+ * when cancelled.
+ */
+export function ChooseVideoExportDir(currentDir: string): $CancellablePromise<string> {
+    return $Call.ByID(631346751, currentDir);
+}
+
+/**
  * CloseEditor is called only after the editor has resolved its unsaved state.
  */
 export function CloseEditor(): $CancellablePromise<void> {
@@ -120,13 +129,21 @@ export function RequestQuit(): $CancellablePromise<void> {
 }
 
 /**
+ * ResetVideoExportDir clears the saved default export directory and returns the
+ * fallback folder for the current export draft (typically the source video folder).
+ */
+export function ResetVideoExportDir(): $CancellablePromise<string> {
+    return $Call.ByID(2013589565);
+}
+
+/**
  * RunVideoExport owns the long-running call on behalf of the export window.
  * The source, subtitle text and output range come only from the stored draft;
- * the renderer can change encoding knobs but cannot silently swap the project.
- * burn false leaves the subtitles out of the picture.
+ * the renderer can change encoding knobs, output folder and file name but
+ * cannot silently swap the project. burn false leaves the subtitles out of the picture.
  */
-export function RunVideoExport(jobID: string, crf: number, preset: string, scaleH: number, abr: string, container: string, gpu: boolean, erase: boolean, burn: boolean): $CancellablePromise<$models.VideoExportResult> {
-    return $Call.ByID(2182945304, jobID, crf, preset, scaleH, abr, container, gpu, erase, burn);
+export function RunVideoExport(jobID: string, crf: number, preset: string, scaleH: number, abr: string, container: string, gpu: boolean, erase: boolean, burn: boolean, outputDir: string, fileName: string): $CancellablePromise<$models.VideoExportResult> {
+    return $Call.ByID(2182945304, jobID, crf, preset, scaleH, abr, container, gpu, erase, burn, outputDir, fileName);
 }
 
 /**

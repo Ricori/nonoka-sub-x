@@ -126,6 +126,22 @@ export interface VideoExportDraft {
     "progressId": string;
     "mediaId": string;
     "defaultName": string;
+
+    /**
+     * ExportDir is the initial export directory (saved default if available,
+     * otherwise the source video's folder or a fallback user directory).
+     */
+    "exportDir": string;
+
+    /**
+     * SourceDir is the source video's folder when available on disk.
+     */
+    "sourceDir": string;
+
+    /**
+     * CustomDir reports whether ExportDir came from the saved default preference.
+     */
+    "customDir": boolean;
     "t0": number;
     "t1": number;
     "pieces"?: library$0.Range[] | null;

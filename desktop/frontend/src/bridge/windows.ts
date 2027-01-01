@@ -17,6 +17,8 @@ ${reason}`);
   openVideoExport: WindowService.OpenVideoExport,
   openAegVideoExport: WindowService.OpenAegVideoExport,
   videoExportDraft: WindowService.VideoExportDraft,
+  chooseVideoExportDir: WindowService.ChooseVideoExportDir,
+  resetVideoExportDir: WindowService.ResetVideoExportDir,
   runVideoExport: WindowService.RunVideoExport,
   closeVideoExport: WindowService.CloseVideoExport,
   openOnboarding: WindowService.OpenOnboarding,

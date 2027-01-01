@@ -211,6 +211,52 @@ body.light #wails-window-controls button:not(.wails-close):active { background: 
 .sd-input:hover:not(:disabled) { background: var(--sd-field-hover); }
 .sd-input:focus { border-color: var(--accent); }
 
+.path-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.path-trigger {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.path-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.path-trigger.empty { color: var(--faint); }
+.icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--sd-field);
+  color: var(--mut);
+  transition: background .12s ease, color .12s ease;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--sd-field-hover);
+  color: var(--text);
+}
+.icon-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .sp-seg {
   display: inline-flex;
   justify-self: start;

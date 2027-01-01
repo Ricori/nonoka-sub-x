@@ -368,3 +368,43 @@ func TestAegPNGExportPreservesPresentationTimes(t *testing.T) {
 		})
 	}
 }
+
+func TestSafeVideoExportName(t *testing.T) {
+	mp4, mkv := exportContainers["mp4"], exportContainers["mkv"]
+	if got := safeVideoExportName("0101", "clip.mp4", mp4); got != "0101.mp4" {
+		t.Fatalf("got %q, want 0101.mp4", got)
+	}
+	if got := safeVideoExportName("clip - 字幕.mp4", "clip.mp4", mkv); got != "clip - 字幕.mkv" {
+		t.Fatalf("got %q, want clip - 字幕.mkv", got)
+	}
+	if got := safeVideoExportName("2026/01:02*?", "clip.mp4", mp4); got != "2026_01_02__.mp4" {
+		t.Fatalf("got %q, want 2026_01_02__.mp4", got)
+	}
+	if got := safeVideoExportName("CON", "clip.mp4", mp4); got != "_CON.mp4" {
+		t.Fatalf("got %q, want _CON.mp4", got)
+	}
+	if got := safeVideoExportName("  ", "episode.mkv", mp4); got != "episode - 字幕.mp4" {
+		t.Fatalf("got %q, want episode - 字幕.mp4", got)
+	}
+}
+
+func TestNextAvailableExportPath(t *testing.T) {
+	dir := t.TempDir()
+	first, err := nextAvailableExportPath(dir, "0101.mp4")
+	if err != nil || first != filepath.Join(dir, "0101.mp4") {
+		t.Fatalf("first = %q, %v", first, err)
+	}
+	if err := os.WriteFile(first, []byte("existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := nextAvailableExportPath(dir, "0101.mp4")
+	if err != nil || second != filepath.Join(dir, "0101 (2).mp4") {
+		t.Fatalf("second = %q, %v", second, err)
+	}
+	// Protected source path is skipped even when the file does not exist yet on disk.
+	protected := filepath.Join(dir, "0101 (2).mp4")
+	third, err := nextAvailableExportPath(dir, "0101.mp4", protected)
+	if err != nil || third != filepath.Join(dir, "0101 (3).mp4") {
+		t.Fatalf("third = %q, %v", third, err)
+	}
+}

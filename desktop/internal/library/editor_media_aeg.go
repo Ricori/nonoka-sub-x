@@ -35,7 +35,7 @@ type aegFrameSample struct {
 // package function keeps the callback out of Wails' service binding surface.
 func ExportAegVideoPieces(
 	service *Service,
-	id, defaultName string,
+	id, outputDir, defaultName string,
 	pieces []Range,
 	crf int,
 	preset string,
@@ -47,11 +47,11 @@ func ExportAegVideoPieces(
 	if service == nil || prepareRenderer == nil {
 		return ExportResult{}, errors.New("Aeg video compositor is unavailable")
 	}
-	return service.exportAegVideoPieces(id, defaultName, pieces, crf, preset, scaleH, abr, container, gpu, prepareRenderer)
+	return service.exportAegVideoPieces(id, outputDir, defaultName, pieces, crf, preset, scaleH, abr, container, gpu, prepareRenderer)
 }
 
 func (s *Service) exportAegVideoPieces(
-	id, defaultName string,
+	id, outputDir, defaultName string,
 	pieces []Range,
 	crf int,
 	preset string,
@@ -126,30 +126,9 @@ func (s *Service) exportAegVideoPieces(
 		return ExportResult{}, errors.New("已取消")
 	}
 
-	app, window := s.exportDialogWindow()
-	if app == nil || window == nil {
-		return ExportResult{}, errors.New("application window is not ready")
-	}
-	name := strings.TrimSpace(filepath.Base(defaultName))
-	if name == "" || name == "." {
-		name = strings.TrimSuffix(entry.Title, filepath.Ext(entry.Title)) + " - 字幕"
-	}
-	name = exportFileName(name, format)
-	output, err := app.Dialog.SaveFile().SetFilename(name).AddFilter(format.label, "*"+format.ext).AttachToWindow(window).PromptForSingleSelection()
-	if dialogCancelled(err) {
-		err = nil
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return ExportResult{}, errors.New("已取消")
-	}
+	output, err := s.resolveVideoExportOutput(ctx, entry, outputDir, defaultName, format, videoSource, audioSource)
 	if err != nil || output == "" {
 		return ExportResult{}, err
-	}
-	if !strings.EqualFold(filepath.Ext(output), format.ext) {
-		output += format.ext
-	}
-	if samePath(videoSource, output) || samePath(audioSource, output) {
-		return ExportResult{}, errors.New("export destination must not overwrite source video")
 	}
 
 	ffmpeg, err := managedtools.Find(s.root, "ffmpeg")

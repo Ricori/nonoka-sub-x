@@ -110,9 +110,30 @@ func (s *Service) ExportVideoPieces(id, defaultName, ass string, pieces []Range,
 	return s.ExportVideoPiecesWithErase(id, defaultName, ass, pieces, crf, preset, scaleH, abr, container, gpu, EraseOptions{})
 }
 
+// SourceDirectory returns the existing folder of id's original media file, or "".
+func SourceDirectory(s *Service, id string) string {
+	if s == nil || !validID(id) {
+		return ""
+	}
+	return s.sourceDirectory(id)
+}
+
 // ExportVideoPiecesWithErase extends ExportVideoPieces with an optional LaMa
 // erase pass that removes original on-screen text before burning the subtitles.
 func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces []Range, crf int, preset string, scaleH int, abr, container string, gpu bool, erase EraseOptions) (ExportResult, error) {
+	return s.exportVideoPiecesWithErase(id, "", defaultName, ass, pieces, crf, preset, scaleH, abr, container, gpu, erase)
+}
+
+// ExportVideoPiecesWithEraseToDir exports directly into outputDir when
+// non-empty, or prompts with a save dialog when outputDir is empty.
+func ExportVideoPiecesWithEraseToDir(s *Service, id, outputDir, defaultName, ass string, pieces []Range, crf int, preset string, scaleH int, abr, container string, gpu bool, erase EraseOptions) (ExportResult, error) {
+	if s == nil {
+		return ExportResult{}, errors.New("media library is unavailable")
+	}
+	return s.exportVideoPiecesWithErase(id, outputDir, defaultName, ass, pieces, crf, preset, scaleH, abr, container, gpu, erase)
+}
+
+func (s *Service) exportVideoPiecesWithErase(id, outputDir, defaultName, ass string, pieces []Range, crf int, preset string, scaleH int, abr, container string, gpu bool, erase EraseOptions) (ExportResult, error) {
 	if !validID(id) || len(ass) > 64<<20 || len(pieces) == 0 {
 		return ExportResult{}, errors.New("invalid video export request")
 	}
@@ -165,34 +186,9 @@ func (s *Service) ExportVideoPiecesWithErase(id, defaultName, ass string, pieces
 		cancel()
 	}()
 
-	app, window := s.exportDialogWindow()
-	if app == nil || window == nil {
-		return ExportResult{}, errors.New("application window is not ready")
-	}
-	name := strings.TrimSpace(filepath.Base(defaultName))
-	if name == "" || name == "." {
-		name = strings.TrimSuffix(entry.Title, filepath.Ext(entry.Title)) + " - 字幕"
-	}
-	name = exportFileName(name, format)
-	dialog := app.Dialog.SaveFile().SetFilename(name).AddFilter(format.label, "*"+format.ext).AttachToWindow(window)
-	if dir := sourceDirectoryOf(entry); dir != "" {
-		dialog.SetDirectory(dir)
-	}
-	output, err := dialog.PromptForSingleSelection()
-	if dialogCancelled(err) {
-		err = nil
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return ExportResult{}, errors.New("已取消")
-	}
+	output, err := s.resolveVideoExportOutput(ctx, entry, outputDir, defaultName, format, source, audioSource)
 	if err != nil || output == "" {
 		return ExportResult{}, err
-	}
-	if !strings.EqualFold(filepath.Ext(output), format.ext) {
-		output += format.ext
-	}
-	if samePath(source, output) || samePath(audioSource, output) {
-		return ExportResult{}, errors.New("export destination must not overwrite source video")
 	}
 
 	ffmpeg, err := managedtools.Find(s.root, "ffmpeg")
@@ -610,4 +606,103 @@ func finite(value float64) bool {
 
 func formatFloat(value float64) string {
 	return strconv.FormatFloat(value, 'f', 3, 64)
+}
+
+const maxExportNameAttempts = 1000
+
+func (s *Service) resolveVideoExportOutput(ctx context.Context, entry Entry, outputDir, defaultName string, format exportContainer, source, audioSource string) (string, error) {
+	name := safeVideoExportName(defaultName, entry.Title, format)
+	if dir := strings.TrimSpace(outputDir); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return "", errors.New("导出位置无效，请重新选择")
+		}
+		dir = filepath.Clean(dir)
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return "", errors.New("导出位置不存在，请重新选择")
+		}
+		return nextAvailableExportPath(dir, name, source, audioSource)
+	}
+
+	app, window := s.exportDialogWindow()
+	if app == nil || window == nil {
+		return "", errors.New("application window is not ready")
+	}
+	dialog := app.Dialog.SaveFile().SetFilename(name).AddFilter(format.label, "*"+format.ext).AttachToWindow(window)
+	if dir := sourceDirectoryOf(entry); dir != "" {
+		dialog.SetDirectory(dir)
+	}
+	output, err := dialog.PromptForSingleSelection()
+	if dialogCancelled(err) {
+		err = nil
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return "", errors.New("已取消")
+	}
+	if err != nil || output == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(output), format.ext) {
+		output += format.ext
+	}
+	if samePath(source, output) || samePath(audioSource, output) {
+		return "", errors.New("export destination must not overwrite source video")
+	}
+	return output, nil
+}
+
+func safeVideoExportName(defaultName, fallbackTitle string, format exportContainer) string {
+	raw := strings.TrimSpace(defaultName)
+	if raw == "" || raw == "." || raw == ".." {
+		raw = strings.TrimSuffix(fallbackTitle, filepath.Ext(fallbackTitle)) + " - 字幕"
+	}
+	name := exportFileName(raw, format)
+	ext := filepath.Ext(name)
+	stem := strings.Map(func(r rune) rune {
+		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, strings.TrimSuffix(name, ext))
+	if runes := []rune(stem); len(runes) > 200 {
+		stem = string(runes[:200])
+	}
+	stem = strings.TrimRight(strings.TrimSpace(stem), ". ")
+	if stem == "" || stem == "." || stem == ".." {
+		stem = "export"
+	}
+	if reservedWindowsName(stem) {
+		stem = "_" + stem
+	}
+	return stem + format.ext
+}
+
+func nextAvailableExportPath(dir, name string, protected ...string) (string, error) {
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for attempt := 1; attempt <= maxExportNameAttempts; attempt++ {
+		candidate := name
+		if attempt > 1 {
+			candidate = fmt.Sprintf("%s (%d)%s", stem, attempt, ext)
+		}
+		path := filepath.Join(dir, candidate)
+		conflict := false
+		for _, p := range protected {
+			if p != "" && samePath(path, p) {
+				conflict = true
+				break
+			}
+		}
+		if conflict {
+			continue
+		}
+		_, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return path, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("导出位置已有过多名为 %s 的文件", name)
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -41,6 +42,9 @@ type State struct {
 	// EditorShortcuts holds only the editor shortcuts the user changed: command
 	// id to keys ("Ctrl+Shift+Z"). The editor knows the commands and defaults.
 	EditorShortcuts map[string]string `json:"editorShortcuts"`
+	// VideoExportDir is the user's chosen default folder for exported videos,
+	// or empty to follow the source video's folder.
+	VideoExportDir string `json:"videoExportDir,omitempty"`
 }
 
 // DefaultTranscriptionEngine is FineSub on this machine.
@@ -181,6 +185,13 @@ func (s *Service) Save(patch map[string]any) (State, error) {
 		}
 		next.EditorShortcuts = shortcuts
 	}
+	if value, exists := patch["videoExportDir"]; exists {
+		dir, err := normalizeVideoExportDir(value)
+		if err != nil {
+			return cloneState(s.data), err
+		}
+		next.VideoExportDir = dir
+	}
 	if err := writeAtomic(s.path, next); err != nil {
 		return cloneState(s.data), err
 	}
@@ -309,7 +320,33 @@ func (s *Service) load() {
 			state.Proxy = &normalized
 		}
 	}
+	if state.VideoExportDir != "" {
+		if normalized, err := normalizeVideoExportDir(state.VideoExportDir); err != nil {
+			log.Printf("preferences: ignoring invalid videoExportDir: %v", err)
+			state.VideoExportDir = ""
+		} else {
+			state.VideoExportDir = normalized
+		}
+	}
 	s.data = state
+}
+
+func normalizeVideoExportDir(value any) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	raw, ok := value.(string)
+	if !ok {
+		return "", errors.New("videoExportDir must be a directory path")
+	}
+	dir := strings.TrimSpace(raw)
+	if dir == "" {
+		return "", nil
+	}
+	if len(dir) > 4096 || !utf8.ValidString(dir) || !filepath.IsAbs(dir) {
+		return "", errors.New("videoExportDir must be an absolute directory path")
+	}
+	return filepath.Clean(dir), nil
 }
 
 func cloneState(state State) State {

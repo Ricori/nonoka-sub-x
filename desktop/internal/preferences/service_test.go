@@ -289,3 +289,32 @@ func TestEditorShortcutsPersistAndClear(t *testing.T) {
 		t.Fatalf("cleared = %#v, %v", cleared.EditorShortcuts, err)
 	}
 }
+
+func TestVideoExportDirPersistsAndClears(t *testing.T) {
+	root := t.TempDir()
+	service, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := service.Get().VideoExportDir; got != "" {
+		t.Fatalf("default videoExportDir = %q, want empty", got)
+	}
+	exportDir := filepath.Join(root, "exports")
+	updated, err := service.Save(map[string]any{"videoExportDir": "  " + exportDir + string(filepath.Separator) + "  "})
+	if err != nil || updated.VideoExportDir != filepath.Clean(exportDir) {
+		t.Fatalf("updated = %#v, %v", updated, err)
+	}
+	reloaded, err := New(root)
+	if err != nil || reloaded.Get().VideoExportDir != filepath.Clean(exportDir) {
+		t.Fatalf("reloaded = %#v, %v", reloaded.Get(), err)
+	}
+	for _, bad := range []any{42, "relative/path"} {
+		if _, err := service.Save(map[string]any{"videoExportDir": bad}); err == nil {
+			t.Fatalf("invalid videoExportDir %#v was accepted", bad)
+		}
+	}
+	cleared, err := service.Save(map[string]any{"videoExportDir": ""})
+	if err != nil || cleared.VideoExportDir != "" {
+		t.Fatalf("cleared = %#v, %v", cleared, err)
+	}
+}

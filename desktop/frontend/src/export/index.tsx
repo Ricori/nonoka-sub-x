@@ -12,6 +12,7 @@ import { CustomSelect, type SelectOption } from '../components/CustomSelect.tsx'
 import { InfoTip } from '../components/InfoTip.tsx';
 import type { VideoExportDraft } from '../../bindings/github.com/Ricori/nonoka-x/desktop/internal/app/models.ts';
 import { estimateExportBytes, formatBytes, parseCrf } from './estimate.ts';
+import { defaultExportStem, formatExportPreviewPath } from './outputPath.ts';
 import { SubtitleExportOptions } from './SubtitleExportOptions.tsx';
 import './Export.css';
 
@@ -78,6 +79,11 @@ function ExportWindow() {
   const [container, setContainer] = useState<'mp4' | 'mkv'>('mp4');
   const [gpu, setGpu] = useState(readGpu);
   const [burn, setBurn] = useState(true);
+  const [exportName, setExportName] = useState('');
+  const [nameEdited, setNameEdited] = useState(false);
+  const [exportDir, setExportDir] = useState('');
+  const [customDir, setCustomDir] = useState(false);
+  const [choosingDir, setChoosingDir] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [eraseMode, setEraseMode] = useState<'keep' | 'erase'>('keep');
   const [eraseReady, setEraseReady] = useState(false);
@@ -104,6 +110,10 @@ function ExportWindow() {
     desktopWindows.videoExportDraft(jobID)
       .then((value) => {
         setDraft(value);
+        setExportName(defaultExportStem(value.defaultName, true));
+        setNameEdited(false);
+        setExportDir(value.exportDir ?? '');
+        setCustomDir(Boolean(value.customDir));
         if ((value.pieces?.length ?? 0) > 1) setAbr((current) => current === 'copy' ? '192k' : current);
         if (value.hasCoverBoxes) {
           void screenTextBridge.check('auto').then((report) => {
@@ -193,10 +203,47 @@ function ExportWindow() {
     });
   }
 
+  function changeBurn(next: boolean) {
+    setBurn(next);
+    if (!nameEdited && draft) {
+      setExportName(defaultExportStem(draft.defaultName, next));
+    }
+  }
+
+  async function chooseExportDir() {
+    if (!draft || busy || choosingDir) return;
+    setChoosingDir(true);
+    try {
+      const picked = await desktopWindows.chooseVideoExportDir(exportDir);
+      if (picked) {
+        setExportDir(picked);
+        setCustomDir(true);
+      }
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setChoosingDir(false);
+    }
+  }
+
+  async function resetExportDir() {
+    if (!draft || busy || choosingDir) return;
+    setChoosingDir(true);
+    try {
+      const fallback = await desktopWindows.resetVideoExportDir();
+      setExportDir(fallback || draft.sourceDir || '');
+      setCustomDir(false);
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      setChoosingDir(false);
+    }
+  }
+
   async function startExport() {
     if (!draft || busy) return;
     setPhase('running');
-    setMessage('请选择保存位置');
+    setMessage(exportDir ? '' : '请选择保存位置');
     bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     setPct(0);
     setRemaining(null);
@@ -207,8 +254,9 @@ function ExportWindow() {
     setResult(null);
     try {
       const wantErase = eraseMode === 'erase' && eraseReady && Boolean(draft.hasCoverBoxes);
+      const targetName = exportName.trim() || defaultExportStem(draft.defaultName, burn);
       const value = await desktopWindows.runVideoExport(
-        jobID, parseCrf(crf), preset, Number(scale), abr, container, gpu, wantErase, burn,
+        jobID, parseCrf(crf), preset, Number(scale), abr, container, gpu, wantErase, burn, exportDir, targetName,
       );
       if (!value.path) {
         setPhase('ready');
@@ -260,6 +308,11 @@ function ExportWindow() {
   const showOutput = (busy || phase === 'success') && Boolean(output);
   // 刚打开还没动过时不占地方；取消后留一句话
   const showStatus = phase !== 'ready' || Boolean(message);
+  const defaultStem = draft ? defaultExportStem(draft.defaultName, burn) : '';
+  const previewPath = draft
+    ? formatExportPreviewPath(exportDir, exportName, draft.defaultName, burn, container)
+    : '';
+  const canResetDir = Boolean(customDir && draft?.sourceDir && exportDir && exportDir !== draft.sourceDir);
   const audioOptions: SelectOption<string>[] = [
     { value: 'copy', label: joined ? '原音轨（剪辑后不可用）' : '原音轨', disabled: joined },
     ...(container === 'mkv' ? [{ value: 'flac', label: 'FLAC 无损' }] : []),
@@ -300,7 +353,66 @@ function ExportWindow() {
         )}
 
         <fieldset className="settings" disabled={busy}>
-          <SubtitleExportOptions burn={burn} onBurnChange={setBurn} aeg={Boolean(draft?.aeg)}
+          <section className="card" aria-label="输出文件">
+            <div className="row">
+              <label className="label" htmlFor="export-name">视频名称</label>
+              <input
+                id="export-name"
+                className="sd-input"
+                type="text"
+                value={exportName}
+                placeholder={defaultStem}
+                disabled={!draft || busy}
+                onChange={(event) => {
+                  setExportName(event.target.value);
+                  setNameEdited(true);
+                }}
+              />
+            </div>
+            <div className="row">
+              <span className="label">导出至</span>
+              <div className="path-field">
+                <button
+                  type="button"
+                  className={'sd-input path-trigger' + (exportDir ? '' : ' empty')}
+                  title={previewPath || '点击选择导出位置'}
+                  disabled={!draft || busy || choosingDir}
+                  onClick={() => void chooseExportDir()}
+                >
+                  <span>{previewPath || '点击选择导出位置'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="更改导出位置"
+                  title="更改导出位置"
+                  disabled={!draft || busy || choosingDir}
+                  onClick={() => void chooseExportDir()}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.5h4.8A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+                  </svg>
+                </button>
+                {canResetDir && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="恢复为源视频所在目录"
+                    title="恢复为源视频所在目录"
+                    disabled={!draft || busy || choosingDir}
+                    onClick={() => void resetExportDir()}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3.5 7.5a4.5 4.5 0 1 1 1.2 3.1" />
+                      <path d="M3.5 4v3.5H7" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <SubtitleExportOptions burn={burn} onBurnChange={changeBurn} aeg={Boolean(draft?.aeg)}
             canErase={canErase} eraseMode={eraseMode} onEraseModeChange={setEraseMode}
             eraseCpu={eraseCpu} missingFonts={draft?.missingFonts ?? []} />
 

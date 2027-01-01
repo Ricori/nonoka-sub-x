@@ -41,6 +41,12 @@ export interface State {
      * id to keys ("Ctrl+Shift+Z"). The editor knows the commands and defaults.
      */
     "editorShortcuts": { [_ in string]?: string } | null;
+
+    /**
+     * VideoExportDir is the user's chosen default folder for exported videos,
+     * or empty to follow the source video's folder.
+     */
+    "videoExportDir"?: string;
 }
 
 export interface WindowBounds {
