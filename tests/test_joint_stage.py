@@ -655,7 +655,7 @@ def test_no_key_means_no_upload_notice_and_no_request_recorded(monkeypatch):
                    "gemini-transcribe": [gemini_transcribe.Caller(entries=[], announce=uploads),
                                          Live(entries=[], announce=uploads)]}[backend]
         for caller in callers:
-            with pytest.raises((joint_stage.JointAsrError, LiveError, RuntimeError)):
+            with pytest.raises((LiveError, RuntimeError)):
                 if isinstance(caller, Live):
                     caller(b"", language="ja")
                 elif backend == "mai2":

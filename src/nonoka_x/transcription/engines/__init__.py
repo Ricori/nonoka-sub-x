@@ -62,3 +62,7 @@ def resolve_backend(name: str) -> str:
 
 class JointAsrError(RuntimeError):
     """Local MOSS cannot run as asked (no suitable card, no model, no usable transformers)."""
+
+
+class EngineCrashed(JointAsrError):
+    """The layer's process ended without an answer (`child`): a native crash, or killed for memory."""

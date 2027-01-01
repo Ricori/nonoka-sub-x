@@ -16,7 +16,8 @@ Follows FineSub 0.9.0's `speech/joint/stage.py`; what differs is Nonoka's:
   import Nonoka has no use for: left out, though the backends keep their `answer` and `offline` parameters.
 
 A local backend decodes on this machine's GPU (`moss_local`). `moss-diarization-aligner` takes a word backend's lines
-(`options["rows"]`) and has local MOSS choose each line's speaker (`_diarization_aligned`).
+(`options["rows"]`) and has local MOSS choose each line's speaker (`_diarization_aligned`); where local MOSS fails, the
+run goes on as the word backend's own (`boost_off`).
 """
 
 from __future__ import annotations
@@ -60,7 +61,6 @@ from .engines import (
     SCRIBE,
     SCRIPT_CHECKED,
     SEGMENT_BACKENDS,
-    JointAsrError,
     resolve_backend,
 )
 from .engines.cloud import CloudEngineError, EngineCancelled
@@ -495,12 +495,13 @@ def run(job: TranscriptionJob, report: Reporter, *, backend: str, label: str) ->
     language = None if (job.language or "auto").strip().lower() == "auto" else job.language
     forced = backend == MOSS_DIAR_ALIGNER
     words_from = options.rows if forced else backend
-    if forced:  # before step 1: rows from an API would be paid for and then not labelled
-        from .engines import moss_local
-
-        if (reason := moss_local.unusable_reason(backend, options.gpu_tier, options.device)) is not None:
-            raise JointAsrError(reason)
+    boost_error: str | None = None
+    if forced:
         label = f"{PROVIDER_NAMES[words_from]}（增强）"  # as the desktop's task list names it
+        # Asked before step 1: Gemini's windows are then merged by voice in the first pass.
+        boost_error = _boost_unusable(backend, options)
+        if boost_error is not None:
+            forced, label = False, boost_off(words_from, boost_error)
     report.stage("asr", f"正在使用 {label} 识别")
     duration = probe_media_duration(src)
     missing = missing_repairs(options, words_from, language)
@@ -524,30 +525,44 @@ def run(job: TranscriptionJob, report: Reporter, *, backend: str, label: str) ->
                                   voiceprints=heard.voiceprints, uploads=Uploads(options.fallback, report))
         flaws = replace(flaws, engine=PROVIDER_NAMES[options.fallback], fallback=other_engine.filler(
             again, speech=heard.speech, cache_root=cache_root, song=song))
-    take_tally(cache_root)  # a failed run's
-    try:
-        segments, record = _transcribed_lines(
-            words_from, src, cache_root=cache_root, language=language, duration=duration, options=options,
-            aligner=aligner, heard=heard, uploads=uploads, forced=forced, flaws=flaws)
-    finally:
-        if aligner:  # its GPU memory back before local MOSS counts it
-            from .enhance.aligner import release
 
-            release()
-        calls = take_tally(cache_root)
-        if calls:
-            report.log("转写请求统计", {"calls": calls})
+    def transcribed(forced: bool) -> tuple[list[dict], dict[str, Any]]:
+        take_tally(cache_root)  # a failed run's
+        try:
+            return _transcribed_lines(
+                words_from, src, cache_root=cache_root, language=language, duration=duration, options=options,
+                aligner=aligner, heard=heard, uploads=uploads, forced=forced, flaws=flaws)
+        finally:
+            if aligner:  # its GPU memory back before local MOSS counts it
+                from .enhance.aligner import release
+
+                release()
+            calls = take_tally(cache_root)
+            if calls:
+                report.log("转写请求统计", {"calls": calls})
+
+    segments, record = transcribed(forced)
     if report.cancelled():
         raise EngineCancelled("task cancelled during transcription")
     if forced:
-        segments, record = _diarization_aligned(
-            src, segments, record, uploads=uploads, language=language, duration=duration, options=options,
-            speech=heard.speech, diar_record=cache_root / "moss-diar.json")
-    else:
+        try:
+            segments, record = _diarization_aligned(
+                src, segments, record, uploads=uploads, language=language, duration=duration, options=options,
+                speech=heard.speech, diar_record=cache_root / "moss-diar.json")
+        except EngineCancelled:
+            raise
+        except Exception as error:  # noqa: BLE001 - the lines are there: only the boost is lost
+            boost_error = _reason(error)
+            forced, label = False, boost_off(words_from, boost_error)
+            if words_from == GEMINI_TRANSCRIBE:  # its windows' labels were left unmerged; the calls are cached
+                segments, record = transcribed(False)
+    if not forced:
         joined: list[list[int]] = []
         if options.overlap_cue:
             segments, joined = joint_lines.overlap_cues(segments, params=options.params)
         record["overlap_cues"] = len(joined)
+    if boost_error is not None:
+        record["boost_error"] = boost_error
     if missing:
         record["missing"] = missing
     target = Path(job.task_dir) / TRANSCRIPT_FILENAME
@@ -555,7 +570,8 @@ def run(job: TranscriptionJob, report: Reporter, *, backend: str, label: str) ->
     if attached:
         record["voices"] = attached
     metadata = {**record, "segment_split": seg.split_params_metadata(options.params)}
-    write_transcript(document(engine=backend, model=record["model"], language=language or "auto", duration=duration,
+    made_by = words_from if boost_error is not None else backend
+    write_transcript(document(engine=made_by, model=record["model"], language=language or "auto", duration=duration,
                               lines=segments, metadata=metadata), target)
     report.log(f"{label} 转写完成", joint_lines.summary(segments))
     return TranscriptionResult(transcript_json=target, metadata={"stage": "transcript", "transcript": True})
@@ -618,6 +634,30 @@ def attach_voices(job: TranscriptionJob, lines: Sequence[Mapping[str, Any]], hea
 
 
 # --- moss-diarization-aligner -----------------------------------------------------------------------------
+
+
+def _reason(error: BaseException) -> str:
+    """The first line of `error`: CUDA's messages run to pages."""
+    lines = str(error).strip().splitlines()
+    return (lines[0] if lines else type(error).__name__)[:300]
+
+
+def _boost_unusable(backend: str, options: Options) -> str | None:
+    """Why local MOSS cannot run here, a check that itself fails included; None if it can."""
+    from .engines import moss_local
+
+    try:
+        return moss_local.unusable_reason(backend, options.gpu_tier, options.device)
+    except Exception as error:  # noqa: BLE001
+        return _reason(error)
+
+
+def boost_off(rows: str, reason: str) -> str:
+    """Say that this run goes on without local MOSS, as `rows` alone; returns the label it goes on under."""
+    name = PROVIDER_NAMES[rows]
+    current_reporter().warning("moss-diar-off", f"本机 MOSS 0.9B 运行失败，这次已关掉引擎增强（{reason}）",
+                               impact=f"说话人改由 {name} 判断")
+    return name
 
 
 def _diarization_aligned(src: Path, lines: list[dict], rows_record: dict[str, Any], *, uploads: Uploads,

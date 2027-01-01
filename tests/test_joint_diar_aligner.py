@@ -8,15 +8,15 @@ import json
 import pytest
 
 from nonoka_x.transcription import lines as L
-from nonoka_x.transcription.engines import moss_local
+from nonoka_x.transcription.engines import EngineCrashed, JointAsrError, moss_local
 from nonoka_x.transcription import joint as joint_stage
 from nonoka_x.transcription.units import UNKNOWN_SPEAKER
 from nonoka_x.transcription.segmentation import dp as seg
 from nonoka_x.transcription.segmentation.text import words_to_text
 
-from nonoka_x.transcription.engines.cloud import CloudEngineError
+from nonoka_x.transcription.engines.cloud import CloudEngineError, EngineCancelled
 
-from tests.joint_support import run_joint
+from tests.joint_support import Report, run_joint
 from tests.test_joint_stage import cloud_source  # noqa: F401 -- the fixture
 
 ALIGNER = "moss-diarization-aligner"
@@ -354,9 +354,8 @@ def test_the_decoder_keeps_bf16_when_asked_whatever_moss_fast_kv_says(monkeypatc
     assert D.plan_kv(None, 100, 5000, 8.0, "bf16") == ("bf16", 1000)
 
 
-def test_transformers_that_cannot_decode_stop_the_task_before_its_rows_are_asked_for(cloud_source, tmp_path,  # noqa: F811
-                                                                                     monkeypatch):
-    """The card is fine but transformers is not: refused before step 1 asks the API for rows."""
+def test_transformers_that_cannot_decode_turn_the_boost_off(cloud_source, tmp_path, monkeypatch):  # noqa: F811
+    """The card is fine but transformers is not: known before step 1, and the run goes on without local MOSS."""
     from nonoka_x.transcription.engines.moss_local import decoder as D
     from nonoka_x.transcription.enhance import device as device_module
 
@@ -368,9 +367,10 @@ def test_transformers_that_cannot_decode_stop_the_task_before_its_rows_are_asked
 
     monkeypatch.setattr(D, "check_transformers", broken)
     monkeypatch.setattr(moss_local, "label_rows", lambda *a, **k: pytest.fail("decoded"))
-    with pytest.raises(joint_stage.JointAsrError, match="transformers 9.0"):
-        run_joint(source, ALIGNER, tmp_path, language="en", rows="mai2")
-    assert calls == []
+    report = Report()
+    _boost_lost(run_joint(source, ALIGNER, tmp_path, language="en", rows="mai2", report=report), report,
+                f"{ALIGNER} does not run on transformers 9.0")
+    assert calls == ["mai2"]
 
 
 def test_the_last_part_takes_a_line_ending_past_the_decoded_audio_and_a_tiny_budget_says_so(monkeypatch):
@@ -427,6 +427,101 @@ def test_step_one_holds_no_gpu_lock_and_the_aligner_is_released_before_the_decod
     monkeypatch.setattr(moss_local, "label_rows", label_rows)
     run_joint(source, ALIGNER, tmp_path, language="ja", rows="gemini-transcribe", aligner="on")
     assert order == ["rows", "release", "decode"]
+
+
+def _boost_lost(document, report, reason):
+    assert document["engine"] == document["metadata"]["backend"] == "mai2"
+    assert document["metadata"]["boost_error"] == reason and "parts" not in document["metadata"]
+    assert {line["speaker"] for line in document["lines"]} == {"A", "B"}  # the word backend's own
+    (code, message), = report.warnings
+    assert code == "moss-diar-off" and reason in message and "MAI-Transcribe-2.5" in message
+
+
+def test_a_failed_decode_turns_the_boost_off_and_keeps_the_lines(cloud_source, tmp_path, monkeypatch):  # noqa: F811
+    source, calls = cloud_source
+    _fake_labels(monkeypatch)
+
+    def label_rows(*a, **k):
+        raise RuntimeError("CUDA out of memory\nmore of it")
+
+    monkeypatch.setattr(moss_local, "label_rows", label_rows)
+    report = Report()
+    _boost_lost(run_joint(source, ALIGNER, tmp_path, language="en", rows="mai2", report=report), report,
+                "CUDA out of memory")
+    assert calls == ["mai2"]  # not transcribed again
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_a_card_that_cannot_run_moss_turns_the_boost_off_first(cloud_source, tmp_path, monkeypatch,  # noqa: F811
+                                                               raises):
+    source, calls = cloud_source
+    seen = _fake_labels(monkeypatch)
+
+    def unusable_reason(*a):
+        if raises:
+            raise OSError("no card")
+        return "no card"
+
+    monkeypatch.setattr(moss_local, "unusable_reason", unusable_reason)
+    report = Report()
+    _boost_lost(run_joint(source, ALIGNER, tmp_path, language="en", rows="mai2", report=report), report, "no card")
+    assert calls == ["mai2"] and not seen
+
+
+def test_gemini_s_labels_are_merged_by_voice_once_the_boost_is_off(cloud_source, tmp_path, monkeypatch):  # noqa: F811
+    source, _ = cloud_source
+    fake, merged = joint_stage.transcribe, []
+
+    def transcribe(*a, **k):
+        merged.append(k["merge_voices"])
+        return fake(*a, **k)
+
+    monkeypatch.setattr(joint_stage, "transcribe", transcribe)
+    _fake_labels(monkeypatch)
+    monkeypatch.setattr(moss_local, "label_rows", lambda *a, **k: 1 / 0)
+    document = run_joint(source, ALIGNER, tmp_path, language="en", rows="gemini-transcribe")
+    assert merged == [False, True] and document["engine"] == "gemini-transcribe"
+
+
+def test_a_cancelled_or_failed_word_backend_still_stops_the_task(cloud_source, tmp_path, monkeypatch):  # noqa: F811
+    _fake_labels(monkeypatch)
+
+    def cancelled(*a, **k):
+        raise EngineCancelled("stop")
+
+    monkeypatch.setattr(moss_local, "label_rows", cancelled)
+    with pytest.raises(EngineCancelled):
+        run_joint(cloud_source[0], ALIGNER, tmp_path, language="en", rows="mai2")
+    monkeypatch.setattr(joint_stage, "transcribe", lambda *a, **k: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        run_joint(cloud_source[0], ALIGNER, tmp_path, language="en", rows="mai2")
+
+
+@pytest.mark.parametrize("error, falls_back", [(EngineCrashed, True), (JointAsrError, False)])
+def test_a_crashed_process_is_run_again_without_the_boost(tmp_path, monkeypatch, error, falls_back):
+    """A native crash takes the whole process; an error the process answered with is the run's own."""
+    from nonoka_x.transcription import TranscriptionJob
+    from nonoka_x.transcription.engines import cloud
+
+    ran = []
+
+    def transcribe(self, job, report):
+        ran.append(self.spec.id)
+        if self.spec.id == ALIGNER:
+            raise error("exit code 3221225477")
+        return "done"
+
+    monkeypatch.setattr(cloud.CloudEngine, "transcribe", transcribe)
+    job = TranscriptionJob(source=tmp_path / "a.wav", target="raw-srt", task_dir=tmp_path, cache_dir=tmp_path / "cache",
+                           language="ja", options={"rows": "scribe"})
+    engine, report = moss_local.MossDiarizationAlignerEngine(), Report()
+    if not falls_back:
+        with pytest.raises(JointAsrError):
+            engine.transcribe(job, report)
+        assert ran == [ALIGNER] and not report.warnings
+        return
+    assert engine.transcribe(job, report) == "done" and ran == [ALIGNER, "scribe"]
+    assert [code for code, _ in report.warnings] == ["moss-diar-off"]
 
 
 def _part_fakes(monkeypatch, room):

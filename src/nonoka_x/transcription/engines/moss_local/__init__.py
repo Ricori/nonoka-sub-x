@@ -27,13 +27,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Mapping, Sequence, TypeVar
 
 from ....runtime import ASR_RUNTIME
-from ... import DIARIZATION_LEVELS, EngineEnvironment, EngineFeatures, EngineSpec, Issue, Readiness, ReadinessContext
+from ... import (
+    DIARIZATION_LEVELS,
+    EngineEnvironment,
+    EngineFeatures,
+    EngineSpec,
+    Issue,
+    Readiness,
+    ReadinessContext,
+    Reporter,
+    TranscriptionJob,
+    TranscriptionResult,
+)
 from ... import audio as media
 from ...enhance import GPU_LOCK
 from ...enhance.gpu_stage_gate import clear_frames
-from ...reporting import current_reporter
+from ...reporting import current_reporter, reporting_to
 from ...units import Transcript, Unit, segment_turns
-from .. import MOSS_DIAR_ALIGNER, MOSS_LOCAL, ROWS_BACKENDS, JointAsrError, resolve_backend
+from .. import MOSS_DIAR_ALIGNER, MOSS_LOCAL, ROWS_BACKENDS, EngineCrashed, JointAsrError, resolve_backend
 from ..cloud import JOINT_MODELS, MEDIA, CloudEngine, media_issues
 from ..moss_pro import SpeechSpans
 
@@ -219,8 +230,8 @@ def _voice_marks(lines: Sequence[dict], parts: list, got: list[dict], speech: Sp
 
 def unusable_reason(backend: str, gpu_tier: str | None, device: str | None) -> str | None:
     """Why this run cannot decode with local MOSS -- its card (`moss_local_unusable_reason`) or its transformers --
-    as the sentence to stop on; None if it can. Asked when a task is built, before `moss-diarization-aligner`'s
-    step 1 (so no API is paid for rows the decode could not label) and before the weights are fetched."""
+    as a sentence; None if it can. Asked before the weights are fetched, and before `moss-diarization-aligner`'s
+    step 1: that run goes on without local MOSS (`joint.boost_off`)."""
     from ...enhance.device import moss_local_unusable_reason
     from . import decoder as D
 
@@ -513,6 +524,17 @@ class MossDiarizationAlignerEngine(MossLocalEngine):
 
     spec = DIAR_ALIGNER_SPEC
     label = DIAR_ALIGNER_SPEC.label
+
+    def transcribe(self, job: TranscriptionJob, report: Reporter) -> TranscriptionResult:
+        from ... import joint
+
+        try:
+            return super().transcribe(job, report)
+        except EngineCrashed as error:  # nothing in that process could catch it: the lines' engine alone
+            rows = joint.rows_backend(str(job.options.get("rows") or ""))
+            with reporting_to(report):
+                joint.boost_off(rows, str(error))
+            return joint.engine_class(rows)(store=self._store, runtime=self._runtime).transcribe(job, report)
 
     def option_issues(self, options: Mapping[str, Any]) -> list[Issue]:
         from ...joint import engine_class

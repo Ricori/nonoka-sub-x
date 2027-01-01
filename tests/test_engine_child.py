@@ -16,7 +16,7 @@ import pytest
 
 from nonoka_x import config
 from nonoka_x.transcription import TranscriptionJob, read_transcript
-from nonoka_x.transcription.engines import JointAsrError, child, cloud, mai2
+from nonoka_x.transcription.engines import EngineCrashed, JointAsrError, child, cloud, mai2
 from tests.joint_support import Report
 from tests.test_engine_mai2 import SOURCE, job_for, load
 
@@ -129,7 +129,7 @@ def test_a_child_that_writes_much_to_stderr_does_not_block(monkeypatch, tmp_path
 
 def test_a_crashed_child_is_reported_with_its_last_stderr_line(monkeypatch, tmp_path: Path) -> None:
     code = "import sys; sys.stdin.readline(); sys.stderr.write('first\\nCUDA broke\\n'); sys.exit(3)"
-    with pytest.raises(JointAsrError, match="CUDA broke"):
+    with pytest.raises(EngineCrashed, match="CUDA broke"):
         run_code(monkeypatch, tmp_path, code, Steps())
 
 

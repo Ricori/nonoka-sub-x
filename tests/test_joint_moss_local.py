@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from nonoka_x.transcription.engines import JointAsrError
 from nonoka_x.transcription.engines import moss_local as ML
 from nonoka_x.transcription.enhance import GPU_LOCK
 from nonoka_x.transcription.enhance import relink as RL
 from nonoka_x.transcription import enhance
-from nonoka_x.transcription import joint as joint_stage
 from nonoka_x.transcription.units import Transcript, Unit, segment_turns
 from nonoka_x.transcription.engines.moss_pro import SpeechSpans
 from nonoka_x.transcription.engines.moss_local import decoder as D
@@ -952,7 +952,7 @@ def test_a_failed_decode_frees_the_model_before_the_lock_goes(fake_gpu, tmp_path
 
 def test_a_run_that_cannot_use_it_stops_before_any_download(fake_gpu, tmp_path, monkeypatch):
     monkeypatch.setattr(device_module, "moss_local_unusable_reason", lambda tier, dev, backend: "moss-local needs X")
-    with pytest.raises(joint_stage.JointAsrError, match="needs X"):
+    with pytest.raises(JointAsrError, match="needs X"):
         ML.transcribe(tmp_path / "a.wav", language="ja", duration=6.0, gpu_tier="cpu", device=None)
     assert fake_gpu["prepared"] == 0 and fake_gpu["loaded"] == 0 and fake_gpu["fractions"] == []
 

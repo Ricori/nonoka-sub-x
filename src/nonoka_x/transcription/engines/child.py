@@ -20,7 +20,7 @@ from typing import Any, Iterable, Mapping
 
 from ... import config
 from .. import Reporter, TranscriptionJob, TranscriptionResult
-from . import JointAsrError
+from . import EngineCrashed, JointAsrError
 from ..wrongscript import WrongScriptError
 from .cloud import EngineCancelled
 
@@ -158,7 +158,7 @@ def run_in_layer(python: Path, engine_id: str, job: TranscriptionJob, report: Re
         raise ERRORS.get(str(error.get("kind")), JointAsrError)(str(error.get("message") or f"{label} 转写进程失败"))
     if process.returncode != 0 or "result" not in answer:
         detail = stderr_lines[-1] if stderr_lines else f"exit code {process.returncode}"
-        raise JointAsrError(f"{label} 子进程异常退出：{detail}")
+        raise EngineCrashed(f"{label} 子进程异常退出：{detail}")
     return TranscriptionResult.from_dict(answer["result"])
 
 
