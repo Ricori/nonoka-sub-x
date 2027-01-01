@@ -1,187 +1,291 @@
-"""采样帧从哪来：`cv2` 顺序解码 / ffmpeg 子进程只送采样帧 / 在两者之上叠预取。
+"""采样帧从哪来：ffmpeg 子进程只送采样帧（`FfmpegSource`），可选在外面叠预取（`PrefetchSource`）。
 
-hw-decode 计划的 B 和 C；实测在 hw-decode-results 报告，结论已写进 docs/architecture/defaults.md 的 1.2 / 1.7 / 1.8 节。
-
-**判据和纯逻辑放在这里，是为了让 `tests/test_guards.py` 够得着**——
+**判据和纯逻辑放在这里，是为了让 `tests/` 的守卫够得着**——
 和 `flowocr.extract.ocr_complete`、`flowocr.extract.ptsclock` 同一个理由（audit-4 C8）。
 `cv2` 只在类里按需 import，所以这个模块在没装 cv2 的解释器上也能被守卫导入。
 
-## 三个来源
+## 帧身份 = 这一帧自己的 pts（frame-pts 计划，2026-11-23）
 
-| | 谁在解码 | 采样格 | 什么时候用 |
-| --- | --- | --- | --- |
-| `FfmpegSource` | ffmpeg 子进程；**默认走 NVDEC**（`--hwaccel cuda`，2026-09-20），交付不齐时退回 `libdav1d` 等软解 | **默认按 pts**（`round(t*fps)`，2026-09-20）；`index` = `select='not(mod(n,步长))'` 回退（只配等距网格） | **默认**（2026-09-10）。av1 上端到端 3.4×；vp9/h264 打平。产物和 cv2 不逐字节相同，但差异是噪音级的（docs/architecture/defaults.md §1.2） |
-| `Cv2Source` | OpenCV（软解） | 按帧号数着看在不在采样网格上，非采样帧 `grab()` | 旧默认，留给 A/B 和回退（`--decoder cv2`） |
-| `PrefetchSource` | 包在上面任一个外面 | 不变 | C：解码与推理重叠 |
+`t_us = round(pts_time × 1e6) − S`（`framegrid.frame_key`，唯一换算处；S 是容器的 `format.start_time`，经 `framegrid.Axis` 减）：
+采样帧、辅助流帧环的键、obs 行、回抠证据里的时刻都是它。主路、辅路同一帧的 `pts_time` 是同一个字符串，所以是同一个数。取哪些帧按**时间桶**（`flowocr.extract.framegrid`）：
+每个非空桶取第一帧，桶号在解析 showinfo 时就由整数 pts 算好（Python 逐位复刻 ffmpeg 的双精度），和 `t_us`、画面一起往下传，
+接缝去重、空桶计数、拼缝核对都只用它，不从 `t_us` 反推。键必须严格递增（同一 pts 出现两次的坏文件当场报错）。
 
 ## FfmpegSource 的命令为什么长成这样
 
-1. **`select` 而不是 `fps`**：`fps` 是补帧 / 丢帧滤镜（转恒定帧率），
-   pts 缺口处会**复制帧填上**，f3/f4 上凭空造观测。`select` 只挑不造。
+1. **`select` 而不是 `fps`**：`fps` 是补帧 / 丢帧滤镜（转恒定帧率），pts 缺口处会**复制帧填上**，f3/f4 上凭空造观测。`select` 只挑不造。
 2. **`-fps_mode passthrough`**：否则 muxer 那层还会再补一次帧。
-3. **nv12 而不是 bgr24**：管道带宽减半，而且 NV12→BGR 用 OpenCV 自己那套转换，
-   和 `Cv2Source` 同源——实测 vp9 上像素差 max|Δ| 从 11 降到 3。
-4. **pts 从 `showinfo` 的 stderr 逐帧读**：管道里是裸像素、没有时间戳，
-   不读 stderr 就只能按帧号推，那又回到平均帧率那个坑
-   （docs/dev-guide/pitfalls.md「容器平均帧率不是时间轴」）。
-5. **默认走 `-hwaccel cuda`**（2026-09-20，owner 定；理由是 **CPU 不是墙钟**：wuwa-s2 5 分钟
-   CPU 秒 319 -> 189（−41%），墙钟只 −3.2%~−4.6%，docs/architecture/defaults.md §1.8）。能翻是因为先修好了两件事：
-   * **采样格按 pts 数**（`--frame-select pts`）：NVDEC 在**有前摇的 av1**（首包 pts 为负）上少交付 1~3 帧，
-     按交付顺序数的格子会**整条静默平移**；按 pts 数只是某一格取不到（hw-decode-results）；
-   * **辅助流跟着硬解一起走**：辅路在显存里 `scale_cuda` 缩完再 `hwdownload`，否则开硬解就退回两遍回抠。
-   交付不齐的素材由 `hwaccel_blocker` 试解几格发现、**自动退回软解**。
-   * **有前摇的 av1 从文件头起解**（`gi-s2` 连 pts 0.000 都不交付）2026-09-22 修了：`-ignore_editlist 1` +
-     `setpts` 按整数刻度平移回原时间轴（`av1_preroll_ticks`），NVDEC 一帧不丢、逐字节同软解；
-     试解多核一道像素（平移错了格子照样都在，只有像素看得出来）。只认 av1 且没有帧重排的流（hw-decode-results）。
-   ⚠ 原来这里写的是"实测 NVDEC 的 av1 路径**在丢帧**"——2026-09-10 被 hw-decode-results 推翻：
-   NVDEC 对 h264/hevc/vp8/vp9/av1（含 film grain）**全部 bit-exact**，问题只在启动那几帧没交付。
+3. **nv12 而不是 bgr24**：管道带宽减半；NV12→BGR 用 OpenCV 自己那套转换。
+4. **pts 从 `showinfo` 的 stderr 逐帧读**：管道里是裸像素、没有时间戳。
+5. **读到 EOF**：窗口尾靠输入端 `-t` 加 `select` 的范围收口，不按预计帧数（VFR 上预计不了）。
+6. **默认走硬解**（2026-09-20，owner 定；理由是 **CPU 不是墙钟**，docs/architecture/defaults-log.md §1.8）：`--hwaccel auto` 按平台
+   解析成 `cuda`（NVDEC）或 `videotoolbox`（Apple silicon），两者的 ffmpeg 写法在 `flowocr.hwdecode`，下面的机制对两者一样。
+   * NVDEC 在**有前摇的 av1**（首包 pts 为负）上少交付头 1~3 帧：`-ignore_editlist 1` + 整数刻度 `setpts` 平移回原时间轴（`av1_preroll_ticks`，对任何硬解都套用）；
+   * 辅助流跟着硬解一起走：辅路在解码面上缩（`scale_cuda` / `scale_vt`）完再 `hwdownload`；
+   * 开跑前试解（`hwaccel_blocker`）先看两路是否正常结束、再把硬解和软解的 pts 列表逐个比，不一致就整段改软解；
+     NVDEC 解码面超限建不起解码器时减解码线程重试一次（`-threads:v`，`surface_retry_threads`）；中途按时间桶核对（`FfmpegSource` 的 ① ②）。
 """
 from __future__ import annotations
 
+import json
+import math
 import re
 import socket
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
+from fractions import Fraction
 from queue import Queue
+from typing import Any, NamedTuple
 
+from flowocr import hwdecode, timeaxis
 from flowocr.extract import timeline as _tl   # --timeline（decode-buffer）；只有标准库
-from flowocr.extract.framegrid import AuxGrid, TimeGrid
-
-DEFAULT_DECODER = "ffmpeg"
-"""**全局唯一的默认解码器**（owner 2026-09-10 定：不接受"有的用 cv2 有的用 ffmpeg"）。
-
-`run_ocr2 --decoder` 的默认值、`ocr_complete.obs_reusable` 的复用判据都读这一个常量——
-改默认只改这里，两处一起变。依据在 docs/architecture/defaults.md §1.2：有剧本的素材上命中集合差
-+0/+0/+1、重复认领 0→0，差异是判决边界上的单字符抖动；av1 上端到端 3.4×。
-"""
-
-PTS_RE = re.compile(r"\bpts_time:(\d+(?:\.\d+)?)")
-"""`showinfo` 那一行里的 `pts_time:`。"""
-
-AUX_PTS_RE = re.compile(r"pts_time:(-?[0-9]+(?:[.][0-9]+)?)")
-"""辅助流取首帧 pts 用（允许负号）。采样流那条仍用 PTS_RE：负 pts 交给 ptsclock 当坏时间轴拦。"""
+from flowocr.extract.framegrid import AuxClock, Axis, SampleClock, Window, rate_of
 
 QUEUE_SENTINEL = object()
 """预取队列的结束标记。**不能用 None**——None 是合法的"这一帧没解出来"。"""
 
-SEEK_REV = 2
-"""精确 seek 的版本，写进 `_meta.seek_rev`：2 = 退半帧（2026-09-26，毫秒量化 pts 的起点帧不再被丢）。
-没有这个键的产物是修之前的；`ocr_complete.obs_reusable` 只把其中"窗口从片中起、首个采样点晚了一格、记了缺格"的作废。"""
+BLOCK_PAD_SEC = 0.1
+"""解码分片的块按整数 pts `[lo, hi)` 收口时，输入端 `-t` 在块终点之后多读这么久：块终点是下一个关键帧，
+开放 GOP 的前导帧（pts < 关键帧、解码序在它后面）也要由这一块解出来；多读的帧被 `select` 的 pts 范围挡掉。
+（`-t` 截的是 pts，解码器按 pts 顺序吐帧，所以 pts 在块终点之前的帧都在截点之前出来。）"""
+
+TB_CHECK_FRAMES = 3
+"""开流时核对前几帧 `pts × 时间基` 与 showinfo 的 `pts_time` 到 µs 一致（滤镜链路的时间基 showinfo 不打印，方案取流的时间基）。"""
 
 
-def parse_pts_line(line: str) -> float | None:
-    """从一行 ffmpeg stderr 里取 `pts_time`（秒）；不是那种行就返回 None。"""
-    m = PTS_RE.search(line)
-    return float(m.group(1)) if m else None
+class Frame(NamedTuple):
+    """取帧层交出的一帧：身份 `key`（= `t_us`）、相对秒 `t`（= `key / 1e6`）、BGR 画面、采样桶号、整数 pts（绝对，流的时间基）。
+    桶号和整数 pts 随帧走过分片的块、解码进程、合流（接缝去重、硬解核对用），下游只看前三个。"""
+    key: int
+    t: float
+    image: Any
+    cell: int
+    pts: int
 
 
-def grid_skew_of(t_sec: float, idx: int, src_fps: float) -> int:
-    """这一帧的真实 pts 对**给定的帧号**差了几源帧。**纯函数，守卫直接测它。**
-    真值是**容器的 pts**，不是"另一条解码路"（hw-decode-results）。"""
-    return round(t_sec * src_fps) - idx
+SHOWINFO_RE = re.compile(r"\[showinfo@(main|aux) @ [^]]*\] n: *(\d+) +pts: *(-?\d+) +pts_time:(-?[0-9.]+(?:e[-+]?\d+)?)")
+r"""`showinfo@main` / `showinfo@aux` 那一行：哪一路 + 它自己的帧计数 `n` + 整数 `pts` + `pts_time`。
+滤镜图里两路各挂一个**命名实例**，stderr 的前缀就是实例名，所以同一个进程里两路分得开（2026-09-20）。
+
+⚠ **不锚行首**（2026-09-20 晚踩的）：ffmpeg 的进度行 `frame=… \r` **用回车结尾、不换行**，紧跟着的 showinfo 行就粘在它后面。
+命令里加了 `-nostats`（从源头关掉进度行）、drain 按 `\r` 也切行，**再加上 `n` 逐帧核对**：丢行当场报错而不是静默错位。"""
 
 
-SHOWINFO_RE = re.compile(r"\[showinfo@(main|aux) @ [^]]*\] n: *(\d+) .*?\bpts_time:(\d+(?:\.\d+)?)")
-r"""`showinfo@main` / `showinfo@aux` 那一行：哪一路 + 它自己的帧计数 `n` + `pts_time`。
-滤镜图里两路各挂一个**命名实例**，stderr 的前缀就是实例名，所以同一个进程里两路的 pts 分得开（2026-09-20）。
-
-⚠ **不锚行首**（2026-09-20 晚踩的）：ffmpeg 的进度行 `frame=… \r` **用回车结尾、不换行**，
-紧跟着的 showinfo 行就粘在它后面。第一版写的是 `^\[showinfo@`，粘住的那行认不出、那个 pts 丢了，
-于是之后**每一帧都拿到下一帧的 pts**、整体错开一格——5 分钟窗里丢几十行，回抠信号晚了 25 帧，
-打字机真值上全字那一档从 7/8/16 塌到 0/1/4。命令里现在加了 `-nostats`（从源头关掉进度行）、
-drain 按 `\r` 也切行，**再加上 `n` 逐帧核对**：以后不管为什么丢行，都会当场报错而不是静默错位。"""
-
-
-def parse_showinfo(line: str) -> tuple[str, int, float] | None:
-    """一行 stderr -> (`main` | `aux`, 帧计数 n, pts 秒)；不是那种行就 None。**纯函数，守卫直接测它。**"""
+def parse_showinfo(line: str) -> tuple[str, int, int, float] | None:
+    """一行 stderr -> (`main` | `aux`, 帧计数 n, 整数 pts, pts 秒)；不是那种行就 None。**纯函数，守卫直接测它。**"""
     m = SHOWINFO_RE.search(line)
-    return (m.group(1), int(m.group(2)), float(m.group(3))) if m else None
+    return (m.group(1), int(m.group(2)), int(m.group(3)), float(m.group(4))) if m else None
 
 
-def grid_step(prev_idx: int | None, idx: int, start_idx: int, grid: TimeGrid) -> tuple[int, list[int]]:
-    """这一帧对采样格：`(off, skipped)`。**纯函数，守卫直接测它。**
-
-    * `off`：偏离格子几帧（0 = 就在格上）。格子是采样网格 `grid`（`framegrid.TimeGrid`，锚在帧号 0 上），`start_idx` 在格上；
-    * `skipped`：上一帧和这一帧之间**没交付的格**（帧号列表）。
-
-    为什么要分开两件事（2026-09-20，Codex 复审 P1 第 2 条）：原来只有一个"交付序号算出来的帧号 vs pts"的差，
-    **素材自己的缺口**会让它非零，于是硬解在合法缺口之后照样当场炸——f3/f4 这种有缺口的素材上，
-    默认硬解会在预检之后、跑到缺口处**中途退出**。偏离格子（`off`）才是"交付错了帧"；
-    缺格（`skipped`）要再问一句"源里到底有没有这一格"，见 `source_has_frames`。
-    """
-    off = idx - grid.floor(idx)
-    base = start_idx if prev_idx is None else prev_idx + 1
-    return off, grid.frames(base, idx - 1)
+def check_tb(pts: int, t_sec: float, axis: Axis) -> str | None:
+    """`pts × 时间基` 与 showinfo 打印的 `pts_time`（都是绝对的）到 µs 一致没有（不一致返回原因）。
+    滤镜链路的时间基 showinfo 不打印，桶号按流的时间基算——链路里换了时间基的话桶号就算错了，必须当场停。"""
+    t = axis.pts_abs(pts)
+    if abs(t * 1e6 - t_sec * 1e6) > 1.0:
+        return (f"pts {pts} × 时间基 {axis.tb[0]}/{axis.tb[1]} = {t:.6f} s，showinfo 说 {t_sec:.6f} s"
+                f"（滤镜链路的时间基和流的不同，桶号会算错）")
+    return None
 
 
-def probe_interval(t0: float, t1: float) -> str:
-    """`ffprobe -read_intervals` 的区间串。**起点 ≤ 0 时写成"从头读到 t1"**（见 `source_has_frames`）。纯函数。"""
-    return f"{t0:.6f}%{t1:.6f}" if t0 > 0 else f"%{t1:.6f}"
+# ---------- 流的元数据 ----------
+
+@dataclass(frozen=True)
+class StreamInfo:
+    """一路视频流的元数据（`probe_stream`）：时间基、名义 / 平均帧率、参考帧率、时长、画面尺寸、编码。"""
+    tb: tuple[int, int]
+    nominal: Fraction | None
+    avg: Fraction | None
+    duration: float | None
+    width: int
+    height: int
+    codec: str = ""
+    origin_us: int = 0
+    """容器的 `format.start_time`（整数 µs）：`t_us`、桶、窗口都在减过它的时间上（`framegrid.Axis`）。素材库里几乎全是 0。"""
+
+    @property
+    def axis(self) -> Axis:
+        return Axis(self.tb, self.origin_us)
+
+    @property
+    def ref_fps(self) -> float:
+        """参考帧率（`ref_rate`）：下游拿它算"一个源帧多长"的容差，不决定任何帧的身份。"""
+        return ref_rate(self.nominal, self.avg)
 
 
-def source_has_frames(video: str, idxs: list[int], src_fps: float) -> list[int]:
-    """`probe_source_frames` 的保守版：探不出来时**按"源里有"算**（硬解那条路用：宁可错退回软解，也不放过真吞帧）。"""
-    got = probe_source_frames(video, idxs, src_fps)
-    return list(idxs) if got is None else got
+def ref_rate(nominal, avg) -> float:
+    """**参考帧率**：名义帧率（`r_frame_rate`）在 `[平均 × 0.999, 平均 × 2]` 里用名义，否则用平均帧率。**纯函数，守卫直接测它。**
+
+    只决定"一个源帧多长"的容差（`_meta.src_fps`，下游 `native_frame_us` 等）和硬解核对②的门，**不决定任何帧的身份**。
+    丢帧只会让平均帧率**低于**名义帧率（f3 / f4 平均 59.978 / 59.987，照旧取 60）；名义帧率比平均高出一倍以上就不信它
+    （片段 4：名义 47.952、平均 23.907，取平均）。判错的后果只是容差差一点，不会撞号、丢帧或判未完成。"""
+    nom = float(nominal) if nominal else 0.0
+    a = float(avg) if avg else 0.0
+    if nom and a * 0.999 <= nom <= a * 2:
+        return nom
+    return a or nom
 
 
-def probe_source_frames(video: str, idxs: list[int], src_fps: float) -> list[int] | None:
-    """`idxs` 里哪些帧号**源文件里真的有**（按容器的包 pts，`round(pts * src_fps)` 同选帧判据）；**探不出来返回 None**，
-    由调用方按自己的代价定怎么算（硬解：当"源里有"、退回软解；解码分片的软解路：放行 + 记一笔，2026-09-24 审核）。
-
-    给硬解那条路判"没交付的格是解码器吞了、还是素材本来就缺"：源里有 = 解码器吞了（NVDEC 在前摇里
-    少交付就是这个形状）；源里没有 = 合法缺口。只在真出现缺格时调一次，代价是一次很短的 ffprobe。
-    ⚠ 探不出来（ffprobe 失败 / 超时 / 一个包都没读到）**不能**读成"源里没有 = 合法缺口"。"""
-    if not idxs:
-        return []
-    t0 = min(idxs) / src_fps - 1.0
-    t1 = max(idxs) / src_fps + 1.0
-    # ⚠ **起点 ≤ 0 时要"从头读到 t1"**：首包 pts 为负的文件（gi-s2 −5.4 s）上 `-read_intervals 0%1`
-    # **一个包都读不出来**（实测；`0.5%1.5` 却会退回前面的关键帧、照常读到）。第一版把 t0 截到 0，
-    # 于是 gi-s2 那个"源里明明有第 0 帧"被答成"没有"——中途出这种事就会把真吞帧放过去
-    iv = probe_interval(t0, t1)
+def probe_stream(video: str) -> StreamInfo:
+    """ffprobe 读第一路视频流的元数据。时长先取 `stream=duration`、没有再取 `format=duration`（webm / mkv 的流常没有）。"""
     try:
-        r = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
-             "-read_intervals", iv, "-of", "csv=p=0", video],
-            capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=codec_name,width,height,time_base,r_frame_rate,avg_frame_rate,duration:format=duration,start_time",
+                              "-of", "json", video], capture_output=True, text=True, timeout=60)
+        js = json.loads(out.stdout or "{}")
+        st = (js.get("streams") or [None])[0]
+    except (OSError, subprocess.SubprocessError, ValueError):
+        st = None
+    if not st:
+        raise SystemExit(f"无法打开 {video}（ffprobe 读不出视频流）")
+
+    def dur(x) -> float | None:
+        try:
+            v = float(x)
+        except (TypeError, ValueError):
+            return None
+        return v if v > 0 else None
+    tb = st.get("time_base") or ""
+    if "/" not in tb:
+        raise SystemExit(f"{video} 的视频流没有时间基（ffprobe 给的是 {tb!r}）")
+    tbt = tuple(int(x) for x in tb.split("/"))
+    origin_us = round(_num((js.get("format") or {}).get("start_time")) * 1_000_000)
+    duration = dur(st.get("duration"))
+    if duration is None:
+        duration = dur((js.get("format") or {}).get("duration"))
+        if duration is not None and origin_us:
+            duration = _tail_end_sec(video, tbt, origin_us, duration) or duration
+    return StreamInfo(tb=tbt, nominal=rate_of(st.get("r_frame_rate")), avg=rate_of(st.get("avg_frame_rate")), duration=duration,
+                      width=int(st.get("width") or 0), height=int(st.get("height") or 0), codec=st.get("codec_name") or "",
+                      origin_us=origin_us)
+
+
+def _tail_end_sec(video: str, tb: tuple[int, int], origin_us: int, fmt_dur: float) -> float | None:
+    """容器起始时间 S ≠ 0、流又没有自己的时长时，`format=duration` 的口径随容器变：mp4 报长度，mkv / webm 报结束的**绝对**时刻
+    （S = 2 s、长 4 s 的 mkv 报 6 s，实测）——拿它当长度，`--end 0` 的要求就多出 S、跑完也判未完成。这里读文件尾的包，
+    取"最后一个包的 pts + 它的时长 − S"（相对秒，`t_us` 那把尺）。结尾的绝对时刻两种口径下分别是 `fmt_dur` 和 `fmt_dur + S`，
+    所以从两者较早的那个之前 10 s 读起（S 为负时也盖得住）。
+    读不出来返回 None（调用方退回 `format=duration`）。"""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts,duration",
+                            "-read_intervals", probe_interval(min(fmt_dur, fmt_dur + origin_us / 1e6) - 10.0, None), "-of", "csv=p=0", video],
+                           capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    if r.returncode != 0:
-        # ⚠ 正常退出、但报错码非零（读不了文件之类）时 stdout 是空的——**不能**读成"源里没有 = 合法缺口"，
-        # 那正好和这个函数的保守原则反着（第一版就这么写反了，守卫钉住）
+    ends = []
+    for line in r.stdout.split():
+        f = line.strip(",").split(",")
+        if f and f[0].lstrip("-").isdigit():
+            d = int(f[1]) if len(f) > 1 and f[1].isdigit() else 0
+            ends.append(int(f[0]) + d)
+    if r.returncode != 0 or not ends:
         return None
-    out = r.stdout
-    have = set()
-    for tok in out.split():
+    end = max(ends) * tb[0] / tb[1] - origin_us / 1e6
+    return end if end > 0 else None
+
+
+def _num(x) -> float:
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if math.isfinite(v) else 0.0
+
+
+# ---------- 源文件里有没有包（硬解核对 / 分片块尾 / 拼缝） ----------
+
+def probe_interval(t0: float, t1: float | None) -> str:
+    """`ffprobe -read_intervals` 的区间串（**绝对**秒：ffprobe 不按 `start_time` 平移）。**起点 ≤ 0 时写成"从头读到 t1"**：首包 pts 为负的文件（gi-s2 −5.4 s）上
+    `-read_intervals 0%1` **一个包都读不出来**（实测；`0.5%1.5` 却会退回前面的关键帧、照常读到）。`t1 = None` 读到文件尾。纯函数。"""
+    end = "" if t1 is None else f"{t1:.6f}"
+    return f"{t0:.6f}%{end}" if t0 > 0 else f"%{end}"
+
+
+class PacketIndex:
+    """源文件的包 pts（按 `SEG_SEC` 一段批量取、缓存）：给硬解核对 / 分片块尾 / 拼缝判"没交付的那段时间源里有没有帧"。
+    问的区间、分段都是**相对**秒（`t_us` 那把尺），交出的包 pts 是绝对的；读 ffprobe 时经 `Axis.abs_sec` 换回绝对秒。
+    源里有 = 解码器吞了（NVDEC 在前摇里少交付就是这个形状）；源里没有 = 合法缺口（f3/f4、VFR 的稀处）。
+    **探不出来返回 None**（ffprobe 失败 / 超时 / 一个包都没读到），由调用方按自己的代价定怎么算（硬解：当"源里有"、退回软解；
+    分片的软解路：放行 + 记一笔）——⚠ 不能读成"源里没有 = 合法缺口"。"""
+
+    SEG_SEC = 60.0
+
+    def __init__(self, video: str, axis: Axis) -> None:
+        self.video, self.axis = video, axis
+        self._seg: dict[int, list[int] | None] = {}
+        self._lock = threading.Lock()
+        self.probes = 0
+
+    def _read(self, t0: float, t1: float | None) -> list[int] | None:
+        """相对秒 `[t0, t1]` 附近的包 pts（ffprobe 按绝对秒读）。"""
+        self.probes += 1
+        ax = self.axis
         try:
-            have.add(round(float(tok.strip(",")) * src_fps))
-        except ValueError:
-            continue
-    if not have:
-        # 一个包都没读到 = 探不出来，不是"源里没有"：窗口比跳过的格前后各多 1 秒，
-        # 一定盖得住上一个交付出来的帧，合法缺口不可能读出空集
+            r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts",
+                                "-read_intervals", probe_interval(ax.abs_sec(t0), None if t1 is None else ax.abs_sec(t1)),
+                                "-of", "csv=p=0", self.video],
+                               capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            # 报错码非零时 stdout 是空的——**不能**读成"源里没有"（第一版就这么写反过，守卫钉住）
+            return None
+        got = []
+        for tok in r.stdout.split():
+            tok = tok.strip(",")
+            if tok.lstrip("-").isdigit():
+                got.append(int(tok))
+        return got
+
+    def _segment(self, s: int) -> list[int] | None:
+        with self._lock:
+            if s in self._seg:
+                return self._seg[s]
+        lo, hi = s * self.SEG_SEC, (s + 1) * self.SEG_SEC
+        raw = self._read(lo, hi + 1.0)              # 多读 1 s：解码序在段尾之后、pts 在段里的包（B 帧）
+        got = None if raw is None else sorted({p for p in raw if lo <= self.axis.sec(p) < hi})
+        with self._lock:
+            self._seg[s] = got
+        return got
+
+    def between(self, lo_sec: float, hi_sec: float | None) -> list[int] | None:
+        """相对时刻在 `[lo_sec, hi_sec)` 里的包 pts（绝对，升序）；`hi_sec = None` 读到文件尾（不缓存）。探不出来 None。"""
+        if hi_sec is None:
+            raw = self._read(lo_sec, None)
+            if not raw:
+                return None
+            return sorted({p for p in raw if self.axis.sec(p) >= lo_sec})
+        if hi_sec <= lo_sec:
+            return []
+        out: list[int] = []
+        for s in range(math.floor(lo_sec / self.SEG_SEC), math.floor(hi_sec / self.SEG_SEC) + 1):
+            seg = self._segment(s)
+            if seg is None:
+                return None
+            out.extend(p for p in seg if lo_sec <= self.axis.sec(p) < hi_sec)
+        if not out and not any(self._seg.get(s) for s in range(math.floor(lo_sec / self.SEG_SEC),
+                                                                 math.floor(hi_sec / self.SEG_SEC) + 1)):
+            # 盖住这段的几个整段一个包都没读到 = 探不出来（或者整段都在文件外），不是"源里没有"
+            return None
+        return out
+
+
+def eaten(pkts: list[int] | None, clock: SampleClock, axis: Axis, *, after_pts: int | None,
+          before_pts: int | None, after_cell: int, window: Window | None = None) -> list[int] | None:
+    """`pkts`（源里的包 pts）里**该交却没交**的：pts 在 `(after_pts, before_pts)` 里、桶号大于 `after_cell`（上一个交出的帧所在桶；
+    窗口起点之前是 `a − 1`）、在窗口里。这些包所在的桶要么整个被跳过（①），要么比交出的那一帧更早（②）——都该由它们交。
+    `None` 端不设界。探不出来（`pkts is None`）原样返回 None。**纯函数，守卫直接测。**"""
+    if pkts is None:
         return None
-    return [i for i in idxs if i in have]
-
-
-def id_rate(nominal: float | None, avg: float) -> float:
-    """**帧身份用的帧率**：容器的名义帧率（`r_frame_rate`），不合理时退回平均帧率。**纯函数，守卫直接测它。**
-
-    为什么不能用平均帧率（2026-09-20，Codex 复审第三轮 P1，复现过）：`round(t × 平均帧率)` 只在平均帧率
-    等于局部帧率时才唯一。有丢帧缺口的文件平均帧率偏低（f3/f4 是 59.978、实际帧间隔 1/60），
-    每一帧的 `t × 59.978` 比真实帧号少 0.00036，小数部分每约 2780 帧跨一次 0.5——**相邻两帧取整到同一个号**，
-    主路一个采样格选中两帧、帧环后一帧覆盖前一帧（60 fps 下约每 46 s 一次）。合成缺口视频更直接：
-    平均帧率 8.83、名义 10，按平均帧率算辅助流 6 个重复键。
-    名义帧率按定义是"能精确表示所有时间戳的最低帧率"，每一帧占自己一个格点，所以按它取整**天然唯一**，
-    缺口处留洞、帧号就是真实的源帧位置。
-
-    合理的范围：`[avg × 0.999, avg × 2]`——丢帧只会让平均帧率**低于**名义帧率；名义帧率比平均高出一倍以上
-    （把时间基当帧率报的容器）就不信它。**不管用哪个，两路都还有碰撞守卫**：帧号必须严格递增，否则当场报错。"""
-    if nominal and avg * 0.999 <= nominal <= avg * 2:
-        return float(nominal)
-    return float(avg)
+    out = []
+    for p in pkts:
+        if (after_pts is not None and p <= after_pts) or (before_pts is not None and p >= before_pts):
+            continue
+        c = clock.cell(p, axis)
+        if c > after_cell and (window is None or window.contains(c)):
+            out.append(p)
+    return out
 
 
 FAULT_ENV = "FLOWOCR_FAULT_HWACCEL_AT"
@@ -189,27 +293,11 @@ FAULT_ENV = "FLOWOCR_FAULT_HWACCEL_AT"
 
 
 class HwaccelMismatch(RuntimeError):
-    """硬解交付的帧和容器 pts 对不上（**不是**素材自己的缺口）。`run_ocr2` 见到它就整段改软解重跑一次。"""
+    """硬解交付的帧和源里的包对不上（**不是**素材自己的缺口）。`run_ocr2` 见到它就整段改软解重跑一次。"""
 
 
 class SinkClosed(RuntimeError):
     """辅助流的 sink 拒收像素（块已失败 / 取消、分片已收摊）。`AuxReader` 把它记进 `refused`，不记成"pts 和帧对不上"。"""
-
-
-def pts_frame(t_us: int, idx: int, src_fps: float) -> int:
-    """写进 obs 的那个 `frame`：**这一帧的 pts 说它是第几帧**。**判据只有这一份。**
-
-    09-09 把 `t_us` 改成真实 pts 时 `frame` **漏了没改**，有丢帧缺口的素材上差整个缺口
-    （f3 跨缺口窗实测 309~330 帧），2026-09-20 补上（hw-decode-results）。
-    **写 obs 的地方有两处**（`run_ocr2` 的主路 + `reuse_v2` 的延迟落盘），所以必须是一个函数。
-
-    ⚠ 2026-09-20 晚（Codex 复审 P1）：**来源 yield 的 `idx` 本身现在就是 pts 帧号**
-    （`FfmpegSource` / `Cv2Source` 都是），这一步因此是幂等的，留着当保险。
-    之前那一版让 `idx` 留在"第几个采样帧 × stride + 起点"、只在写出去时换成 pts——
-    **那是第三种编号**：它既不是 pts 帧号，也不是辅助流的交付序号（后者只有 index 选帧时才碰巧相等），
-    于是 pts 选帧 + 缺口之后，回抠拿着同一个号从帧环里取到的是**另一张画面**（`aux_identity_check.py` 复现）。
-    """
-    return idx + grid_skew_of(t_us / 1e6, idx, src_fps)
 
 
 PREROLL_PROBE_PACKETS = 64
@@ -226,8 +314,8 @@ def av1_preroll_ticks(video: str) -> int:
     4 条带前摇的 av1 × 1501 帧：时间戳和带 edit list 的软解逐帧相同、像素逐字节相同。
 
     **只认 av1、只认没有帧重排的流**：刻度 = 同一个首包带 / 不带 edit list 的 pts 之差，这只在 pts == dts 时等于
-    edit list 的偏移。带 B 帧的 h264 / HEVC 上实测对不上（时间戳全对、画面全错），而它们本来也不少交付
-    （自造的带前摇 h264 / HEVC 上当前硬解就是 0），所以不碰。刻度必须是整数：按秒换算会在 1/15360 这类时间基上差一刻。
+    edit list 的偏移。带 B 帧的 h264 / HEVC 上实测对不上（时间戳全对、画面全错），而它们本来也不少交付，所以不碰。
+    刻度必须是整数：按秒换算会在 1/15360 这类时间基上差一刻。
     """
     def probe(*extra: str) -> list[tuple[int, int]]:
         cmd = (["ffprobe", "-v", "error", *extra, "-select_streams", "v:0", "-show_entries", "packet=pts,dts",
@@ -245,7 +333,7 @@ def av1_preroll_ticks(video: str) -> int:
 
     try:
         codec = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                "stream=codec_name", "-of", "csv=p=0", video],
+                                "stream=codec_name", "-of", "default=nw=1:nk=1", video],   # 不用 csv：带流级 side data 时 ffprobe 8 输出 `av1,`
                                capture_output=True, text=True, timeout=60).stdout.strip()
     except Exception:                                       # noqa: BLE001
         return 0
@@ -260,129 +348,99 @@ def av1_preroll_ticks(video: str) -> int:
     return raw[0][0] - edit[0][0]
 
 
-def build_ffmpeg_cmd(video: str, *, grid: TimeGrid, start_sec: float,
-                     n_out: int, pix: str = "nv12",
-                     hwaccel: str | None = None, aux: dict | None = None,
-                     select_by: str = "index", src_fps: float = 0.0,
-                     preroll_ticks: int = 0, block: tuple[int, int, float | None] | None = None) -> list[str]:
+def select_range(window: Window, axis: Axis, block: tuple[int | None, int | None] | None = None) -> str:
+    """`select` 里的范围（逗号已转义）：相对时刻为负的帧（前摇）挡掉；窗口两端是采样桶号的条件；解码分片的块按**整数 pts** `[lo, hi)`
+    （块的边界是关键帧，不是桶边界：按桶号截会让 `[kf 所在桶的起点, kf)` 哪一块都不选）。块的哪一端是 None 就用窗口那一端。"""
+    t = axis.t_expr("t")
+    e = window.clock.expr(t)
+    lo, hi = block if block is not None else (None, None)
+    parts = [rf"gte({t}\,0)", rf"gte({e}\,{window.a})" if lo is None else rf"gte(pts\,{lo})"]
+    if hi is not None:
+        parts.append(rf"lt(pts\,{hi})")
+    elif window.b is not None:
+        parts.append(rf"lt({e}\,{window.b})")
+    return "*".join(parts)
+
+
+def build_ffmpeg_cmd(video: str, *, window: Window, axis: Axis, pix: str = "nv12",
+                     hwaccel: str | None = None, aux: dict | None = None, preroll_ticks: int = 0,
+                     block: tuple[int | None, int | None] | None = None, hw_threads: int | None = None,
+                     seek: float | None = None) -> list[str]:
     """只送采样帧的那条命令。**纯函数，守卫直接测它。**
 
-    `grid`：采样网格（`framegrid.TimeGrid`）。`-ss` 放在 `-i` 前面（快速且精确）；`index` 选帧时 seek 之后 `select` 的 `n`
-    从 0 重新数，而窗口起点已经对齐到网格，所以等距网格上 `n % 步长 == 0` 和整片跑落在同一批帧上
-    （不等距的网格只配 `pts` 选帧：`n` 对不上绝对帧号）。
-
-    `hwaccel`（**生产默认 `cuda`**，2026-09-20；见文件头 §5）：给了就走
-    `-hwaccel X -hwaccel_output_format X`，并在滤镜链里插 `hwdownload,format=nv12`
-    ——**丢弃发生在 hwdownload 之前**，这才是"跳过的帧不过 PCIe"。辅路在显存里 `scale_cuda` 缩完再下传。
-
-    `select_by`：`index`（这个函数的默认 = 旧行为，探针直接调用时用）/ `pts`（**生产默认**，`ocr_args.resolve` 定）。
-
-    `aux`（两遍合一遍，flowocr.extract.edge_refine）：`{"grid", "scale", "n_frames", "url"}` 给了就**同一次解码分两路**
-    （`split`）：采样帧照旧走 stdout，辅助流（按 `grid` 取帧——`AuxGrid.as_list()`，时间网格 + 采样帧嵌套、缩到 scale、灰度）
-    走 `url`（本机 TCP）。不等距的网格只配按 pts 选帧（按帧号 `n` 数的选法起点不在 0 时对不上绝对帧号）。
-    解码只做一次——单独再起一个全帧率的 ffmpeg，vp9 上 3 个 worker 就是 6 路 1080p 软解一起抢 CPU。
-
-    `preroll_ticks`（`av1_preroll_ticks` 给的）> 0：`-ignore_editlist 1` + 滤镜图最前面（辅路 `split` 之前）
-    `setpts=PTS-刻度`，两路看到的都是原来的时间轴。只配"按 pts 选帧、从文件头起解"：`index` 选帧会把前摇帧也数进去，
-    seek 到非零位置本来就不少交付（hw-decode-results），这两种组合直接拒绝。
-
-    `block = (lo, hi, 关键帧秒或 None)`（解码分片的一块，`decode_shards`；只配 `select_by='pts'`）：两路都只取帧号 `[lo, hi)` 的帧、
-    输入端 `-t` 读到块尾——块和块之间不重不漏靠的是帧号区间，不是 seek 落点。关键帧秒给了：`-ss <关键帧> -noaccurate_seek` 从那个关键帧起解（不多解一帧）；
-    None（窗口的第一块）：照普通路径从 `start_sec` 精确 seek（文件头有前摇的 av1 照样平移，`-t` 多留 10 s 余量盖住前摇）。
-    ⚠ 第一块**也要**带区间和 `-t`（2026-09-24 自检查出）：原来它走普通路径、辅助流按**数量**收口，缺口落在第一块里时越过块尾多读，
-    读进第二块的帧号，转发给回抠进程时帧号倒退，回抠那边判"帧号不唯一"当场停掉辅助流（f3 26340–26400：3,377 帧只送出 1,009）。
-
-    **`probe_ffmpeg_decode.py` 也用这一份**（2026-09-10）：它原来自带一份
-    `build_cmd`，而那一份**没有 `-copyts`**——给探针加 `--start` 时会原样复活
-    「窗口时间轴整体平移几个小时、没有任何一层报错」那个坑。同一条判据只留一份。
+    * 选帧：`select='<范围>*<采样桶换了>'`（`select_range`、`SampleClock.changed`）；`prev_t` 是上一个**输入**帧，
+      被范围、负 pts 前摇挡掉的帧照样参与"上一帧"的判断。
+    * **一律 `-copyts`**：交出的是容器的绝对 pts，和 ffprobe 读的包 pts（硬解核对、块尾、拼缝都问它）是同一把尺；
+      桶号和窗口范围在减过 S 的时间上算（`Axis.t_expr`），`t_us` 也减 S（`Axis.key`）。不带它时 `-ss` 把输出时间戳**重新归零**
+      （一整份产物的时间轴平移几个小时而**没有任何一层会报错**）。`-ss` 的位置本身就是相对 `start_time` 的（ffmpeg 自己加上 S，
+      st2.mp4 上实测：S = 2 s 时 `-ss 1` 交出的第一帧在绝对 3 s 之后），所以直接给相对秒。
+    * 窗口（`block` 为 None，或块的下界是 None = 窗口的第一块）：`-ss` 放在 `-i` 前面、精确 seek 到 `seek`（不给就是 `Window.seek_sec`；
+      ≤ 0 就从文件头读）；输入端 `-t` 从它读到窗口尾（`Window.read_sec`，有前摇时再加前摇的秒数：从文件头起解、带 `-ignore_editlist`
+      时 `-t` 从首个负 pts 起算）。`seek` 早于 `Window.seek_sec` 时（mpegts 上 seek 落晚、往前退过，`window_seek`），窗口之前的帧由 `select` 的范围挡掉。
+    * 解码分片的块 `block = (lo, hi)`（整数 pts；`decode_shards`）：`lo` 不是 None 就精确 seek 到那个关键帧前半毫秒、从它起解；
+      块终点 `hi` 给了时 `-t` 读到它之后 `BLOCK_PAD_SEC`。
+    * `hwaccel`（解析过的名字，`cuda` / `videotoolbox`；**生产默认按平台二选一**）：`-hwaccel X -hwaccel_output_format <X 的解码面格式>`
+      （`hwdecode.input_args`：cuda 是 `cuda`、videotoolbox 是 `videotoolbox_vld`），滤镜链里插 `hwdownload,format=nv12`——丢弃发生在 hwdownload 之前。
+    * `aux`（两遍合一遍，flowocr.extract.edge_refine）：`{"clock": AuxClock.as_list(), "scale", "url", "w", "h"}` 给了就**同一次解码分两路**
+      （`split`）：采样帧照旧走 stdout，辅助流（`AuxClock` 的条件、缩到 scale、灰度）走 `url`（本机 TCP）。两路各挂一个 showinfo。
+    * `preroll_ticks`（`av1_preroll_ticks` 给的）> 0：`-ignore_editlist 1` + 滤镜图最前面（辅路 `split` 之前）`setpts=PTS-刻度`；只配从文件头起解。
+    * `hw_threads`（只配硬解；`hwaccel_blocker` 试解撞上 NVDEC 解码面超限、减线程重试过了才给）：输入端 `-threads:v N`。
+      不给就不写，ffmpeg 自己定线程数（健康素材的命令和加这条之前逐字相同）。
     """
-    if n_out < 1:
-        raise ValueError(f"要送出的帧数必须 ≥ 1，给的是 {n_out}")
     if pix not in ("nv12", "bgr24"):
         raise ValueError(f"不支持的像素格式 {pix!r}")
+    if hw_threads is not None and not (hwaccel and hw_threads >= 1):
+        raise ValueError(f"hw_threads 只配硬解、且要 ≥ 1：hwaccel={hwaccel!r} hw_threads={hw_threads!r}")
+    lo, hi = block if block is not None else (None, None)
+    seek = (window.seek_sec() if seek is None else seek) if lo is None else 0.0
+    if preroll_ticks and (lo is not None or seek > 0):
+        raise ValueError("preroll_ticks 只配从文件头起解（seek 到非零位置本来就不少交付）")
     # `-nostats`：进度行 `frame=… \r` 不换行，会把紧跟着的 showinfo 行粘住（见 SHOWINFO_RE 的说明）
-    if preroll_ticks and (select_by != "pts" or start_sec > 0):
-        raise ValueError("preroll_ticks 只配按 pts 选帧、从文件头起解（index 会把前摇帧数进去；seek 本来就不少交付）")
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info", "-nostdin"]
     if hwaccel:
-        cmd += ["-hwaccel", hwaccel, "-hwaccel_output_format", hwaccel]
+        cmd += hwdecode.input_args(hwaccel)
+    if hw_threads is not None:
+        cmd += ["-threads:v", str(hw_threads)]
     if preroll_ticks:
         cmd += ["-ignore_editlist", "1"]
-    # **精确 seek 落在起点帧前半帧**（2026-09-26）：起点帧号本身在采样格上，而容器 pts 可能比 `帧号 / 帧率` 略小——
-    # 毫秒量化的直播录像（yuka input1–5：time_base 1/16000、pts 按 ms 取整）上帧号 ≡ 2 (mod 3) 的帧都早 0.33 ms，
-    # `-ss 帧号/帧率` 就把这一帧当成 seek 点之前的丢掉：窗口第一格没交付，硬解那条路还因此判"吞帧"整段退回软解
-    # （`--fps 2.2` 的 yuka-f5 14843 s 窗口实测；默认 2 fps 的格子帧号都是 30 的倍数、pts 精确，碰不到）。
-    # 前后相邻帧离起点都是整一帧，退半帧不会多放进任何一帧，`index` 选帧的 n 也不变
-    # 修之前的产物靠 `_meta.seek_rev`（`SEEK_REV`）认出来，复用判据按"首格被丢"的形状局部作废（`ocr_complete.obs_reusable`）
-    seek = start_sec - 0.5 / src_fps if src_fps > 0 else start_sec
-    rng = ""
-    if block is not None:
-        lo, hi, kf = block
-        if select_by != "pts" or src_fps <= 0 or (kf is not None and preroll_ticks):
-            raise ValueError("block 只配按 pts 选帧；从关键帧起解的块不带前摇平移（文件头那一块 kf=None 走普通 seek）")
-        rng = rf"*between(round(t*{src_fps:.9f})\,{lo}\,{hi - 1})"
-        # 输入端 `-t`：读到块尾再多半帧就停（素材缺口让数量凑不满时，别一路解到文件尾）
-        if kf is not None:
-            cmd += ["-ss", f"{kf:.6f}", "-noaccurate_seek", "-t", f"{max(0.0, (hi - 0.5) / src_fps - kf):.6f}", "-copyts"]
-        else:
-            dur = (f"{max(0.0, (hi - 0.5) / src_fps - (seek if start_sec > 0 else 0.0)) + (10.0 if preroll_ticks else 0.0):.6f}")
-            cmd += (["-ss", f"{seek:.6f}", "-t", dur, "-copyts"] if start_sec > 0 else ["-t", dur])
-    elif start_sec > 0:
-        # **`-copyts` 不是可选的。** `-ss` 默认把输出时间戳**重新归零**，
-        # 于是窗口跑出来的 `t_us` 从 0.001 起，而不是原片绝对时间——
-        # 一整份产物的时间轴平移几个小时，而**没有任何一层会报错**
-        # （obs 层对账第一次跑就抓到了：甲 14843.0 起、乙 0.001 起）。
-        # `--start` 的契约是"时间戳仍按原片绝对时间写"，靠这个开关兑现。
-        cmd += ["-ss", f"{seek:.6f}", "-copyts"]
-    cmd += ["-i", video]
-    if select_by == "pts":
-        # **按时刻选，不按交付顺序选**（2026-09-20，hw-decode-results）。
-        # `n` 数的是"进到 select 的第几帧"，解码器少交付几帧就整条格子平移；
-        # `t` 是帧自己的 pts，少交付只会让某一格**取不到**，不会让后面所有格子错位。
-        # `gte(t,0)` 挡掉 edit list 那段负 pts 的前摇（三段 av1 是 −2.7~−5.4 s）。
-        if src_fps <= 0:
-            raise ValueError("select_by='pts' 要 src_fps（格子按 round(t*src_fps) 数）")
-        cond = grid.select(rf"round(t*{src_fps:.9f})")
-        chain = [rf"select='gte(t\,0){rng}" + (f"*{cond}" if cond else "") + "'"]
-    elif select_by == "index":
-        if not grid.uniform:
-            raise ValueError("不等距的采样网格只配按 pts 选帧（`n` 从 seek 点起数，对不上绝对帧号）")
-        chain = [rf"select='not(mod(n\,{grid.q}))'"]
+    pre_sec = preroll_ticks * axis.tb[0] / axis.tb[1] if preroll_ticks else 0.0
+    if lo is not None:
+        # 精确 seek 到关键帧前半毫秒（换算成秒的舍入不会把关键帧自己剪掉）：输入端 `-t` 从这个 seek 点算。
+        # ⚠ 不能用 `-noaccurate_seek`：那时 `-t` 从**解出来的第一帧**算，而带 B 帧的流 ffmpeg 会往回多退 3/23 s、
+        # 从前一个关键帧起解，块尾就被提前截掉（合成 VFR 上实测少了块尾那个桶）。两种 seek 解的帧一样多，精确 seek 只是把关键帧之前的丢掉
+        seek = axis.sec(lo) - 0.0005
+        dur = (axis.sec(hi) - seek + BLOCK_PAD_SEC) if hi is not None else window.read_sec(seek)
+        cmd += ["-ss", f"{seek:.6f}"] + (["-t", f"{dur:.6f}"] if dur is not None else [])
     else:
-        raise ValueError(f"不认识的选帧方式 {select_by!r}（可选 index / pts）")
+        dur = (axis.sec(hi) - seek + BLOCK_PAD_SEC) if hi is not None else window.read_sec(seek)
+        if dur is not None:
+            dur += pre_sec
+        if seek > 0:
+            cmd += ["-ss", f"{seek:.6f}"]
+        if dur is not None:
+            cmd += ["-t", f"{dur:.6f}"]
+    cmd += ["-copyts", "-i", video]
+    rng = select_range(window, axis, block)
+    chain = [f"select='{rng}*{window.clock.changed(axis)}'"]
     if hwaccel:
         chain += ["hwdownload", "format=nv12"]
     if pix == "bgr24":
         chain.append("format=bgr24")
     chain.append("showinfo@main=checksum=0")   # 命名实例：两路的 pts 从 stderr 前缀分得开（parse_showinfo）
     if aux:
-        ag = AuxGrid.from_list(aux["grid"])
-        if ag.sample != grid or aux["n_frames"] < 1 or not (0 < aux["scale"] <= 1.0):
+        ac = AuxClock.from_list(aux["clock"])
+        if ac.sample != window.clock or not (0 < aux["scale"] <= 1.0):
             raise ValueError(f"辅助流参数不对：{aux}")
-        # **辅路和主路用同一套帧身份**（2026-09-20，复审 P1）：pts 选帧时辅路也按 pts 数、也挡掉负 pts 的前摇，
-        # 而且自己挂一个 `showinfo@aux`——AuxReader 按**这一帧自己的 pts** 给它编号，不再按"交付的第几张"。
-        # 等距的网格生成的表达式和加时间网格之前逐字相同（`AuxGrid.select`）
-        if select_by == "pts":
-            cond = ag.select(rf"round(t*{src_fps:.9f})")
-            b = [rf"select='gte(t\,0){rng}" + (f"*{cond}" if cond else "") + "'"]
-        elif ag.uniform:
-            cond = ag.select("n")
-            b = [f"select='{cond}'"] if cond else []
-        else:
-            raise ValueError("不等距的辅助流网格只配按 pts 选帧（`n` 从 seek 点起数，对不上绝对帧号）")
+        # **辅路和主路用同一套帧身份**：同一个范围、同一个"上一帧"规则；采样桶换了也选，所以采样帧一定在辅助流里
+        b = [f"select='{rng}*{ac.changed(axis)}'"]
         if hwaccel:
-            # **辅助流跟着硬解一起走**（2026-09-20）：在**显存里**缩到 540p 再下传，
-            # 过 PCIe 的数据量比软解那条（1080p 下来再缩）还小。原来这里是直接拒绝组合，
-            # 于是 `--hwaccel` 一开就自动退回两遍回抠——而那一遍 35–105 s，
-            # 把硬解省下的全吃回去还倒欠（defaults.md §1.8 的总账）。
-            # ⚠ `scale_cuda` 不吃 `trunc(iw*r/2)*2` 这种表达式，所以宽高由调用方算好传进来。
+            # **辅助流跟着硬解一起走**（2026-09-20）：在**解码面上**缩到小图再下传（`scale_cuda` / `scale_vt`）。
+            # ⚠ 这两个都不吃 `trunc(iw*r/2)*2` 这种表达式，所以宽高由调用方算好传进来。
+            # ⚠ 缩放器和 CPU 那条（swscale）不是同一套：`edge` 数值会差，所以软硬解的 obs 互不复用
             if aux["scale"] < 1.0:
                 if not (aux.get("w") and aux.get("h")):
-                    raise ValueError("硬解的辅路要 aux['w'] / aux['h']：scale_cuda 不吃 trunc(iw*r/2)*2 这种表达式")
-                # ⚠ 缩放器和 CPU 那条（swscale）不是同一套：`edge` 数值会差（wuwa-s2 30 s 上带 edge 的 320 行
-                # 只有 128 行逐字段相同，多数差 1 帧、12 处差 10 帧以上）。试过 `interp_algo=bicubic` 对齐
-                # swscale 的默认——**更糟**（93 行相同），所以留默认插值。等价与否要拿打字机真值判
-                b.append(f"scale_cuda={aux['w']}:{aux['h']}")
+                    raise ValueError("硬解的辅路要 aux['w'] / aux['h']：解码面上的缩放器不吃 trunc(iw*r/2)*2 这种表达式")
+                b.append(hwdecode.scale_filter(hwaccel, aux["w"], aux["h"]))
             b += ["hwdownload", "format=nv12"]
         elif aux["scale"] < 1.0:
             b.append(f"scale=trunc(iw*{aux['scale']}/2)*2:trunc(ih*{aux['scale']}/2)*2")
@@ -391,334 +449,139 @@ def build_ffmpeg_cmd(video: str, *, grid: TimeGrid, start_sec: float,
         head = f"setpts=PTS-{preroll_ticks}," if preroll_ticks else ""
         fc = f"[0:v]{head}split=2[a][b];[a]{','.join(chain)}[sa];[b]{','.join(b)}[sb]"
         return cmd + ["-filter_complex", fc,
-                      "-map", "[sa]", "-frames:v", str(n_out), "-fps_mode", "passthrough",
-                      "-f", "rawvideo", "-pix_fmt", pix, "pipe:1",
-                      "-map", "[sb]", "-frames:v", str(aux["n_frames"]), "-fps_mode", "passthrough",
-                      "-f", "rawvideo", "-pix_fmt", "gray", aux["url"]]
+                      "-map", "[sa]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix, "pipe:1",
+                      "-map", "[sb]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", aux["url"]]
     if preroll_ticks:
         chain.insert(0, f"setpts=PTS-{preroll_ticks}")
-    return cmd + ["-vf", ",".join(chain),
-                  "-frames:v", str(n_out),
-                  "-fps_mode", "passthrough",
-                  "-f", "rawvideo", "-pix_fmt", pix, "-"]
+    return cmd + ["-vf", ",".join(chain), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix, "-"]
 
 
-def hwaccel_blocker(video: str, *, grid: TimeGrid, start_idx: int, src_fps: float,
-                    width: int, height: int, hwaccel: str, select_by: str = "pts",
-                    probe: int = 4) -> str | None:
-    """硬解在这段素材上开不开得了：试解前几格，采样格对不上就返回原因（开得了返回 None）。
+def window_seek(video: str, window: Window, stream: StreamInfo) -> float:
+    """窗口从哪儿 seek（相对秒）：通常就是 `Window.seek_sec`；mpegts 这类没有索引的容器上 seek 会落到它之后的下一个关键帧
+    （窗口开头到那个关键帧的采样帧一个都不交，实测晚到 2 s），在片尾最后一个关键帧之后时一帧都解不出（整个窗口一帧不交、不报错），
+    这时往前退（`timeaxis.seek_from`：先软解一帧看落点，晚过一个源帧就退 2 s、每次加倍，最多退到 0），窗口之前的帧由 `select` 的范围挡掉。
+    起点为 0 的窗口不量。同一个源、同一个起点只量一次（试解、正式解、分片的第一块共用）。"""
+    s = window.seek_sec()
+    if s <= 0:
+        return s
+    p = timeaxis.seek_from(video, s, 1 / max(stream.ref_fps, 1e-6) + 1e-3, digits=6)
+    return s if p == round(s, 6) else p        # 没退：原样（`-t` 从它算，不吃取整的差）
 
-    为什么要试解（2026-09-20，`--hwaccel` 进默认时补的）：NVDEC 在**有前摇的 av1**
-    （首包 pts 为负）上会少交付 1~3 帧，而 `gi-s2` 那种连 pts 0.000 都不交付的，
-    `--frame-select pts` 也选不出第 0 格。进了默认就不能让这类素材**整段跑不了**——
-    照 `--workers` 的老规矩：**开不了就退回去、把原因打出来、`_meta` 记生效值**。
 
-    代价是一次很短的 ffmpeg 启动（只要 `probe` 格）。判据复用 `FfmpegSource` 自己那道
-    硬解格子核对，不另写一份。
-    """
-    end_idx = grid.at(grid.index(start_idx) + probe)          # 起点之后第 probe 格（等距时就是 start + probe × 步长）
-    src = FfmpegSource(video, grid=grid, start_idx=start_idx,
-                       end_idx=end_idx, src_fps=src_fps,
-                       width=width, height=height, pix="nv12", hwaccel=hwaccel,
-                       select_by=select_by)
-    got = []
-    try:
-        for idx, _t, frame in src:
-            got.append((idx, frame))
-    except RuntimeError as e:
-        return str(e).split("。")[0]
-    except Exception as e:                                        # noqa: BLE001
-        return f"{type(e).__name__}: {e}"
-    finally:
-        src.close()
-    if len(got) < probe:
-        return f"试解只拿到 {len(got)}/{probe} 格（硬解没把采样帧交付齐）"
-    if src.preroll_ticks:
-        # **平移修法要多验一道像素**：刻度算错时格子照样都在（pts 对得上），只是**画面整体错位**——
-        # 格子核对看不出来。NVDEC 对软解逐字节相同（hw-decode-results），所以这里要求逐字节相同
-        ref = FfmpegSource(video, grid=grid, start_idx=start_idx,
-                           end_idx=end_idx, src_fps=src_fps,
-                           width=width, height=height, pix="nv12", hwaccel=None, select_by=select_by)
-        want = []
+PROBE_CELLS = 4
+"""硬解试解解几个采样桶。"""
+
+NVDEC_MAX_SURFACES = 32
+"""NVDEC 一个解码器最多几张解码面：ffmpeg（`libavcodec/nvdec.c`）建解码器失败、且申请的面数超过它时打印
+`Using more than 32 (N) decode surfaces might cause nvdec to fail.` 和 `Try lowering the amount of threads. Using T right now.`。"""
+
+SURFACES_RE = re.compile(r"Using more than \d+ \((\d+)\) decode surfaces")
+SURFACE_THREADS_RE = re.compile(r"Try lowering the amount of threads\. Using (\d+) right now")
+
+FIRST_ERROR_RE = re.compile(r"error|failed|invalid|cannot|could not|unable", re.I)
+FF_ADDR_RE = re.compile(r" @ (?:0x)?[0-9a-fA-F]+\]")
+FIRST_ERROR_MAX = 300
+"""`FfmpegSource.first_error` 留 stderr 里第一行像错误的话，最多这么多字（`stderr_tail` 只留最后 8 行，真正的病因常被收尾的连锁报错挤掉）。"""
+
+
+def surface_retry_threads(surfaces: int | None, threads: int | None) -> int | None:
+    """NVDEC 解码面超限时减到几个解码线程重试：ffmpeg 给 NVDEC 申请的面数 = 参考帧 + 余量 + 帧线程数（线程每多一个、面多一张），
+    所以减掉超出的张数正好卡在上限上；减完不到 1、或不用减（没超）就返回 None（不重试）。**纯函数，守卫直接测它。**
+    例：z-shuigong（h264，16 线程申请 33 张）-> 15。"""
+    if surfaces is None or threads is None:
+        return None
+    n = threads - (surfaces - NVDEC_MAX_SURFACES)
+    return n if 1 <= n < threads else None
+
+
+@dataclass(frozen=True)
+class HwVerdict:
+    """`hwaccel_blocker` 的结论。`blocked` 非空 = 开不了、整段改软解（`_meta.hwaccel_blocked` 记它）；
+    `threads` 给了 = 第一次试解撞上解码面超限、减到这么多解码线程重试过了，之后这段素材的每个硬解 ffmpeg 都带 `-threads:v` 这个数，
+    `retry` 是第一次失败的原因（`_meta.hwaccel_retry` 记这两样）。"""
+    blocked: str = ""
+    threads: int | None = None
+    retry: str = ""
+
+
+def _ended(src: "FfmpegSource", n: int) -> str:
+    """一趟试解怎么收的尾：交了几帧、退出码、首个错误（有长度上限）。"""
+    rc = src.exit_code
+    if rc is not None and rc >= 2 ** 31:                   # Windows 把负的退出码报成无符号 32 位
+        rc -= 2 ** 32
+    s = f"交了 {n} 帧、ffmpeg 退出码 {rc}"
+    if src.surfaces is not None:
+        s += f"、申请 {src.surfaces[0]} 张解码面（上限 {NVDEC_MAX_SURFACES}，{src.surfaces[1] if src.surfaces[1] is not None else '?'} 个解码线程）"
+    return s + (f"，首个错误：{src.first_error}" if src.first_error else "")
+
+
+def hwaccel_blocker(video: str, *, stream: StreamInfo, window: Window, width: int, height: int,
+                    hwaccel: str, probe: int = PROBE_CELLS) -> HwVerdict:
+    """硬解在这段素材上开不开得了：试解窗口起点之后 `probe` 个采样桶。**先看两路是否正常结束**（`stopped_early`：半帧、
+    ffmpeg 出错退出），**再把硬解和软解交出的 pts 列表逐个比**，不一致就整段改软解（`HwVerdict.blocked` 写原因）。
+
+    为什么不管有没有前摇都比（frame-pts 计划）：时间桶下被吞的帧会由同一桶的下一帧顶上、只晚一个源帧，判"偏离"查不出来；
+    已知的"NVDEC 少交头 1–3 帧"由这一条兜住。代价是多一次软解试解（从窗口起点前的关键帧解到约 4 个采样桶之后）。
+    为什么先看正常结束（2026-12-09）：两路都出错退出、交的 pts 碰巧相同（包括都交 0 帧）时，只比 pts 会放行。
+    有前摇的 av1 走平移修法时**再比一道像素**：刻度算错时时间戳照样都对，只有像素看得出来（NVDEC 对软解逐字节相同）。
+
+    **解码面超限只减线程重试一次**（2026-12-09，暂按建议执行；没取固定 `-threads:v 8`：健康素材的命令一字不改）：硬解建不起解码器、ffmpeg 报了申请的面数超过 `NVDEC_MAX_SURFACES`
+    （CPU 线程多的机器上，不写重排上限的 h264 会碰上），就按 `surface_retry_threads` 减线程再试一次；过了就用这个线程数，
+    没过照样整段改软解。没撞上的素材命令一字不改。"""
+    b = window.a + probe if window.b is None else min(window.b, window.a + probe)
+    w = Window(window.clock, window.a, b)
+
+    def run(hw: str | None, threads: int | None = None) -> tuple[list, "FfmpegSource"]:
+        src = FfmpegSource(video, stream=stream, window=w, width=width, height=height, pix="nv12", hwaccel=hw,
+                           hw_threads=threads)
+        got = []
         try:
-            for idx, _t, frame in ref:
-                want.append((idx, frame))
+            for f in src:
+                got.append((f.key, f.image))
         finally:
-            ref.close()
-        import numpy as np
-        bad = [a[0] for a, b in zip(got, want) if a[0] != b[0] or not np.array_equal(a[1], b[1])]
-        if bad or len(want) != len(got):
-            return (f"有前摇的 av1 平移修法（{src.preroll_ticks} 刻度）和软解对不上：{len(bad)}/{len(got)} 格画面不同"
-                    f"（首个帧 {bad[0] if bad else '—'}）")
-    return None
+            src.close()
+        return got, src
 
-
-class Cv2Source:
-    """现在管线的读法：非采样帧 `grab()`（推进但不解码），采样帧 `read()`。
-
-    产出 `(idx, t_sec, frame)`，`t_sec` 是 `CAP_PROP_POS_MSEC` 给的真实 pts。
-    """
-
-    def __init__(self, video: str, *, grid: TimeGrid, start_idx: int, end_idx: int,
-                 src_fps: float) -> None:
-        import cv2
-
-        self._cv2 = cv2
-        self.cap = cv2.VideoCapture(video)
-        if not self.cap.isOpened():
-            raise SystemExit(f"无法打开 {video}")
-        self.grid, self.start_idx, self.end_idx = grid, start_idx, end_idx
-        self.src_fps = src_fps
-        self.stopped_early = False
-        self.advanced = 0
-        self.grid_off: dict[int, int] = {}
-        self.grid_skipped = 0
-
-    def describe(self) -> str:
-        return "cv2（OpenCV 顺序解码，非采样帧 grab）"
-
-    def __iter__(self):
-        cv2 = self._cv2
-        if self.start_idx:
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.start_idx)
-        idx = self.start_idx
-        prev_pidx: int | None = None
-        while idx < self.end_idx:
-            if not self.grid.member(idx):
-                if not self.cap.grab():
-                    self.stopped_early = True
-                    break
-                idx += 1
-                self.advanced += 1
-                continue
-            ok, frame = self.cap.read()
-            if not ok:
-                self.stopped_early = True
-                break
-            t = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
-            # 同 FfmpegSource：**帧身份 = pts 帧号**；`idx` 这个计数器只管 grab/read 的节奏
-            pidx = round(t * self.src_fps)
-            off, skipped = grid_step(prev_pidx, pidx, self.start_idx, self.grid)
-            if off:
-                self.grid_off[off] = self.grid_off.get(off, 0) + 1
-            self.grid_skipped += len(skipped)
-            prev_pidx = pidx
-            yield pidx, t, frame
-            idx += 1
-            self.advanced += 1
-
-    def close(self) -> None:
-        self.cap.release()
-
-
-def merge_intervals(idx: list[int], gap: int = 0) -> list[tuple[int, int]]:
-    """帧号集合 -> 排好序、不重叠的闭区间；相邻区间间隔 <= gap 的并起来（select 表达式短一点）。"""
-    out: list[list[int]] = []
-    for i in sorted(set(idx)):
-        if out and i - out[-1][1] <= gap + 1:
-            out[-1][1] = max(out[-1][1], i)
-        else:
-            out.append([i, i])
-    return [(a, b) for a, b in out]
-
-
-def window_frames(intervals: list[tuple[int, int]], step: int = 1, keep: list[int] | None = None) -> list[int]:
-    """窗口模式实际送出的帧号（升序）：区间里每 step 帧取一帧（按绝对帧号对齐），keep 里的帧（模板帧）无论如何都要。"""
-    want = {i for a, b in intervals for i in range(a, b + 1) if i % step == 0}
-    want.update(keep or ())
-    return sorted(want)
-
-
-def build_ffmpeg_window_cmd(video: str, intervals: list[tuple[int, int]], *, src_fps: float,
-                            pix: str = "nv12", step: int = 1, keep: list[int] | None = None,
-                            scale: float = 1.0, base_ts: float | None = None) -> tuple[list[str], int, int]:
-    """只送这些帧号闭区间里的帧（回抠用：各 run 的解码窗）。返回 (命令, 起始帧号, 要送出的帧数)。
-
-    `-ss` 到第一个区间的起点（对齐到帧），`select` 里的 n 从 0 重新数，所以表达式按 n + 起始帧号写；
-    `-copyts` 同 build_ffmpeg_cmd。区间在 ffmpeg 里逐帧求值，几百个 between 项没问题；
-    几千个的话调用方先用 merge_intervals(gap) 并。
-    `step` > 1：区间内只取绝对帧号能被 step 整除的帧（外加 `keep` 里的模板帧）；`scale` < 1：缩放后再送管道
-    （1080p60 全帧率 nv12 走 Windows 管道只有约 660 MB/s，是解码的 8 倍慢——2026-09-16 probe_fullrate）。
-
-    ⚠ **`base_ts` 必须给真实 pts**（2026-09-18 审计的 P1）：`select` 里的 `n` 数的是**seek 之后交付的第几帧**，
-    所以"n + base = 绝对帧号"只在 seek 恰好落在帧 `base` 上时成立。不给 `base_ts` 时退回
-    `base / src_fps`，而 `src_fps` 是**容器平均帧率**——有丢帧缺口的素材上 seek 落错位置，
-    交付的帧整体偏移，却仍被标成我们要的那些帧号（像素和写回时刻错配，reuse-budget）。
-    调用方用 `ptsclock.IndexClock`（obs 的 pts 锚点）把帧号换成真实时间再传进来。"""
-    if not intervals:
-        raise ValueError("没有要解码的区间")
-    if pix not in ("nv12", "bgr24"):
-        raise ValueError(f"不支持的像素格式 {pix!r}")
-    if step < 1 or not (0 < scale <= 1.0):
-        raise ValueError(f"step 必须 ≥ 1、scale 在 (0, 1]，给的是 {step} / {scale}")
-    base = intervals[0][0]
-    n_out = len(window_frames(intervals, step, keep))
-    expr = "+".join(rf"between(n\,{a - base}\,{b - base})" for a, b in intervals)
-    if step > 1:
-        expr = rf"({expr})*not(mod(n+{base}\,{step}))"
-        if keep:
-            expr += "+" + "+".join(rf"eq(n\,{k - base})" for k in sorted(set(keep)) if k >= base)
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "info", "-nostdin"]
-    if base > 0:
-        cmd += ["-ss", f"{(base / src_fps if base_ts is None else base_ts):.6f}", "-copyts"]
-    cmd += ["-i", video]
-    chain = [f"select='{expr}'"]
-    if scale < 1.0:
-        chain.append(f"scale=trunc(iw*{scale}/2)*2:trunc(ih*{scale}/2)*2")
-    if pix == "bgr24":
-        chain.append("format=bgr24")
-    chain.append("showinfo")
-    return (cmd + ["-vf", ",".join(chain), "-frames:v", str(n_out), "-fps_mode", "passthrough",
-                   "-f", "rawvideo", "-pix_fmt", pix, "-"], base, n_out)
-
-
-class FfmpegWindows:
-    """按帧号区间从 ffmpeg 管道取帧（回抠用）。产出 (帧号, pts 秒, BGR 帧)，帧号按区间顺序回填——
-    select 只挑不造、顺序不变，第 k 个送出的帧就是并集里第 k 小的帧号。"""
-
-    def __init__(self, video: str, intervals: list[tuple[int, int]], *, src_fps: float,
-                 width: int, height: int, pix: str = "nv12", step: int = 1,
-                 keep: list[int] | None = None, scale: float = 1.0, ts_of=None) -> None:
-        import cv2
-
-        self._cv2 = cv2
-        self.video, self.intervals = video, intervals
-        self.step, self.keep, self.scale = step, keep, scale
-        # 缩放后的尺寸要和 ffmpeg 的 scale 表达式一致（trunc(x*s/2)*2）
-        width, height = (int(width * scale / 2) * 2, int(height * scale / 2) * 2) if scale < 1.0 else (width, height)
-        self.src_fps, self.W, self.H, self.pix = src_fps, width, height, pix
-        # 帧号 -> 真实时间（秒）。**给了它才谈得上"取到的是要的那一帧"**：seek 按它算，
-        # 交付的每一帧再拿 ffmpeg 报的 pts 和它对一次（2026-09-18 审计的 P1，见 build_ffmpeg_window_cmd）
-        self.ts_of = ts_of
-        self.proc: subprocess.Popen | None = None
-        self.stderr_tail: list[str] = []
-        self.stopped_early = False
-        self.pts_checked = 0
-
-    def __iter__(self):
-        cv2 = self._cv2
-        base0 = self.intervals[0][0] if self.intervals else 0    # seek 的那一帧（同 build_ffmpeg_window_cmd）
-        cmd, base, n_out = build_ffmpeg_window_cmd(
-            self.video, self.intervals, src_fps=self.src_fps, pix=self.pix, step=self.step,
-            keep=self.keep, scale=self.scale,
-            base_ts=(self.ts_of(base0) if self.ts_of is not None else None))
-        wanted = window_frames(self.intervals, self.step, self.keep)
-        nbytes = self.W * self.H * 3 if self.pix == "bgr24" else self.W * self.H * 3 // 2
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=nbytes * 2)
-        stderr = self.proc.stderr
-        pts_q: Queue = Queue()
-
-        def drain() -> None:
-            for raw in stderr:                        # type: ignore[union-attr]
-                line = raw.decode("utf-8", "replace")
-                t = parse_pts_line(line)
-                if t is not None:
-                    pts_q.put(t)
-                else:
-                    self.stderr_tail.append(line.rstrip())
-                    del self.stderr_tail[:-8]
-            pts_q.put(QUEUE_SENTINEL)
-
-        th = threading.Thread(target=drain, daemon=True)
-        th.start()
-        import numpy as np
-
-        for k in range(n_out):
-            buf = self.proc.stdout.read(nbytes)       # type: ignore[union-attr]
-            if len(buf) < nbytes:
-                self.stopped_early = True
-                break
-            t = pts_q.get()
-            if t is QUEUE_SENTINEL:
-                self.stopped_early = True
-                break
-            a = np.frombuffer(buf, np.uint8)
-            frame = (a.reshape(self.H, self.W, 3).copy() if self.pix == "bgr24"
-                     else cv2.cvtColor(a.reshape(self.H * 3 // 2, self.W), cv2.COLOR_YUV2BGR_NV12))
-            if self.ts_of is not None:
-                # **取到的是不是要的那一帧**：ffmpeg 报的 pts（-copyts，绝对时间）对时钟算出来的期望值。
-                # 容差半个采样间隔——超了说明 seek 落错位置（有缺口的素材上 base/src_fps 就会这样），
-                # 这时候"按位置回填帧号"会把错帧当成对的，**必须当场炸**，不能默默写回时刻。
-                want_ts = self.ts_of(wanted[k])
-                if abs(float(t) - want_ts) > 0.5 / max(1e-6, self.src_fps):
-                    self.close()
-                    raise ValueError(
-                        f"窗口解码取到的帧对不上：第 {k} 帧要的是帧号 {wanted[k]}（期望 pts "
-                        f"{want_ts:.6f} s），ffmpeg 报的是 {float(t):.6f} s——"
-                        f"seek 落错位置了（丢帧缺口的素材上 base/src_fps 就会这样，reuse-budget）")
-                self.pts_checked += 1
-            yield wanted[k], float(t), frame
-        self.close()
-        th.join(timeout=5)
-        if stderr is not None and not stderr.closed:
-            stderr.close()
-
-    def close(self) -> None:
-        proc, self.proc = self.proc, None
-        if proc is None:
-            return
+    def run_hw(threads: int | None) -> tuple[list, "FfmpegSource | None", str]:
         try:
-            if proc.stdout and not proc.stdout.closed:
-                proc.stdout.close()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+            got, src = run(hwaccel, threads)
+        except RuntimeError as e:
+            return [], None, str(e).split("。")[0]
+        except Exception as e:                                    # noqa: BLE001
+            return [], None, f"{type(e).__name__}: {e}"
+        return got, src, ""
 
-
-CUVID = {"av1": "av1_cuvid", "vp9": "vp9_cuvid", "h264": "h264_cuvid", "hevc": "hevc_cuvid", "vp8": "vp8_cuvid"}
-"""ffprobe 的 codec_name -> cuvid 解码器。cuvid 解码器有 `-resize`：缩放在解码硬件里做，不起 CUDA 核函数。"""
-
-
-def probe_codec(video: str) -> str:
-    """视频流的 codec_name（ffprobe）；探不到给空串。"""
-    try:
-        return subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
-                               "-of", "csv=p=0", video], capture_output=True, text=True, timeout=60).stdout.strip()
-    except Exception:                                 # noqa: BLE001
-        return ""
-
-
-def build_ffmpeg_fullrate_cmd(video: str, *, start_sec: float, n_frames: int, step: int = 1,
-                              scale: float = 0.5, hwaccel: str | None = None,
-                              size: tuple[int, int] | None = None, cuvid: str | None = None) -> list[str]:
-    """两遍合一遍的**辅助流**（flowocr.extract.edge_refine）：从同一个起点起、每 step 帧送一帧、缩到 scale、**只送亮度**
-    （`-pix_fmt gray`，回抠的信号本来就在灰度上算）。`-ss`/`-copyts` 同 build_ffmpeg_cmd，所以 `select` 的 n
-    和采样流数的是同一批帧：第 k 个送出的帧 = 起始帧号 + k × step。1080p 全帧率 nv12 走 Windows 管道
-    只有 660 MB/s、比 OCR 那遍还慢；540p 灰度是它的 1/6（reuse-budget 计划）。
-
-    `hwaccel="cuda"`（`--refine-aux nvdec`，2026-09-16 深夜）：**辅助流走 NVDEC**——同一个 ffmpeg 分两路时第二路每帧要多
-    ≈0.9 ms CPU（不管第二路做什么，哪怕只取 Y 平面；`aux_bench.sh`），而 NVDEC + `scale_cuda` 到 540p 再 `hwdownload`
-    五分钟只要 6.7 s CPU（软解采样流的 dav1d 是 102.8 s）。硬解开头会少交付 0–3 帧（hw-decode-results 报告），
-    所以带 `showinfo`、帧号按首帧 pts 对齐；出的是 nv12（`size` 给缩后的宽高，Python 侧取 Y 平面）。"""
-    if step < 1 or n_frames < 1 or not (0 < scale <= 1.0):
-        raise ValueError(f"step ≥ 1、n_frames ≥ 1、scale 在 (0, 1]：给的是 {step} / {n_frames} / {scale}")
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "info" if hwaccel else "error", "-nostdin"]
-    if hwaccel:
-        cmd += ["-hwaccel", hwaccel, "-hwaccel_output_format", hwaccel]
-        if cuvid:                                     # 解码器私有选项，必须在 -i 前面
-            if size is None:
-                raise ValueError("cuvid 辅助流要给缩后的尺寸 size=(W, H)")
-            cmd += ["-c:v", cuvid] + (["-resize", f"{size[0]}x{size[1]}"] if scale < 1.0 else [])
-    if start_sec > 0:
-        cmd += ["-ss", f"{start_sec:.6f}", "-copyts"]
-    cmd += ["-i", video]
-    chain = [rf"select='not(mod(n\,{step}))'"] if step > 1 else []
-    if hwaccel:
-        if size is None:
-            raise ValueError("硬解辅助流要给缩后的尺寸 size=(W, H)")
-        if scale < 1.0 and not cuvid:
-            chain.append(f"scale_{hwaccel}={size[0]}:{size[1]}")
-        chain += ["hwdownload", "format=nv12", "showinfo"]
-        return cmd + ["-vf", ",".join(chain), "-frames:v", str(n_frames), "-fps_mode", "passthrough",
-                      "-f", "rawvideo", "-pix_fmt", "nv12", "-"]
-    if scale < 1.0:
-        chain.append(f"scale=trunc(iw*{scale}/2)*2:trunc(ih*{scale}/2)*2")
-    chain.append("format=gray")
-    return cmd + ["-vf", ",".join(chain), "-frames:v", str(n_frames), "-fps_mode", "passthrough",
-                  "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    threads, retry = None, ""
+    got, hw, err = run_hw(None)
+    if err:
+        return HwVerdict(blocked=err)
+    if hw.stopped_early:
+        first = "硬解试解没正常结束：" + _ended(hw, len(got))
+        threads = surface_retry_threads(*(hw.surfaces or (None, None)))
+        if threads is None:
+            return HwVerdict(blocked=first)
+        got, hw, err = run_hw(threads)
+        if err or hw.stopped_early:
+            return HwVerdict(blocked=f"{first}；减到 -threads:v {threads} 重试，{err or '仍没正常结束：' + _ended(hw, len(got))}")
+        retry = first
+    preroll = hw.preroll_ticks
+    want, sw = run(None)
+    if sw.stopped_early:
+        return HwVerdict(blocked="软解试解没正常结束（没有对照、不放行硬解）：" + _ended(sw, len(want)))
+    a, b_ = [t for t, _ in got], [t for t, _ in want]
+    how = f"（减到 -threads:v {threads} 重试之后）" if threads else ""
+    if a != b_:
+        first = next((i for i, (x, y) in enumerate(zip(a, b_)) if x != y), min(len(a), len(b_)))
+        return HwVerdict(blocked=(
+            f"试解的采样帧和软解对不上{how}：硬解 {len(a)} 帧、软解 {len(b_)} 帧，第 {first} 帧起不同"
+            f"（硬解 {a[first] if first < len(a) else '—'} µs / 软解 {b_[first] if first < len(b_) else '—'} µs）"))
+    if preroll:
+        import numpy as np
+        bad = [x[0] for x, y in zip(got, want) if not np.array_equal(x[1], y[1])]
+        if bad:
+            return HwVerdict(blocked=(f"有前摇的 av1 平移修法（{preroll} 刻度）和软解对不上{how}：{len(bad)}/{len(got)} 帧画面不同"
+                                      f"（首个 {bad[0]} µs）"))
+    return HwVerdict(threads=threads, retry=retry)
 
 
 class _Forward:
@@ -730,17 +593,12 @@ class _Forward:
 
 
 class AuxReader:
-    """同一个 ffmpeg 的第二路输出（本机 TCP）-> 灰度帧 -> `sink.push(帧号, 帧)`（edge_refine.FrameRing，满了阻塞）。
-    先 listen 再起 ffmpeg，ffmpeg 起来就 connect；读完或出错都 `sink.close()`。"""
+    """同一个 ffmpeg 的第二路输出（本机 TCP）-> 灰度帧 -> `sink.push(t_us, 帧, (采样桶号, 辅助桶号))`（edge_refine.FrameRing，满了阻塞）。
+    pts 队列里的每一项是 `(showinfo 的 n, t_us, 采样桶号, 辅助桶号)`——桶号在解析 showinfo 时就算好了（`FfmpegSource` 的 drain 线程），
+    跨进程（`--edge-proc` / 解码分片的转发）也原样带着。先 listen 再起 ffmpeg，ffmpeg 起来就 connect；读到 EOF 或出错都 `sink.close()`。"""
 
-    def __init__(self, *, start_idx: int, n_frames: int, step: int | None, width: int, height: int, sink,
-                 pts_q: "Queue | None" = None, src_fps: float = 0.0) -> None:
-        self.start_idx, self.n_frames, self.step, self.Ws, self.Hs, self.sink = start_idx, n_frames, step, width, height, sink
-        # `pts_q` 给了 = 按**这一帧自己的 pts** 编号（`round(t * src_fps)`，和采样帧同一套身份）；
-        # 没给 = 退回"交付的第几张 × step + 起点"，只有等距网格（`AuxGrid.step` 不是 None）编得出来
-        if pts_q is None and not step:
-            raise ValueError("不等距的辅助流网格要按 pts 编号（给 pts_q）")
-        self.pts_q, self.src_fps = pts_q, src_fps
+    def __init__(self, *, width: int, height: int, sink, pts_q: Queue) -> None:
+        self.Ws, self.Hs, self.sink, self.pts_q = width, height, sink, pts_q
         self.misaligned = ""          # 非空 = 辅路 pts 和帧对不上、提前停了（原因写这里，run_ocr2 记进 _meta.edge）
         self.refused = ""             # 非空 = sink 拒收（`SinkClosed`：下游已失败 / 取消），提前停了
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -748,7 +606,7 @@ class AuxReader:
         self.srv.listen(1)
         self.url = f"tcp://127.0.0.1:{self.srv.getsockname()[1]}"
         self.sent = 0
-        self.last_key: int | None = None   # 最后推进 sink 的帧号：辅助流盖到哪儿（run_ocr2 拿它对采样流的最后一帧，判"辅助流半路断了"）
+        self.last_key: int | None = None   # 最后推进 sink 的 t_us：辅助流盖到哪儿（`ocr_complete.aux_shortfall` 拿它对采样流的最后一帧）
         self.cpu_sec = 0.0
         self.stopped_early = False
         self.th = threading.Thread(target=self._run, daemon=True, name="aux-reader")
@@ -782,40 +640,43 @@ class AuxReader:
                 self._conn = conn
             conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
             f = conn.makefile("rb")
-            prev_key = -1
-            for k in range(self.n_frames):                # 一次读多帧试过（少抢几次 GIL），读数不变，删了（reuse-budget）
+            prev_key, prev_cells = None, None
+            k = 0
+            while True:                                    # 读到 EOF（VFR 上预计不了帧数）
                 t_rd = time.perf_counter()
                 buf = f.read(nbytes)
                 _tl.span("aux_read", t_rd, a=k)
                 if len(buf) < nbytes:
-                    self.stopped_early = True
+                    self.stopped_early = len(buf) > 0      # 半帧 = 断了；0 字节 = 正常的 EOF
                     break
-                if self.pts_q is not None:
-                    t_q = time.perf_counter()
-                    got = self.pts_q.get()
-                    _tl.span("aux_pts_wait", t_q, a=k)   # 像素到了、pts 还没到（pts 从管线进程的 stderr 线程转来，decode-buffer）
-                    if got is QUEUE_SENTINEL:
-                        self.stopped_early = True          # 像素来了、pts 没来：宁可停，也不编一个帧号
-                        break
-                    sn, t = got
-                    if sn != k:
-                        # 同采样流：丢了一行 pts，之后每一帧都会拿到下一帧的号、整体错开（2026-09-20 实测过）。
-                        # 停下辅助流（回抠退回采样级）比拿错画面算边界强
-                        self.stopped_early = True
-                        self.misaligned = f"第 {k} 帧字节配到了 showinfo 的第 {sn} 行"
-                        break
-                    key = round(t * self.src_fps)
-                    if key <= prev_key:
-                        # 帧身份必须唯一（复审第三轮 P1）：重号会让帧环里后一帧覆盖前一帧、同号不同画面
-                        self.stopped_early = True
-                        self.misaligned = f"第 {k} 帧 pts {t:.6f} 取整到帧 {key}，不大于上一帧 {prev_key}（帧号不唯一）"
-                        break
-                    prev_key = key
-                else:
-                    key = self.start_idx + k * self.step
-                self.sink.push(key, np.frombuffer(buf, np.uint8).reshape(self.Hs, self.Ws))
+                t_q = time.perf_counter()
+                got = self.pts_q.get()
+                _tl.span("aux_pts_wait", t_q, a=k)       # 像素到了、pts 还没到（pts 从管线进程的 stderr 线程转来，decode-buffer）
+                if got is QUEUE_SENTINEL:
+                    self.stopped_early = True              # 像素来了、pts 没来：宁可停，也不编一个时刻
+                    break
+                sn, key, sc, ac = got
+                if sn != k:
+                    # 同采样流：丢了一行 pts，之后每一帧都会拿到下一帧的时刻、整体错开（2026-09-20 实测过）。
+                    # 停下辅助流（回抠退回采样级）比拿错画面算边界强
+                    self.stopped_early = True
+                    self.misaligned = f"第 {k} 帧字节配到了 showinfo 的第 {sn} 行"
+                    break
+                if prev_key is not None and key <= prev_key:
+                    # 帧身份必须唯一：同一 pts 出现两次 = 坏文件，帧环里后一帧会覆盖前一帧
+                    self.stopped_early = True
+                    self.misaligned = f"第 {k} 帧 t_us {key} 不大于上一帧 {prev_key}（帧身份不唯一）"
+                    break
+                if prev_cells is not None and (sc < prev_cells[0] or ac < prev_cells[1] or (sc, ac) == prev_cells):
+                    # ffmpeg 每格只交第一帧：格不前进 = Python 复刻的桶号和 ffmpeg 的不一致
+                    self.stopped_early = True
+                    self.misaligned = f"第 {k} 帧的桶 {(sc, ac)} 没在上一帧 {prev_cells} 之后（桶号和 ffmpeg 的选帧不一致）"
+                    break
+                prev_key, prev_cells = key, (sc, ac)
+                self.sink.push(key, np.frombuffer(buf, np.uint8).reshape(self.Hs, self.Ws), (sc, ac))
                 self.sent += 1
                 self.last_key = key
+                k += 1
         except SinkClosed as exc:
             self.stopped_early = True
             self.refused = str(exc)
@@ -849,219 +710,142 @@ class AuxReader:
                     self._conn.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
-        if self.pts_q is not None:
-            self.pts_q.put(QUEUE_SENTINEL)
+        self.pts_q.put(QUEUE_SENTINEL)
         self.sink.close()
 
 
-class FfmpegFullRate:
-    """辅助流**单独一个** ffmpeg 子进程 -> 灰度帧 -> `sink.push(帧号, 帧)`。给 `--refine-aux nvdec / cuvid`（硬解）用；
-    纯软解再起一个进程的对照臂量过，比共享解码还慢一倍（+55–60%），命令行入口已删（reuse-budget）。
-    默认路径是 `FfmpegSource(aux=...)`——同一次解码分两路。读完或出错都 `sink.close()`。"""
-
-    def __init__(self, video: str, *, start_idx: int, end_idx: int, src_fps: float, width: int, height: int,
-                 step: int, scale: float, sink, hwaccel: str | None = None, cuvid: bool = False) -> None:
-        self.video, self.start_idx, self.step, self.scale, self.sink = video, start_idx, step, scale, sink
-        self.hwaccel, self.src_fps = hwaccel, src_fps
-        self.cuvid = CUVID.get(probe_codec(video)) if (cuvid and hwaccel) else None   # 认不出编码就退回 scale_cuda
-        self.n_frames = max(1, -(-(end_idx - start_idx) // step))
-        self.start_sec = start_idx / src_fps
-        self.Ws, self.Hs = ((int(width * scale / 2) * 2, int(height * scale / 2) * 2) if scale < 1.0
-                            else (width, height))
-        self.stopped_early = False
-        self.sent = 0
-        self.shift = 0                      # 硬解开头少交付的帧数（首帧 pts 对出来的），软解恒 0
-        self.cpu_sec = 0.0
-        self.proc: subprocess.Popen | None = None
-        self.stderr_tail: list[str] = []
-        self.th = threading.Thread(target=self._run, daemon=True, name="aux-fullrate")
-
-    def start(self) -> "FfmpegFullRate":
-        self.th.start()
-        return self
-
-    def _run(self) -> None:
-        import numpy as np
-
-        hw = self.hwaccel
-        nbytes = self.Ws * self.Hs * 3 // 2 if hw else self.Ws * self.Hs     # nv12 / gray
-        cmd = build_ffmpeg_fullrate_cmd(self.video, start_sec=self.start_sec, n_frames=self.n_frames,
-                                        step=self.step, scale=self.scale, hwaccel=hw, size=(self.Ws, self.Hs),
-                                        cuvid=self.cuvid)
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE if hw else subprocess.DEVNULL, bufsize=nbytes * 4)
-        pts_q: Queue = Queue()
-        th = None
-        if hw:                                            # 帧号按 pts 对：硬解开头会少交付 0–3 帧
-            stderr = self.proc.stderr
-
-            def drain() -> None:
-                # 只要首帧的 pts（对齐硬解开头少交付的几帧）；之后的 showinfo 行只消费不解析——每帧一行、五分钟 18000 行，
-                # 逐行正则要 7 s CPU
-                first = True
-                for raw in stderr:                        # type: ignore[union-attr]
-                    if not first:
-                        continue
-                    line = raw.decode("utf-8", "replace")
-                    m = AUX_PTS_RE.search(line)           # 认负数：av1_cuvid 从文件开头解时 pts 从 −5.4 s 起，
-                    t = float(m.group(1)) if m else None   # 不认负数就永远等不到"首帧 pts"、和 ffmpeg 互相卡死（2026-09-17）
-                    if t is not None:
-                        pts_q.put(t)
-                        first = False
-                    else:
-                        self.stderr_tail.append(line.rstrip())
-                        del self.stderr_tail[:-8]
-                pts_q.put(QUEUE_SENTINEL)
-            th = threading.Thread(target=drain, daemon=True)
-            th.start()
-        c0 = time.thread_time()
-        try:
-            for k in range(self.n_frames):
-                buf = self.proc.stdout.read(nbytes)       # type: ignore[union-attr]
-                if len(buf) < nbytes:
-                    self.stopped_early = True
-                    break
-                if hw:
-                    if k == 0:
-                        t = pts_q.get()
-                        if t is QUEUE_SENTINEL:
-                            self.stopped_early = True
-                            break
-                        # pts 为负 / 离起点太远 = 这个解码器的时间戳不可信（cuvid），不做对齐
-                        sh = int(round(t * self.src_fps)) - self.start_idx
-                        self.shift = sh if 0 <= sh <= 8 else 0
-                    frame = np.frombuffer(buf, np.uint8, count=self.Ws * self.Hs).reshape(self.Hs, self.Ws)   # nv12 的 Y 平面
-                else:
-                    frame = np.frombuffer(buf, np.uint8).reshape(self.Hs, self.Ws)
-                self.sink.push(self.start_idx + self.shift + k * self.step, frame)
-                self.sent += 1
-        finally:
-            self.cpu_sec = time.thread_time() - c0
-            self.sink.close()
-            self.close()
-            if th is not None:
-                th.join(timeout=5)
-
-    def close(self) -> None:
-        proc, self.proc = self.proc, None
-        if proc is None:
-            return
-        try:
-            if proc.stdout and not proc.stdout.closed:
-                proc.stdout.close()
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=10)
-
-    def join(self, timeout: float = 30.0) -> None:
-        self.th.join(timeout)
-        self.close()
-
-
 class FfmpegSource:
-    """ffmpeg 子进程只把采样帧送进管道；跳过的帧在子进程里解完就丢。
+    """ffmpeg 子进程只把采样帧送进管道；跳过的帧在子进程里解完就丢。产出 `Frame`。
 
     **和推理天然并行**：解码在另一个进程里，Python 这边只等管道。
+    `block = (lo, hi)`（整数 pts，解码分片的一块，`decode_shards`）：只取 pts 在 `[lo, hi)` 的帧，`lo` 给了就从那个关键帧起解；
+    哪一端是 None 就用窗口的那一端。没给 = 整个窗口。
     """
 
-    def __init__(self, video: str, *, grid: TimeGrid, start_idx: int, end_idx: int,
-                 src_fps: float, width: int, height: int, pix: str = "nv12",
-                 aux: dict | None = None, hwaccel: str | None = None,
-                 select_by: str = "index", preroll_ticks: int | None = None,
-                 block_seek: float | None = None, block: bool = False) -> None:
+    def __init__(self, video: str, *, stream: StreamInfo, window: Window, width: int, height: int,
+                 pix: str = "nv12", aux: dict | None = None, hwaccel: str | None = None,
+                 preroll_ticks: int | None = None, block: tuple[int | None, int | None] | None = None,
+                 packets: PacketIndex | None = None, hw_threads: int | None = None) -> None:
         import cv2
 
         self._cv2 = cv2
-        self.block, self.block_seek = block or block_seek is not None, block_seek
-        """解码分片的一块（`decode_shards`）：只取帧号 `[start_idx, end_idx)`，`block_seek` 给了就从那个关键帧秒起解
-        （`build_ffmpeg_cmd` 的 `block`）；都没给 = 普通窗口（起点已对齐采样格）。"""
+        self.stream, self.window, self.block = stream, window, block
+        self.axis = stream.axis
         self.hwaccel = hwaccel or None
-        self.select_by = select_by
+        self.hw_threads = hw_threads if self.hwaccel else None     # 解码面超限重试选中的线程数（`hwaccel_blocker`）
+        lo = block[0] if block is not None else None
+        self.seek = window_seek(video, window, stream) if lo is None else None     # 窗口从哪儿 seek（落晚的容器上往前退过）
         # 有前摇的 av1 从文件头起硬解：平移修法（`av1_preroll_ticks`）。None = 按条件自动判；显式给 0 = 不修
         if preroll_ticks is None:
             preroll_ticks = (av1_preroll_ticks(video)
-                             if self.hwaccel and start_idx == 0 and select_by == "pts" else 0)
+                             if self.hwaccel and lo is None and self.seek == 0 else 0)
         self.preroll_ticks = preroll_ticks
-        self.video, self.grid = video, grid
-        self.start_idx, self.end_idx = start_idx, end_idx
-        self.grid0 = grid.ceil(start_idx)
-        """块里第一个采样格（普通窗口起点已对齐采样网格，就是 start_idx）。"""
-        self.src_fps, self.W, self.H, self.pix = src_fps, width, height, pix
+        self.video = video
+        self.W, self.H, self.pix = width, height, pix
         self.stopped_early = False
-        self.advanced = 0
+        self.advanced_us = 0
+        """推进到哪：最后一个采样帧所在桶的结束 − 窗口起点（µs；`ocr_complete.is_complete` 比）。"""
+        self.cells_skipped = 0
+        """相邻采样帧之间的空桶数（窗口起点算作第一帧的"上一帧"；素材缺口和 VFR 的稀处都会有）。
+        块（`lo` 给了）的第一帧不数（它看不到真正的上一帧，合流那边统一数一次）。"""
+        self.cell_first: int | None = None              # 首末采样帧的桶号（`--workers` 拼缝核对）
+        self.cell_last: int | None = None
+        self.packets = packets
         self.proc: subprocess.Popen | None = None
         self._proc_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self._cancelled = False
         self.stderr_tail: list[str] = []
-        # **采样格核对**（2026-09-20）。帧身份一律是 **pts 帧号**（`round(t * src_fps)`）；
-        # 对着采样网格记两件事（`grid_step`）：
-        #   `grid_off`     偏离格子的帧（{偏几帧: 几帧}）——index 选帧遇到缺口 / 解码器少交付时才有；
-        #   `grid_skipped` 没交付的格数——pts 选帧遇到素材缺口时的正常形状
-        # 硬解那条路：偏离格子就炸；缺格要问 `source_has_frames`，源里有才炸（复审 P1 第 2 条）。
-        self.grid_off: dict[int, int] = {}
-        self.grid_skipped = 0
+        self.first_error = ""                            # stderr 里第一行像错误的话（截到 FIRST_ERROR_MAX 字）
+        self.surfaces: tuple[int, int | None] | None = None   # NVDEC 建解码器失败时 ffmpeg 报的（申请的解码面数, 解码线程数）
+        self.exit_code: int | None = None                # 这趟收尾后 ffmpeg 的退出码
         import os as _os
         self.fault_at = int(_os.environ.get(FAULT_ENV, "-1") or -1)
-        # 两遍合一遍：`aux = {"sink", "grid", "scale"}`，同一次解码分出第二路（灰度、缩、按网格取帧）进 sink
+        # 两遍合一遍：`aux = {"sink" | "remote", "clock", "scale"}`，同一次解码分出第二路（灰度、缩、按辅助桶取帧）进 sink
         self.aux_cfg = aux
         self.aux: AuxReader | None = None
 
     def describe(self) -> str:
-        s = f"ffmpeg 子进程（select + {self.pix} 管道，跳过的帧不进 Python）"
+        s = f"ffmpeg 子进程（select + {self.pix} 管道，跳过的帧不进 Python；{self.window.clock.describe()}）"
         if self.aux_cfg:
             s += (f" + 同一次解码分出辅助流（scale {self.aux_cfg['scale']}、"
-                  f"{AuxGrid.from_list(self.aux_cfg['grid']).describe(self.src_fps)}、灰度、本机 TCP）")
+                  f"{AuxClock.from_list(self.aux_cfg['clock']).describe()}、灰度、本机 TCP）")
         return s
-
-    @property
-    def n_out(self) -> int:
-        """要送出多少帧：`[grid0, end_idx)` 里的格数。"""
-        return self.grid.n_frames(self.grid0, self.end_idx)
 
     @property
     def frame_bytes(self) -> int:
         return self.W * self.H * 3 if self.pix == "bgr24" else self.W * self.H * 3 // 2
 
+    def _note_stderr(self, line: str) -> None:
+        """stderr 里不是 showinfo 的一行：进最后 8 行；第一行像错误的另存（有长度上限）；NVDEC 解码面超限的两行拆出面数和线程数。"""
+        self.stderr_tail.append(line)
+        del self.stderr_tail[:-8]
+        # 输入头（`Input #0, …, from '<路径>':`）和缩进的元数据 / 流信息行不算：路径、标题里碰巧有 error 之类的字会抢先占住，
+        # 真正的解码报错就记不下来，还会把本机路径带进 `_meta`
+        if not self.first_error and not line[:1].isspace() and not line.startswith(("Input #", "Output #")) \
+                and FIRST_ERROR_RE.search(line):
+            # 去掉 `[h264 @ 000001a66d54c580]` 里每次运行都不同的地址：同一个病因在各段、各次的原因串里写得一样
+            self.first_error = FF_ADDR_RE.sub("]", line)[:FIRST_ERROR_MAX]
+        m = SURFACES_RE.search(line)
+        if m:
+            self.surfaces = (int(m.group(1)), self.surfaces[1] if self.surfaces else None)
+        m = SURFACE_THREADS_RE.search(line)
+        if m and self.surfaces is not None:
+            self.surfaces = (self.surfaces[0], int(m.group(1)))
+
+    def _check_hw(self, prev: tuple[int, int] | None, pts: int, cell: int, t_sec: float) -> None:
+        """硬解这条路交的是不是**源里有的、桶里第一个**那一帧（frame-pts 计划第 6 节；`t_sec` 是相对秒，和桶、`PacketIndex` 同一把尺）：
+        ① 两个相邻采样帧之间隔了空桶 -> 问源文件那些桶里有没有包；② 采样帧比它的桶起点晚了超过 1.5 个参考帧间隔 -> 问 `[桶起点, 这一帧)`。
+        有 = 解码器吞了帧（`HwaccelMismatch`）；没有 = 素材缺口放行；探不出来按"源里有"算（宁可错退回软解，也不放过真吞帧）。
+        块的第一帧（`lo` 给了）不在这里核：它看不到真正的上一帧，由合流那边核（`decode_shards.ShardedSource`）。"""
+        w, clock = self.window, self.window.clock
+        if prev is None:
+            if self.block is not None and self.block[0] is not None:
+                return
+            after_pts, after_cell, lo_sec = None, w.a - 1, w.seek_sec()
+        else:
+            after_pts, after_cell = prev
+            lo_sec = self.axis.sec(after_pts)
+        late = t_sec - clock.cell_start(cell) > 1.5 / max(self.stream.ref_fps, 1e-6)
+        if cell <= after_cell + 1 and not late:
+            return
+        if self.packets is None:
+            self.packets = PacketIndex(self.video, self.axis)
+        got = eaten(self.packets.between(lo_sec, t_sec), clock, self.axis, after_pts=after_pts, before_pts=pts,
+                    after_cell=after_cell, window=w)
+        if got is None or got:
+            self.close()
+            what = ("探不出源里有没有帧（按吞帧算）" if got is None else
+                    f"源里有、却没交付的帧 {len(got)} 个（首个 pts {got[0]} = {self.axis.sec(got[0]):.6f} s）")
+            raise HwaccelMismatch(f"--hwaccel {self.hwaccel} 交付不对：交出 {t_sec:.6f} s（桶 {cell}）之前{what}。"
+                                  f"病因和量法见 hw-decode-results 报告")
+
     def __iter__(self):
         cv2 = self._cv2
-        # 起点用 `start_idx / src_fps`——这正是 `cap.set(POS_FRAMES, i)` 的语义
-        # （实测：它本身就是按 `i / src_fps` 做的时间 seek），两条路落点一致。
+        clock, w, axis = self.window.clock, self.window, self.axis
         with self._proc_lock:
             if self._cancelled:
                 return
             aux = None
+            aux_clock = None
             if self.aux_cfg:
                 c = self.aux_cfg
                 Ws, Hs = ((int(self.W * c["scale"] / 2) * 2, int(self.H * c["scale"] / 2) * 2) if c["scale"] < 1.0
                           else (self.W, self.H))
-                ag = AuxGrid.from_list(c["grid"])
-                n_aux = ag.n_frames(self.start_idx, self.end_idx)
+                aux_clock = AuxClock.from_list(c["clock"])
                 if c.get("remote") is not None:
                     # 辅助流收在**另一个进程**里（`--edge-proc`，edge_proc.EdgeProxy）：ffmpeg 直接 connect 过去，
-                    # 这边只把 stderr 里的辅路 pts 逐行转发（`pts_put`）
+                    # 这边只把 stderr 里的辅路 pts（连同算好的桶号）逐行转发（`pts_put`）
                     url = c["remote"].url
                 else:
-                    aux_pts_q: Queue = Queue()
-                    self.aux = AuxReader(start_idx=self.start_idx, n_frames=n_aux, step=ag.step, width=Ws, height=Hs,
-                                         sink=c["sink"], pts_q=aux_pts_q, src_fps=self.src_fps).start()
+                    self.aux = AuxReader(width=Ws, height=Hs, sink=c["sink"], pts_q=Queue()).start()
                     url = self.aux.url
-                # `w`/`h` 是给 `scale_cuda` 的（硬解那条路），表达式它不吃；软解那条仍按比例算，两边同一组数
-                aux = {"grid": c["grid"], "scale": c["scale"], "n_frames": n_aux, "url": url,
-                       "w": Ws, "h": Hs}
-            cmd = build_ffmpeg_cmd(self.video, grid=self.grid,
-                                   start_sec=self.start_idx / self.src_fps,
-                                   n_out=self.n_out, pix=self.pix, aux=aux, hwaccel=self.hwaccel,
-                                   select_by=self.select_by, src_fps=self.src_fps,
-                                   preroll_ticks=self.preroll_ticks,
-                                   block=(self.start_idx, self.end_idx, self.block_seek) if self.block else None)
+                # `w`/`h` 是给解码面上的缩放器的（硬解那条路），表达式它不吃；软解那条仍按比例算，两边同一组数
+                aux = {"clock": c["clock"], "scale": c["scale"], "url": url, "w": Ws, "h": Hs}
+            cmd = build_ffmpeg_cmd(self.video, window=w, axis=axis, pix=self.pix, aux=aux, hwaccel=self.hwaccel,
+                                   preroll_ticks=self.preroll_ticks, block=self.block, hw_threads=self.hw_threads, seek=self.seek)
             nbytes = self.frame_bytes
-            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, bufsize=nbytes * 2)
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=nbytes * 2)
             proc = self.proc
             stderr = proc.stderr
         pts_q: Queue = Queue()
@@ -1074,16 +858,19 @@ class FfmpegSource:
 
         def drain() -> None:
             # **stderr 必须一直读**：不读满了管道就死锁，而 pts 也在里面。
-            # 两路的 showinfo 是命名实例，按前缀分流：主路 -> pts_q、辅路 -> AuxReader 的队列
+            # 两路的 showinfo 是命名实例，按前缀分流：主路 -> pts_q、辅路 -> AuxReader 的队列（桶号在这里就算好）
             try:
                 for raw in stderr:                        # type: ignore[union-attr]
                     for line in raw.decode("utf-8", "replace").split("\r"):   # 进度行用 \r 结尾，别让它粘住下一行
                         got = parse_showinfo(line)
                         if got is not None:
-                            (aux_q if got[0] == "aux" and aux_q is not None else pts_q).put((got[1], got[2]))
+                            which, sn, pts, t = got
+                            if which == "aux" and aux_q is not None:
+                                aux_q.put((sn, axis.key(t), *aux_clock.cells(pts, axis)))
+                            else:
+                                pts_q.put((sn, pts, t))
                         elif "pts_time" not in line and line.strip():
-                            self.stderr_tail.append(line.rstrip())
-                            del self.stderr_tail[:-8]
+                            self._note_stderr(line.rstrip())
             except BaseException as exc:
                 drain_errors.append(exc)
             finally:
@@ -1100,8 +887,10 @@ class FfmpegSource:
         import numpy as np
 
         n = 0
-        prev_idx: int | None = None
-        while n < self.n_out:
+        prev: tuple[int, int] | None = None              # 上一个交出的 (pts, 桶号)
+        prev_key: int | None = None
+        eof = False
+        while True:
             t_rd = time.perf_counter()
             try:
                 if self._cancelled:
@@ -1113,73 +902,70 @@ class FfmpegSource:
                 break
             _tl.span("pipe_read", t_rd, a=n)
             if len(buf) < nbytes:
-                self.stopped_early = True
+                self.stopped_early = len(buf) > 0    # 半帧 = 断了；0 字节是 EOF（是不是 ffmpeg 出错退的，收尾时看退出码）
+                eof = len(buf) == 0
                 break
             t_q = time.perf_counter()
             got = pts_q.get()
             _tl.span("pts_wait", t_q, a=n)            # 像素到了、pts 还没到（stderr 线程跟不上时在这里等，decode-buffer）
             if got is QUEUE_SENTINEL:
-                # 像素来了、pts 没来 = showinfo 没挂上或者被截断。
-                # **宁可报错也不能编一个时间戳。**
+                # 像素来了、pts 没来 = showinfo 没挂上或者被截断。**宁可报错也不能编一个时间戳。**
                 self.stopped_early = True
                 break
-            sn, t = got
+            sn, pts, t = got
             if sn != n:
                 # showinfo 自己的帧计数和"这是第几帧字节"对不上 = 丢了（或多了）一行 pts，
                 # 再往下每一帧都会拿到别人的时间戳。**当场炸，不静默错开**
                 self.close()
                 raise RuntimeError(f"采样流的 pts 行和帧对不上：第 {n} 帧字节配到了 showinfo 的第 {sn} 行"
                                    f"（stderr 丢行 / 多行），不能再往下配了")
+            if n < TB_CHECK_FRAMES:
+                bad = check_tb(pts, t, axis)
+                if bad:
+                    self.close()
+                    raise RuntimeError(f"采样流第 {n} 帧：{bad}")
+            key, cell = axis.key(t), clock.cell(pts, axis)
+            if prev_key is not None and key <= prev_key:
+                # **帧身份必须唯一**：同一 pts 出现两次 = 坏文件，再往下同号不同画面。当场炸，不静默覆盖
+                self.close()
+                raise RuntimeError(f"采样帧的身份不唯一：t_us {key} 不大于上一帧 {prev_key}（这份文件有重复的 pts）")
+            if (prev is not None and cell <= prev[1]) or cell < w.a:
+                # ffmpeg 每个桶只交第一帧：桶号不前进 = Python 复刻的桶号和 ffmpeg 的选帧不一致
+                self.close()
+                raise RuntimeError(f"采样帧的桶号 {cell} 没在上一帧（{prev[1] if prev else w.a - 1}）之后：Python 复刻的桶号和 ffmpeg 的选帧不一致")
+            if not w.contains(cell):
+                break                                # 窗口尾按桶号截（select 的范围本来已经挡掉了）
             a = np.frombuffer(buf, np.uint8)
             t_cv = time.perf_counter()
             frame = (a.reshape(self.H, self.W, 3).copy() if self.pix == "bgr24"
-                     else cv2.cvtColor(a.reshape(self.H * 3 // 2, self.W),
-                                       cv2.COLOR_YUV2BGR_NV12))
+                     else cv2.cvtColor(a.reshape(self.H * 3 // 2, self.W), cv2.COLOR_YUV2BGR_NV12))
             _tl.span("to_bgr", t_cv, a=n)
-            # **帧身份 = pts 帧号**（2026-09-20，复审 P1）：辅助流的帧环用的也是它，所以同号必同画面
-            idx = round(float(t) * self.src_fps)
-            if prev_idx is not None and idx <= prev_idx:
-                # **帧身份必须唯一**（复审第三轮 P1）：取整出重号 = 帧率和这份文件的时间戳对不上，
-                # 再往下同号不同画面。当场炸，不静默覆盖
-                self.close()
-                raise RuntimeError(f"采样帧的帧号不唯一：pts {float(t):.6f} 取整到帧 {idx}，上一帧已经是 {prev_idx}"
-                                   f"（帧率 {self.src_fps} 和这份文件的时间戳对不上，见 framesource.id_rate）")
-            off, skipped = grid_step(prev_idx, idx, self.grid0, self.grid)
-            if off:
-                self.grid_off[off] = self.grid_off.get(off, 0) + 1
-            if skipped:
-                self.grid_skipped += len(skipped)
-            if self.hwaccel and (off or skipped):
-                # 硬解这条路必须交付**源里有的、格子上的**那一帧：
-                #   偏离格子 = 交付错了帧（index 选帧 + NVDEC 在前摇里少交付，整条格子平移）；
-                #   缺格且**源里有** = 解码器吞了帧（gi-s2 连 pts 0.000 都没交付）；
-                #   缺格但源里没有 = 素材自己的缺口（f3/f4），**不是错**——原来这里会当场炸（复审 P1 第 2 条）
-                eaten = source_has_frames(self.video, skipped, self.src_fps) if skipped else []
-                if off or eaten:
-                    self.close()
-                    what = (f"偏离采样格 {off} 源帧（pts {float(t):.3f} = 帧 {idx}）" if off else
-                            f"源里有、却没交付的格 {len(eaten)} 个（首个帧 {eaten[0]}，pts {eaten[0] / self.src_fps:.3f}）")
-                    raise HwaccelMismatch(
-                        f"--hwaccel {self.hwaccel} 交付不对：{what}。病因和量法见 hw-decode-results 报告")
-            if idx >= self.end_idx:
-                # **窗口按时刻收口，不按数量收口**（2026-09-20）。`-frames:v n_out` 是按**数量**
-                # 收的，而 `--frame-select pts` 在丢帧缺口处那几格压根没有帧，于是 ffmpeg 会
-                # **越过 `--end` 继续取**直到凑够数（f3 跨缺口的 60 s 窗实测多取约 5.2 s）。
-                break
+            if self.hwaccel:
+                self._check_hw(prev, pts, cell, axis.sec(pts))
+            if prev is not None:
+                self.cells_skipped += cell - prev[1] - 1
+            elif self.block is None or self.block[0] is None:
+                self.cells_skipped += cell - w.a
             n += 1
-            prev_idx = idx
+            prev, prev_key = (pts, cell), key
             if self.hwaccel and n == self.fault_at:
                 self.close()
                 raise HwaccelMismatch(f"（{FAULT_ENV} 注入的故障，第 {n} 帧）")
-            # **推进量也认 pts**：缺口里那几格没有帧，按"送了几帧 × 间隔"数会把"跳过的时间"算成"没跑完"
-            self.advanced = self.grid.next(idx) - self.start_idx
-            yield idx, float(t), frame
+            # **推进量认桶**：缺口里那几个桶没有帧，按"送了几帧 × 间隔"数会把"跳过的时间"算成"没跑完"
+            self.advanced_us = w.span_us(cell + 1)
+            if self.cell_first is None:
+                self.cell_first = cell
+            self.cell_last = cell
+            yield Frame(key, key / 1e6, frame, cell, pts)
         # 顺序不能反：drain 那个线程要读到 EOF 才结束，而 EOF 只有在 ffmpeg 退出
         # 之后才来，ffmpeg 又要等我们关掉 stdout。所以先 close 再 join。
         self.close()
         th.join(timeout=5)
         if stderr is not None and not stderr.closed:
             stderr.close()              # 线程已经退了，这时候关才安全
+        self.exit_code = proc.returncode
+        if eof and proc.returncode not in (0, None) and not self._cancelled:
+            self.stopped_early = True    # 读到 EOF 但 ffmpeg 是出错退的（覆盖率那道门会判它没跑完）
         if drain_errors and not self._cancelled:
             raise RuntimeError(f"解码 stderr / 辅助 PTS 转发失败：{drain_errors[0]!r}")
 
@@ -1254,22 +1040,23 @@ class PrefetchSource:
         return self.inner.stopped_early
 
     @property
-    def advanced(self) -> int:
-        return self.inner.advanced
+    def advanced_us(self) -> int:
+        return self.inner.advanced_us
 
     @property
-    def grid_off(self) -> dict[int, int]:
-        """采样格核对：偏离格子的帧（`FfmpegSource.grid_off`）。"""
-        return getattr(self.inner, "grid_off", {})
+    def cells_skipped(self) -> int:
+        return getattr(self.inner, "cells_skipped", 0)
 
     @property
-    def grid_skipped(self) -> int:
-        """采样格核对：没交付的格数（`FfmpegSource.grid_skipped`）。"""
-        return getattr(self.inner, "grid_skipped", 0)
+    def cell_first(self) -> int | None:
+        return self.inner.cell_first
+
+    @property
+    def cell_last(self) -> int | None:
+        return self.inner.cell_last
 
     def __iter__(self):
         # **每次迭代换一个新队列**：留着上一轮的残渣，第二次迭代会先吐出旧帧。
-        # （现在只迭代一次，但这种"复用一次就坏"的东西不该留在共享层。）
         q = self._q = Queue(maxsize=self.depth)
         self._stop = False
 
@@ -1302,16 +1089,9 @@ class PrefetchSource:
     def close(self) -> None:
         """**先解开生产者、等它退干净，再关里层。**
 
-        消费者中途 `break` 时（`run_ocr2` 的 `bad_pts` 就是这么跳出来的），
-        生产者多半正卡在 `q.put`（队列满了）。要做三件事，顺序不能换：
-
-        1. 排空队列——把卡在 `put` 上的生产者放出来；
-        2. 立起停止旗，让它下一轮就退，不然它会一路解码到片尾；
-        3. **join**——这一步 2026-09-10 补的。少了它，`inner.close()` 会和
-           还活着的生产者抢同一个资源：`Cv2Source` 那条就是主线程
-           `cap.release()` 撞上生产者线程 `cap.grab()`，OpenCV 上是未定义行为，
-           可能直接把进程带走——于是 `bad_pts` 承诺的「退出码 4 + 留产物排查」
-           反而拿不到。排空要和 join 交替做，因为生产者被放出来之后还会再放一个。
+        消费者中途 `break` 时（`run_ocr2` 的 `bad_pts` 就是这么跳出来的），生产者多半正卡在 `q.put`（队列满了）。
+        要做三件事，顺序不能换：1. 排空队列——把卡在 `put` 上的生产者放出来；2. 立起停止旗，让它下一轮就退；
+        3. **join**——少了它，`inner.close()` 会和还活着的生产者抢同一个资源。排空要和 join 交替做，因为生产者被放出来之后还会再放一个。
         """
         self._stop = True
         th = self._th
@@ -1331,25 +1111,10 @@ class PrefetchSource:
                 return
 
 
-def make_source(video: str, *, backend: str, grid: TimeGrid, start_idx: int,
-                end_idx: int, src_fps: float, width: int, height: int,
+def make_source(video: str, *, stream: StreamInfo, window: Window, width: int, height: int,
                 prefetch: int = 0, pix: str = "nv12", aux: dict | None = None, hwaccel: str | None = None,
-                select_by: str = "index"):
-    """按名字造一个来源，需要的话再包一层预取。`aux` 只有 ffmpeg 后端认（两遍合一遍的第二路输出）。"""
-    if backend == "cv2":
-        if aux:
-            raise ValueError("辅助流只有 ffmpeg 后端有（同一次解码分两路）")
-        if select_by != "index":
-            # cv2 是**自己按 idx 数着 grab/read**，选帧根本不经过 ffmpeg 的 select——
-            # 静默忽略会让 A/B 的两条臂塌成一条（09-17 审计那个形状）。
-            raise ValueError("--frame-select pts 只有 ffmpeg 后端有（cv2 是自己按帧号数的）")
-        src = Cv2Source(video, grid=grid, start_idx=start_idx,
-                        end_idx=end_idx, src_fps=src_fps)
-    elif backend == "ffmpeg":
-        src = FfmpegSource(video, grid=grid, start_idx=start_idx,
-                           end_idx=end_idx, src_fps=src_fps,
-                           width=width, height=height, pix=pix, aux=aux, hwaccel=hwaccel,
-                           select_by=select_by)
-    else:
-        raise ValueError(f"不认识的解码后端 {backend!r}（可选 cv2 / ffmpeg）")
+                hw_threads: int | None = None):
+    """一路 ffmpeg 解码，需要的话再包一层预取。`aux` 给了就同一次解码分两路（两遍合一遍的第二路输出）。"""
+    src = FfmpegSource(video, stream=stream, window=window, width=width, height=height, pix=pix, aux=aux, hwaccel=hwaccel,
+                       hw_threads=hw_threads)
     return PrefetchSource(src, prefetch) if prefetch else src

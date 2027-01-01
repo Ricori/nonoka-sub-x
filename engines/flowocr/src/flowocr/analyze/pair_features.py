@@ -56,6 +56,8 @@ def char_profile(t: str) -> dict[str, float]:
 
 
 def content_len(t: str) -> int:
+    """聚类尺的 run 筛子用的字数：只数 `isalnum` 的字（长音 `ー`、促音、`々` 也数）。
+    **有意不用** `textfold.content_chars`（三档和建轨的内容字口径）：标注集和尺的读数都是按这个筛出来的，换口径就换了一批样本。"""
     return sum(1 for c in t if c.isalnum())
 
 

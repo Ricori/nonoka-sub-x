@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     from flowocr import models
     from flowocr.extract import ocr_args, ortclient, recort, regions
     from flowocr.extract.fast_det import FastDet
-    from flowocr.extract.run_ocr2 import gpu_blocker, onnx_path, ort_device
+    from flowocr.extract.run_ocr2 import coreml_server_args, gpu_blocker, onnx_path, ort_device
     args = ocr_args.build_parser().parse_args(rest)     # 只要视频、窗口、范围、设备；不过 resolve（不比配置）
     args.regions = args.regions or ""
     cap = cv2.VideoCapture(args.video)
@@ -114,7 +114,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def client(spec: dict):
         try:
-            return ortclient.OrtClient(spec, device=ort_device(dev)), dev
+            # Apple silicon 的 GPU 要告诉服务走 CoreML（编译缓存和主跑同一份）；别的平台是空表、命令不变
+            return ortclient.OrtClient(spec, device=ort_device(dev), extra_args=coreml_server_args(args) if dev != "cpu" else None), dev
         except Exception as exc:                        # noqa: BLE001  探测只求判得出，GPU 起不来就在 CPU 上判
             if dev == "cpu":
                 raise
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         path = models.path(name)                         # 缺了当场取（断网就在这里报错，不悄悄退回默认）
         cli, used = client({"rec": path})
         try:
-            rec = recort.OrtRec(model=path, client=cli, pre="client")
+            rec = recort.OrtRec(model=path, client=cli, pre="client", vertical=args.rec_vertical)
             scores[lang] = score(rec.predict(crops, batch_size=16)) if crops else (0.0, 0)
         finally:
             cli.close()

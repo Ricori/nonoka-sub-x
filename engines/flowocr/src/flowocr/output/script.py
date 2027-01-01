@@ -14,7 +14,7 @@
   每个事件只画一次。一条里各行出现得不一样早时，阶段 3 写逐行时刻 `rowt`，阶段 4 按行显字（`row_times`）；
 * `project_items`：一个匹配条目一条，译文照剧本换行分行（`wrap_lines`），正文按原文整块摆行（`layout.place_rows`）。
 
-一条条目写成字幕稿里的一行（源行）：Style 按角色、Actor 是区域号、Effect 是阶段 4 要的其余参数 `fo:…`
+一条条目写成字幕稿里的一行（源行；画原文的条目里有竖排的列时，相邻的列一块单独写成一行 `col` 行，`export_script`）：Style 按角色、Actor 是区域号、Effect 是阶段 4 要的其余参数 `fo:…`
 （原文框、打字机时长、轨迹、`was`…，格式见 artifacts.md 的字幕稿一节）；正文是一个 tag 块（`\\an` `\\pos` `\\fs` `\\fad`）+ 纯文字，
 剧本带样式（`style=on`，默认）时字中间另有剧本的粗体 / 斜体 / 下划线 / 删除线 / 字色标签（`flowocr.richtext`），
 带 Ruby（`ruby=on`，默认）时另有 Ruby 的注释块 `{ruby:读音}正文{/ruby}`（渲染器不画；阶段 4 把它画成正文上方的小字，`flowocr.typeset.ruby`）。
@@ -25,19 +25,21 @@ import bisect
 import contextvars
 import hashlib
 import json
+import statistics
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from flowocr import paths
 from flowocr import placeholders
 from flowocr import provenance
 from flowocr import richtext
 from flowocr import textfold
 from flowocr.analyze import textbox as tbox     # 只用它的字对行（`align` / `ROW_IN_LINE`），和匹配器认整块的行同一把尺；analyze 不 import 阶段 3
-from flowocr.artifacts import matchedio, tracksio
+from flowocr.analyze import tilt                # 整块倾斜角与摆正的行框，和匹配器同一把尺
+from flowocr.analyze.offmain import GROUPS as OFFMAIN_GROUPS
+from flowocr.artifacts import matchedio, textdir, tracksio
 from flowocr.output import export, layout
 from flowocr.typeset import assfile
 
@@ -109,6 +111,7 @@ class Item:
     align: str = "center"
     translated: bool = False
     boxes: list | None = None
+    band: list[float] | None = None            # 横滚（`scroll_band`）：原文滑过的那条带——阶段 4 的底板不动、盖住它，字横向裁到它里面
     cue: str = ""
     row_h: int = 0                             # block：原文行高（字号从它换算）
     layer: str = ""                            # matched 的层（body / extra / …）；tracks 的条目是空
@@ -116,11 +119,14 @@ class Item:
     key: str | None = None                     # matched：剧本行的键（跨阶段 2 重跑仍然稳定）
     row_events: list[list[dict]] = field(default_factory=list)   # tracks 的句条目：每行的事件（`rows` 同序），取逐行时刻用
     row_leads: list[list[dict]] = field(default_factory=list)    # 每行的半截行（cue 的 `partial`）：只贡献首字时刻，不进 `events`
+    half_leads: list[list[dict]] = field(default_factory=list)   # tracks：每行挨着它出现的半截行，只给打字机的半截读数证据（`half_read`）；
+                                                                 # 句条目就是 `row_leads`，一事件一条的从 cue 的 `partial` 挑，不动起止
     source: str | None = None                  # matched 的译文条目：没折过行的剧本原句（SRT 出它，`srt_text`）
     spans: bool = False                        # tracks：跨句常驻（事件挂在这条轨的几条 cue 里）——字幕稿照画，SRT 不出（`srt_blocks`）
     echo: str | None = None                    # matched 的 body / extra：回显判定的形态（`matchedio.ECHOES`）——叠加照画，SRT 默认不出两种（`srt_blocks`）
     echo_of: list | None = None                # 同上：主那次认领 [记录, slot]
     claim: list | None = None                  # 同上：这个条目是哪次认领 [记录, slot]（slot −1 = ref）
+    split: bool = False                        # matched 的 body：事件被匹配器按时间切成了几段，这是其中一段——不做打字机 / 淡入淡出
     styled: str | None = None                  # matched 的译文条目：带样式 / Ruby 的剧本原句（`richtext` 的规范写法，`style` / `ruby` 关掉的那种已剥掉，占位已标），
                                                # 剩下没有标签是 None。
                                                # `lines` / `source` 照旧是纯文字（量字宽、断行都按它），写正文时才把样式投回去（`styled_lines`）
@@ -128,6 +134,10 @@ class Item:
     synth: list[int] = field(default_factory=list)   # 同上：原文整块里匹配器合成的行（`block_src` 是 `synth` 的），共用锚轴不算它们
     textbox: dict | None = None                # 同上：这个区域的文本框画像（匹配器的 `overlay.textbox[区域号]`：valign / pitch / em / chars / box_w）
     block_leads: list[list[dict]] = field(default_factory=list)  # 同上：原文整块每行的早出现证据（`block_leads`）——只给底板的 `grow`，不进 `events`、不碰打字机
+    offgroup: str = ""                         # tracks 的 `keep=all`：条目里事件的非主轨分组（`组` 或 `组+组`，写进 Name 的前缀，`offmain_names`）
+    grp: str = ""                              # 同上：这些事件的分组标签（`group_why` 去重、`+` 连），写进 `fo` 的 `grp`
+    roll: float = 0.0                          # 整块倾斜的度数（逆时针为正；matched 条目的 `roll`，tracks 条目按事件的 `rbox`，`analyze.tilt`）：源行写 `\org` + `\frz`，`rows` 是摆正时的行框
+    org: tuple[float, float] | None = None     # 转的中心：None 就是行框并集的中心（`tilt.upright_groups` 摆正时用的就是它）；整块拆成逐行的条目时各行带着整块的
     le: float | None = None                    # matched 的正文 / 面板、输出英文时：一个拉丁字平均占几个原文一字宽（画像的 `latin_em`，没有就 `LATIN_EM_DEFAULT`）。
                                                # 按输出语种给、不看内容：字号按拉丁字换算、面板在空格处折都只看它（`fo` 的 `le`）
 
@@ -237,10 +247,112 @@ def need_textbox(document: dict) -> None:
         raise ValueError(f"overlay.textbox 的 valign 只能是 {' / '.join(layout.VALIGNS)}：{', '.join(bad_va)}")
 
 
+def path_rect(boxes: list, W: int, H: int) -> list[float]:
+    """在动的事件排字用的框：轨迹里最后一个整个落在画面里的点的框；没有的取露出面积最大的（一样大取靠后的）。
+
+    阶段 3 / 4 按这个框排字、再按轨迹点相对它的左上角平移（`layout.pos_tag`），所以它得是轨迹上的一个框。事件的 `box` 不一定是：
+    横滚拼出来的是看得见部分的并集（弹幕就是整个屏宽），出入屏截断的首末点是伸出画面的虚框（D1）；拿它排字，弹幕的复刻偏了约 20 字高。
+    整个在画面里的框才是整段字，按它定字号、对齐；比屏宽的横滚没有这样的框，取露出最多的那个虚框。"""
+    def seen(b):
+        return max(0.0, min(b[2], W) - max(b[0], 0)) * max(0.0, min(b[3], H) - max(b[1], 0))
+    inside = [b for _, b in boxes if b[0] >= 0 and b[1] >= 0 and b[2] <= W and b[3] <= H]
+    return list(inside[-1] if inside else max(reversed([b for _, b in boxes]), key=seen))
+
+
+BODY_MOVE_MIN = 0.5
+"""正文 / extra 条目随字挪（`body_motion`）：字离开事件框到这么多个行高（横向、竖向取大的）才挪，
+不到就照旧画在事件框上：不到半行的晃动底板本来就盖得住。"""
+BODY_MOVE_AGREE = 0.5
+"""同上：条目的几个事件各自的位移（相对自己的事件框）在每个时刻上都要差不过这么多个行高（至少 `BODY_MOVE_AGREE_PX`），
+才当成一整块一起动；差得多的（滚动评论里有的行在滚、有的停着，几行读数分进了不同的链）照旧画在事件框上，不硬套一个位移。
+同一个容差也是"停在同一处"的尺（`BODY_DWELL`）。"""
+BODY_MOVE_AGREE_PX = 3.0
+BODY_DWELL = 0.8
+"""同上：条目时段里字有这么大比例的时间停在同一处（离停留处不过 `BODY_MOVE_AGREE` 个行高）就静止画在那一处、照常做打字机和淡入淡出；
+停不到的才逐段 `\\move` 跟着轨迹走（在动的条目不做效果，`effect_times`）。绝区零视觉小说对白停了十几秒、对话框收起时最后一个读数挪了 13 px，
+事件框正是那个点：整段跟着走会丢掉打字机，静止画在停留处就够了。"""
+BODY_DWELL_SAMPLES = 101
+BODY_PATH_MIN = 2.0
+"""同上：离停留处最远不到这么多个行高的也静止画在停留处，不跟着走。跟着走有代价：丢效果，轨迹只有采样点（2 Hz），
+点之间按线性插值，比一闪而过的入场滑动慢半拍（绝区零聊天选项 0.1 s 内滑进 29 px、行高 19 px，跟着走的叠加前 0.4 s 落在字右边）；
+一两行以内的偏移，静止画在停留处的底板大体还盖得住。"""
+
+
+def ev_shift(e: dict, t: float) -> tuple[float, float]:
+    """在动的事件 `e` 在时刻 `t` 相对它的事件框（`box`）左上角的位移：轨迹线性插值，轨迹之外停在端点。"""
+    bs = e["boxes"]
+    if t <= bs[0][0]:
+        b = bs[0][1]
+    elif t >= bs[-1][0]:
+        b = bs[-1][1]
+    else:
+        k = next(i for i in range(1, len(bs)) if bs[i][0] >= t)
+        (t0, b0), (t1, b1) = bs[k - 1], bs[k]
+        f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+        b = [b0[j] + (b1[j] - b0[j]) * f for j in (0, 1)]
+    return b[0] - e["box"][0], b[1] - e["box"][1]
+
+
+def shifted(b: list[float], d: tuple[float, float]) -> list[float]:
+    return [b[0] + d[0], b[1] + d[1], b[2] + d[0], b[3] + d[1]]
+
+
+def body_motion(evs: list[dict], block: list[list[float]], s: int, e: int) -> tuple[tuple[float, float] | None, list | None]:
+    """matched 的正文 / extra 条目随在动的字挪：(静止画时整块的平移, 跟着走的轨迹 `Item.boxes`)，最多一个不是 None；都是 None 就照旧画在事件框上。
+
+    条目的行框是事件框（`box`），在动的事件的事件框是轨迹上的一个点（多半是最后一个）：只按它画，头顶气泡、漫画对白随镜头移动时，
+    叠加整段钉在字最后停的地方（绝区零气泡随镜头平移 100–300 px，叠加偏在字最后的位置那一侧）。位移取带头事件（轨迹点最多的那个）
+    相对它的事件框的位移，在条目时段里均匀取 `BODY_DWELL_SAMPLES` 个时刻：
+    * 停留处是读到过的位置里（轨迹点、条目首尾那一刻）盖住最多时刻的那个（一样多取离事件框近的）；
+      有 `BODY_DWELL` 的时刻停在停留处附近，或离它最远不到 `BODY_PATH_MIN` 个行高：整块静止平移到停留处（不到 `BODY_MOVE_MIN` 个行高的不挪）；
+    * 否则跟着走：轨迹点 = 原文整块第一行的框 + 那一刻的位移，阶段 4 拿轨迹点减整块第一行的左上角当平移量。
+    要挪得满足：条目的事件**都**在动（有 ≥ 2 个轨迹点）、事件框都在自己的轨迹上（差不过 2 px；横滚拼出的并集、伸出画面的虚框不是），
+    轨迹上的框和事件框一样大（宽、高都差不过 `BODY_MOVE_AGREE` 个行高：整块平移，不是读残、被裁），
+    各事件的位移在每个时刻都一致（`BODY_MOVE_AGREE`）。只有一部分行在动的照旧画在事件框上。"""
+    uniq = list({id(x): x for x in evs}.values())
+    if not uniq or not block or e <= s or any(len(x.get("boxes") or []) < 2 for x in uniq):
+        return None, None
+    if not all(any(max(abs(b[j] - x["box"][j]) for j in range(4)) <= 2 for _, b in x["boxes"]) for x in uniq):
+        return None, None
+    h = statistics.median(x["box"][3] - x["box"][1] for x in uniq)
+    tol = max(BODY_MOVE_AGREE_PX, BODY_MOVE_AGREE * h)
+
+    def size(b: list[float]) -> tuple[float, float]:
+        return b[2] - b[0], b[3] - b[1]
+    if any(abs(size(b)[j] - size(x["box"])[j]) > tol for x in uniq for _, b in x["boxes"] for j in (0, 1)):
+        return None, None                                      # 框的大小变了（滚出画面被裁掉半截、读残的）：不是整块平移，左上角的位移不代表字挪了多少
+    lead = max(uniq, key=lambda x: len(x["boxes"]))
+    grid = [s + (e - s) * k / (BODY_DWELL_SAMPLES - 1) for k in range(BODY_DWELL_SAMPLES)]
+    ts = sorted(set(grid) | {t for x in uniq for t, _ in x["boxes"] if s <= t <= e})
+    shifts = {id(x): [ev_shift(x, t) for t in ts] for x in uniq}
+    if any(abs(a[j] - b[j]) > tol for x in uniq for a, b in zip(shifts[id(x)], shifts[id(lead)]) for j in (0, 1)):
+        return None, None
+    at = [ev_shift(lead, t) for t in grid]
+
+    def near(c: tuple[float, float]) -> list[float]:
+        return [max(abs(d[0] - c[0]), abs(d[1] - c[1])) for d in at]
+    # 停留处只从读到过的位置里挑（轨迹点、条目首尾那一刻）：前后两段各停一会儿时中位数会落在两处中间，哪处都不是
+    cands = [ev_shift(lead, t) for t in [s, e] + [t for t, _ in lead["boxes"] if s < t < e]]
+    stay = max(cands, key=lambda c: (sum(x <= tol for x in near(c)), -max(abs(c[0]), abs(c[1]))))
+    off = near(stay)
+    if sum(x <= tol for x in off) >= BODY_DWELL * len(at) or max(off) < BODY_PATH_MIN * h:
+        return (stay if max(abs(stay[0]), abs(stay[1])) >= BODY_MOVE_MIN * h else None), None
+    return None, [[t, shifted(block[0], ev_shift(lead, t))] for t, _ in lead["boxes"]]
+
+
+def scroll_band(e: dict) -> list[float] | None:
+    """按横滚画（底板不动、字裁到条带里）时的条带：事件的 `box`。只有横滚拼接（`--link-marquee`）拼出来、打了 `marquee` 标的才是——
+    它的 `box` 是看得见部分的并集、轨迹点是整句虚框；D2 切开的后段整句可能比条带还窄，所以不按宽度猜。建轨原有的滑动判定
+    （`looks_like_sliding`）只打 `scrolling`，那种的轨迹点是读数框、`box` 是最后一次读数的框，拿它当条带会把别处的字裁掉，照普通在动的字画。"""
+    if len(e.get("boxes") or []) < 2 or "marquee" not in (e.get("flags") or ()):
+        return None
+    return list(e["box"])
+
+
 def tracks_items(doc: dict, keep: str, per_event: bool = False) -> list[Item]:
     """tracks → 条目：**一条 cue 一条**（一句一条），每个事件只画一次（cue-shape 计划的 a）。
 
-    * `keep="main"`：主轨的 cue 过一遍 `cue_lines`（和阶段 2 的主轨 SRT 同一个行集）+ 名牌轨的事件；
+    * `keep="main"`：主轨的 cue 过一遍 `cue_lines`（和导出的主轨 SRT 同一个行集）+ 名牌轨的事件；
     * `keep="all"`：全部区域轨，UI 事件也取（`drop_filtered=False`），按**那条区域轨自己的** `ui_lines`、
       全局的 `ui_footprint`、cue 上藏的杂行（`hide`）标成 UI；振り仮名（`ruby` 标）也取、按 UI 标。主轨和名牌轨都是区域轨的另一种投影，不再走。
     * 一条 cue 里的正文事件按 `tracksio.rows_of_events` 拼成行、合成一个条目；起止 = 这些事件和它们的半截行（cue 的 `partial`）的最早起点 / 最晚终点，
@@ -250,11 +362,12 @@ def tracks_items(doc: dict, keep: str, per_event: bool = False) -> list[Item]:
     if keep == "main":
         main = tracksio.main_track(doc)
         if main is None:
-            raise ValueError("这份产物没有主轨（provenance.main_track 为空），`default` 没有可叠的")
+            raise ValueError("这份产物没有主轨（provenance.main_track 为空），`default_main` 没有可叠的")
         trs, drop = [main, *(t for t in doc["tracks"] if t["kind"] == "nameplate")], True
     else:
         trs, drop = [t for t in doc["tracks"] if t["kind"] == "region"], False
-    mains, aligns = tracksio.main_regions(doc), region_align(doc)
+    # 没有主轨时条目全算主轨上的（不按"有没有带 main 标的事件"判：有主轨时也可能一个都没有）
+    has_main, aligns = tracksio.main_track(doc) is not None, region_align(doc)
     # "挂在几条 cue 里 = 跨句常驻"只在切分是一句一条时成立：`--cue-join off`（或没记这个参数的旧产物）下，同一句被 ▼ 闪烁切成几条，
     # 那一行 run 也挂在几条 cue 里——标成 spans 会把真台词从 SRT 里整行丢掉（验收 peer 实测 off 臂少 105 条）
     pargs = (doc.get("provenance") or {}).get("args") or {}
@@ -262,19 +375,25 @@ def tracks_items(doc: dict, keep: str, per_event: bool = False) -> list[Item]:
     done: set[int] = set()
     out: list[Item] = []
 
-    def single(e: dict, ui: bool, cue_id: str, spans: bool = False) -> Item:
+    def single(e: dict, ui: bool, cue_id: str, spans: bool = False, leads: list[dict] = ()) -> Item:
         moving = len(e.get("boxes") or []) >= 2
-        return Item(e["t_start"], e["t_end"], [list(e["box"])], [e["text"]],
+        band = scroll_band(e)
+        near = [ld for ld in leads if ld is not e and tracksio.same_row(ld["box"], e["box"], ld["text"], e["text"])
+                and abs(e["t_start"] - ld["t_end"]) <= doc["frame_us"]]       # 同 `row_leads` 的挂法，只给半截读数证据、不动起止
+        rows, roll = ([path_rect(e["boxes"], *doc["size"])], 0.0) if moving else tilt.tilt([list(e["box"])], [e])
+        return Item(e["t_start"], e["t_end"], rows, [e["text"]],
                     "name" if "nameplate" in (e.get("flags") or []) else "line",
-                    events=[e], region=e["region"], main=tracksio.in_main(e, mains) if mains else True,
-                    ui=ui, align="center" if moving else aligns.get(e["region"], "center"),
-                    boxes=e["boxes"] if moving else None, cue=cue_id, spans=spans)
+                    events=[e], region=e["region"], main=tracksio.in_main(e) if has_main else True,
+                    ui=ui, align="left" if band else "center" if moving else aligns.get(e["region"], "center"),
+                    boxes=e["boxes"] if moving else None, band=band,
+                    cue=cue_id, spans=spans, half_leads=[near], roll=roll, org=pivot(rows) if roll else None)
 
     for tr in trs:
         ui_text = set(tr.get("ui_lines") or ())
         hung = Counter(i for c in tr["cues"] for i in c["events"])
         for cue in tr["cues"]:
             hide = set(cue.get("hide") or ())
+            leads = [doc["events"][i] for i in cue.get("partial") or ()]
             group = []
             for e in tracksio.cue_lines(doc, tr, cue, drop_filtered=drop):
                 if e["id"] in done:
@@ -283,51 +402,95 @@ def tracks_items(doc: dict, keep: str, per_event: bool = False) -> list[Item]:
                 ui = not drop and (e["text"].strip() in ui_text or bool({"ui_footprint", "ruby"} & flags) or e["id"] in hide)
                 if (per_event or ui or "nameplate" in flags or len(e.get("boxes") or []) >= 2 or hung[e["id"]] > 1
                         or tr["kind"] == "nameplate"):
-                    out.append(single(e, ui, cue["id"], spans=joined and not per_event and hung[e["id"]] > 1))
+                    out.append(single(e, ui, cue["id"], spans=joined and not per_event and hung[e["id"]] > 1, leads=leads))
                 else:
                     group.append(e)
                 done.add(e["id"])
-            leads = [doc["events"][i] for i in cue.get("partial") or ()]
             if not group:
                 for ld in leads:                  # 没有句条目可挂：半截行照原样单独画（它真在屏上显示过）
                     if ld["id"] not in done:
                         out.append(single(ld, False, cue["id"]))
                         done.add(ld["id"])
                 continue
-            ends = sorted(e["t_end"] for e in group)
-            k = max(range(len(ends)), key=lambda i: (sum(1 for x in ends if ends[i] <= x <= ends[i] + ROW_END_TOL_US), ends[i]))
-            lo = ends[k]
-            for e in [e for e in group if not lo <= e["t_end"] <= lo + ROW_END_TOL_US]:      # 不和这一句一起消失的：单独一条
-                out.append(single(e, False, cue["id"]))
-            group = [e for e in group if lo <= e["t_end"] <= lo + ROW_END_TOL_US]
-            rows = tracksio.rows_of_events(group)
-            # 半截行只在它正好在这一行出现时消失（± 一个采样间隔）才算这一行的首字：隔了几秒才打出来的（wuwa 广告横幅），
-            # 拿半截行的起点会把这一行的首字往前拉、把整句的打字机节奏拖长
-            row_leads = [[ld for ld in leads if tracksio.same_row(ld["box"], r["box"])
-                          and abs(min(e["t_start"] for e in r["events"]) - ld["t_end"]) <= doc["frame_us"]] for r in rows]
+            # 同一条区域 cue 可以既有主轨上的字幕、又有画面字（跨窗缝合缝进来的画面字、主轨挑选逐条挡掉的 UI）：按在不在主轨分开成条，
+            # 各条的 `main` 才对（按第一行判会把同 cue 的主轨字幕一起标成非主轨，2026-12 diff 审查）
+            parts = [p for p in ([e for e in group if tracksio.in_main(e)], [e for e in group if not tracksio.in_main(e)]) if p] \
+                if has_main else [group]
+            made = []
+            for group in parts:
+                ends = sorted(e["t_end"] for e in group)
+                k = max(range(len(ends)), key=lambda i: (sum(1 for x in ends if ends[i] <= x <= ends[i] + ROW_END_TOL_US), ends[i]))
+                lo = ends[k]
+                for e in [e for e in group if not lo <= e["t_end"] <= lo + ROW_END_TOL_US]:      # 不和这一句一起消失的：单独一条
+                    out.append(single(e, False, cue["id"], leads=leads))
+                group = [e for e in group if lo <= e["t_end"] <= lo + ROW_END_TOL_US]
+                rows = tracksio.rows_of_events(group)
+                # 半截行只在它正好在这一行出现时消失（± 一个采样间隔）才算这一行的首字：隔了几秒才打出来的（wuwa 广告横幅），
+                # 拿半截行的起点会把这一行的首字往前拉、把整句的打字机节奏拖长
+                row_leads = [[ld for ld in leads if tracksio.same_row(ld["box"], r["box"], ld["text"], r["text"])
+                              and abs(min(e["t_start"] for e in r["events"]) - ld["t_end"]) <= doc["frame_us"]] for r in rows]
+                made.append((group, rows, row_leads))
+            all_rows = [r for _, rows, _ in made for r in rows]
             # 没挂到任何一行上的半截行（回抠之后和后续之间隔开了：绝区零 244 s 打到一半黑场 0.8 s 再整句出来），
             # 它是真在屏上单独显示过的一段，照原样单独画，不藏
-            used = {id(ld) for rl in row_leads for ld in rl}
+            used = {id(ld) for _, _, row_leads in made for rl in row_leads for ld in rl}
             for ld in leads:
                 if id(ld) not in used and ld["id"] not in done:
                     # 只画到同一处的那行出现之前：同文本的重复读数（长的被藏、短的当代表）后半段和代表重叠，画两遍底板会叠深
-                    later = [min(e["t_start"] for e in r["events"]) for r in rows
-                             if tracksio.same_row(ld["box"], r["box"]) and min(e["t_start"] for e in r["events"]) > ld["t_start"]]
+                    later = [min(e["t_start"] for e in r["events"]) for r in all_rows
+                             if tracksio.same_row(ld["box"], r["box"], ld["text"], r["text"]) and min(e["t_start"] for e in r["events"]) > ld["t_start"]]
                     it = single(ld, False, cue["id"])
                     if later:
                         it = replace(it, end_us=min(it.end_us, min(later)))
                     out.append(it)
                     done.add(ld["id"])
-            s0 = min(e["t_start"] for e in group + [ld for rl in row_leads for ld in rl])
-            e0 = max(e["t_end"] for e in group)
-            s0, e0 = max(s0, cue.get("t_start", s0)), min(e0, cue.get("t_end", e0))
-            region = rows[0]["events"][0]["region"]
-            out.append(Item(s0, max(s0, e0), [r["box"] for r in rows], [r["text"] for r in rows], "line",
-                            events=group, region=region, main=tracksio.in_main(rows[0]["events"][0], mains) if mains else True,
-                            align=aligns.get(region, "center"), cue=cue["id"],
-                            row_events=[r["events"] for r in rows], row_leads=row_leads))
+            for group, rows, row_leads in made:
+                s0 = min(e["t_start"] for e in group + [ld for rl in row_leads for ld in rl])
+                e0 = max(e["t_end"] for e in group)
+                s0, e0 = max(s0, cue.get("t_start", s0)), min(e0, cue.get("t_end", e0))
+                region = rows[0]["events"][0]["region"]
+                boxes = [r["box"] for r in rows]
+                roll = tilt.roll_of(group, boxes)
+                if roll:
+                    boxes = tilt.upright_groups([(r["box"], r["events"]) for r in rows], roll)
+                out.append(Item(s0, max(s0, e0), boxes, [r["text"] for r in rows], "line", roll=roll, org=pivot(boxes) if roll else None,
+                                events=group, region=region, main=tracksio.in_main(group[0]) if has_main else True,
+                                align=aligns.get(region, "center"), cue=cue["id"],
+                                row_events=[r["events"] for r in rows], row_leads=row_leads, half_leads=row_leads))
     out.sort(key=lambda it: (it.start_us, min(e["id"] for e in it.events)))
     return out
+
+
+def offmain_names(items: list[Item]) -> list[Item]:
+    """tracks 的 `keep=all` 条目按事件的非主轨分组（建轨的 `group` / `group_why`，`flowocr.analyze.offmain`）填 `offgroup` / `grp`：
+    字幕稿的 Name 写 `<组>/r<区域号>`，Aegisub 里按 Name 排就按组排在一起（救回主轨漏的那句时先看 `speech/…`）。
+    没有分了组的事件的条目（主轨上看得见的、名牌）照旧只写 `r<区域号>`；`default`（`keep=main`）不走这里。
+    几行分属几组时 `near_main`、`speech` 排最前（按 Name 排时，疑似主轨、疑似台词的条目挨在一起），其余按 `GROUPS` 的顺序。"""
+    return [offmain_named(it) for it in items]
+
+
+def offmain_named(it: Item) -> Item:
+    """一个条目按它自己的 `events` 重填 `offgroup` / `grp`（`offmain_names`；拆开的半条也走这里，`part`）。"""
+    gs = {e.get("group") for e in it.events} - {None}
+    why = dict.fromkeys(w for e in it.events for w in e.get("group_why") or ())
+    return replace(it, offgroup="+".join(sorted(gs, key=group_rank)), grp="+".join(why))
+
+
+GROUP_FIRST = ("near_main", "speech")
+"""字幕稿里排在最前的两组（`group_rank`）：主轨漏了一句时先翻 `near_main`（主轨挑选挡出来的），再翻 `speech`（主带上主轨挑选没碰到的）。"""
+
+
+def group_rank(g: str) -> tuple[int, int]:
+    """复合组名里各组的先后：`GROUP_FIRST` 的在前，其余按 `offmain.GROUPS`。"""
+    return (GROUP_FIRST.index(g) if g in GROUP_FIRST else len(GROUP_FIRST), OFFMAIN_GROUPS.index(g))
+
+
+def actor_of(it: Item) -> str:
+    """字幕稿的 Name：`r<区域号>`；分了组的条目是 `<组>/r<两位区域号>`（`offmain_names`；补零是为了 Aegisub 按 Name 排时 `r2` 排在 `r10` 前面），
+    没有区域的条目是空。阶段 4 从末尾的 `r<区域号>` 取区域号。"""
+    if it.region < 0:
+        return ""
+    return f"{it.offgroup}/r{it.region:02d}" if it.offgroup else f"r{it.region}"
 
 
 def mark_names(items: list[Item]) -> list[Item]:
@@ -377,13 +540,13 @@ def project_items(items: list[dict], doc: dict, lang: str, vis: matchedio.Visibl
     `style` / `ruby`：剧本带样式 / Ruby 的条目记下带标签的原句（`Item.styled`，关掉的那种剥掉）；阅读面板（`block`）不带。
     `latin`：拉丁字的相对宽（`layout.latin_rel`，英文译文时 `build_items` 量好给），正文按它折行；不给就按 `cw` 一律算半个全角字。"""
     marks = marks if marks is not None else placeholders.Marks()
-    mains, aligns = tracksio.main_regions(doc), region_align(doc)
+    has_main, aligns = tracksio.main_track(doc) is not None, region_align(doc)
     leads = cue_leads(doc)
     out = []
     for it in items:
         if not vis.shows(it):
             continue
-        item = _project_one(it, doc, lang, mains, aligns, marks, style, ruby, textbox, leads, latin)
+        item = _project_one(it, doc, lang, has_main, aligns, marks, style, ruby, textbox, leads, latin)
         if item is None:
             if bare is not None:
                 bare.update(it.get("events") or ())
@@ -431,23 +594,24 @@ def block_leads(it: dict, doc: dict, block: list[list[float]], leads: dict[int, 
     for k, (b, src) in enumerate(zip(block, srcs)):
         texts = [lines[k]] if len(lines) == len(block) else lines
         row = [doc["events"][int(src[6:])]] if src.startswith("event:") else []
-        row += [doc["events"][i] for i in cand if tracksio.same_row(doc["events"][i]["box"], b)
+        row += [doc["events"][i] for i in cand if tracksio.same_row(doc["events"][i]["box"], b, doc["events"][i]["text"], "".join(texts))
                 and any(tbox.align(doc["events"][i]["text"], t)[0] >= tbox.ROW_IN_LINE for t in texts)]
         out.append(row)
     return out
 
 
-def _project_one(it: dict, doc: dict, lang: str, mains, aligns, marks: placeholders.Marks,
+def _project_one(it: dict, doc: dict, lang: str, has_main: bool, aligns, marks: placeholders.Marks,
                  style: bool = True, ruby: bool = True, textbox: dict | None = None,
                  leads: dict[int, set[int]] | None = None, latin: dict[str, float] | None = None) -> Item | None:
     """一个 matched 条目 → `Item`；没有 `lang` 的文本就是 None（不叠）。
     body / extra 带上原文整块（`block`、`block_src` 里合成的行）和所在区域的文本框画像（`textbox[区域号]`，没有这个区域的是空的：
-    对齐取 `top`、行距按原文整块现算、字号退回 `fit_line`、不折行），译文按画像的"一行几个全角字"折（`wrap_lines`），
+    对齐取 `top`、行距按原文整块现算、字号退回 `fit_line`、不折行；条目有 `textbox_own` 的，其中的字段盖过区域的），译文按画像的"一行几个全角字"折（`wrap_lines`），
     整块每行的早出现证据（`block_leads`，`leads` 是 `cue_leads`）给底板的 `grow`。"""
     evs = [doc["events"][i] for i in it.get("events") or []]
     reg = evs[0]["region"] if evs else -1
-    kw = dict(region=reg, main=(tracksio.in_main(evs[0], mains) if evs else False) if mains else True, align=aligns.get(reg, "center"), translated=True,
-              layer=it["layer"], group=it.get("group") or "", key=it.get("key"), echo=it.get("echo"), echo_of=it.get("echo_of"), claim=it.get("claim"))
+    kw = dict(region=reg, main=(tracksio.in_main(evs[0]) if evs else False) if has_main else True, align=aligns.get(reg, "center"), translated=True,
+              layer=it["layer"], group=it.get("group") or "", key=it.get("key"), echo=it.get("echo"), echo_of=it.get("echo_of"), claim=it.get("claim"),
+              split=bool(it.get("split")))
     if it["layer"] == "panel":
         if not it["paras"].get(lang) or None in it["paras"][lang]:
             return None
@@ -462,17 +626,35 @@ def _project_one(it: dict, doc: dict, lang: str, mains, aligns, marks: placehold
         return None
     text = richtext.plain(styled) if rich else styled
     kw["styled"] = styled if styled != text else None
+    sc = evs[0] if len(evs) == 1 else None
+    band = scroll_band(sc) if sc is not None else None
+    if it["layer"] in ("body", "extra") and band is not None:
+        # 横滚的一句：译文一整行、左对齐，沿原文的轨迹按进度比例滚（D3，阶段 4 量了译文宽之后换算），底板盖住原文滑过的条带
+        return Item(it["start_us"], it["end_us"], [path_rect(sc["boxes"], *doc["size"])], [text.replace("\n", " ")], "line",
+                    source=text, events=evs, boxes=sc["boxes"], band=band, **{**kw, "align": "left"})
     if it["layer"] in ("body", "extra"):
         prof = (textbox or {}).get(str(reg)) or {}
+        own = {k: v for k, v in (it.get("textbox_own") or {}).items() if k in tbox.OWN_FIELDS}
+        if own:                                                # 条目自己的证据和区域画像矛盾时匹配器按条目算的（`textbox.own_profile`）
+            prof = {**prof, **own}
         kw["align"] = prof.get("align") or kw["align"]         # 匹配器按整行读全的行打分判的对齐优先（`textbox.align_of`）
         le = (prof.get("latin_em") or layout.LATIN_EM_DEFAULT) if latin else None
         wide = {c: le * r for c, r in latin.items()} if latin else None
-        return Item(it["start_us"], it["end_us"], it["rows"], wrap_lines(text, prof.get("chars"), kw["styled"], wide), "line", source=text, le=le,
-                    events=evs, block=it.get("block"), synth=[i for i, s in enumerate(it.get("block_src") or ()) if s == "synth"],
-                    textbox=prof or None, block_leads=block_leads(it, doc, it.get("block") or it["rows"], leads or {}), **kw)
+        block = it.get("block") or it["rows"]
+        early = block_leads(it, doc, block, leads or {})       # 早出现的读数和原文同在原处：按没挪的整块认，之后只按行号用
+        d, path = body_motion(evs, block, it["start_us"], it["end_us"])
+        rows = it["rows"]
+        if d is not None:                                      # 静止平移：行框、整块、事件框一起挪（`grow_times` 按事件框归行）
+            rows, block = [shifted(r, d) for r in rows], [shifted(r, d) for r in block]
+            evs = [{**x, "box": shifted(x["box"], d)} for x in evs]
+        return Item(it["start_us"], it["end_us"], rows, wrap_lines(text, prof.get("chars"), kw["styled"], wide), "line", source=text, le=le,
+                    boxes=path, events=evs, block=block if it.get("block") else None,
+                    synth=[i for i, s in enumerate(it.get("block_src") or ()) if s == "synth"],
+                    textbox=prof or None, block_leads=early, **kw)
     # 没挂在台词上的名牌（打开了这一组时）另用 StrayName 样式；判过字色、和这款游戏的名牌色对不上的用 PlainName
     kind = "stray_name" if it.get("group") == matchedio.STRAY_NAME else "plain_name" if it.get("ink") is False else it["layer"]
-    return Item(it["start_us"], it["end_us"], it["rows"], [text], kind, **kw)   # choice / offmain / name / title：一块一行，不做打字机 / 淡入淡出
+    # choice / offmain / name / title：一块，不做打字机 / 淡入淡出；剧本里写死的换行照切（《魔裁》辩论屏的发言是三四行），不折行
+    return Item(it["start_us"], it["end_us"], it["rows"], wrap_lines(text, None, kw["styled"]), kind, roll=float(it.get("roll") or 0.0), **kw)
 
 
 PANEL_COVER = 0.8
@@ -594,7 +776,79 @@ def effect_events(events: list[dict], step: int, pool: list[dict] | None = None)
     return kept or core
 
 
-def effect_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, pool: list[dict] | None = None) -> tuple[int, int, int]:
+HALF_FREE_LABELS = ("subtitle",)
+"""主轨外的条目里，区域标签是这些的（UI 行也算）不用半截读数也照现行的门判打字机（`needs_half`）：hsr 播报画面里逐字打出的台词在这一层，
+12-05 抽样 10 条里 6 条是真打字机，没过"抽样假条过半才收紧"的门（defaults-log.md 1.86）。"""
+HALF_LEAD_IN = 0.5
+"""半截行（`half_read`）顺着行的方向至少这么多落在这一行的框里（`lead_in`，按半截行自己的长度算）。"""
+
+
+def needs_half(it: Item, doc: dict) -> bool:
+    """这一条要中间读数真读到过半截字（`half_read`）才判打字机——门按条目的性质开，所有预设一样（owner 2026-12-16）：
+    画 OCR 原文的条目里，主轨上的看 UI（UI 行要、正文不要），主轨外的看区域标签（`HALF_FREE_LABELS` 以外的要，不论 UI）。
+    12-05 在 gi1 / hsr 上按区域标签分层（主轨成员记 `main`，UI 行另加 `+ui`）抽查打字时长 ≥ 0.5 s 的条目，收紧的是抽样里假的过半的层；
+    非 UI 的主轨条目全是真的逐字打出，`subtitle` 层没过门，`subtitle+ui` 没抽到（defaults-log.md 1.86）。剧本译文（`translated`）没量过，照旧。
+    没有主轨的产物上条目都算在主轨上（`tracks_items`），只有 UI 行要半截读数。"""
+    if it.translated:
+        return False
+    if it.main:
+        return it.ui
+    return next((r.get("label") for r in doc.get("regions") or () if r["index"] == it.region), None) not in HALF_FREE_LABELS
+
+
+def row_half(events: list[dict], leads: list[dict], box: list[float], line: str, doc: dict) -> bool:
+    """一行的中间读数真读到过这一行的半截字（`events` 是这一行算效果时刻的事件，`leads` 是挨着它的半截行）：
+    * 事件的采样级全字（`t_full_sampled`，第一票读够终稿九成内容字的时刻）晚于它的第一票——更早那票读到的字比终稿少。
+      第一票的时刻回抠后不在产物里，只能推：回抠只把首字往前挪、最多一个采样间隔（`typewriter_fuse.combine`，吸附到原生帧前后差不到一帧）。
+      首字可能挪过的（有 `text_effect`、`t_full_how.first` 量到了、不是 `clipped_start`）要晚过 `t_start` 一个采样间隔加一个原生帧才算；
+      没挪过的（没回抠、`first` 是 none、`clipped_start` 保留了首票时刻）晚半个采样间隔就算。
+      保守推断的代价：首字实际没挪（或挪不到一帧）、第一票读到半截、第二票就读全的（两票恰好隔一个采样间隔）也被挡下；
+      放过这种就得放过"首字挪了整整一个间隔、第一票已读全"的，它们在产物里分不开，后者正是主轨外的假打字机的大头（defaults-log.md 1.86）。
+      终稿不到 2 个内容字的没有"半截"，不算；
+    * 或者挨着它的半截行（cue 的 `partial`）：在它之前出现、顺着行的方向过半落在这一行里（`HALF_LEAD_IN`）、
+      字按顺序落在这一行里（`TAIL_IN`）、内容字比这一行少。
+    只看采样票的字数，不看像素：回抠的"首字 → 全字"分不开逐字打出和整体淡入（12-05 抽查，主轨外的假打字机多是后者）。"""
+    step, nat = int(doc["frame_us"]), native_frame_us(doc)
+    for ev in events:
+        tfs = ev.get("t_full_sampled")
+        if tfs is None or len(textfold.bare(ev["text"])) < 2:
+            continue
+        moved = ("text_effect" in doc and (ev.get("t_full_how") or {}).get("first", "none") != "none"
+                 and "clipped_start" not in (ev.get("flags") or ()))
+        if tfs - ev["t_start"] >= (step + nat if moved else step // 2):
+            return True
+    whole = textfold.bare(line)
+    first = min((e["t_start"] for e in events), default=None)
+    for ld in leads:
+        part = textfold.bare(ld["text"])
+        if (part and len(part) < len(whole) and (first is None or ld["t_start"] < first)
+                and lead_in(ld["box"], box, ld["text"], line) >= HALF_LEAD_IN
+                and _contained(part, whole) >= TAIL_IN):
+            return True
+    return False
+
+
+def lead_in(a, b, ta: str, tb: str) -> float:
+    """半截行 `a` 顺着行的方向有多少落在这一行 `b` 的框里，占 `a` 自己长度的比例（`tracksio.along_overlap` 按较短的那个算，
+    比这一行宽的读数框会被它放过）。两个都是竖排的列时按上下比，否则按左右比。"""
+    i0, i1 = (1, 3) if tracksio.vertical_line(a, ta) and tracksio.vertical_line(b, tb) else (0, 2)
+    return max(0.0, min(a[i1], b[i1]) - max(a[i0], b[i0])) / max(1e-9, a[i1] - a[i0])
+
+
+def half_read(it: Item, doc: dict, pool: list[dict] | None = None) -> bool:
+    """条目的**每一行**都有半截读数（`row_half`）：一行的证据不替别的行放行；各行有的有、有的没有时逐行显字、各行自己判（`row_times`）。
+    每行的事件和 `effect_times` 一样过 `effect_events`（碎片、重读不算；`pool` 是判重读用的整条事件，默认就是这一条的）。"""
+    step = int(doc["frame_us"])
+    pool = it.events if pool is None else pool
+    if len(it.rows) > 1 and len(it.row_events) == len(it.rows):
+        leads = it.half_leads if len(it.half_leads) == len(it.rows) else [[]] * len(it.rows)
+        return all(row_half(effect_events(evs, step, pool), ls, box, line, doc)
+                   for evs, ls, box, line in zip(it.row_events, leads, it.rows, it.lines))
+    return row_half(effect_events(it.events, step, pool), [ld for ls in it.half_leads for ld in ls], it.rows[0], " ".join(it.lines), doc)
+
+
+def effect_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, pool: list[dict] | None = None,
+                 half: bool = True) -> tuple[int, int, int]:
     """(打字机时长, 淡入, 淡出)，单位 µs；不做的是 0。只有不动的 `line` 才做。
 
     * 显出的时刻（打字机、淡入）只从 `effect_events` 取（一行被 det 切出来的碎片、退场那一帧的重读不算；`pool` 是判重读用的整条事件，按行算时传）；
@@ -604,13 +858,17 @@ def effect_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, po
       "字确实没有生长"那种（离散度 ≤ `INSTANT_MAX_SPREAD`）才不做，判不清的、没判定（样本 < 8）的按逐条的门走；没被回抠的（没回抠的产物、没认领到证据的条目、或开发探针按 `labels` / `regions` 只挑了部分区域）
       用采样级的 `t_full_sampled`。按事件判、不按整份产物判：只回抠了部分区域时，其余区域照样有采样级的效果。
       两种都要 ≥ `TW_MIN_FRAMES` 帧（回抠按原生帧、采样级和"全字没量出来"的回抠值按采样间隔）。
+      `half`（半截读数的门，不是选项：默认开；关着只用来算"不关门时会给多少"，`row_times` 的上限、`item_effects` 的首行淡入、`effect_why`）：主轨上的 UI 行、
+      主轨外除 `subtitle` 以外的（`needs_half`）另要每一行的中间读数读到过半截字（`half_read`），没有就不做，按下面的淡入走。
     * 淡出：`t_full_end`（回抠）到条目结束，不足一帧的不做——回抠会把没淡出的也填上，夹在结尾前一点。
-      成员里有**开放边界**（`t_end_how = open`：没看到它消失）或末段在动（`moving`：终点留在采样级、不填 `t_full_end`）的整条不做——
-      都没有消失的证据，不知道它什么时候、怎么消失，不能借别的行的 `t_full_end` 给整句（多行译文连底板）做淡出
+      成员里有**开放边界**（`t_end_how = open`：没看到它消失）、末段在动（`moving`：终点留在采样级、不填 `t_full_end`）
+      或停着一跳跳走的（`hop`：整块离开，没有淡出）的整条不做——
+      都不是淡出消失的，不能借别的行的 `t_full_end` 给整句（多行译文连底板）做淡出
       （hsr 6376.75 s 对话记录里一句随面板滚走，借了早先那次已消失读数的 `t_full_end`，画成 9 s 的淡出）。
     * 淡入：**实际没做**逐字显出时才复刻（首字出现 → 回抠的全字出现），不足 `TW_MIN_FRAMES` 个原生帧、
-      或全字没量出来的不做，最长 `FADE_IN_MAX_US`。"""
-    if it.kind != "line" or it.boxes or not it.events:
+      或全字没量出来的不做，最长 `FADE_IN_MAX_US`。
+    * 匹配器把事件按时间切成几段的（`split`，naninovel 按分叉切开的 cue）三种都不做：事件的效果时刻是整个事件的，不知道属于哪一段。"""
+    if it.kind != "line" or it.boxes or not it.events or it.split:
         return 0, 0, 0
     s, e = it.start_us, it.end_us
     refined = refined_of(it, doc)
@@ -634,8 +892,10 @@ def effect_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, po
         fs = last("t_full_sampled")
         if fs is not None and fs - s >= TW_MIN_FRAMES * doc["frame_us"]:
             tw = fs - s
+    if tw and half and needs_half(it, doc) and not half_read(it, doc, pool):
+        tw = 0
     tail = fade_events(it.events)
-    fend = (None if any(ev.get("t_end_how") in ("open", "moving") for ev in tail)
+    fend = (None if any(ev.get("t_end_how") in ("open", "moving", "hop") for ev in tail)
             else min(max(v), e) if (v := [ev["t_full_end"] for ev in tail if ev.get("t_full_end") is not None]) else None)
     fout = e - fend if fend is not None and e - fend >= frame_us else 0
     # 淡入也要 ≥ 2 个原生帧：即时出现的字回抠给的全字时刻晚一两帧，不该变成一个 1–2 帧的 \fad
@@ -643,28 +903,42 @@ def effect_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, po
     return tw, min(fin, FADE_IN_MAX_US), fout
 
 
-def row_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True) -> list[tuple[int, int]] | None:
+def row_times(it: Item, doc: dict, frame_us: int, typewriter: bool = True, half: bool = True) -> list[tuple[int, int]] | None:
     """句条目的逐行时刻 `(首字, 全字)`，毫秒、相对条目起点（阶段 4 按行显字，`fo` 的 `rowt`）。打不打字**按行判**：
     每行单独套 `effect_times` 的整套门（素材判"字没有生长"、回抠按原生帧 / 采样级按采样间隔、≥ `TW_MIN_FRAMES`），
     不打字的行写成全字 = 首字。首字取这一行的事件和半截行（`row_leads`）里最早的起点，用事件自己的时刻（不像 `grow` 往前放一个采样间隔）。
-    只有一行、在动的、或各行首字都在条目起点一个采样间隔之内的不写（整条的 `tw` 就够了，和 matched 一样）。"""
+    只有一行、在动的、或各行首字都在条目起点一个采样间隔之内的不写（整条的 `tw` 就够了，和 matched 一样）；
+    例外是 `half` 的门（`needs_half`）管的条目各行有的有半截读数、有的没有（`row_half`）：整条的 `tw` 只能一起打或一起不打，照写逐行时刻。"""
     if it.kind != "line" or it.boxes or len(it.rows) < 2 or len(it.row_events) != len(it.rows):
         return None
-    firsts = [min(e["t_start"] for e in evs + leads) for evs, leads in zip(it.row_events, it.row_leads or [[]] * len(it.rows))]
+    row_leads = it.row_leads or [[]] * len(it.rows)
+    half_leads = it.half_leads if len(it.half_leads) == len(it.rows) else [[]] * len(it.rows)
+    firsts = [min(e["t_start"] for e in evs + leads) for evs, leads in zip(it.row_events, row_leads)]
+    rows = [replace(it, start_us=f, rows=[row], lines=[line], events=evs, row_events=[], row_leads=[leads], half_leads=[hl])
+            for f, evs, leads, hl, row, line in zip(firsts, it.row_events, row_leads, half_leads, it.rows, it.lines)]
+    cap = None
     if all(f - it.start_us < doc["frame_us"] for f in firsts):
-        return None
+        if not (half and typewriter and needs_half(it, doc) and len({half_read(r, doc, it.events) for r in rows}) > 1):
+            return None
+        # 门逼出来的逐行：只能从不关门时的整条判定里剔除没证据的行——原来整条不打字的不新加打字机
+        # （逐行按原生帧计 `TW_MIN_FRAMES`，整条可能按采样间隔计，外审 hsr 00:44:02），留下的行也不打得比原来整条久
+        # （一行回抠、一行只有采样级时，逐行会改用更晚的采样级全字）：按相对条目起点的**打完时刻**限，
+        # 到上限时还没出现的行就在它自己的起显时刻整行出现
+        cap = effect_times(it, doc, frame_us, typewriter, half=False)[0]
+        if not cap:
+            return None
     out = []
-    for f, evs, row, line in zip(firsts, it.row_events, it.rows, it.lines):
-        tw = effect_times(replace(it, start_us=f, rows=[row], lines=[line], events=evs, row_events=[], row_leads=[]),
-                          doc, frame_us, typewriter, it.events)[0]
+    for f, r in zip(firsts, rows):
+        tw = effect_times(r, doc, frame_us, typewriter, it.events, half)[0]
         a = max(0, (f - it.start_us) // 1000)
-        out.append((a, min(a + tw // 1000, (it.end_us - it.start_us) // 1000)))
+        b = min(a + tw // 1000, (it.end_us - it.start_us) // 1000)
+        out.append((a, b if cap is None else max(a, min(b, cap // 1000))))
     return out
 
 
 def effect_modes(o: dict) -> tuple[bool, bool]:
     """`typewriter`（off / on / dim，dim 在阶段 3 等于 on）、`fade`（off / on）两个选项 → (判打字机, 判淡入淡出)；写错了报错。
-    `render_script` 和时间疑点检测（`timing_check`）共用，两边对选项的读法一致。"""
+    `render_script` 和时间疑点检测（`timing_check`）共用，两边对选项的读法一致。半截读数的门（`needs_half`）不是选项：按条目的性质开。"""
     typewriter, fade = str(o.get("typewriter", "on")), str(o.get("fade", "on"))
     if typewriter not in TYPEWRITER_MODES:
         raise ValueError(f"typewriter 只能取 {list(TYPEWRITER_MODES)}：{typewriter!r}")
@@ -673,21 +947,25 @@ def effect_modes(o: dict) -> tuple[bool, bool]:
     return typewriter != "off", fade == "on"
 
 
-def item_effects(it: Item, doc: dict, frame_us: int, typewriter: bool = True, fade: bool = True
+def item_effects(it: Item, doc: dict, frame_us: int, typewriter: bool = True, fade: bool = True, half: bool = True
                  ) -> tuple[int, int, int, list[tuple[int, int]] | None]:
     """字幕稿里这一条实际写的效果：(打字机时长, 淡入, 淡出, 逐行时刻)，前三个是 µs，逐行时刻同 `row_times`。
-    `export_script` 和时间疑点检测（`timing_check`）都走这里，两边看到的是同一组时刻。
+    `export_script` 和时间疑点检测（`timing_check`）都走这里，两边看到的是同一组时刻。`half=False` 关掉半截读数的门（`needs_half`），
+    只给 `effect_why` 算"不关门时会给多少"。
 
     有逐行时刻时按行显字：整条的打字机时长是最后一行打完的时刻（一行都不打字就是 0）；淡入只在条目起点、只看第一行，有行在打字就不做。"""
     if it.kind == "block":
         return 0, 0, 0, None
-    tw_us, fin, fout = effect_times(it, doc, frame_us, typewriter)
-    rowt = row_times(it, doc, frame_us, typewriter)
+    tw_us, fin, fout = effect_times(it, doc, frame_us, typewriter, half=half)
+    rowt = row_times(it, doc, frame_us, typewriter, half)
     if rowt is not None:
         typed = [(a, b) for a, b in rowt if b > a]
         tw_us = max(b for _, b in typed) * 1000 if typed else 0
+        # 这里量的是第一行从条目起点到全字，第一行比条目起点晚出现时它其实是行间的时差：半截读数的门不碰它（不关门），
+        # 门拦下的逐行打字机不会因此在条目起点多出一段淡入（gi1 0:07:39 外审例），只是不打字
         fin = 0 if typed else effect_times(replace(it, rows=it.rows[:1], lines=it.lines[:1], events=it.row_events[0],
-                                                   row_events=[], row_leads=[]), doc, frame_us, typewriter, it.events)[1]
+                                                   row_events=[], row_leads=it.row_leads[:1]),
+                                           doc, frame_us, typewriter, it.events, half=False)[1]
     if not fade:
         fin = fout = 0
     return tw_us, fin, fout, rowt
@@ -716,10 +994,12 @@ def grow_times(it: Item, doc: dict, tw_us: int) -> list[tuple[int, int]] | None:
 
     def clamp(us: int) -> int:
         return min(tw, max(0, (us - s0) // 1000))
+    # 转过的整块：行框是摆正的、事件框是画面上的，按纵向重叠归行不成立，按条目记下的逐行事件归
+    row_of = {e["id"]: k for k, evs in enumerate(it.row_events) for e in evs} if it.roll and len(it.row_events) == n else {}
     for ev in effect_events(it.events, step):
         b = ev["box"]
         ov = [min(b[3], r[3]) - max(b[1], r[1]) for r in it.rows]
-        i = max(range(n), key=lambda k: (ov[k], -abs((b[1] + b[3]) - (it.rows[k][1] + it.rows[k][3]))))
+        i = row_of.get(ev.get("id"), max(range(n), key=lambda k: (ov[k], -abs((b[1] + b[3]) - (it.rows[k][1] + it.rows[k][3])))))
         how = (ev.get("t_full_how") or {}) if refined else {}
         st = clamp(ev["t_start"] - (0 if how.get("first", "none") != "none" else step))
         first[i] = st if first[i] is None else min(first[i], st)
@@ -756,18 +1036,36 @@ def grow_param(segs: list[tuple[int, int]] | None) -> str | None:
     return "|".join(f"{s}+{f}" for s, f in segs) if segs else None
 
 
-def effect_why(it: Item, doc: dict, tw: int, fin: int, fout: int) -> str | None:
-    """效果判定的依据，一句话（只有 `why=on` 写进字幕稿，`dev` 审计用）。"""
+def row_typing(eff: tuple, n: int) -> list[int]:
+    """`item_effects` 的结果 → 每行的打字时长（毫秒）：有逐行时刻的按行，没有的各行都是整条的 `tw`。"""
+    tw, _, _, rowt = eff
+    return [b - a for a, b in rowt] if rowt else [tw // 1000] * max(1, n)
+
+
+def effect_why(it: Item, doc: dict, tw: int, fin: int, fout: int, typewriter: bool = True) -> str | None:
+    """效果判定的依据，一句话（只有 `why=on` 写进字幕稿，`dev` 审计用）。`tw` 是 `item_effects` 给的（逐行显字时是最后一行打完的时刻）；
+    半截读数的门拦下了打字机时，写出不关这道门时 `item_effects` 会给的打字时长。"""
     if it.kind != "line" or not it.events:
         return None
     if it.boxes:
         return "在动，不做效果"
+    if it.split:
+        return "匹配器按时间切开的一段，不做效果"
     refined = "text_effect" in doc and any("t_full_how" in ev for ev in it.events)
     src = "回抠" if refined else "采样级"
     if refined and (doc["text_effect"] or {}).get("verdict"):
         src += f"，素材判 {doc['text_effect']['verdict']}"
+    # 半截读数那道门拦下的打字机（`needs_half` / `half_read`）：同一套 `item_effects`（含逐行）关门、不关门各算一次，
+    # 有哪一行打得比不关门时少就写出来（整条最晚打完的时刻可能不变，外审 gi1 00:23:16.97），带上不关门时的时长
+    gate = ""
+    if typewriter and needs_half(it, doc):
+        fr = native_frame_us(doc)
+        shut, open_ = item_effects(it, doc, fr, True, True), item_effects(it, doc, fr, True, True, half=False)
+        if any(s < o for s, o in zip(row_typing(shut, len(it.rows)), row_typing(open_, len(it.rows)))):
+            gate = (f"没读到半截字、不判打字机 {open_[0] / 1e6:.2f}s" if not shut[0]
+                    else f"没读到半截字的行不打字（不关门 {open_[0] / 1e6:.2f}s）")
     parts = [f"打字机 {tw / 1e6:.2f}s" if tw else "", f"淡入 {fin / 1e6:.2f}s" if fin else "",
-             f"淡出 {fout / 1e6:.2f}s" if fout else ""]
+             f"淡出 {fout / 1e6:.2f}s" if fout else "", gate]
     return "；".join(p for p in parts if p) + f"（{src}）" if any(parts) else f"无效果（{src}）"
 
 
@@ -815,8 +1113,14 @@ NOT_BODY_STYLES = ("Panel", "Choice", "Offmain", *NAME_STYLES)
 
 def body_text(it: Item) -> bool:
     """正文译文：matched 的译文、样式不是面板 / 选项 / 名牌——按原文整块摆行（`layout.place_rows`）、字号走 `layout.body_size`。
-    阶段 4 的判据是同一个（样式推出的种类是 `line`、`fit=tr`），所以按样式判、不按层判（`Special` 不论哪一层都按正文排）。"""
-    return it.translated and it.kind != "block" and style_of(it) not in NOT_BODY_STYLES
+    阶段 4 的判据是同一个（样式推出的种类是 `line`、`fit=tr`），所以按样式判、不按层判（`Special` 不论哪一层都按正文排）。
+    横滚（`band`）不算：一整行不折、字号按框高、按原文的进度比例滚（`layout.scroll_map`）。"""
+    return it.translated and it.kind != "block" and not it.band and style_of(it) not in NOT_BODY_STYLES
+
+
+def pivot(rows: list[list[float]]) -> tuple[float, float]:
+    """行框并集的中心：倾斜的整块绕它转（`tilt.upright_groups` 摆正时取的不动点）。"""
+    return ((min(r[0] for r in rows) + max(r[2] for r in rows)) / 2, (min(r[1] for r in rows) + max(r[3] for r in rows)) / 2)
 
 
 def src_block(it: Item) -> list[list[float]]:
@@ -853,14 +1157,14 @@ def draft_line(it: Item, size: int, W: int, H: int, widths: dict, tw_us: int, fi
                rowt: list[tuple[int, int]] | None = None, axis: float | None = None) -> str:
     """一个条目 → 字幕稿里的一行源行：正文是一个主流 tag 块 + 纯文字（行间 `\\N`），阶段 4 的参数 `fo:…` 放在 Effect 字段——
     正文里没有参数，改字的时候碰不到（owner 2026-09-27 看 Aegisub 里的字幕稿后定：正文尽量是纯文字、便于编辑；参数放 Effect）。"""
-    t0, t1 = export.ass_time(it.start_us, True), export.ass_time(it.end_us, False)
-    actor = f"r{it.region}" if it.region >= 0 else ""
+    t0, t1 = export.ass_time(it.start_us), export.ass_time(it.end_us)
+    actor = actor_of(it)
     ev = list(dict.fromkeys(e["id"] for e in it.events if "id" in e))       # matched 条目的事件可能重复列出
     fo: dict = {"ev": " ".join(map(str, ev)) or None, "key": it.key, "box": rows_param(it.rows)}
     if it.kind == "block":
         size, wrapped = layout.block_layout(it.rows[0], it.lines, it.row_h, font, widths, latin=it.le is not None)
         pos = "%.0f,%.0f" % (it.rows[0][0], it.rows[0][1])
-        fo.update({"wrap": it.row_h, "le": num(it.le) if it.le else None, "plate": "box", "off": not it.main,
+        fo.update({"wrap": it.row_h, "le": num(it.le) if it.le else None, "plate": "box", "off": not it.main, "grp": it.grp or None,
                    "was": f"pos:{pos.replace(',', ' ')}|fs:{size}|an:7"})
         head = "{\\an7\\pos(%s)\\fs%d%s\\q2}" % (pos, size, bord(size))
         body = "\\N".join(export.ass_text(ln) for ln in wrapped)
@@ -873,12 +1177,12 @@ def draft_line(it: Item, size: int, W: int, H: int, widths: dict, tw_us: int, fi
     else:
         per_row = len(it.lines) == len(rows)
         axes = layout.axes_in_screen(rows, tw if per_row else [max(tw, default=0.0)] * len(rows),
-                                     it.align, it.translated, W, axis)
+                                     it.align, it.translated, W, axis, moving=bool(it.band) or layout.leaves_screen(it.boxes, W))
     x = axes[0]
     y = (rows[0][1] + rows[-1][3]) / 2 - export.ink_dy(font) * size     # 墨迹中心对准各行的竖直中心（同阶段 4，`export.ink_dy`）
     if it.boxes:                                      # 预览：整条一个 \move 从首点到末点，精确轨迹在 path 里
         p0, p1 = tuple(it.boxes[0][1][:2]), tuple(it.boxes[-1][1][:2])
-        base = (it.rows[0][0], it.rows[0][1])
+        base = tuple(src_block(it)[0][:2])           # 轨迹点记的是 `fo` 的 `box` 第一行的位置（正文译文是原文整块），阶段 4 同一个基准
         where = layout.pos_tag(x, y, (it.start_us, it.end_us, p0, p1), base)
     else:
         where = "\\pos(%.0f,%.0f)" % (x, y)
@@ -887,12 +1191,97 @@ def draft_line(it: Item, size: int, W: int, H: int, widths: dict, tw_us: int, fi
     cap = sum(len([s for s in ln.split("\n") if s.strip()]) or 1 for ln in it.lines) if not it.translated else len(it.rows)
     fo.update({"fit": "tr" if it.translated else "src", "rows": True, "plate": True,
                "cap": cap if cap != len(it.rows) else None,
-               "path": path_param(it.boxes) if it.boxes else None, "tw": tw_us // 1000 or None, "grow": grow_param(grow), "rowt": grow_param(rowt),
-               "off": not it.main, "why": why, "was": f"{owned}|fs:{size}|an:{layout.ANCHOR[it.align]}"})
+               "path": path_param(it.boxes) if it.boxes else None, "scroll": rows_param([it.band]) if it.band else None,
+               "tw": tw_us // 1000 or None, "grow": grow_param(grow), "rowt": grow_param(rowt),
+               "off": not it.main, "grp": it.grp or None, "why": why, "was": f"{owned}|fs:{size}|an:{layout.ANCHOR[it.align]}"})
     fad = "\\fad(%d,%d)" % (fin // 1000, fout // 1000) if fin or fout else ""
-    head = "{\\an%d%s\\fs%d%s%s}" % (layout.ANCHOR[it.align], where, size, bord(size), fad)
+    # 倾斜的整块：绕整块中心（`Item.org`，没有就是行框并集的中心）转，阶段 4 照这两个 tag 把正文、底板一起转（人改了就照人的）
+    turn = "\\org(%.0f,%.0f)\\frz%g" % (*(it.org or pivot(rows)), it.roll) if it.roll and rows else ""
+    head = "{\\an%d%s\\fs%d%s%s%s}" % (layout.ANCHOR[it.align], where, size, bord(size), fad, turn)
     styled = styled_lines(it, it.lines)
     body = richtext.to_ass("\n".join(styled), export.ass_text) if styled else "\\N".join(export.ass_text(ln) for ln in it.lines)
+    return f"Dialogue: 0,{t0},{t1},{style_of(it)},{actor},0,0,0,{assfile.encode_fo(fo)},{head}{body}"
+
+
+def columns(it: Item) -> list[bool] | None:
+    """画原文的条目（`not translated`：tracks 的条目、matched 退回画的 OCR 原文）逐行判是不是竖排的一列（`textdir.vertical`），
+    不论条目是句条目还是单个事件；一列都没有、或是译文 / 面板的条目是 None（照原样写一条）。matched 的译文条目不判：`rows` 是原文整块、正文是译文。"""
+    if it.translated or it.kind == "block":
+        return None
+    flags = [textdir.vertical(r, ln) for r, ln in zip(it.rows, it.lines)]
+    return flags if any(flags) else None
+
+
+def part(it: Item, keep: list[int]) -> Item:
+    """条目里 `keep` 这几行组成的半条（拆横竖混排的条目用）：框、正文、逐行的事件跟着取，`events` 是这几行的事件（写 `ev` 用），
+    分了组的条目的 `offgroup` / `grp` 按这几行的事件重填。"""
+    def pick(xs):
+        return [xs[i] for i in keep] if len(xs) == len(it.rows) else xs
+    events = [e for i in keep for e in it.row_events[i]] if len(it.row_events) == len(it.rows) else it.events
+    half = replace(it, rows=pick(it.rows), lines=pick(it.lines), events=events,
+                   row_events=pick(it.row_events), row_leads=pick(it.row_leads),
+                   half_leads=pick(it.half_leads))
+    # 分了组的条目（`keep=all`）按半条自己的事件重填组名：横排的主轨字幕和竖排的画面字拆开后，不该带着对方的组（2026-12 diff 审查）
+    return offmain_named(half) if it.offgroup else half
+
+
+def segs_of(segs: list | None, keep: list[int], n: int) -> list | None:
+    """逐行的几段（`rowt` / `grow`，条目有 `n` 行）里 `keep` 这几行的；段数和行数对不上的原样返回。"""
+    return [segs[i] for i in keep] if segs is not None and len(segs) == n else segs
+
+
+def col_ratio(doc: dict) -> float:
+    """拆 `col` 行用的列宽比门：建轨时并区用的那个（`--region-h-ratio`，记在 tracks 的 `provenance.args` 里），没记时 `textdir.COL_W_RATIO`。"""
+    v = ((doc.get("provenance") or {}).get("args") or {}).get("region_h_ratio")
+    return textdir.COL_W_RATIO if v is None else float(v)
+
+
+def col_groups(rows: list[list[float]], flags: list[bool], ratio: float) -> list[list[int]]:
+    """条目里竖排的列（`flags` 为真的行，条目里的顺序就是从右往左）按建轨的相邻判据（`textdir.columns_adjacent`，传各列自己的框 `textdir.col_geom`）连成块：
+    返回各块的行下标，块内保持原来的顺序，块按各自第一列的先后排。一个条目里离得远的几列（地图上的小标签和一整列说明字）由此各成一块。"""
+    idx = [i for i, v in enumerate(flags) if v]
+    geo = [textdir.col_geom(rows[i]) for i in idx]
+    root = list(range(len(idx)))
+
+    def find(i: int) -> int:
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+    for i in range(len(idx)):
+        for j in range(i + 1, len(idx)):
+            if textdir.columns_adjacent(geo[i], geo[j], ratio):
+                root[find(j)] = find(i)
+    groups: dict[int, list[int]] = {}
+    for k in range(len(idx)):
+        groups.setdefault(find(k), []).append(idx[k])
+    return sorted(groups.values(), key=lambda g: g[0])
+
+
+def draft_col(it: Item, size: int, tw_us: int, fin: int, fout: int, why: str | None,
+              rowt: list[tuple[int, int]] | None = None) -> str:
+    """竖排的几列 → 字幕稿里一行带 `col` 的源行：`box` 是从右往左的列，正文按列 `\\N` 分开（第 i 段对第 i 列），
+    阶段 4 按译文内容选竖排原位或横排（`flowocr.typeset.vertical`）。预览不画竖排：整块 `\\an5\\pos` 在各列并集的中心，字号按原文的字距（`layout.col_size`；`was` 里记的这个字号也是阶段 4 自动定字号的起点）。
+    一行只装相邻的一块列（`col_groups`）；效果（`tw`、`\\fad`）是整个条目算的，`rowt` 是这几列的那几段；不写 `grow`（阶段 4 的底板不跟着竖排的字长）。"""
+    t0, t1 = export.ass_time(it.start_us), export.ass_time(it.end_us)
+    actor = actor_of(it)
+    ev = list(dict.fromkeys(e["id"] for e in it.events if "id" in e))
+    u = layout.union(it.rows)
+    x, y = (u[0] + u[2]) / 2, (u[1] + u[3]) / 2
+    if it.boxes:
+        where = layout.pos_tag(x, y, (it.start_us, it.end_us, tuple(it.boxes[0][1][:2]), tuple(it.boxes[-1][1][:2])),
+                               (it.rows[0][0], it.rows[0][1]))
+    else:
+        where = "\\pos(%.0f,%.0f)" % (x, y)
+    owned = where[1:].replace("(", ":", 1).rstrip(")").replace(",", " ")
+    fo = {"ev": " ".join(map(str, ev)) or None, "key": it.key, "box": rows_param(it.rows), "col": True, "fit": "src", "plate": True,
+          "path": path_param(it.boxes) if it.boxes else None, "tw": tw_us // 1000 or None, "rowt": grow_param(rowt),
+          "off": not it.main, "grp": it.grp or None, "why": why, "was": f"{owned}|fs:{size}|an:5"}
+    fad = "\\fad(%d,%d)" % (fin // 1000, fout // 1000) if fin or fout else ""
+    # 倾斜的列：和横排一样绕整块中心转（拆成几块列的各块沿用整块的 `org`），阶段 4 逐字摆好后整组一起转
+    turn = "\\org(%.0f,%.0f)\\frz%g" % (*(it.org or pivot(it.rows)), it.roll) if it.roll and it.rows else ""
+    head = "{\\an5%s\\fs%d%s%s%s}" % (where, size, bord(size), fad, turn)
+    body = "\\N".join(export.ass_text(ln.replace("\n", "")) for ln in it.lines)      # 一列一段：列里的换行不算分列
     return f"Dialogue: 0,{t0},{t1},{style_of(it)},{actor},0,0,0,{assfile.encode_fo(fo)},{head}{body}"
 
 
@@ -938,29 +1327,43 @@ def export_script(path: Path, items: list[Item], doc: dict, typewriter: bool = T
     * 位置：单行就是阶段 4 的位置；多行是整组的锚轴和几行的竖直中心（阶段 4 逐行摆，正文译文按 `view_rows` 摆出的行，预览里行距是字体的）；
       在动的写一个首点到末点的 `\\move` 供预览，精确轨迹在 `fo` 的 `path`；
     * 效果见 `effect_times`，打字机记成 `fo` 的 `tw`（正文保持纯文字）、淡入淡出写成 `\\fad`；
+    * 竖排的列（`columns`）：条目里的列按建轨的相邻判据连成块（`col_groups`），每块写成一行 `col` 行（`draft_col`）；横排的行另写一行（和没有列时一样）——
+      效果按整个条目算一次（起止、淡入淡出、`tw`），逐行的 `rowt` 分给各行、和各自的 `box` 一行对一行（`grow` 只给横排那行）；
+      横排那行的字号按它自己那几行算，每行 `col` 按它那几列原文自己的字距（`layout.col_size`，原文照原样一定放得回原列）。条目本身不拆（SRT、时间疑点不变）；
     * `fills`：样式的主色（`name_fills`，匹配器判过的名牌色），没给的样式是白字。"""
     W, H = doc["size"]
     frame_us = native_frame_us(doc)
     font = export.FONT_CN
-    widths = export.ink_widths([(font, k) for k in layout.EM_KEYS] + [(font, "\n".join(layout.width_keys(it.lines, it.kind == "block"))) for it in items])
+    widths = export.ink_widths([(font, k) for k in (*layout.EM_KEYS, *layout.COL_INK_KEYS)]
+                               + [(font, "\n".join(layout.width_keys(it.lines, it.kind == "block")
+                                                    + (layout.scroll_keys(it.lines) if it.band else []))) for it in items])
 
     def size_of(it: Item) -> int:
         if it.kind == "block":
             return 0
+        if it.band:
+            return layout.scroll_size(it.rows[0], font, None if it.translated else it.lines[0], widths)
         if body_text(it):
             tb = it.textbox or {}
             return layout.body_size(view_rows(it, H), it.lines, font, widths, tb.get("em"), tb.get("box_w"), W, it.le)
         return layout.fit_line(it.rows, it.lines, font, widths, it.translated, W)
-    sizes = [size_of(it) for it in items]
-    choice = [i for i, it in enumerate(items) if style_of(it) in ("Choice", "Offmain")]   # 按样式选：阶段 4 按样式推种类（`KIND_OF_STYLE`），两边一致
+    # 竖排的列单独成行（只动字幕稿，条目不变，SRT 和时间疑点照旧）：列按相邻连成块、一块一行 `col` 行，横排的行另成一行
+    dirs = [columns(it) for it in items]
+    flat = [it if d is None else part(it, [i for i, v in enumerate(d) if not v]) if not all(d) else None for it, d in zip(items, dirs)]
+    ratio = col_ratio(doc)
+    groups = [col_groups(it.rows, d, ratio) if d is not None else [] for it, d in zip(items, dirs)]
+    sizes = [size_of(h) if h is not None else 0 for h in flat]          # 横排那半条的字号；字号在拆分之后按半条算
+    csizes = [[layout.col_size([it.rows[i] for i in g], [it.lines[i] for i in g], font, widths) for g in gs] for it, gs in zip(items, groups)]
+    choice = [i for i, it in enumerate(items) if style_of(it) in ("Choice", "Offmain") and dirs[i] is None]   # 按样式选：阶段 4 按样式推种类（`KIND_OF_STYLE`），两边一致
     for i, s in zip(choice, layout.same_size([(items[i].start_us, items[i].end_us, items[i].rows[0]) for i in choice],
                                              [sizes[i] for i in choice])):
         sizes[i] = s
-    axes = layout.stacked_axes([(it.start_us, it.end_us, it.rows[0]) if stacks(it) else None for it in items],
-                               [max((layout.line_width(font, ln, widths) * sz for ln in it.lines), default=0.0) if stacks(it) else 0.0
-                                for it, sz in zip(items, sizes)], W)
+    stack = [stacks(it) and d is None for it, d in zip(items, dirs)]
+    axes = layout.stacked_axes([(it.start_us, it.end_us, it.rows[0]) if st else None for it, st in zip(items, stack)],
+                               [max((layout.line_width(font, ln, widths) * sz for ln in it.lines), default=0.0) if st else 0.0
+                                for it, sz, st in zip(items, sizes, stack)], W)
     lines_out, n = [], Counter()
-    for it, size, axis in zip(items, sizes, axes):
+    for it, size, axis, d, hz, gs, csize in zip(items, sizes, axes, dirs, flat, groups, csizes):
         n[it.kind] += 1
         got = "\n".join(styled_lines(it, it.lines) or ()) if it.kind != "block" else ""
         n["styled"] += richtext.select(got, ruby=False) != richtext.plain(got)
@@ -977,8 +1380,18 @@ def export_script(path: Path, items: list[Item], doc: dict, typewriter: bool = T
                            tw_us if rowt is None else max(1, it.end_us - it.start_us))
                 if it.kind != "block" else None)
         n["stacked"] += axis is not None
-        lines_out.append(draft_line(it, size, W, H, widths, tw_us, fin, fout,
-                                    effect_why(it, doc, tw_us, fin, fout) if why else None, font, grow, rowt, axis))
+        reason = effect_why(it, doc, tw_us, fin, fout, typewriter) if why else None
+        if d is None:
+            lines_out.append(draft_line(it, size, W, H, widths, tw_us, fin, fout, reason, font, grow, rowt, axis))
+            continue
+        # 效果按整个条目算了一次（起止、淡入淡出、tw），逐行的 rowt 分给各行、和各自的 box 一行对一行；grow 只给横排那行
+        n["col"] += 1
+        if hz is not None:
+            keep = [i for i, v in enumerate(d) if not v]
+            lines_out.append(draft_line(hz, size, W, H, widths, tw_us, fin, fout, reason, font,
+                                        segs_of(grow, keep, len(d)), segs_of(rowt, keep, len(d))))
+        for g, cs in zip(gs, csize):
+            lines_out.append(draft_col(part(it, g), cs, tw_us, fin, fout, reason, segs_of(rowt, g, len(d))))
     head = {"FlowOCR Script": FORMAT_VERSION, **(info or {})}
     Path(path).write_text(export.ass_doc(W, H, style_lines(font, fills), lines_out, info=head), encoding="utf-8")
     return n, widths
@@ -1014,23 +1427,21 @@ def events_fingerprint(doc: dict) -> str:
     return hashlib.sha256(blob).hexdigest()[:12]
 
 
-def build_items(document: dict, options: dict | None, align: bool = True,
-                marks: placeholders.Marks | None = None) -> tuple[list[Item], dict, str, str, str]:
-    """按预设的选项构造条目，不写文件：返回 `(条目, tracks 产物, 文件名前缀 base, 说明, 来源)`。
-    matched 译文里的占位标成 `` [`编号:值] ``；要图例、要打提示就传一个 `placeholders.Marks(document.get("fills"), lang)` 进来，用完它记着编号。`render_script` 写字幕稿、
-    `default_srt` 写 SRT 都走这里，所以两者一条对一条。`align=False` 不查 `regions[].align`、也不查 matched 的文本框画像（`need_textbox`）：SRT 用不到对齐和摆行，较早的产物照样能出。
+def tracks_file(document: dict, options: dict | None) -> str:
+    """matched 对应的 tracks 文件：`tracks` 选项给了就原样用；没给是 `provenance.subs`——它是 `provenance.portable()` 记的
+    （用户目录下记成 `~/…`、数据根下记成相对数据根），按 `provenance.local()` 还原成本机路径再开。都没有是空串。"""
+    given = (options or {}).get("tracks")
+    if given:
+        return str(given)
+    sub = matchedio.tracks_path(document)
+    return str(provenance.local(sub)) if sub else ""
 
-    options（字符串，`render --opt` 原样给的）：
-    * tracks：`keep`（`main` 默认 / `all`）；
-    * matched：`show` / `hide`（逗号分隔的组名、`fill`，`show` 另认 `all`；显示协议，`matched_visible`）、`lang`（jp 默认 / cn / en）、
-      `tracks`（产它的那份 `*-tracks.json`，默认按 `provenance.subs` 找）、`style`（`on` 默认 / `off`：剧本里的粗体 / 斜体 / 下划线 /
-      删除线 / 字色带不带，`STYLE_MODES`）、`ruby`（`on` 默认 / `off`：剧本里的 Ruby 写不写成标记，`RUBY_MODES`）——tracks 上没有剧本，
-      这两个取值照核、不起作用。`keep` / `layers` 传了就报错。
 
-    matched 的条目：可见、有 `lang` 文本的叠加条目（`project_items`），再加 OCR 原文（`ocr_items`）——
-    `unmatched` 组可见时画 `matchedio.fed_rest` 给的 unmatched 事件和**可见、但没有 `lang` 文本**的条目的事件（已被画出的条目用到的除外），
-    `unfed` 组可见时画 unfed 事件；正文条目原文整块借来的事件（`borrowed`，在那个条目的底板下）两组都不画。退回画的名牌（名牌层的事件、带建轨名牌标的事件）一律是 `stray_name`。"""
-    o = dict(options or {})
+def tracks_of(document: dict, options: dict | None, align: bool = True, tracks_doc: dict | None = None) -> tuple[dict, str]:
+    """核取条目的选项（`build_items` 认的那些），找到这份产物的 tracks：返回 `(tracks 产物, 它的路径)`，不建条目、不写文件。
+    tracks 产物就是它自己（路径是空串）；matched 读 `tracks` 选项或 `provenance.subs` 指的那份——`tracks_doc` 给了就不再读
+    （`default` 预设先核一遍，读到的交给后面几份复用）。`align` 同 `build_items`：查对齐判定，matched 另查文本框画像。"""
+    o = options or {}
     style = str(o.get("style", "on"))
     if style not in STYLE_MODES:
         raise ValueError(f"style 只能是 {' / '.join(STYLE_MODES)}：{style!r}")
@@ -1039,18 +1450,112 @@ def build_items(document: dict, options: dict | None, align: bool = True,
         raise ValueError(f"ruby 只能是 {' / '.join(RUBY_MODES)}：{ruby!r}")
     if document.get("schema") == matchedio.SCHEMA:
         matchedio.validate(document, need_overlay=True)
+        matched_visible(document, o)
+        matchedio.need_lang(document, str(o.get("lang", "jp")))
+        tracks = tracks_file(document, o)
+        if tracks_doc is None:
+            if not tracks or not Path(tracks).is_file():
+                raise FileNotFoundError(
+                    f"找不到这份匹配产物对应的 tracks（provenance.subs = {matchedio.tracks_path(document)!r}）；"
+                    f"叠加和 SRT 都要它的事件和时刻，用 options['tracks'] 指过去；只要 SRT 用 --preset matched_srt（不读 tracks）")
+            tracks_doc = tracksio.load(Path(tracks))
+        if align:
+            need_align(tracks_doc, tracks)
+            need_textbox(document)
+        return tracks_doc, tracks
+    bad = [k for k in ("show", "hide", "layers") if k in o]
+    if bad:
+        raise ValueError(f"tracks 产物没有 {' / '.join(bad)} 选项（show / hide 按匹配器声明的组选，只对匹配产物）；取哪些用 keep=main|all")
+    keep = str(o.get("keep", "main"))
+    if keep not in KEEPS:
+        raise ValueError(f"keep 只能取 {list(KEEPS)}：{keep!r}")
+    if align:
+        need_align(document, str(document.get("tag") or "这份 tracks"))
+    return document, ""
+
+
+def stem_of(document: dict, lang: str = "jp", tracks_doc: dict | None = None, tracks: str = "") -> str:
+    """阶段 3 文件名的 stem：tracks 产物是 `<tag>`，matched 是 `<tag>-<lang>`（字幕稿、最终 ASS、SRT 都从它起名，`draft_path`）。
+    matched 的 tag：有 tracks 产物（`tracks_doc`，读自路径 `tracks`）就取它的 `tag`，没有 `tag` 退回那个路径的文件名
+    （去 `-refined`、`-tracks`）；没有 tracks 产物（`matched_srt` 不读它）才看 `provenance.subs` 的文件名（只去 `-tracks`，没有路径是 `matched`）。"""
+    if document.get("schema") != matchedio.SCHEMA:
+        return str(document.get("tag") or "tracks")
+    if tracks_doc is not None:
+        path = tracks or matchedio.tracks_path(document)
+        tag = tracks_doc.get("tag") or Path(path).stem.removesuffix("-refined").removesuffix("-tracks")
+    else:
+        tag = Path(matchedio.tracks_path(document) or "matched").stem.removesuffix("-tracks")
+    return f"{tag}-{lang}"
+
+
+def wide_of(document: dict, options: dict | None) -> bool:
+    """这次取的是不是全部：tracks 看 `keep=all`，matched 看 `show` 里有没有 `all`（文件名的 `-all` 按它，`draft_path`）。"""
+    o = options or {}
+    if document.get("schema") == matchedio.SCHEMA:
+        return "all" in matchedio.names(o.get("show"))
+    return str(o.get("keep", "main")) == "all"
+
+
+NAME_EXTS = (".script.ass", ".ass", ".srt")
+"""`name` 选项给了这些扩展名就剥掉，剩下的是 stem（`name_stem`）。"""
+
+
+def name_stem(name: str) -> str:
+    """`name` 选项 → stem：`x` / `x.ass` / `x.script.ass` / `x.srt` 都是 `x`；剥完是空串（`name=.ass` 之类）报错。"""
+    name = stem = str(name)
+    for ext in NAME_EXTS:
+        if name.lower().endswith(ext):
+            stem = name[:-len(ext)]
+            break
+    if not stem:
+        raise ValueError(f"name 剥掉扩展名后是空的：{name!r}（name 是文件名的 stem，如 name=v）")
+    return stem
+
+
+def out_stem(document: dict, options: dict | None, variant: str = "", tracks_doc: dict | None = None, tracks: str = "") -> str:
+    """一份阶段 3 产出（字幕稿、最终 ASS、SRT）的 stem：给了 `name` 就只用它（`name_stem`，不接 `-all`、不接 `variant`）；
+    没给是 `stem_of` 接上按实际取哪些（`wide_of`）的 `-all`，或者 `variant`（`dev` 的 `-dev`，替代 `-all`：`dev` 本来就取全部）。
+    文件名只看内容、不看预设名：`default_main --opt keep=all` 也写 `<stem>-all.*`。"""
+    o = options or {}
+    if o.get("name"):
+        return name_stem(o["name"])
+    return stem_of(document, str(o.get("lang", "jp")), tracks_doc, tracks) + (variant or ("-all" if wide_of(document, o) else ""))
+
+
+def draft_path(document: dict, output_dir, options: dict | None, variant: str = "", tracks_doc: dict | None = None) -> Path:
+    """字幕稿写在哪：`<output_dir>/<out_stem>.script.ass`。`render_script` 和 `default` 预设写之前的预检都走这一处。
+    matched 要 tracks 的 `tag` 起名：`tracks_doc` 没给就读一次（`tracks_of`）。"""
+    tracks = ""
+    if document.get("schema") == matchedio.SCHEMA:
+        tracks = tracks_file(document, options)
+        if tracks_doc is None:
+            tracks_doc, tracks = tracks_of(document, options, align=False)
+    return Path(output_dir) / f"{out_stem(document, options, variant, tracks_doc, tracks)}.script.ass"
+
+
+def build_items(document: dict, options: dict | None, align: bool = True,
+                marks: placeholders.Marks | None = None, tracks_doc: dict | None = None
+                ) -> tuple[list[Item], dict, str, str, str]:
+    """按预设的选项构造条目，不写文件：返回 `(条目, tracks 产物, 文件名的 stem（`stem_of`）, 说明, 来源)`。
+    matched 译文里的占位标成 `` [`编号:值] ``；要图例、要打提示就传一个 `placeholders.Marks(document.get("fills"), lang)` 进来，用完它记着编号。`render_script` 写字幕稿、
+    `default_srt` 写 SRT 都走这里，所以两者一条对一条。`align=False` 不查 `regions[].align`、也不查 matched 的文本框画像（`need_textbox`）：SRT 用不到对齐和摆行，较早的产物照样能出。
+
+    options（字符串，`render --opt` 原样给的）：
+    * tracks：`keep`（`main` 默认 / `all`）；
+    * matched：`show` / `hide`（逗号分隔的组名、`fill`，`show` 另认 `all`；显示协议，`matched_visible`）、`lang`（jp 默认 / cn / en）、
+      `tracks`（产它的那份 `*-tracks.json`，默认按 `provenance.subs` 找）、`style`（`on` 默认 / `off`：剧本里的粗体 / 斜体 / 下划线 /
+      删除线 / 字色带不带，`STYLE_MODES`）、`ruby`（`on` 默认 / `off`：剧本里的 Ruby 写不写成标记，`RUBY_MODES`）——tracks 上没有剧本，
+      这两个取值照核、不起作用。`keep` / `layers` 传了就报错。选项先过 `tracks_of`（`tracks_doc` 给了就不再读 tracks）。
+
+    matched 的条目：可见、有 `lang` 文本的叠加条目（`project_items`），再加 OCR 原文（`ocr_items`）——
+    `unmatched` 组可见时画 `matchedio.fed_rest` 给的 unmatched 事件和**可见、但没有 `lang` 文本**的条目的事件（已被画出的条目用到的除外），
+    `unfed` 组可见时画 unfed 事件；正文条目原文整块借来的事件（`borrowed`，在那个条目的底板下）两组都不画。退回画的名牌（名牌层的事件、带建轨名牌标的事件）一律是 `stray_name`。"""
+    o = dict(options or {})
+    style, ruby = str(o.get("style", "on")), str(o.get("ruby", "on"))
+    doc, tracks = tracks_of(document, o, align, tracks_doc)
+    if document.get("schema") == matchedio.SCHEMA:
         vis = matched_visible(document, o)
         lang = str(o.get("lang", "jp"))
-        matchedio.need_lang(document, lang)
-        tracks = str(o.get("tracks") or matchedio.tracks_path(document))
-        if not tracks or not Path(tracks).is_file():
-            raise FileNotFoundError(
-                f"找不到这份匹配产物对应的 tracks（provenance.subs = {matchedio.tracks_path(document)!r}）；"
-                f"叠加和 SRT 都要它的事件和时刻，用 options['tracks'] 指过去")
-        doc = tracksio.load(Path(tracks))
-        if align:
-            need_align(doc, tracks)
-            need_textbox(document)
         drawn: set[int] = set()
         bare: set[int] = set()
         marks = marks if marks is not None else placeholders.Marks(document.get("fills"), lang)
@@ -1076,20 +1581,13 @@ def build_items(document: dict, options: dict | None, align: bool = True,
                     x.kind = matchedio.STRAY_NAME
                 items.append(x)
             note += "，另画 OCR 原文：" + "、".join(f"{g} {len(ids)} 个事件" for g, ids in raw.items() if g in vis.groups)
-        tag = doc.get("tag") or Path(tracks).stem.removesuffix("-refined").removesuffix("-tracks")
-        return items, doc, f"{tag}-{lang}", note, f"{tag} {matchedio.SCHEMA}"
-    bad = [k for k in ("show", "hide", "layers") if k in o]
-    if bad:
-        raise ValueError(f"tracks 产物没有 {' / '.join(bad)} 选项（show / hide 按匹配器声明的组选，只对匹配产物）；取哪些用 keep=main|all")
+        stem = stem_of(document, lang, doc, tracks)
+        return items, doc, stem, note, f"{stem.removesuffix('-' + lang)} {matchedio.SCHEMA}"
     keep = str(o.get("keep", "main"))
-    if keep not in KEEPS:
-        raise ValueError(f"keep 只能取 {list(KEEPS)}：{keep!r}")
-    doc = document
-    if align:
-        need_align(doc, str(doc.get("tag") or "这份 tracks"))
-    base = str(doc.get("tag") or "tracks")
+    base = stem_of(doc)
     note = f"OCR 原文，{'主轨 + 名牌' if keep == 'main' else '全部区域轨'}"
-    return mark_names(tracks_items(doc, keep)), doc, base, note, f"{base} {tracksio.SCHEMA}"
+    items = tracks_items(doc, keep)
+    return mark_names(offmain_names(items) if keep == "all" else items), doc, base, note, f"{base} {tracksio.SCHEMA}"
 
 
 OVERWRITE = contextvars.ContextVar("flowocr_script_overwrite", default=True)
@@ -1098,10 +1596,43 @@ OVERWRITE = contextvars.ContextVar("flowocr_script_overwrite", default=True)
 
 
 class ScriptExists(FileExistsError):
-    """`OVERWRITE` 关着时要写的字幕稿已经在：一个文件都还没写。"""
+    """`OVERWRITE` 关着时要写的字幕稿已经在：一个文件都还没写。`drafts` 是已经在的稿；`commands` 是每份稿改完出成品的命令
+    （阶段 4、5 各一行）。阶段 3 只知道稿在哪，给通用的 `flowocr-typeset <稿>`；叠加预设知道样子和阶段 4 的选项，接住后换上自己的
+    （`presets._overlay.retype_cmd`）。"""
+
+    def __init__(self, drafts, commands: list[list[str]] | None = None):
+        self.drafts = [Path(p) for p in drafts]
+        self.commands = commands or [finish_cmds(p) for p in self.drafts]
+        super().__init__(str(self))
+
+    def __str__(self) -> str:
+        lines = ["字幕稿已经在（可能是改过的），不覆盖、这次一个文件都没写：", *(f"  {p}" for p in self.drafts),
+                 "改过的稿要出成品，对它直接跑阶段 4、5：", *(f"  {c}" for cs in self.commands for c in cs),
+                 "要从产物重出就加 --force（会冲掉稿里的改动，改过的先另存一份），或用 --outdir 写到别处"]
+        return "\n".join(lines)
 
 
-def render_script(document: dict, output_dir, options: dict | None, suffix: str = ""
+def finish_cmds(draft, typeset: str | None = None) -> list[str]:
+    """一份字幕稿出成品的两行命令：阶段 4（`typeset`，默认通用的 `flowocr-typeset <稿>`）和阶段 5（烧阶段 4 默认写出的最终 ASS）。"""
+    from flowocr.typeset.core import default_out
+    draft = Path(draft)
+    return [typeset or f"flowocr-typeset {subprocess.list2cmdline([str(draft)])}",
+            f"flowocr-burn {subprocess.list2cmdline([str(default_out(draft))])}"]
+
+
+def check_script(document: dict, options: dict | None, tracks_doc: dict | None = None) -> dict:
+    """`render_script` 写文件之前会核的选项，先核一遍、不写文件：效果（`effect_modes`）、`why`、取条目的（`tracks_of`，含对齐判定和语种）。
+    返回读到的 tracks 产物，交给后面的 `render_script` 复用（`default` 预设的预检）。"""
+    o = options or {}
+    effect_modes(o)
+    if str(o.get("why", "off")) not in ("off", "on"):
+        raise ValueError(f"why 只能是 off / on：{o.get('why')!r}")
+    if o.get("name"):
+        name_stem(str(o["name"]))                      # 剥完是空串的先报
+    return tracks_of(document, o, True, tracks_doc)[0]
+
+
+def render_script(document: dict, output_dir, options: dict | None, variant: str = "", tracks_doc: dict | None = None
                   ) -> tuple[Path, Counter, list[Item], dict]:
     """阶段 3 的实现：吃 tracks（叠 OCR 原文）或 matched（叠剧本译文），写一份字幕稿。
 
@@ -1109,25 +1640,23 @@ def render_script(document: dict, output_dir, options: dict | None, suffix: str 
     * `keep`（tracks）/ `show` / `hide` / `lang` / `tracks` / `style` / `ruby`（matched）：取哪些条目、带不带剧本的样式和 Ruby，见 `build_items`；
     * `why`：`on` 把效果判定的依据写进每行的 `fo`（dev 审计用）；
     * `typewriter`（off / on / dim，dim 在这里等于 on）、`fade`（off / on）：off 就不判、不写；
-    * `name`：文件名（默认 `<tag>[-<lang>]-<suffix>.script.ass`；叠加预设给的 `suffix` 是预设名，不给时 tracks 是 `keep`，
-      matched 是 `all`（`show` 里有 `all`）或 `main`）。
+    * `name`：文件名的 stem（`.script.ass` / `.ass` / `.srt` 剥掉，`name_stem`），写 `<stem>.script.ass`；
+      不给时是 `<tag>[-<lang>]`，取全部（tracks 的 `keep=all`、matched 的 `show` 里有 `all`）时接 `-all`，`variant`（`dev` 的 `-dev`）替代它（`draft_path`）。
+    `tracks_doc`：matched 对应的 tracks 产物已经读过的（`check_script` 返回的），不再读一遍。
 
     字幕稿已经在、`OVERWRITE` 又关着时报 `ScriptExists`，什么都不写（叠加预设先写字幕稿，所以最终 ASS 也不动）。"""
     o = dict(options or {})
-    if not suffix:
-        suffix = (("all" if "all" in matchedio.names(o.get("show")) else "main") if document.get("schema") == matchedio.SCHEMA
-                  else str(o.get("keep", "main")))
     typewriter, fade = effect_modes(o)
     why = str(o.get("why", "off"))
     if why not in ("off", "on"):
         raise ValueError(f"why 只能是 off / on：{why!r}")
     marks = placeholders.Marks(document.get("fills"), str(o.get("lang", "jp")))
-    items, doc, base, note, source = build_items(document, o, marks=marks)
+    items, doc, _stem, note, source = build_items(document, o, marks=marks, tracks_doc=tracks_doc)
     out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    p = out / str(o.get("name") or f"{base}-{suffix}.script.ass")
+    p = draft_path(document, out, o, variant, doc)
     if p.exists() and not OVERWRITE.get():
-        raise ScriptExists(f"{p} 已经在（可能是改过的字幕稿），不覆盖：要重出就加 --force（改过的先另存一份），或用 --outdir 写到别处")
+        raise ScriptExists([p])
+    out.mkdir(parents=True, exist_ok=True)
     info = {"FlowOCR Source": f"{source} events-sha256:{events_fingerprint(doc)}",
             "FlowOCR Code": provenance.git_head(), "FlowOCR Note": note, **marks.legend()}
     if (doc.get("provenance") or {}).get("video"):
@@ -1145,7 +1674,7 @@ def render_script(document: dict, output_dir, options: dict | None, suffix: str 
         # 选项照这次实际生效的给（预设会替用户加 show=all / keep=all），照抄就是同一组条目
         opts = "".join(f" --opt {subprocess.list2cmdline([f'{k}={o[k]}'])}" for k in timing_check.OPTS if k in o)
         print(f"⚠ {timing_check.report(sus, timing_check.span_hours(items), show=0).splitlines()[0]}"
-              f"——逐条看：{paths.python_cmd()} -m flowocr.output.timing_check <这份产物>{opts}")
+              f"——逐条看：flowocr-timing-check <这份产物>{opts}")
     marks.say("字幕稿")
     return p, n, items, widths
 
@@ -1169,8 +1698,10 @@ def srt_text(it: Item) -> list[str]:
 
 
 def srt_start_full(it: Item) -> int:
-    """`start=full` 的起点：进条目的正文行（不含半截行）全字出现的最晚时刻，夹在条目里（同 `export.cue_start` 的理由：
-    取最早的会退回首字出现）；没有全字时刻的照首字。"""
+    """`start=full` 的起点：进条目的正文行（不含半截行）全字出现的最晚时刻，夹在条目里（同 `tracksio.cue_start` 的理由：
+    取最早的会退回首字出现）；没有全字时刻的照首字。匹配器按时间切开的一段（`split`）也照首字：事件的全字时刻是整个事件的。"""
+    if it.split:
+        return it.start_us
     fulls = [e["t_full"] for e in it.events if e.get("t_full") is not None]
     return max(it.start_us, min(max(fulls), it.end_us - 1)) if fulls else it.start_us
 

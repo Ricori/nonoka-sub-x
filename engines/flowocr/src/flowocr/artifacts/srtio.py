@@ -67,6 +67,10 @@ def count_cues(path: str | Path) -> int:
     txt = p.read_text(encoding="utf-8-sig", errors="replace")
     if p.suffix.lower() == ".ass":
         return sum(1 for ln in txt.splitlines() if ln.startswith("Dialogue:"))
+    return _count_srt(txt)
+
+
+def _count_srt(txt: str) -> int:
     return sum(1 for ln in txt.splitlines() if "-->" in ln)
 
 
@@ -94,8 +98,15 @@ def read_ass(path: str | Path, *, strict: bool = True) -> list[Cue]:
 
 def read_srt(path: str | Path, *, sort: bool = False, strict: bool = True) -> list[Cue]:
     p = Path(path)
+    out = parse_srt(p.read_text(encoding="utf-8-sig", errors="replace"), p.name, strict=strict)
+    return sorted(out, key=lambda c: (c.start, c.end)) if sort else out
+
+
+def parse_srt(txt: str, name: str, *, strict: bool = True) -> list[Cue]:
+    """SRT 文本 -> cue（`source` 记 `name`）。`read_srt` 读文件走这里，`tracksio.track_cues` 从产物投影也走这里——
+    导出的文件和投影都由 `format_srt` 写出（时刻向下取整到整厘秒，`fmt_ts_us`），按同一套规则读回、行同样切，从 tracks.json 投影出来的和读导出的 SRT 文件逐条相同。"""
     out: list[Cue] = []
-    for block in p.read_text(encoding="utf-8-sig", errors="replace").strip().split("\n\n"):
+    for block in txt.strip().split("\n\n"):
         m = SRT_TS.search(block)
         if not m:
             continue
@@ -103,9 +114,9 @@ def read_srt(path: str | Path, *, sort: bool = False, strict: bool = True) -> li
         lines = block.splitlines()
         out.append(Cue(g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000,
                        g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000,
-                       tuple(lines[2:]), p.name))
-    _check(p, len(out), strict)
-    return sorted(out, key=lambda c: (c.start, c.end)) if sort else out
+                       tuple(lines[2:]), name))
+    _check_n(name, len(out), _count_srt(txt), strict)
+    return out
 
 
 def read_subs(paths, *, sort_by_time: bool = False, strict: bool = True) -> list[Cue]:
@@ -125,10 +136,13 @@ def read_subs(paths, *, sort_by_time: bool = False, strict: bool = True) -> list
 
 
 def _check(p: Path, parsed: int, strict: bool) -> None:
-    n = count_cues(p)
+    _check_n(p.name, parsed, count_cues(p), strict)
+
+
+def _check_n(name: str, parsed: int, n: int, strict: bool) -> None:
     if parsed == n:
         return
-    msg = (f"{p.name}: 解析出 {parsed} 条，但权威计数是 {n} 条。"
+    msg = (f"{name}: 解析出 {parsed} 条，但权威计数是 {n} 条。"
            f"文件里有畸形块，或者它不是这个格式——不要拿这份数据继续算。"
            f"确实要宽容就显式传 strict=False。")
     if strict:
@@ -139,11 +153,14 @@ def _check(p: Path, parsed: int, strict: bool) -> None:
 # ---------- 写 ----------
 
 def fmt_ts_us(us: int) -> str:
-    ms = us // 1000
-    h, ms = divmod(ms, 3600_000)
-    m, ms = divmod(ms, 60_000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    """µs → `HH:MM:SS,mmm`，时刻取到**整厘秒**（向下取整，毫秒位总是 0；口径同 ASS 的 `export.ass_cs`）。
+
+    SRT 能写到毫秒，但字幕编辑器常按厘秒存：Aegisub 3.3 起读 SRT 时把毫秒四舍五入到厘秒，个位是 5–9 的帧首时刻
+    会被进上去、越过那一帧，晚 1 帧显示（issue #1）。写成整厘秒，读的一方截断还是四舍五入都不再改它。"""
+    rest, cs = divmod(max(us, 0) // 10_000, 100)
+    rest, s = divmod(rest, 60)
+    h, m = divmod(rest, 60)
+    return f"{h:02d}:{m:02d}:{s:02d},{cs * 10:03d}"
 
 
 def fmt_ts(seconds: float) -> str:
@@ -156,11 +173,15 @@ def write_srt_blocks(path: str | Path, blocks) -> int:
     返回条数是故意的：调用方应当把它打印出来，
     这样文档里的数可以直接和 `count_cues()` 对上（boundary-refinement 报告）。
     """
+    txt, n = format_srt(blocks)
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    n = 0
-    with p.open("w", encoding="utf-8") as fh:
-        for n, (s, e, lines) in enumerate(blocks, 1):
-            body = "\n".join(lines)
-            fh.write(f"{n}\n{fmt_ts_us(s)} --> {fmt_ts_us(e)}\n{body}\n\n")
+    p.write_text(txt, encoding="utf-8")
     return n
+
+
+def format_srt(blocks) -> tuple[str, int]:
+    """blocks: 可迭代的 (start_us, end_us, [行...]) -> (SRT 文本, 条数)。"""
+    parts = [f"{n}\n{fmt_ts_us(s)} --> {fmt_ts_us(e)}\n" + "\n".join(lines) + "\n\n"
+             for n, (s, e, lines) in enumerate(blocks, 1)]
+    return "".join(parts), len(parts)

@@ -6,10 +6,10 @@
   （原 `tools/game_patches.py`，2026-09-22 搬进来；那个文件现在是把字典翻成 CLI 参数的薄适配）。
   `context` 给 `game`（`genshin` / `starrail` / `zzz`）或 `tag`（素材标签，前缀认游戏，同 `gamescript.TAG_GAME`）。
 * `match(document, context, options)`：`document` 是 `*-tracks.json` 的 dict；`context["ref"]` 是 `gamescript` 产的剧本 JSON 路径，
-  `context["tracks_path"]` 是那份 tracks 的路径（记进 provenance；`feed == "main"` 时从它取主轨 SRT）。
+  `context["tracks_path"]` 是那份 tracks 的路径（记进 provenance 的 `subs`；`feed == "main"` 时主轨从 `document` 投影，不读 SRT）。
   返回 `*-matched.json` 的 dict（`scriptmatch.SCHEMA`）。判据和 CLI `scriptmatch.py` 是同一份 `run_match`。
 
-`options` 的键和默认值同 `scriptmatch.py` 的旋钮：`feed`（nonoise）、`feed_panel`（keep）、`fuzzy`（0.75）、
+`options` 的键和默认值同 `scriptmatch.py` 的旋钮：`feed`（scored）、`feed_panel`（keep）、`fuzzy`（0.75）、
 `merge_gap`（`scriptmatch.MERGE_GAP`）、`overlay`（True）、`readables`（False，阅读面板长文本，要文本包有 readables 表）/ `obs`（None）。
 """
 from __future__ import annotations
@@ -32,6 +32,10 @@ PATCHES: dict[str, dict] = {
     "starrail": {"region_time_gate": 2},
 }
 """游戏 -> build_tracks 的参数覆盖。键是参数名（`region_time_gate`），不是 CLI 旗标。"""
+
+CONTEXT_KEYS = ("ref", "game", "tag", "layout", "viewport")
+OPTION_KEYS = ("feed", "feed_panel", "fuzzy", "merge_gap", "overlay", "readables", "obs")
+"""认哪些 `--ctx` / `--opt` 键（`extensions.warn_unknown_keys`，别的键打警告）；`match` / `cluster_patch` 多读一个键要加在这里。"""
 
 
 def _flag(v) -> bool:
@@ -64,15 +68,15 @@ def match(document: dict, context: dict, options: dict | None = None) -> dict:
         raise ValueError("gametext 匹配器要 context['ref']（gamescript 产的剧本 JSON 路径）")
     ref = GA.load_ref(Path(ref_path))
     tracks_path = str(context.get("tracks_path") or "")
-    params = {"feed": o.get("feed", "nonoise"), "feed_panel": o.get("feed_panel", "keep"), "readables": _flag(o.get("readables", False)),
+    params = {"feed": o.get("feed", "scored"), "feed_panel": o.get("feed_panel", "keep"), "readables": _flag(o.get("readables", False)),
               "fuzzy": float(o.get("fuzzy", 0.75)), "merge_gap": float(o.get("merge_gap", SM.MERGE_GAP))}
     res = SM.run_match(ref, tracks_path, params["feed"], params["feed_panel"], params["fuzzy"], params["merge_gap"],
                        overlay=_flag(o.get("overlay", True)), readables=params["readables"],
                        obs=o.get("obs"), doc=document, events=needs_events(ref), layout=context.get("layout"), viewport=context.get("viewport"))
     st = SM.match_stats(ref, res["recs"], res["suspect_raw"])
-    return SM.matched_doc(ref, res["recs"], res["n_raw"], st, str(ref_path), res["subs_path"], res["tp"],
+    return SM.matched_doc(ref, res["recs"], res["cues_raw"], st, str(ref_path), res["subs_path"], res["tp"],
                           list(context.get("argv") or []), params, res["items"], res["ov_stats"], res["evs"], res["textbox"],
-                          fills(ref, res["recs"], res["evs"]), res["name_ink"])
+                          fills(ref, res["recs"], res["evs"]), res["name_ink"], res["orig"], res["feed_stats"])
 
 
 # ---------------------------------------------------------------- 占位的值（owner 2026-10-05）

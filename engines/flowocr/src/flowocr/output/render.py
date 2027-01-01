@@ -1,6 +1,6 @@
 """阶段 3 的薄入口：拿一份**阶段 2 的产物**，跑一个输出预设。
 
-    python -m flowocr.output.render out/x/x-tracks.json --outdir tmp/x                       # 默认预设 default
+    python -m flowocr.output.render out/x/x-tracks.json --outdir tmp/x                       # 默认预设 default：主轨叠加、全部轨叠加、主轨 SRT
     python -m flowocr.output.render out/x/x-tracks.json --preset default_srt --outdir tmp/x
     python -m flowocr.output.render out/x/x-matched.json --preset dev --outdir tmp/x --opt lang=cn
     python -m flowocr.output.render out/x/x-tracks.json --preset D:/mine/preset.py --outdir tmp/x --opt start=full
@@ -10,14 +10,14 @@
 
 | schema | 读法 | 内置预设 |
 | --- | --- | --- |
-| `flowocr-tracks/1` | `tracksio.load` | 叠加三个（`default` / `default_all` / `dev`，叠 OCR 原文）、`script`（只写字幕稿）、`default_srt`（主轨一份 SRT） |
-| `flowocr-matched/8` | `matchedio.load` | 叠加三个（叠剧本译文）、`script`、`default_srt`（叠上去的译文一份 SRT）、`matched_srt`（拍平成 SRT） |
+| `flowocr-tracks/1` | `tracksio.load` | `default`（下面三份一次出齐）、叠加三个（`default_main` / `default_all` / `dev`，叠 OCR 原文）、`script`（只写字幕稿）、`default_srt`（主轨一份 SRT） |
+| `flowocr-matched/8` | `matchedio.load` | `default`、叠加三个（叠剧本译文）、`script`、`default_srt`（叠上去的译文一份 SRT）、`matched_srt`（拍平成 SRT） |
 | 别的（用户匹配器自己的格式） | 原样 `json.load`，**不校验** | 只有声明了这个 schema 的预设收（见 `ACCEPTS`） |
 
 不给 `--preset` 时：匹配产物里有匹配器的推荐（`provenance.recommend`，`flowocr.extensions.recommendation`）就用它（命令行 `--opt` 优先），
-否则是 **`default`**（生产默认，owner 2026-09-24）：只留主轨的叠加字幕。叠加预设写两份——
-可编辑的字幕稿（`*.script.ass`，阶段 3）和最终 ASS（阶段 4 `flowocr.typeset`）；三个的差别见
-`flowocr.output.presets._overlay` 和 script-fx 计划。
+否则是 **`default`**（生产默认，owner 2026-12-16）：一次出齐主轨的叠加（`default_main`）、全部轨的叠加（`default_all`）和主轨的 SRT
+（`default_srt`），见 `flowocr.output.presets.default`。叠加预设每份写两个文件——可编辑的字幕稿（`*.script.ass`，阶段 3）和最终 ASS
+（阶段 4 `flowocr.typeset`）；三个叠加预设的差别见 `flowocr.output.presets._overlay`。
 
 匹配产物上画哪些由**显示协议**定：匹配器在产物里声明组和档位（`display`），内置预设都按 `--opt show=…` / `hide=…` 算可见集合
 （`matchedio.visible`、`script.matched_visible`）；`keep` 只留给 tracks 产物，`layers` 已去掉，对匹配产物传这两个都报错。
@@ -26,8 +26,9 @@
 而不是让它在预设内部以 `KeyError` 的形式炸（"失败不冒充成功"，计划）。不声明就是什么都收。
 `--opt k=v` 原样交给预设的 `options`（值是字符串，预设自己解释）；预设要什么参数、默认多少，是它自己的事。
 
-`--burn plate|inpaint|hq` 在叠加预设之后接着跑阶段 5（`flowocr.burn`），把预设返回的最终 ASS 烧进源视频，编码参数全用阶段 5 的默认；
-只配内置的叠加预设。`inpaint` / `hq` 走 inpainting：没给 `plate` 时替用户带上 `plate=src`（底板只盖原文，抹的也只是原文）。
+`--burn plate|inpaint|hq` 在叠加预设之后接着跑阶段 5（`flowocr.burn`），把预设返回的第一个最终 ASS 烧进源视频，编码参数全用阶段 5 的默认；
+只配内置的叠加预设和 `default`（它只烧主轨那份，另外两份照写）。`inpaint` / `hq` 走 inpainting：没给 `plate_src` / `plate`（旧写法）时
+替用户带上 `plate_src=erase`（阶段 4 写擦除标记、只抹原文，译文默认不垫底）——经 `_overlay.BURN_PLATE` 交给要烧的那份，`default` 的全部轨那份不带。
 """
 from __future__ import annotations
 
@@ -42,6 +43,8 @@ from flowocr.output.presets import _overlay
 
 BURN = {"plate": None, "inpaint": "default", "hq": "hq"}
 """`--burn` 的取值 -> 阶段 5 的 inpainting 档（None 是底板路线，原样烧）。"""
+BURNABLE = ("default", *_overlay.PRESETS)
+"""`--burn` 配得上的预设：返回的第一个是要烧的最终 ASS（`default` 是主轨那份）。"""
 
 
 def load_doc(path: Path) -> dict:
@@ -78,12 +81,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("doc", metavar="产物", help="阶段 2 的产物：*-tracks.json 或 *-matched.json")
     ap.add_argument("--preset", default=None,
                     help="内置名（%s）/ 模块名 / .py 路径。不给时用匹配产物里匹配器推荐的（provenance.recommend，连同它的选项），"
-                         "没有推荐就是 default；显式给了就照用，推荐的选项不带上" % "、".join(extensions.builtin_names("preset")))
+                         "没有推荐就是 default（一次出齐主轨叠加、全部轨叠加、主轨 SRT）；显式给了就照用，推荐的选项不带上"
+                         % "、".join(extensions.builtin_names("preset")))
     ap.add_argument("--outdir", default="", help="默认写在产物旁边")
     ap.add_argument("--opt", action="append", default=[], metavar="K=V", help="给预设的选项，可多次")
     ap.add_argument("--burn", choices=tuple(BURN),
-                    help="叠加预设写完接着跑阶段 5，把最终 ASS 烧进源视频：plate 原样烧；inpaint / hq 先抹掉底板盖住的原文"
-                         "（没给 plate 时带上 plate=src）。编码参数用阶段 5 的默认，要改就对最终 ASS 另跑 flowocr-burn")
+                    help="叠加预设写完接着跑阶段 5，把最终 ASS 烧进源视频（default 烧主轨那份）：plate 原样烧；inpaint / hq 先抹掉原文"
+                         "（没给 plate_src 时给要烧的那份带上 plate_src=erase）。编码参数用阶段 5 的默认，要改就对最终 ASS 另跑 flowocr-burn")
     ap.add_argument("--force", action="store_true",
                     help="字幕稿（*.script.ass）已经在时也覆盖；不给时不覆盖、报错退出（它可能是改过的）")
     a = ap.parse_args(argv)
@@ -97,7 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     doc = load_doc(src)
     spec = a.preset
     rec = (doc.get("provenance") or {}).get("recommend")
-    if spec is not None and rec and rec["preset"] != provenance.portable(spec):     # 推荐里记的是 portable() 写法
+    # 推荐里记的是解析过符号链接的 .py 再过 portable()（`extensions.recommendation`）：比之前这边也一样解析，
+    # 不然经过链接的目录（macOS 的 /var -> /private/var）会把同一个文件当成两份
+    given = str(Path(spec).resolve()) if spec is not None and spec.endswith(".py") else spec
+    if spec is not None and rec and rec["preset"] != provenance.portable(given):
         # 显式给的照用，只提示一句（owner 2026-10-06）
         print(f"（匹配器 {rec.get('by')} 推荐的是预设 {rec['preset']}" + (f"，选项 {rec['opts']}" if rec.get("opts") else "") + "）")
     if spec is None:
@@ -109,21 +116,21 @@ def main(argv: list[str] | None = None) -> int:
         else:
             spec = "default"
     if a.burn:
-        if spec not in _overlay.PRESETS:
-            raise SystemExit(f"--burn 只配内置的叠加预设（{'、'.join(_overlay.PRESETS)}）：{spec}")
-        if BURN[a.burn]:
-            opts.setdefault("plate", "src")
-            if opts.get("plate_color") == "on":
-                raise SystemExit("inpainting 读不出取过色的底板：--burn inpaint / hq 时去掉 --opt plate_color=on")
+        if spec not in BURNABLE:
+            raise SystemExit(f"--burn 只配内置的叠加预设（{'、'.join(BURNABLE)}）：{spec}")
+        if BURN[a.burn] and opts.get("plate_color") == "on":
+            raise SystemExit("inpainting 读不出取过色的底板：--burn inpaint / hq 时去掉 --opt plate_color=on")
     preset = extensions.load(spec, "preset")
     check_accepts(preset, doc, spec)
     outdir = Path(a.outdir) if a.outdir else src.parent
     token = script.OVERWRITE.set(a.force)
+    plate = _overlay.BURN_PLATE.set("erase" if a.burn and BURN[a.burn] else None)
     try:
         written = preset.render(doc, outdir, opts)
     except script.ScriptExists as ex:
         raise SystemExit(str(ex)) from None
     finally:
+        _overlay.BURN_PLATE.reset(plate)
         script.OVERWRITE.reset(token)
     for p in written:
         print(p)

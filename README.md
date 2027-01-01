@@ -323,7 +323,7 @@ nonoka-sub-x/
 | **Nemotron-3-Diarization** | 说话人分离 | [nvidia/Nemotron-3-Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) | OpenMDW |
 | **WeSpeaker ResNet34** | 说话人声纹提取 | [pyannote/wespeaker-voxceleb-resnet34-LM](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM) | CC BY 4.0 |
 | **PLDA 参数** | 说话人聚类 | [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) | CC BY 4.0 |
-| **FlowOCR** | 画面文字识别引擎 | `engines/flowocr/`（上游 v1.0.0 / `fc813fc`） | GPL-3.0-or-later |
+| **FlowOCR** | 画面文字识别引擎 | `engines/flowocr/`（上游 v1.3.0 / `5f87267`） | GPL-3.0-or-later |
 | **PP-OCRv6** | 文本检测与识别模型 | PaddleOCR / PP-OCRv6 | Apache-2.0 |
 | **LaMa** | 画面原字修补抹除 | advimman/lama | Apache-2.0 |
 

@@ -269,7 +269,7 @@ def fp16_derive(src: Path, dst: Path, mark: Path | None = None, want: str = "") 
 
 
 def fp16_path(name: str) -> str:
-    """默认模型的半精度派生图（`--det-precision fp16`，defaults.md 1.58）：从 `path(name)` 那份 fp32 图派生，放在它旁边，
+    """默认模型的半精度派生图（`--det-precision fp16`，defaults-log.md 1.58）：从 `path(name)` 那份 fp32 图派生，放在它旁边，
     来源标记记源文件的 sha256 + 做法版本，对不上就重做（同 argmax 派生图的规矩，`derived_stale`）。"""
     key = f"{name}:fp16"
     if key in _ready:

@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import re
+import statistics
 
+from flowocr import placeholders
 from flowocr.artifacts import tracksio
 from flowocr.output import export
 
@@ -23,14 +25,34 @@ def plate_pad(size: float) -> float:
 EDGE_PAD = 6
 """字离画面边的最小距离（锚轴往里推、扩出的行不出画面、译文字号的宽度上限）。和底板外扩分开：边距加大不该把贴满整屏的长译文字号压小一档。"""
 
-PLATE_MODES = ("box", "rows", "text", "src")
+PLATE_MODES = ("box", "rows", "text", "textbox", "src")
 """底板怎么画（owner 2026-09-12 要三种比观感）：
 * `box`：原字幕正文框的并集，一整块；
 * `rows`：逐行一块，每行宽 = max(原文这一行的区间, 译文这一行的区间)——多行字幕不填满矩形；
-* `text`：只有译文文字底下有底板；
+* `text`：只有译文文字底下有底板，逐行一块；
+* `textbox`：只盖译文，几行译文（连读音）一整块——`text` 的整块版，不盖原文（owner 2026-11-24：两种需求各有人要）；
+  整块画在 `\\pos` 上的行（free）和别的方案一样取原框；
 * `src`：只盖原文各行（原文框外扩边距），译文超出原文的部分不加底板，更接近原生字幕（owner 2026-10-30；
   阶段 5 的 inpainting 路线默认用它，只抹原文）。调用方传原文框（`src_box`），`text_w` / `axis` / `text_h` 不看；
-  整块画的行（单框、行数对不上）和别的方案一样取原文框的外接矩形，几个框之间的空隙也盖上。"""
+  整块画的行（单框、行数对不上）和别的方案一样取原文框的外接矩形，几个框之间的空隙也盖上。
+这五个是用户能写的值（阶段 4 的 `--opt plate=` 和字幕稿行上的 `;plate=`），现在是"原文 / 译文 / 形状"三项（`plate_src` / `plate_tr` / `plate_shape`）的简写，
+展开见 `typeset.core.LEGACY_PLATE`。"""
+INNER_MODES = PLATE_MODES + ("srcbox", "none")
+"""阶段 4 内部的画法：用户能写的五个，加三项推出来才有的两个——`srcbox`（只盖原文、一整块）、`none`（不画）。"""
+
+
+def src_only(mode: str) -> bool:
+    """只盖原文的画法（`src` / `srcbox`）：底板按原文框算，译文扩出的行、读音都不并进来。"""
+    return mode in ("src", "srcbox")
+
+
+def whole(mode: str) -> bool:
+    """一整块的画法（`box` / `textbox` / `srcbox`）。"""
+    return mode in ("box", "textbox", "srcbox")
+
+
+TIDY_EM = 1.0
+"""修整齐（`tidy`）的阈值：这么多个字号以内的边对齐、竖直缝合上。"""
 
 OVERLAY_MIN_SCALE = 0.75
 """叠加字号不低于"按框高换算的字号"的这么多（owner 2026-09-12：第五个选项字被压得过小）。只给译文。"""
@@ -38,6 +60,29 @@ OVERLAY_MIN_SCALE = 0.75
 ANCHOR = {"left": 4, "center": 5, "right": 6}
 """对齐方式 → `\\an`（竖直居中，横向锚左沿 / 中心 / 右沿）。"""
 ALIGN_OF = {v: k for k, v in ANCHOR.items()}
+
+
+EMPTY_LINE = 0.5
+"""libass 里一个字也没有的空行只占半行高；行距就是字号（ASS 把字体缩放到 ascender + descender = 字号）；末尾的一个换行不画。
+2026-11-24 用 libass 渲微软雅黑 48 / 100 号量的：「国\\N国」两行的墨迹中心差正好一个字号，「国\\N\\N国」差 1.5 个，`\\an5` 的「\\N国」比「国」低 0.25 个，
+「国\\N」和「国」一样。"""
+
+
+def valign_of(an: int) -> str:
+    """`\\an` 的竖直锚法：1–3 下、4–6 中、7–9 上。"""
+    return "bottom" if an in (1, 2, 3) else "top" if an in (7, 8, 9) else "middle"
+
+
+def line_centers(empty: list[bool], y: float, valign: str, size: float) -> list[float]:
+    """一个元素画出来的几行（末尾的换行已去掉）各自行框的竖直中心：竖直锚点 `y`、锚法 `valign`，有字的行高一个字号、空行半个（`EMPTY_LINE`）。
+    墨迹中心还要往下 `export.ink_dy` 个字号。读音（`ruby.place`）和整块画的底板跟着字长（`core.free_lines`）共用。"""
+    hs = [size * (EMPTY_LINE if e else 1.0) for e in empty]
+    acc = y if valign == "top" else y - sum(hs) / 2 if valign == "middle" else y - sum(hs)
+    out = []
+    for h in hs:
+        out.append(acc + h / 2)
+        acc += h
+    return out
 
 
 def text_span(axis: float, w: float, align: str) -> tuple[float, float]:
@@ -113,6 +158,35 @@ def bands(rects: list[list[float]]) -> list[tuple[list[float], frozenset[int]]]:
     return out
 
 
+def pieces(rects: list[list[float]]) -> list[tuple[list[float], frozenset[int]]]:
+    """几块可能互相重叠的矩形 → 不重叠的矩形，正好拼出它们的并（`bands` 会把同一横条里隔开的几块连成一条，这里不连）：
+    按全部上下沿切成横条，横条里盖着的那几块的横向区间连起来（挨着的也连）各成一段；上下相邻、横向区间和盖着的矩形都相同的段并成一块。
+    返回（矩形, 盖着它的矩形下标）。竖排列横排时的 `rows` 底板（盖原列 + 逐行盖译文）用它：半透明的底板叠起来的地方更黑。"""
+    ys = sorted({v for r in rects for v in (r[1], r[3])})
+    out: list[tuple[list[float], frozenset[int]]] = []
+    live: dict[tuple, int] = {}                 # 上一条横条里的段 (x0, x1, 盖着的) → 它在 out 里的下标
+    for ya, yb in zip(ys, ys[1:]):
+        segs: list[list] = []
+        for x0, x1, i in sorted((r[0], r[2], i) for i, r in enumerate(rects) if r[1] <= ya and r[3] >= yb and r[2] > r[0]):
+            if segs and x0 <= segs[-1][1]:
+                segs[-1][1] = max(segs[-1][1], x1)
+                segs[-1][2].add(i)
+            else:
+                segs.append([x0, x1, {i}])
+        nxt = {}
+        for x0, x1, cov in segs:
+            key = (x0, x1, frozenset(cov))
+            j = live.get(key)
+            if j is None:
+                out.append(([x0, ya, x1, yb], key[2]))
+                j = len(out) - 1
+            else:
+                out[j][0][3] = yb
+            nxt[key] = j
+        live = nxt
+    return out
+
+
 def row_bands(rows: list[list[float]], text_w: list[float], axis, align: str, text_h: float | list[float],
               src_rows: list[list[float]], pad: float, extra: list[list[float]] = ()) -> list[tuple[list[float], frozenset[int]]]:
     """`rows` 方案在译文行数和原文整块不同时的底板（`place_rows` 的 n ≠ k）：译文各行（`row_plates`）、原文整块各行、
@@ -124,7 +198,7 @@ def row_bands(rows: list[list[float]], text_w: list[float], axis, align: str, te
 def plate_rects(rows: list[list[float]], text_w: list[float], axis, mode: str, pad: float,
                 align: str = "center", text_h: float | list[float] = 0.0,
                 src_rows: list[list[float]] | None = None) -> list[list[float]]:
-    """每行一个底板矩形 [x0, y0, x1, y1]（`box` 模式一整块）。`axis` 是锚轴（一个数 = 各行共用，或逐行一个）；
+    """每行一个底板矩形 [x0, y0, x1, y1]（`box` / `textbox` / `srcbox` 模式一整块，`none` 是空）。`axis` 是锚轴（一个数 = 各行共用，或逐行一个）；
     译文区间按锚点算（`text_span`）。上下相邻的两行外扩后会叠一条，半透明时叠的地方更黑，所以从中间劈开。
     **字不出底板**：`text_h` 是正文画出来的高（以这一行的中心为准），比原文框高时底板跟着长；`box` 也把译文的左右范围并进来
     （2026-10-05 owner 截图：两行原文框隔得远、字号按两框合起来的高定成 90 号，字形 67 px 高而底板只有 46 px）。
@@ -138,11 +212,21 @@ def plate_rects(rows: list[list[float]], text_w: list[float], axis, mode: str, p
 
     def tall(r):
         return row_span(r, th_of.get(id(r), max(ths, default=0.0)))
+    if mode == "none":
+        return []
+    if mode == "srcbox":
+        return [padded(union(rows), p)] if rows else []
     if mode == "src":
         out = [padded(r, p) for r in rows]
-    elif mode == "box":
+    elif mode in ("box", "textbox"):
         spans = [text_span(a, w, align) for w, a in zip(text_w, axes)] if text_w and axis is not None else []
-        extra = list(src_rows or [])
+        if mode == "textbox":
+            # 只盖译文：横向取译文区间、竖直按各行（`row_span`），原文整块不并进来；没有字的行（首尾的空行）不算——跟着字长的底板全字后也不含它
+            got = [(s, tall(r)) for s, r, w in zip(spans, rows, text_w) if w > 0]
+            if not got:
+                return []
+            return [[min(s[0] for s, _ in got) - p, min(y[0] for _, y in got) - p, max(s[1] for s, _ in got) + p, max(y[1] for _, y in got) + p]]
+        extra = list(src_rows or []) if mode == "box" else []
         x0 = min([r[0] for r in rows + extra] + [s[0] for s in spans])
         x1 = max([r[2] for r in rows + extra] + [s[1] for s in spans])
         y0 = min([tall(r)[0] for r in rows] + [r[1] for r in extra])
@@ -153,6 +237,47 @@ def plate_rects(rows: list[list[float]], text_w: list[float], axis, mode: str, p
     for a, b in zip(out, out[1:]):
         if b[1] < a[3]:
             a[3] = b[1] = (a[3] + b[1]) / 2
+    return out
+
+
+def tidy(rects: list[list[float]], size: float) -> list[list[float]]:
+    """修整齐：一条源行画出来的几块底板（逐行或横条，从上到下）只改坐标、不改块数和顺序（打字机生长、取色按下标对得上）。
+    * 成簇：按上沿排，上下相邻（竖直缝 ≤ 阈值，交叠也算）、横向有交叠的连成一簇；
+    * 补缝：簇内相邻两块之间有缝就从中间合上，已经交叠的（读音块）不动；
+    * 对边：左沿、右沿各自独立，从上往下贪心分组，组内最外与最内之差 ≤ 阈值才并进来（和组内极值比，台阶不会一路扩下去），
+      组内扩到最外那块（只扩不缩）。居中、左对齐用同一条规则。
+    阈值 `TIDY_EM` × 字号 `size`。返回新的矩形（不改传入的）。"""
+    out = [list(r) for r in rects]
+    if len(out) < 2:
+        return out
+    t = TIDY_EM * size
+    clusters: list[list[int]] = []
+    for i in sorted(range(len(out)), key=lambda i: (out[i][1], out[i][0])):
+        r = out[i]
+        for c in clusters:
+            last = out[c[-1]]
+            if r[1] - last[3] <= t and r[0] < last[2] and last[0] < r[2]:
+                c.append(i)
+                break
+        else:
+            clusters.append([i])
+    for c in clusters:
+        for a, b in zip(c, c[1:]):
+            if out[b][1] > out[a][3]:
+                out[a][3] = out[b][1] = (out[a][3] + out[b][1]) / 2
+        for k, pick in ((0, min), (2, max)):
+            group: list[int] = []
+            for i in c + [None]:
+                if i is not None and group:
+                    vs = [out[j][k] for j in group] + [out[i][k]]
+                    if max(vs) - min(vs) <= t:
+                        group.append(i)
+                        continue
+                if len(group) > 1:
+                    v = pick(out[j][k] for j in group)
+                    for j in group:
+                        out[j][k] = v
+                group = [i] if i is not None else []
     return out
 
 
@@ -226,6 +351,45 @@ EM_KEYS = (EM_REF, EM_REF * 2, LATIN_REF, LATIN_REF + " " + LATIN_REF)
 LATIN_EM_DEFAULT = 0.55
 """游戏的版式文件没给 `latin_em`（英文一个拉丁字平均占几个原文一字宽）时用的值：三款量过的游戏原神 0.56、星铁 0.53、绝区零 0.66 的中间
 （en-target 计划，英文版录像的断点尺上取的）。"""
+
+
+COL_INK = 0.82
+"""竖排的列（`fo` 的 `col` 行）字号的**上限**：一个全角字画出来的墨迹宽 ≤ 原列宽 × 这么多（`col_size`；原文字距量不出时就取它）。
+量法：竖排 8 段真值帧上 439 个竖排列框，框内笔画（含描边）的横向范围 / 列框宽，中位数 0.818、四分位 0.733–0.947（vertical-text 计划）。"""
+COL_PITCH = 1.04
+"""竖排的字距：相邻两个字中心的竖直间隔 = 一个全角字的步进宽（`em_unit` × 字号）× 这么多（`col_pitch`）。"""
+COL_INK_KEYS = tuple(EM_REF)
+"""量"一个全角字的墨迹宽"的字：`EM_REF` 的每个字单独量，取中位数（`col_ink_unit`）。阶段 3 / 4 量字宽时带上。"""
+
+
+def col_ink_unit(font: str, widths: dict) -> float:
+    """字号 1 时一个全角字的墨迹宽（`COL_INK_KEYS` 各字的中位数）；没量过退回 `em_unit`（步进宽），再没有是 1。"""
+    got = sorted(w for k in COL_INK_KEYS if (w := widths.get((font, k), 0.0)) > 0)
+    return got[len(got) // 2] if got else em_unit(font, widths) or 1.0
+
+
+def col_pitch(size: float, font: str, widths: dict) -> float:
+    """竖排字号 `size` 时的字距（像素）：`COL_PITCH` 个全角字步进宽（`em_unit`；没量过按字号算）。"""
+    return COL_PITCH * (em_unit(font, widths) or 1.0) * size
+
+
+def col_size(cols: list[list[float]], texts: list[str], font: str, widths: dict) -> int:
+    """竖排列的字号**按原文自己的字距定**，原文照原样一定放得回原列：原文字距 p = 各列"列长 ÷ 这一列的字数"的**最小值**
+    （字数是去掉空白后的字数，标点也算一格；只取字数 ≥ 2 的列）。取最小不取中位数：几列字距不一时按中位数定的字号会让最密那列
+    长出原列（竖排 8 段原文不翻译时 2 条放不回去，取最小是 0），代价是这种条目的字小一点。字号 = p ÷ (`COL_PITCH` × `em_unit`)；
+    上限是一个全角字的墨迹宽 ≤ 原列宽（几列取中位数）× `COL_INK`，没有字数 ≥ 2 的列时就取这个上限。
+    阶段 3 写字幕稿的预览字号、阶段 4 竖排原位都用它。"""
+    ws = sorted(c[2] - c[0] for c in cols)
+    w = ws[(len(ws) - 1) // 2] if ws else 0.0
+    cap = w * COL_INK / col_ink_unit(font, widths)
+    ps = sorted((c[3] - c[1]) / n for c, t in zip(cols, texts) if (n := len("".join(t.split()))) >= 2)
+    size = min(cap, ps[0] / col_pitch(1.0, font, widths)) if ps else cap
+    return max(export.FIT_MIN_SIZE, int(size))
+
+
+def union(rects: list[list[float]]) -> list[float]:
+    """几个框的外接矩形。"""
+    return [min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects)]
 
 
 def em_unit(font: str, widths: dict) -> float:
@@ -349,10 +513,19 @@ def same_size(boxes: list[tuple[int, int, list[float]]], sizes: list[int]) -> li
     return out
 
 
+def leaves_screen(path: list | None, W: int) -> bool:
+    """轨迹上有伸出画面的框（1b / 1c 写的整句虚框）。"""
+    return any(b[0] < 0 or b[2] > W for _, b in path or [])
+
+
 def axes_in_screen(rows: list[list[float]], text_w: list[float], align: str, common: bool, W: int,
-                   fixed: float | None = None) -> list[float]:
-    """锚轴，最宽那行放不进画面就把整组的轴往里推（左 / 右锚时译文比原文长会从一侧伸出去）。"""
+                   fixed: float | None = None, moving: bool = False) -> list[float]:
+    """锚轴，最宽那行放不进画面就把整组的轴往里推（左 / 右锚时译文比原文长会从一侧伸出去）。
+    `moving`（横滚，或轨迹伸出画面的在动条目，`leaves_screen`）不推：位置跟着轨迹走、出了画面的由画面边缘裁掉，
+    推了就和轨迹错开（比屏宽的横滚偏出近一个屏宽）。整条轨迹都在画面里的在动条目照旧推。"""
     axes = anchor_axis(rows, align, common, fixed)
+    if moving:
+        return axes
     spans = [text_span(a, w, align) for a, w in zip(axes, text_w)]
     lo, hi = min(s for s, _ in spans), max(z for _, z in spans)
     pad = EDGE_PAD
@@ -382,6 +555,39 @@ def stacked_axes(items: list[tuple[int, int, list[float]] | None], text_w: list[
     return axes
 
 
+HOLD = 0x100000
+"""占位标记暂时换成的私用区字（补充私用区 B，和 `script.HOLD` 的 A 区错开）：折行时整个标记当一个字。"""
+
+
+def split_held(p: str, fold) -> list[str]:
+    """占位的标记（`` [`编号:值] ``，`flowocr.placeholders`）换成一个私用区字再交给 `fold(段, 字宽)` 折行、折完换回：
+    标记被折行切开，阶段 4 先换值、后把行拼回段落，切开的标记认不出来，会原样画在画面上（外审 2026-12-10）。
+    `字宽(c)`：标记按值的字数算（阶段 4 换成值以后的长度），别的字 1。"""
+    held = [m for m in placeholders.MARK_RE.finditer(p)]
+    if not held:
+        return fold(p, lambda c: 1)
+    it = iter(range(len(held)))
+    q = placeholders.MARK_RE.sub(lambda m: chr(HOLD + next(it)), p)
+
+    def width(c: str) -> int:
+        return len(held[ord(c) - HOLD].group(2)) if HOLD <= ord(c) < HOLD + len(held) else 1
+    return ["".join(held[ord(c) - HOLD].group(0) if HOLD <= ord(c) < HOLD + len(held) else c for c in x) for x in fold(q, width)]
+
+
+def cut_rows(p: str, k: int, width=lambda c: 1) -> list[str]:
+    """中文这类不按空格断的段：每行至多 `k` 个字宽硬切（一个字比 `k` 宽就独占一行）。"""
+    out = [""]
+    n = 0
+    for c in p:
+        w = width(c)
+        if out[-1] and n + w > k:
+            out.append("")
+            n = 0
+        out[-1] += c
+        n += w
+    return out if p else []
+
+
 def block_layout(box: list[float], paras: list[str], row_h: int, font: str, widths: dict,
                  size: int | None = None, latin: bool = False) -> tuple[int, list[str]]:
     """长文本块：译文按段折行填进块里。字号从原文行高换算起，放不下就往小缩（`size` 给了就用它，只折行）；
@@ -394,7 +600,7 @@ def block_layout(box: list[float], paras: list[str], row_h: int, font: str, widt
         out = []
         for p, u in zip(paras, unit):
             k = max(1, int(bw / max(u * size, 1e-6)))
-            out += (words(p, k) if latin else [p[i:i + k] for i in range(0, len(p), k)]) + [""]
+            out += split_held(p, lambda q, w: words(q, k) if latin else cut_rows(q, k, w)) + [""]
         return out[:-1]
     if size is not None:
         return size, layout(size)
@@ -404,12 +610,48 @@ def block_layout(box: list[float], paras: list[str], row_h: int, font: str, widt
     return size, layout(size)
 
 
+def scroll_size(row: list[float], font: str, text: str | None = None, widths: dict | None = None) -> int:
+    """横滚的字号：`row` 是轨迹上的整句框（`script.path_rect`，比条带宽）。原文重画（给了 `text`）和普通条目一样按框高、框宽各给一个上限取小的，
+    宽按 `scroll_width` 分块量——叠加的字体和原文的宽高比不同，只按框高定时一整句宽出 20–50%，按进度比例滚时中段和原文错开；
+    译文只按框高（译文多长都照原文的字高画，滚的速度跟着变，D3）。"""
+    size = (row[3] - row[1]) * export.h_ratio(font)
+    w1 = scroll_width(font, text, widths) if text and widths else 0.0
+    return max(export.FIT_MIN_SIZE, int(min(size, (row[2] - row[0]) / w1) if w1 > 0 else size))
+
+
+def scroll_width(font: str, text: str, widths: dict) -> float:
+    """字号 1 时横滚一整行的墨迹宽：按 `chunks` 分块量、相加（墨迹画布 4096 px 宽，近百字的整行一次量会被截断）。"""
+    return sum(widths.get((font, c), 0.0) for c in chunks(text))
+
+
+def scroll_keys(lines: list[str]) -> list[str]:
+    """横滚的行要量的字宽（`scroll_width` 用的小块）。"""
+    return [c for ln in lines for c in chunks(ln)]
+
+
+def scroll_map(path: list, band: list[float], w: float):
+    """D3：画出来的字（译文，或字宽和原文不同的原文重画）按原文的进度比例滚。走在前面的那条边（往左滚是左沿、往右滚是右沿）离条带入口边
+    （往左滚是右边、往右滚是左边）的距离乘 k =（条带宽 + 译文宽）/（条带宽 + 原文宽）：原文刚进条带时进度 0、整句滑出时进度 1，
+    译文在每一刻和原文同进度——同一刻进、同一刻滑完，停顿、变速跟着原文。轨迹从条带中间开始（切片开头已在滚、D2 强切的后段、
+    开头的窗口没认到）也照这个进度画，不从首点起算。返回 原文框 ↦ 译文框（宽 `w`、高不变）。"""
+    w0 = statistics.median(b[2] - b[0] for _, b in path)
+    k = (band[2] - band[0] + w) / (band[2] - band[0] + w0)
+    left = path[-1][1][0] <= path[0][1][0]
+    e0 = band[2] if left else band[0]
+
+    def to(b):
+        e = e0 + k * ((b[0] if left else b[2]) - e0)
+        return [e, b[1], e + w, b[3]] if left else [e - w, b[1], e, b[3]]
+    return to
+
+
 def motion_segments(boxes: list | None, s: int, e: int) -> list[tuple[int, int, tuple, tuple]]:
     """在动的事件在 `[s, e]` 里**按轨迹逐段拆**，每段 = (起, 止, 起点框左上角, 止点框左上角)。
 
     一条从首点到末点的 `\\move` 会把中间过程抹平（先静止后上移的字被画成从头匀速滑、步进滚动被画成平滑滚动），
     所以同一位置的相邻两点是一段停顿，位置变了才是一段位移。轨迹段被 `[s, e]` 裁掉一半时端点**跟着插值**——
-    照搬原端点会把整段位移重播一遍。轨迹之外的尾巴停在最后一个位置。不动的（没有轨迹）返回一段、端点为 None。"""
+    照搬原端点会把整段位移重播一遍。轨迹之外的头尾停在第一个 / 最后一个位置：回抠把起点量到首个采样点之前（字在首票前就出现了），
+    那一截照样要画，不画的话叠加开头漏掉一截、原文裸露。不动的（没有轨迹）返回一段、端点为 None。"""
     if not boxes or len(boxes) < 2:
         return [(s, e, None, None)]
 
@@ -417,7 +659,10 @@ def motion_segments(boxes: list | None, s: int, e: int) -> list[tuple[int, int, 
         f = 0.0 if t1 <= t0 else (t - t0) / (t1 - t0)
         return (b0[0] + (b1[0] - b0[0]) * f, b0[1] + (b1[1] - b0[1]) * f)
 
+    first_t, first_b = boxes[0]
     out = []
+    if s < min(e, first_t):
+        out.append((s, min(e, first_t), (first_b[0], first_b[1]), (first_b[0], first_b[1])))
     for (t0, b0), (t1, b1) in zip(boxes, boxes[1:]):
         a, z = max(s, t0), min(e, t1)
         if z <= a:
@@ -432,14 +677,16 @@ def motion_segments(boxes: list | None, s: int, e: int) -> list[tuple[int, int, 
     return out or [(s, e, None, None)]
 
 
-def pos_tag(x: float, y: float, seg: tuple, base: tuple[float, float]) -> str:
+def pos_tag(x: float, y: float, seg: tuple, base: tuple[float, float], late: int = 0) -> str:
     """一个元素在一段里的位置标签：静止用 `\\pos`，位移用 `\\move`。`(x, y)` 是按 `base`（条目框的左上角）
-    排出来的静止位置，在动的段把它平移到轨迹上。"""
+    排出来的静止位置，在动的段把它平移到轨迹上。平移量先取整到像素：同一条的各元素（拼严的几块底板、字）平移同样多，
+    截段插值出来的半像素端点不会让各块各自取整、错开一像素。`late`（微秒）：元素比这一段晚这么久才出现，`\\move` 照整段的端点、
+    起止时刻减去它（起点是负的，libass 照样按整段插值）。"""
     a, z, p0, p1 = seg
     if p0 is None:
         return "\\pos(%.0f,%.0f)" % (x, y)
-    x0, y0 = x + p0[0] - base[0], y + p0[1] - base[1]
+    x0, y0 = x + round(p0[0] - base[0]), y + round(p0[1] - base[1])
     if p0 == p1:
         return "\\pos(%.0f,%.0f)" % (x0, y0)
-    x1, y1 = x + p1[0] - base[0], y + p1[1] - base[1]
-    return "\\move(%.0f,%.0f,%.0f,%.0f,0,%d)" % (x0, y0, x1, y1, max(z - a, 0) // 1000)
+    x1, y1 = x + round(p1[0] - base[0]), y + round(p1[1] - base[1])
+    return "\\move(%.0f,%.0f,%.0f,%.0f,%d,%d)" % (x0, y0, x1, y1, -(late // 1000), max(z - a, 0) // 1000 - late // 1000)

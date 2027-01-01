@@ -21,26 +21,25 @@ from __future__ import annotations
 
 import sys
 
+from flowocr import textfold
+
 MIN_PCTL_SAMPLES = 20
 """样本少于这么多就不报分位数。"""
 
 
-_PUNCT_CHARS = set("…。、！？!?-―ー.（）()「」『』ッっ・,，:：;；'\"’“”　")
-
-
 def content_len(text: str) -> int:
-    r"""**内容字数**：去掉 ASS 换行、空白和标点之后还剩几个字。
+    r"""**内容字数**：`textfold.content_chars` 的长度（去掉 ASS 换行、空白、标点、符号、长音和促音之后还剩几个字）。
 
     和"字符数"不是一回事：`…………。` 有 6 个字符、**0 个内容字**。
     历史上的行长分档用的是字符数，所以 `……！` 落在"3-4 字"那一档里，
     看着像"短句更容易漏"，其实那一档根本没有内容字（methodology-audit-2 报告）。
+    哪些字不算内容字只在 `textfold.is_content_char` 定义一次，这里不另列字符表。
     """
-    s = text.replace(chr(92) + "N", "")
-    return sum(1 for ch in s if ch not in _PUNCT_CHARS and not ch.isspace())
+    return len(textfold.content_chars(text))
 
 
 def is_punct_only(text: str) -> bool:
-    """去掉标点/长音/促音之后一个内容字都不剩。"""
+    """一个内容字都不剩（空串也算）。和 `textfold.punct_only` 只差在空串上：那边要求有字符。"""
     return content_len(text) == 0
 
 

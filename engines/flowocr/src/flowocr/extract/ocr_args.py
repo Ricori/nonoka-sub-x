@@ -3,7 +3,7 @@
 来历（2026-09-10 审查）：复用判据原来比的是 `_meta.argv`——**命令行字面**。
 字面比不出默认值：`--rec-bucket` 一旦翻成默认，对照臂的旧产物 argv 一字不变，
 就会被当成"当前默认"复用，而它是旧默认产的——audit-4 C7 同一个形状。
-main 为解码器单独打过一个补丁（`framesource.DEFAULT_DECODER`），
+main 为解码器单独打过一个补丁（后来删掉的 `--decoder` 的默认值），
 说明这个洞每翻一次默认就会再开一次。
 
 所以判据改成比**解析之后的值**：`run_ocr2` 把 `product_config(args)` 写进
@@ -19,30 +19,34 @@ import argparse
 import os
 from pathlib import Path
 
-from flowocr.extract import framesource
+from flowocr import hwdecode
 from flowocr.provenance import code_fp as _code_fp
 from flowocr.provenance import portable
 
 CODE_FP_FILES = (
     "src/flowocr/extract/ocr_args.py", "src/flowocr/extract/ocr_complete.py", "src/flowocr/extract/ocr_parallel.py",
-    "src/flowocr/extract/framesource.py", "src/flowocr/extract/edge_refine.py", "src/flowocr/extract/recpack.py",
+    "src/flowocr/extract/framesource.py", "src/flowocr/hwdecode.py", "src/flowocr/extract/edge_refine.py", "src/flowocr/extract/recpack.py",
     "src/flowocr/extract/ptsclock.py", "src/flowocr/extract/typewriter_fuse.py",
     # ORT 这条路的产数代码（2026-09-18 审计补上）：前后处理 + CTC 解码在 recdecode、后端封装在 recort、IPC 在 ortclient，
     # 少一个就是"换了产数的代码而指纹没动"
     "src/flowocr/extract/recdecode.py", "src/flowocr/extract/recort.py", "src/flowocr/extract/ortclient.py",
     "src/flowocr/extract/recprep.py",     # rec 前处理（管线进程和 ORT 服务进程共用这一份，2026-09-23）
+    "src/flowocr/artifacts/textdir.py",   # 竖排读法的取舍（recort 按它挑原样 / 转过去的读数，2026-11-23）
     "src/flowocr/extract/run_ocr2.py", "src/flowocr/extract/reuse_v2.py", "src/flowocr/extract/fast_det.py",
     "src/flowocr/extract/detpost.py",     # det 的配置与 DB 后处理
+    "src/flowocr/extract/finedet.py",     # --small-text：原分辨率切块补检、和粗检的框合并（smalltext 计划）
     "src/flowocr/extract/recpool.py",
     "src/flowocr/extract/regions.py",     # 自选 OCR 范围：遮罩 / 拆框改 det 与 rec 的输入（--regions）
     "src/flowocr/extract/edge_proc.py",   # --edge-proc：回抠换进程跑（消息往返替换了行对象，证据经它挂回去）
-    "src/flowocr/extract/framegrid.py",   # 取哪些帧（采样 / 辅助流的时间网格）：采样帧和证据窗口的帧都是它选的
+    "src/flowocr/extract/framegrid.py",   # 取哪些帧（采样 / 辅助流的时间桶）：采样帧和证据窗口的帧都是它选的
+    "src/flowocr/timeaxis.py",            # 窗口从哪儿 seek（mpegts 上 seek 落晚时往前退）
     "src/flowocr/extract/decode_proc.py",  # --decode-shards：只解码的子进程（帧经共享内存槽过来）
     "src/flowocr/extract/childproc.py",    # 拆进程的共用胶水（起子进程、口令、收尾）
     "src/flowocr/extract/aux_transport.py",  # 辅助流发送、取消和广播排空协议
     "src/flowocr/extract/decode_shards.py",  # --decode-shards：几路 ffmpeg 分块解、按帧号接缝
     "src/flowocr/extract/ort_server.py",   # 真跑推理的那半在另一个进程里，同样要进指纹
     "src/flowocr/extract/trt_engine.py",   # TensorRT 后端：profile、建引擎、启动自检、session 池（服务端按文件路径载入）
+    "src/flowocr/extract/coreml_ep.py",    # CoreML 后端（Apple silicon）：定死形状、动态兜底、防降级的门（服务端按文件路径载入）
     "src/flowocr/trt.py",                  # TensorRT 库在哪、版本对照（`--backend` 的判定读它）
     "src/flowocr/extract/supervisor.py",   # 外层监督者：硬解失败重不重跑、`_meta.hwaccel_fallback` 由它决定
     "src/flowocr/extract/langprobe.py",    # --ocr-lang auto 判哪种语言（config 只记字面的 auto，换了判法只能靠指纹提示）
@@ -104,6 +108,7 @@ GPU_UNAVAILABLE_MARKS = (
     "cannot open shared object file",          # Linux 上同一件事（dlopen 的说法：libcuda.so.1 / libcudnn.so.9 …，没装驱动或缺 CUDA 库）
     "有 cuda ep 却没用上",                      # ort_server：CUDA EP 注册失败、session 回落到 CPU EP（多半同样是库加载不了）
     "没有 cudaexecutionprovider",               # ort_server：这份 onnxruntime 是 CPU 包
+    "没有 coremlexecutionprovider",             # ort_server（Apple silicon）：这份 onnxruntime 没带 CoreML EP
 )
 """GPU 试推理的异常里（`run_ocr2.resolve_device`；放共享层是为了守卫够得着——run_ocr2 顶层 import 推理库），哪些说明的是**这台机器上 GPU 用不了**（退回 CPU 合理），而不是 GPU 上出了错。
 `--device auto` 只对这些退回 CPU；其余（显存不够、捕图失败、运行时报错……）报错退出——静默换 CPU 跑完会让
@@ -116,6 +121,12 @@ def gpu_unavailable(msg: str) -> bool:
     # 另一种库加载失败的说法（`Error loading "…cudnn64_9.dll" or one of its dependencies`）：要带 `.dll`，
     # 光有 "error loading" 会把"加载模型出错"也当成 GPU 不可用、静默降级
     return any(k in m for k in GPU_UNAVAILABLE_MARKS) or (".dll" in m and "load" in m)
+
+
+def gpu_ep() -> str:
+    """`--device gpu` 在这台机器上落到哪个 EP（只按平台，不探硬件）：Apple silicon 上 `coreml`（CoreML EP），其余 `cuda`
+    （CUDA EP，可再选 TensorRT，见 `--backend`）。`run_ocr2` 的便宜检查、给推理服务的参数、`_meta.backend` 都按它分支（mac-accel 计划 D4）。"""
+    return "coreml" if hwdecode.apple_silicon() else "cuda"
 
 
 def ort_device(device: str) -> str:
@@ -146,7 +157,7 @@ SCHEDULING = frozenset({"det_prefetch", "edge_proc", "decode_shards", "decode_bl
 我当时的依据是"NVDEC bit-exact + 采样格错位是硬门 + 交错 A/B 上 21,587 行文本改 0"，
 **可那只证明了 `pipe_pix=nv12` 下采样帧的像素相同**——①`bgr24` 下软硬两条路的色彩转换不同，
 像素本来就不一样（hw-decode-results 的假阳性就是这么来的），而 `SCHEDULING` 对所有配置都忽略它；
-②辅助流一边是 CPU `scale`、一边是 `scale_cuda`，**缩放器不同，`edge` 就不能自动算等价**——
+②辅助流一边是 CPU `scale`、一边是 `scale_cuda`（Mac 上是 `scale_vt`），**缩放器不同，`edge` 就不能自动算等价**——
 我只比过 `edge.on` 的条数（481 / 481），没比过数值。等价范围没证全就不该豁免，所以它回到普通产物参数：
 软硬解的 obs 互相不复用，用到时按需重建。
 
@@ -163,7 +174,8 @@ wuwa-s2 60 s 5,176 行、自选范围时间门 716/716 行，**逐行解析后�
 ⚠ 往这里加键的前提比 `ADDED_NOOP` 更硬：`ADDED_NOOP` 只赦免"默认那个值"，
 这里是**这个键取任何值都不改产物**。加之前必须拿 `obs_identical.py` 在至少一段上验过。"""
 NOISE_EQUIV = frozenset({"device", "ort_share", "ort_share_mem", "ort_max_sessions", "rec_pre", "rec_inflight", "ort_warm", "ort_spin",
-                         "det_batch", "ort_arena_extend", "ort_cublas_ws", "rec_settle", "recover_async", "det_precision", "backend", "trt_precision"})
+                         "det_batch", "ort_arena_extend", "ort_cublas_ws", "rec_settle", "recover_async", "det_precision", "backend", "trt_precision",
+                         "ort_coreml_static_max"})
 """**会改产物、但 owner 定为噪音级、可以互相复用**的旋钮（2026-09-22 owner："GPU 和 CPU 跑出来的读数差异，我定义为噪音级，可以复用"）。
 
 2026-09-23 owner 把口径放宽成一般规则："噪音级的都可直接复用，往后这类都可豁免"——
@@ -194,16 +206,20 @@ GPU / CPU 两条路的差异量级同 ORT 自己的逐次抖动（conf 动 1%~2%
 所以**不许**拿它当"逐字节相同"去引。进这张表的门槛是**对账过的噪音级**（owner 2026-09-23 起不必逐个点头，但要在文档里写明依据）。
 实际跑在哪个设备、为什么退回，在 `_meta.device_resolved` / `device_fallback` / `device_effective`。
 
-`ort_arena_extend` / `ort_cublas_ws`（2026-10-05，resource 计划，defaults.md 1.41）：只改 ORT 怎么分显存——共用 arena 怎么扩、cuBLAS 每份工作区多大。
+`ort_arena_extend` / `ort_cublas_ws`（2026-10-05，resource 计划，defaults-log.md 1.41）：只改 ORT 怎么分显存——共用 arena 怎么扩、cuBLAS 每份工作区多大。
 同模型同输入；工作区变小 cuBLAS 可能换矩阵乘算法，算的还是同一个东西。quick 六段交错两轮（`tmp/ab/res-vram`）：框全同，文本改 2 / 39,507 行、跨 0.5 门 1 行，
 都低于同一臂两次之间的底噪（A/A 跨门 7 行）；主轨六段逐字节相同；打字机真值 gi-s2 / zzz-s1 / yuka-f1 两臂逐项相同。
 
 `det_precision`（2026-10-16 翻成 fp16 默认时，owner 定后端 / 精度的差异按抖动级互相复用、不为复用加按实际精度区分的逻辑）：
 半精度派生图和 fp32 图是同一份权重，quick 六段配对行文本相同 99.64%~99.97%（同臂两轮底噪 99.76%~100%），约 1% 的框挪动、
-跟着翻 HUD 区域标签；两道门（漏字幕有内容档、打字机真值）逐项相同（defaults.md 1.58）。CPU 上开关写 fp16、实际跑 fp32，也照样互相复用。
+跟着翻 HUD 区域标签；两道门（漏字幕有内容档、打字机真值）逐项相同（defaults-log.md 1.58）。CPU 上开关写 fp16、实际跑 fp32，也照样互相复用。
 `backend` / `trt_precision`（2026-10-16，TRT 后端计划，同一次 owner 定的口径）：TensorRT 引擎和 CUDA EP 算的是同一份 fp32 权重，
 quick 六段 TRT fp32 / fp16 两道门逐项相同，fp32 的文本差异是抖动级、fp16 的确定性变化逐帧判过方向（rec-workload 计划的 fp16 质量审计）。
 实际生效的后端（装没装库、退没退回）在 `_meta.backend`，不进判据。
+`ort_coreml_static_max`（2026-12-15，mac-accel 计划 M2，同 `ort_max_sessions` 一类）：只决定哪些形状走定死维度的 CoreML session、哪些走动态形状的，
+同一个模型、同一份输入；M2 微基准里两种 session 对 CPU EP 都是 fp32 量级的差（det 框 183/183 帧相同，rec 整行 0/1130 条不同）。
+CoreML 对 CPU 本身（`device` / `backend`）留在这张表里：owner 2026-12-16 定噪音级等价、互相复用（quick 集六段事件级主轨逐条相同，
+约 5140 个事件里 CoreML 多 7 个、少 1 个，全是 UI 小字）。两边默认的 rec 批梯子不同（`4,16` 对空），那一对见 `NOISE_EQUIV_IF`。
 
 `det_engine`（现在只是身份串，见 `product_config`）**不在这张表里**：它改框，owner 逐条点头的噪音级只覆盖验证过的那一对模型，见 `NOISE_EQUIV_IF`。"""
 DEFAULT_DET_MODEL = "PP-OCRv6_medium_det"
@@ -226,7 +242,12 @@ def _async_windows(got: dict, want: dict) -> bool:
     return on(got) and on(want)
 
 
-NOISE_EQUIV_IF = {"det_engine": _det_pair_verified, "rec_window": _async_windows}
+def _ladder_pair_verified(got: dict, want: dict) -> bool:
+    """两边的 rec 批梯子都是 2 的幂（空串，旧产物缺键同此）或 `COREML_BATCH_LADDER`。"""
+    return {got.get("ort_batch_ladder", ""), want.get("ort_batch_ladder", "")} <= {"", COREML_BATCH_LADDER}
+
+
+NOISE_EQUIV_IF = {"det_engine": _det_pair_verified, "rec_window": _async_windows, "ort_batch_ladder": _ladder_pair_verified}
 """**有条件的**噪音级：只在验证过的配置对上互相复用，别的组合照常比。
 
 `det_engine`（2026-09-24，owner 逐条点头——它改框，不在"资源 / 调度类自动豁免"的范围里）：D1（ORT det 并进 rec 服务）翻默认时
@@ -238,7 +259,12 @@ HUD 数字，打字机真值与用途 2 四次运行逐项相同——**量的�
 `rec_window`（2026-10-11，owner 同意按 rec-batching 计划的判据）：异步路径上结算是"读数回来就按帧序收"，窗口只是主线程领先结算的上限，
 它和机器忙闲一样只改结果什么时候回来、于是改哪些帧真读。quick 六段上窗口 4 / 8 / 16 / 32 对旧默认（固定滞后、窗口 4）：
 疑似漏字幕判断器的覆盖逐条相同、打字机真值逐项相同（gi-s2 窗口 16 有一条因为多读出一个字配不上真值，是文本差异）、
-事件级独有的只有单字 UI 碎片和图标。**只放行两边都是异步、窗口 > 0 的配对**；同步（窗口 0 或 `--no-rec-async`）和异步之间照旧判不同。"""
+事件级独有的只有单字 UI 碎片和图标。**只放行两边都是异步、窗口 > 0 的配对**；同步（窗口 0 或 `--no-rec-async`）和异步之间照旧判不同。
+
+`ort_batch_ladder`（2026-12-16，mac-accel 计划，承接 owner 定的"CoreML 与 CPU 产物互相复用"）：Apple silicon 上 CoreML 默认 `4,16`、
+`--device cpu` 默认空（2 的幂），不放行这一对的话两边的 obs 复用不上。量过的就是这一对（defaults-log 1.103，quick 六段 4 轮：
+框全对上、文本改 37 / 39772 行、主轨逐条相同，和 CoreML 对 CPU 本身同一量级）；**只放行空串与 `4,16` 之间**，别的梯子照常比。
+不看平台：Windows 上显式给 `4,16` 的 obs 也和默认的互相复用——CUDA EP 上没量过，按推理调度类旋钮的噪音级豁免（owner 2026-09-23）放行。"""
 # 下面两个是写进旧 obs `config` 的**身份串**，值一个字都不能变（变了磁盘上的现成产物全部对不上）；它们指向的自转模型
 # 早就不用了（按文件名到模型根找，`paths.resolve_model`）。拆成两段写是给发布检查看的：这不是指向私有目录的指针。
 _OLD = "explore" + "/onnxrt/models/"
@@ -275,22 +301,21 @@ def same_value(k: str, a, b) -> bool:
 
 
 OPT_IN = frozenset({"reuse_v2", "reuse_corr_digit", "reuse_dw", "reuse_link_iou", "reuse_link_corr",
-                    "reuse_mem", "reuse_cache_mb", "reuse_moved_corr", "reuse_confirm", "reuse_dw_anchor"})
+                    "reuse_mem", "reuse_cache_mb", "reuse_moved_corr", "reuse_confirm", "reuse_dw_anchor", "reuse_probe", "reuse_probe_corr"})
 """**只在 `--reuse-v2` 打开时才进 `config`** 的那组参数（2026-09-16，reuse-budget 计划的落地臂）。
 关着时这些键一概不写：默认产物的配置和加这组旋钮之前**逐键相同**，磁盘上所有现成 obs（含整片）照旧可复用。
 开着时全部写进去，和默认产物必然不等。**默认值翻了也拦得住**：若日后 `--reuse-v2` 进默认，
 默认产物就会带上这组键，而旧产物没有——逐键比对不等、重建，正是要的。"""
 OPT_IN_HW = frozenset({"hwaccel"})
-"""`--hwaccel` 为空时不进 `config`（软解那条，含 `--decoder cv2`）。2026-09-20 起 ffmpeg 解码的默认是 `cuda`，
-所以默认产物的 config 里有它、软解产物没有——**两者互相不复用**（它不在 `SCHEDULING` 里，见那里的说明）。"""
+"""`--hwaccel` 为空时不进 `config`（软解那条）。2026-09-20 起默认硬解（2026-12-15 起写成 `auto`，`resolve` 按平台解析成
+`cuda` / `videotoolbox` 再进 config，所以 Windows 上的值照旧是 `cuda`），默认产物的 config 里有它、软解产物没有——
+**两者互相不复用**（它不在 `SCHEDULING` 里，见那里的说明）。"""
 OPT_IN_FUSED = frozenset({"refine_fused", "refine_scale", "refine_thr", "refine_aux", "aux_max_fps"})
 """同上，只在 `--refine-fused` 打开时才进 `config`（两遍合一遍，flowocr.extract.edge_refine）。它们只给 obs 行**多加** `edge`
-字段，不改文本 / 框，但带 `edge` 的产物才能喂 `refine_boundaries --decoder obs`，所以是产物参数。
+字段，不改文本 / 框，但带 `edge` 的产物才能让建轨回抠（`build_tracks --refine auto`），所以是产物参数。
 
-`refine_aux` **2026-09-17 从 NON_PRODUCT 挪进来**（审计）：原来的理由是"只管辅助流从哪个进程来，帧号和像素都一样"，
-可是 `noop` 根本不产 `edge`，`nvdec` / `cuvid` 产的 `edge` 也不一样（reuse-budget 计划：gi-s2 偏早 4–5 条、
-`aux_shift = 1`，而且没逐帧对过像素）。config 相等 = `ocr_complete` 会把空臂的 obs 当默认产物复用，
-回抠 `--decoder auto` 再挑 obs、认领到 0 条证据、整段静默退回采样级。"""
+`refine_aux` **2026-09-17 从 NON_PRODUCT 挪进来**（审计）：`noop` 根本不产 `edge`。config 相等 = `ocr_complete` 会把空臂的 obs
+当默认产物复用，建轨再认领到 0 条证据、整段静默退回采样级。"""
 """**不影响产物内容**的参数，复用时不比。收"显然只管输出去哪、打印多勤"的两个，外加 `record_corr` 和 `refine_ring`
 （帧环只能比 `ring_capacity` 的下限更大——`max(5, strides, in_flight + 4)` 个采样间隔、换算成辅助流帧数，`in_flight` 由 `edge_refine.ring_in_flight` 逐项加，所以它只改什么时候解码、不会少量出证据；**下限里必须算上 det 批的前瞻**，不然装不下就是互等死锁，2026-09-17 实测）。
 `--prefetch` 虽然已证逐字节相同，仍然照比——
@@ -301,6 +326,17 @@ OPT_IN_FUSED = frozenset({"refine_fused", "refine_scale", "refine_thr", "refine_
 （try-list-results 报告 X3 核过）。把它算进配置的代价是**所有现成 obs（含整片）一律重跑**，
 因为旧产物的 `config` 里没有这个键、逐键比对必然不等。要用 `corr` 的探针自己检查字段在不在、缺了就报错；
 开臂照旧走 `ARM=-corr`（另一个文件名），不会和默认产物混。"""
+
+
+SMALL_TEXT_MODES = ("off", "auto", "on")
+"""`--small-text` 的三档取值，按 off / 按证据补检 / 全补检的顺序。**档位名只在这里写一次**（`finedet` 也从这里取），
+日后改名只改这一行；第一个必须是空操作的那档（`ADDED_NOOP` 赦免它：旧产物没有这个键，按它算）。"""
+SMALL_TEXT_DEFAULT = SMALL_TEXT_MODES[1]
+"""默认 auto（2026-12-07 翻，defaults-log.md 1.89）：普通素材上几乎不触发，小字素材上补回 on 的大部分。"""
+SMALL_TEXT_REV = "5"
+"""小字补检的产出版本串：不是 off 时写进 `config.small_text_rev`，旧的补检产物因此判重建。改了 `finedet` 的门槛常数、
+或别的会改补检产出的地方，就升它（门槛常数变了没升，守卫按"版本串 -> 门槛哈希"表拦下）。放在这里而不是 `finedet`：
+本文件不许 import 重的东西（见开头）。"""
 
 
 def _auto_or_int(v: str):
@@ -315,23 +351,27 @@ def build_parser() -> argparse.ArgumentParser:
     # `%%` 不是笔误：argparse 会对 help 串做 % 格式化，单个 `%` 让 `--help` 直接抛 ValueError（踩过）。
     ap.add_argument("video")
     ap.add_argument("--out", required=True)
-    # 按时间网格取帧是 2026-09-24 起（`framegrid.TimeGrid`）：原来按 round(60/8) = 8 帧一帧，60 fps 上给 8 实际是 7.5 fps
+    # 按时间桶取帧（`framegrid.SampleClock`，frame-pts 计划）：每个目标时刻取该时刻及之后的第一帧，不要求整除素材帧率
     # 档位只填下面三个参数的默认值（`QUALITY`），显式给的优先；档位名不进 config（复用判据比生效值），`_meta.quality` 按生效值反推
     ap.add_argument("--quality", choices=tuple(QUALITY), default=None,
                     help=f"精度档位，决定 --fps / --aux-max-fps / --refine-scale 的默认值（显式给的优先）。"
                          f"high = 采样 2、辅助流 60、缩放 0.35；default = 辅助流降到 30；fast = 采样 1、辅助流 15、缩放 0.25。不给就是 {DEFAULT_QUALITY}")
     ap.add_argument("--fps", type=float, default=None,
-                    help="采样帧率，按时间网格取帧：不要求整除素材帧率，不整除时最高到素材帧率的一半。默认按 --quality。生效网格记 `_meta.sample_grid`")
+                    help="采样帧率：每 1/fps 秒一个目标时刻，取该时刻及之后的第一帧（同一帧只留一次），不要求整除素材帧率。"
+                         "默认按 --quality。生效值记 `_meta.sample_clock`")
     # auto 是 2026-09-22 起的默认（project-structure 计划）；GPU / CPU 产物 owner 定为噪音级、互相复用（NOISE_EQUIV）
     ap.add_argument("--device", default="auto",
                     help="推理设备，det / rec 两个后端一起听它。auto（默认）= 有可用的 GPU 就用、先试推理一次，"
                          "GPU 不可用（没卡、驱动太旧、架构不支持、库加载不了）就整体退回 CPU、原因写进 `_meta.device_fallback`，"
-                         "GPU 可用但试推理出了别的错就报错退出；gpu / gpu:N = 必须 GPU；cpu = 只用 CPU")
+                         "GPU 可用但试推理出了别的错就报错退出；gpu / gpu:N = 必须 GPU；cpu = 只用 CPU。"
+                         "GPU 在 NVIDIA 上是 CUDA EP / TensorRT（见 --backend），在 Apple silicon 上是 CoreML EP（只有 gpu / gpu:0）")
     # TensorRT 后端（owner 2026-10-16 定做成正式后端；TRT 后端计划）：库和引擎由 `flowocr-trt install` 装
-    ap.add_argument("--backend", default="auto", choices=("auto", "cuda", "trt"),
+    # coreml（2026-12-15，mac-accel 计划 D4 / M2）：Apple silicon 上 GPU 只有这一个后端，auto 就落到它；trt / cuda 在那里解析参数时报错
+    ap.add_argument("--backend", default="auto", choices=("auto", "cuda", "trt", "coreml"),
                     help="GPU 上用哪个推理后端。auto（默认）= 装了 TensorRT 库（`flowocr-trt install`）就用 TensorRT，没装用 CUDA EP；"
                          "trt = 要 TensorRT，没装库时打一行警告、退回 CUDA EP；cuda = 只用 CUDA EP。自带的 --det-onnx / --rec-onnx 一律走 CUDA EP；"
                          "--device cpu 时不看这个开关。缺引擎时起服务先建（一两分钟），建不出来、启动自检不过也退回 CUDA EP；"
+                         "Apple silicon 上 GPU 走 CoreML（auto 和 coreml 一样，trt / cuda 报错），coreml 在别的平台上报错。"
                          "实际生效的后端和原因记 `_meta.backend`")
     ap.add_argument("--trt-precision", default="fp32", choices=("fp32", "fp16"),
                     help="TensorRT 引擎的精度：fp32（默认，实际走 TF32，和 CUDA EP 一样）/ fp16（再快约 2~3%%，文本有抖动级差异）。"
@@ -368,14 +408,20 @@ def build_parser() -> argparse.ArgumentParser:
                          "det 框被遮罩分断就拆成子框，时间关闭段写进 `_meta.regions`、build_tracks 不让事件跨过它。"
                          "一次跑一个组；多组的文件要配 --region-group")
     ap.add_argument("--region-group", default="", metavar="NAME", help="--regions 文件里跑哪个组（只有一个组时可不给）")
-    # 同模型同输入、不改读数（NOISE_EQUIV）。每个新形状首次约 0.2 s，一趟 18~26 个形状，整片上摊薄到 <1%
-    ap.add_argument("--ort-warm", action=argparse.BooleanOptionalAction, default=True,
-                    help="ORT rec 服务起动后在后台预热常见形状（默认开）。每趟固定一笔，短片 / --workers 每段都付")
+    # 同模型同输入、不改读数（NOISE_EQUIV）。每个新形状首次约 0.2 s，一趟 18~26 个形状，整片上摊薄到 <1%。
+    # 没给时按平台定（`resolve_gpu_backend`）：Apple silicon 上关——CoreML 建 session 整段持 GIL（冷 3.7 s、热 0.9 s），预热线程建的时候服务里的推理全停
+    ap.add_argument("--ort-warm", action=argparse.BooleanOptionalAction, default=None,
+                    help="ORT rec 服务起动后在后台预热常见形状（默认 NVIDIA / CPU 上开、Apple silicon 上关）。每趟固定一笔，短片 / --workers 每段都付")
     # 2026-09-24 owner 定默认开（ocr-regions 计划）：det 快约 55%、端到端 −8%~−18%（之后卡在解码），匹配器覆盖 hsr −1 / gi ±0
     ap.add_argument("--region-crop", action=argparse.BooleanOptionalAction, default=True,
                     help="det 只看组范围的静态外接矩形（默认开；--no-region-crop = det 看涂过的整帧）。"
                          "裁不了（外接矩形就是全屏）时让路、原因记在 `_meta.region_crop_off`。"
                          "改 det 的输入尺寸、框会变（进复用判据）；没给 --regions 时不起作用")
+    # 缩图检测漏掉的小字，原分辨率切块补检（flowocr.extract.finedet）。off = 加旋钮之前的行为（ADDED_NOOP）
+    ap.add_argument("--small-text", default=SMALL_TEXT_DEFAULT, choices=SMALL_TEXT_MODES,
+                    help=f"小字补检：{SMALL_TEXT_MODES[0]} 只有整帧缩图检测；{SMALL_TEXT_MODES[1]}（默认）粗检给出漏小字的证据时，"
+                         f"只对有证据的切块按原分辨率补检一遍；{SMALL_TEXT_MODES[2]} 每个采样帧的每个切块都补检"
+                         "（静止的切块走缓存不重算）。长边 ≤ 960 的素材三档等价")
     ap.add_argument("--predet", default=None, help="predet_scan.py 出的 regions json")
     # 故意不做自动判定：几何上分不开『直播评论墙』和『新闻的密集字幕带』（zh-news 字幕带密度比 2.6、评论墙 5.0，量级重叠），
     # 任何阈值都会在某一边出错。用 rect_excl（全包围盒）而不是 rect（分位框）：漏排只是多花点钱，排过头才是丢内容
@@ -385,56 +431,61 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-reuse", action="store_true", help="关掉复用，用来做对照")
     # 素材相关的开关，三部片子上量下来 1 赢 2 输：yuka（galgame 对话框、暗底、行两边空）省略号召回 74%→97.6%、剧本命中 +4.7 个点；
     # 另两部视频画面素材上 rec 的 conf 变低的比变高的多 2 倍以上。按行高而不是固定像素：省略号宽度跟字号走
+    # 2026-11-23 加（vertical-text 计划）：竖排日文说明字在这之前整条读成乱码；默认开，旧产物没有这个键 = 关，按需重建
+    ap.add_argument("--rec-vertical", action=argparse.BooleanOptionalAction, default=True,
+                    help="竖条框（高 ≥ 1.5 倍宽）再逆时针转 90° 读一遍，像竖排就取它（默认开；判据在 flowocr.artifacts.textdir）")
     ap.add_argument("--rec-pad-x", type=float, default=0.0,
                     help="送进 rec 之前把 det 框横向外扩这么多倍行高（默认 0 = 不扩）。det 的框收在有墨的地方，"
-                         "行首行尾低对比度的省略号会被切在外面；是否有益取决于素材，开之前先在自己的素材上对比")
+                         "行首行尾低对比度的省略号会被切在外面；是否有益取决于素材，开之前先在自己的素材上对比。"
+                         "竖排素材上别开：外扩量按框高算，竖排一列的框高是列长，扩完常常不再是竖条，竖排读法（--rec-vertical）就不触发")
     # 试过拿它做自动判定，不划算：阈值 25 在 yuka 上砍掉三分之一收益（省略号召回 97.6%→88.5%），在 bili 上也只挡住一半伤害（predet 报告）
     ap.add_argument("--rec-pad-max-std", type=float, default=0.0,
                     help="要扩进来的那条边像素标准差超过这个值就不扩（默认 0 = 不设门）")
     # 字幕两行间隔只有十几像素，纵向外扩实测变差
     ap.add_argument("--rec-pad-y", type=float, default=0.0,
                     help="纵向外扩倍数（默认 0；两行字幕挨得近，一般别开）")
-    # 有 pts 缺口的素材（f3/f4）上窗口跑和整片跑的采样帧不一定是同一批：`cap.set(POS_FRAMES, i)` 其实按 i / src_fps 做时间 seek，
-    # 而整片跑的 idx 数的是真实帧；f1/f2/f5 没缺口、src_fps 正好 60.000，两者严格重合
+    # 起止吸附到最近的目标时刻（采样桶的边界），窗口跑和整片跑取到同一批帧（framegrid.Window）
     ap.add_argument("--start", type=float, default=0.0,
-                    help="只跑这个秒数之后的部分。时间戳仍按原片绝对时间写（真实 PTS），窗口结果可以直接和整片的参照对齐")
+                    help="只跑这个秒数之后的部分（吸附到最近的采样目标时刻）。时间戳和整片跑一样从片头算（不从窗口起点重新计），窗口结果可以直接和整片的参照对齐")
     ap.add_argument("--end", type=float, default=0.0, help="只跑到这个秒数（0 = 到片尾）")
-    # 默认 ffmpeg（owner 2026-09-10 定，全局统一、不按素材分叉）：av1 上端到端 3.4×（OpenCV 内置的 av1 解码器慢 12 倍），vp9/h264 打平。
-    # 产物和 cv2 不逐字节相同，有剧本的素材上命中集合差 +0/+0/+1、重复认领 0→0（docs/architecture/defaults.md 1.2 节）
-    ap.add_argument("--decoder", default=framesource.DEFAULT_DECODER,
-                    choices=["ffmpeg", "cv2"],
-                    help="采样帧从哪来。ffmpeg（默认）= 子进程只把采样帧送进管道；cv2 = OpenCV 顺序解码，留给 A/B 和回退。"
-                         "两种解码器的产物不混用：复用判据只认当前默认产的观测")
-    # cuda 是 2026-09-20 owner 定的默认，理由是 CPU 不是墙钟：wuwa-s2 5 分钟上整机 CPU 秒 319 -> 189（−41%）、峰值 68.3% -> 45.8%，
+    # 硬解（cuda）是 2026-09-20 owner 定的默认，理由是 CPU 不是墙钟：wuwa-s2 5 分钟上整机 CPU 秒 319 -> 189（−41%）、峰值 68.3% -> 45.8%，
     # 墙钟只 −3.2%~−4.6%（噪声档）。21,587 行观测文本改 0、框不差、主轨逐字节相同（nv12；edge 数值没逐条比过，所以不豁免复用判据）。
     # NVDEC 在有前摇的 av1（首包 pts 为负）上少交付 1~3 帧，gi-s2 连 pts 0.000 都不交付
-    ap.add_argument("--hwaccel", default=None, choices=["", "cuda"],
-                    help="采样流用硬解。默认跟着解码器走：ffmpeg -> cuda（NVDEC，辅助流也在显存里缩放）、cv2 -> 空；"
-                         "空串 = 纯软解（回退）。和 `--decoder cv2` 显式同给会报错。"
-                         "有前摇的 av1（首包 pts 为负）上 NVDEC 会少交付帧，这种素材自动退回软解并打印原因（`_meta.hwaccel_effective`）")
-    # nv12：带宽减半，NV12→BGR 用 OpenCV 自己那套转换、和 cv2 路同源——实测 vp9 上像素差 max|Δ| 从 11 降到 3
+    # auto（2026-12-15，mac-accel 计划 D4）只按平台解析：Apple silicon -> videotoolbox，其余 -> cuda；config 记解析后的值
+    ap.add_argument("--hwaccel", default=hwdecode.AUTO, choices=list(hwdecode.CHOICES),
+                    help="采样流用硬解。默认 auto = 按平台挑：Apple silicon 上 videotoolbox，其余 cuda（NVDEC）；辅助流也在解码面上缩放。"
+                         "空串 = 纯软解（回退，CPU 机器也能跑）。Apple silicon 上不能给 cuda。"
+                         "开跑前试解一小段：硬解开不了、或交付和软解对不上的素材（如有前摇的 av1 上 NVDEC 少交付帧）自动退回软解并打印原因"
+                         "（`_meta.hwaccel_effective`）")
+    # nv12：带宽减半
     ap.add_argument("--pipe-pix", default="nv12", choices=["nv12", "bgr24"],
-                    help="`--decoder ffmpeg` 时管道上的像素格式（默认 nv12）")
+                    help="ffmpeg 管道上的像素格式（默认 nv12）")
     # 组批之下 6 个批值把形状数从 12 撑到 28、池子只有 12 于是反复淘汰重建（inference-runtime 计划）
-    ap.add_argument("--ort-batch-ladder", default="",
-                    help="ORT 的批维补齐梯子，逗号分隔（空 = 2 的幂 1/2/4/8/16/32）。梯子越粗形状越少，代价是补零的浪费")
+    ap.add_argument("--ort-batch-ladder", default=None,
+                    help="ORT 的批维补齐梯子，逗号分隔（空 = 2 的幂 1/2/4/8/16/32）。梯子越粗形状越少，代价是补零的浪费。"
+                         "没给时 Apple silicon 上走 GPU（CoreML）取 4,16，别处取空")
     ap.add_argument("--no-ort-share", dest="ort_share", action="store_false",
                     help="`--workers N` 时不共享推理服务（默认共享：一个服务进程、N 个 worker 接上去，显存只有一份）")
     # 组批在 ORT 上倒挂的病因就是池子装不下：批维 × 宽把形状数撑过池子、LRU 反复淘汰重建（inference-runtime 计划）。
     # quick 段上形状 15~22 种；不共用显存时池 40 我们那份 10.8 GB
     ap.add_argument("--ort-max-sessions", type=int, default=None,
                     help="ORT 的 session 池能装几个形状（每个形状一个 session）。默认跟着 --ort-share-mem 走：共用显存时 64，不共用时 12。"
-                         "不共用显存时开大要看显存：每个 session 自己一份 arena")
+                         "不共用显存时开大要看显存：每个 session 自己一份 arena。CoreML 上不看它（见 --ort-coreml-static-max）")
+    # CoreML（Apple silicon，mac-accel 计划 M2）：定死形状的 session 比动态的快约 5 倍，但 rec 每个形状冷编译约 3.7 s、编译缓存约 196 MB 盘；
+    # 默认 32：批梯子 4,16 时每段 8–16 种形状（defaults-log 1.103），碰不到上限。非 Apple silicon 上不解析、不进 config（Windows / Linux 的 config 一字不变）
+    ap.add_argument("--ort-coreml-static-max", type=int, default=None, metavar="N",
+                    help="Apple silicon 的 CoreML 后端：一个推理服务最多给几个输入形状各建一个定死维度的 session（det、rec 合计，默认 32；"
+                         "每个形状首次编译约 4 s、缓存约 120 MB 盘，macOS 自己另存约 70 MB）。超出的形状走每个模型一个的动态形状 session（慢约 5 倍、仍快过 CPU）；0 = 全走动态")
     # 2026-09-23 默认开：quick 六段交错两轮墙钟 −4.5%（段内 +0.3%~−6.9%）、显存少 2.4 GB、淘汰清零、文本 0 行改动（decode-buffer）
     ap.add_argument("--ort-share-mem", action=argparse.BooleanOptionalAction, default=True,
                     help="ORT 服务里同一个模型的 session 共用显存（默认开）：一个 arena、权重只放一份，每个形状的 session 约 50 MB。"
                          "--no-ort-share-mem 回退（池子跟着回到 12）")
     # 默认 off（owner 2026-09-25，GPU / CPU 一样）：CPU 上几个 session 的线程池互相抢核（gi-s1 60 s --device cpu 64.1 → 51.3 s）；
-    # GPU 上线程池大半在等 CUDA，自旋只是空转——quick 六段交错两轮墙钟 −0.3%、整棵进程树 CPU −8.2%（defaults.md 1.27 节）。
+    # GPU 上线程池大半在等 CUDA，自旋只是空转——quick 六段交错两轮墙钟 −0.3%、整棵进程树 CPU −8.2%（defaults-log.md 1.27 节）。
     # 同模型同输入、不改读数（NOISE_EQUIV）
     ap.add_argument("--ort-spin", default="off", choices=("on", "off"),
                     help="ORT 服务里 intra-op 线程池轮空时自旋等待（默认 off；ORT 自己的默认是开）")
-    # 显存（2026-10-05，resource 计划，defaults.md 1.41）：共用 arena 按 2 的幂扩、一次最多 1 GB，扩出来的大块用不满也不还；
+    # 显存（2026-10-05，resource 计划，defaults-log.md 1.41）：共用 arena 按 2 的幂扩、一次最多 1 GB，扩出来的大块用不满也不还；
     # 每个 (调用线程, session) 一套 cuBLAS 句柄 + 工作区。两样合起来 ORT 显存 4.34 → 3.12 GB，墙钟噪声档。同模型同输入（NOISE_EQUIV）
     ap.add_argument("--ort-arena-extend", default="same", choices=("pow2", "same"),
                     help="ORT 共用 arena 不够时怎么扩：same = 要多少扩多少（默认）；pow2 = ORT 自己的默认（按 2 的幂，一次最多 1 GB）。"
@@ -467,12 +518,6 @@ def build_parser() -> argparse.ArgumentParser:
                     help="识别语言。zh（默认）= 现用模型，覆盖简中、繁中、英、日、德、法、西、葡、意、土、印尼；"
                          "ko / ru / th = 韩 / 俄 / 泰，用到时才下载对应模型（各约 8–13 MB）；"
                          "auto = **会下载韩、俄、泰三个模型（共约 29 MB）**，开跑前抽帧判语言，判不出用 zh。越南语没有覆盖的官方模型")
-    # pts 是 2026-09-20 owner 定的默认（『pts 更正确就按 pts』）。两者只在帧数对不上时有区别：①解码器少交付（NVDEC 在有前摇的 av1 上少 1~3 帧）
-    # ——index 会让整条格子静默平移，pts 只是某一格取不到；②素材自己有丢帧缺口（f3/f4）——index 的相位被 `缺口 % stride` 永久顶偏。
-    # 无缺口素材上两者逐字节相同。量法和数在 hw-decode-results 报告
-    ap.add_argument("--frame-select", default=None, choices=("index", "pts"),
-                    help="采样格按什么数。默认跟着解码器走：ffmpeg -> pts（按帧自己的时刻 `round(t*src_fps)`，锚在绝对时间格上）、"
-                         "cv2 -> index（按交付顺序，回退用）。只有 ffmpeg 后端认 pts（cv2 上显式传 pts 会报错）")
     # 默认 2 是 2026-09-20 翻的：产物逐字节相同（Paddle 路上 obs_identical 两段验过），所以不进复用判据（SCHEDULING）。
     # quick 六段：ORT rec 之上再 −15.2%~−24.9%，六段全中；Paddle 路上也有 −10.8% / −17.1%
     ap.add_argument("--det-prefetch", type=int, default=2,
@@ -514,7 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--rec-knee", type=int, default=1, metavar="K",
                     help="异步消费者的膝点驻留：排队不足 K 个裁剪就先不发（默认 1 = 一有空就发），被 --rec-bucket 封顶。只在 --rec-async 时有意义")
     # auto：GPU 上 quick 五段 + wuwa 10 分钟交错两轮 −3.8%（3 是 −5.2%，多出的在噪声里）；CPU 上 det / rec 各自就吃满物理核，
-    # 第二个在途只是来挤（gi-s1 60 s −11%；defaults.md 1.17 节）。只改批怎么拼、结果什么时候回来（时序抖动，NOISE_EQUIV）
+    # 第二个在途只是来挤（gi-s1 60 s −11%；defaults-log.md 1.17 节）。只改批怎么拼、结果什么时候回来（时序抖动，NOISE_EQUIV）
     ap.add_argument("--rec-inflight", type=_auto_or_int, default="auto", metavar="N|auto",
                     help="异步 rec 池同时在途几个请求（连到同一个 ORT 服务，模型 / 显存仍一份）。"
                          "auto（默认）= GPU 上 2、CPU 上 1；显式给数就照给的。只在 --rec-async 时生效")
@@ -541,6 +586,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--reuse-link-iou", type=float, default=0.3, help="上一帧 IoU 到这个就允许当跨空档链接（--reuse-v2）")
     ap.add_argument("--reuse-link-corr", type=float, default=0.9, help="跨空档链接的相关系数门（--reuse-v2）")
     ap.add_argument("--reuse-mem", type=int, default=16, help="按位置记住结束的链多少个采样点（--reuse-v2）")
+    # gap-bridge 计划：建轨的事后续接要"字还在"的证据，det 一帧没框到时只有按旧框重读能给
+    ap.add_argument("--reuse-probe", type=int, default=2, metavar="N",
+                    help="按旧框补读：链断了、原位没有任何 det 框（IoU ≥ --reuse-link-iou）时，之后 N 个采样点按链的最后一个框"
+                         "直接裁剪送 rec，写成带 `probe` 的行（不进链、不进回抠；阶段 2 只拿它当事后续接的证据）。"
+                         "文本已知、只有 1–2 个内容字的链不补读（阶段 2 不续这种）。0 = 关（--reuse-v2）")
+    ap.add_argument("--reuse-probe-corr", type=float, default=0.3, metavar="C",
+                    help="按旧框补读的像素门：旧框这一帧和链最后一次出现那一帧的相关系数低于 C 就不读（字多半没了、画面换了）（--reuse-v2）")
     # 8 -> 32（2026-10-11，rec-reads 计划的 A）：8 MB 时缓存满了被迫的真读 98% 读回来文本没变，32 MB 下 quick 六段一次都不再触发、峰值 ≤ 16 MB
     ap.add_argument("--reuse-cache-mb", type=float, default=32.0, help="回补裁剪缓存的全局上限 MB，超了当场真读（--reuse-v2）")
     # 2026-09-22 默认开（decode-buffer）：修的是打字机中间态被沿用到底（句尾一两个字整框相关系数看不出来，yuka-f5 14954 s 缺句尾 6 秒）
@@ -559,23 +611,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--refine-fused", action=argparse.BooleanOptionalAction, default=None,
                     help="两遍合一遍：一路缩到 --refine-scale、帧率不过 --aux-max-fps 的灰度辅助流跟在采样流旁边，"
                          "链首 / 文本变 / 链断时在线抠裁剪跑回抠的信号，结果写进 obs 行的 `edge`，建轨时不用再开视频。"
-                         "默认能开就开（要 --reuse-v2 和 --decoder ffmpeg，条件不满足时自动不开；显式给而条件不满足才报错）；"
+                         "默认能开就开（要 --reuse-v2，条件不满足时自动不开；显式给而条件不满足才报错）；"
                          "--no-refine-fused 关掉、回抠退回两遍。下面几个辅助流参数只在它打开时才进 config")
     # 0.35 是 owner 2026-09-20 定的（原来 0.5 = 540p，按带宽选的）。成本几乎全在搬运（300 s 窗 540p 时 9.3 GB，是采样流的 5 倍），
     # 约 ∝ 分辨率²：0.35 搬运减半、帧环内存 214 -> 105 MB、OCR 那遍约 −10%，三段打字机真值上全字一个不差、首字 −0~1 条；
     # 0.25 全字三段齐降 2~3 条（hw-decode-results 报告）。1.0 不缩：1080p60 全帧率走管道比 OCR 那遍还慢
     ap.add_argument("--refine-scale", type=float, default=None,
                     help="辅助流缩到原来的多少（默认按 --quality：0.35 时 1080p 素材上约 378p）。再低会丢全字时刻的精度")
-    # 2026-09-24（owner）；不整除的第二版在 flowocr.extract.framegrid。约束：辅助流 ≥ 高精帧环（decode-buffer 目标设计里的帧环 S，
-    # 还没落地）≥ 采样（--fps），现在只拦 < --fps 的值。取代了原来的 --refine-step（已删）
+    # 2026-09-24（owner）；按时间桶取帧在 flowocr.extract.framegrid（`AuxClock`）。约束：辅助流 ≥ 采样（--fps），只拦 < --fps 的值
     ap.add_argument("--aux-max-fps", type=float, default=None, metavar="FPS",
-                    help="辅助流的帧率上限：素材帧率超过它就按时间网格取帧（默认按 --quality），不要求整除，采样帧一定在辅助流里。"
-                         "不能低于 --fps。生效网格记 `_meta.aux_grid`，复用判据比的是生效网格")
-    # nvdec：第二路在 CPU 上每帧多 0.9 ms、硬解几乎免费；cuvid 那条是为了避开 scale_cuda 的核函数（nvdec 臂 det 被抢 GPU 慢了 7–8 s）。
-    # 不改文本 / 框，但改 edge 证据，所以和别的 fused 参数一样进 config（OPT_IN_FUSED，2026-09-17 审计改的）
-    ap.add_argument("--refine-aux", default="shared", choices=("shared", "nvdec", "cuvid", "noop"),
-                    help="辅助流从哪来：shared = 和采样流同一个 ffmpeg、同一次解码分两路（默认）；nvdec = 单独一个 ffmpeg 走 NVDEC + scale_cuda；"
-                         "cuvid = 同 nvdec 但缩放在解码硬件里做；noop = shared 但工作线程什么都不算（量成本用的空臂，产物里没有 edge 证据）")
+                    help="辅助流的帧率上限（默认按 --quality）：辅助流按「名义帧率 / k」的时间桶取帧（k 取到不超过上限），"
+                         "采样帧一定在辅助流里。不能低于 --fps。生效值记 `_meta.aux_clock`，复用判据比的是生效值")
+    # 不改文本 / 框，但改 edge 证据，所以和别的 fused 参数一样进 config（OPT_IN_FUSED，2026-09-17 审计改的）。
+    # 单独一路硬解的辅助流（nvdec / cuvid）frame-pts 计划删了：它只读首帧 pts、之后按"第几张 × 步长"编号，编不出按时间戳的身份
+    ap.add_argument("--refine-aux", default="shared", choices=("shared", "noop"),
+                    help="辅助流：shared = 和采样流同一个 ffmpeg、同一次解码分两路（默认）；"
+                         "noop = shared 但工作线程什么都不算（量成本用的空臂，产物里没有 edge 证据）")
     # 批 det 的前瞻装不下就是互等死锁（2026-09-17 实测）。共享解码时环满 = ffmpeg 停 = 采样帧也停
     ap.add_argument("--refine-ring", type=int, default=5, metavar="N",
                     help="帧环装多少个采样间隔的辅助流帧（默认 5；实际容量还会抬到装得下 det 批的前瞻）。只改什么时候解码，不进 config")
@@ -583,13 +634,14 @@ def build_parser() -> argparse.ArgumentParser:
     # 同进程时回抠线程被 GIL 饿着（wuwa-s2 忙 24.9 s、CPU 11.5 s）
     ap.add_argument("--edge-proc", action=argparse.BooleanOptionalAction, default=True,
                     help="在线回抠（辅助流接收 + 帧环 + 回抠计算）放进自己的进程（默认开；flowocr.extract.edge_proc）。"
-                         "算法不变、证据逐位相同。--refine-aux nvdec / cuvid 时自动关（打印原因、记 `_meta.proc_split`）；回退 --no-edge-proc")
+                         "算法不变、证据逐位相同。回退 --no-edge-proc")
     # 为什么：硬解之后每帧的 scale_cuda 核函数要和 det / rec 的 CUDA 上下文分时，负载下一路解码慢 2 倍（decode-buffer）。
-    # 2026-09-24 起默认开：先翻成 3（quick 六段 −4.9%），字节预算之后复测 2 路和 3 路同读数（−1.4%，噪声）、
-    # 2 路预取峰值少约 300 MB、少一个解码上下文，改成 2（defaults.md 1.18 节）
-    ap.add_argument("--decode-shards", type=int, default=2, metavar="N",
-                    help="解码分片：N 路硬解 ffmpeg 交替解相邻的时间块（按关键帧切、谁空谁领、按帧号顺序交帧），跑在自己的进程里"
-                         "（默认 2；0 / 1 = 不分片）。全硬解时产物逐字节相同。只配 ffmpeg + 按 pts 选帧；"
+    # 2026-09-24 起默认开 2 路；2026-12-10 owner 改回默认关：quick 六段关掉后墙钟合计 +3.3%（游戏素材 +8.5%~+11%、魔裁 −3%~−6%），
+    # 整棵进程树 CPU −23%、提交内存约 −2.2 GB、显存约 −0.36 GB，主轨逐条相同；分片的两路 ffmpeg 和推理抢同一张卡，
+    # 算力弱的卡上推理先成瓶颈、分片只剩代价（推断）。多组的广播解码仍按 2 路（run_groups.GROUP_DECODE_SHARDS）。defaults-log.md 1.18 节
+    ap.add_argument("--decode-shards", type=int, default=None, metavar="N",
+                    help="解码分片：N 路硬解 ffmpeg 交替解相邻的时间块（按关键帧切、谁空谁领、按块序交帧、接缝去重），跑在自己的进程里"
+                         "（默认 1 = 不分片，0 同；Apple silicon 上走 GPU 时默认 2；2 = 两路，解码受限的素材上更快、CPU 和显存多用）。全硬解时产物逐字节相同。"
                          "和 --workers > 1 二选一（自动关、打印原因）；没 GPU 时自动不分片")
     ap.add_argument("--decode-block", type=float, default=60.0, metavar="秒",
                     help="解码分片的块长（对齐到关键帧；默认 60，defaults.md 1.18）。每块起一个 ffmpeg、从前一个关键帧预解，"
@@ -611,12 +663,17 @@ def resolve(args: argparse.Namespace) -> argparse.Namespace:
     * `--reuse-corr` / `--refresh-every` 没给：reuse_v2 开着 0.8 / 32，关着 0.98 / 4；
     * `--ort-max-sessions` 没给：`--ort-share-mem` 开着 64，关着 12；
     * `--rec-window` 没给：reuse_v2 开着 4、关着 0；`--rec-async` 没给：窗口 > 0 且分桶开着就开；
-    * `--refine-fused` 没给（auto）：reuse_v2 开着、解码器是 ffmpeg 就开，否则不开
-      （2026-09-20 起 `--hwaccel` 也能开——辅路走 `scale_cuda`）；
-    * `--hwaccel` / `--frame-select` 没给：解码器是 ffmpeg 就 `cuda` / `pts`，cv2 就 `''` / `index`；
+    * `--refine-fused` 没给（auto）：reuse_v2 开着就开，否则不开（`--hwaccel` 下辅路在解码面上缩）；
+    * `--hwaccel auto` 按平台解析成 `cuda` / `videotoolbox`（`flowocr.hwdecode.resolve`，不探硬件）：config 记解析后的值；
+      Apple silicon 上给 `cuda` 报错退出；
     * `--fps` / `--aux-max-fps` / `--refine-scale` 没给：按 `--quality`（没给是 `DEFAULT_QUALITY`）填 `QUALITY` 里那一档的值；
     * `--device` 只校验、归一成小写——`auto` 落到哪个设备要试推理才知道，那是 `run_ocr2` 的事，不在这里猜。"""
     args.device = check_device(args.device)
+    try:
+        args.hwaccel = hwdecode.resolve(args.hwaccel)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    resolve_gpu_backend(args)
     if getattr(args, "rec_onnx", "") and getattr(args, "ocr_lang", "zh") != "zh":
         raise SystemExit(f"--rec-onnx 和 --ocr-lang {args.ocr_lang} 只能给一个：自带的 rec 模型认哪些字由它自己的字表定")
     if getattr(args, "det_precision", "fp32") is None:
@@ -643,19 +700,11 @@ def resolve(args: argparse.Namespace) -> argparse.Namespace:
         # 池子跟着显存共不共用走（2026-09-23，decode-buffer）：共用时一个 session 约 50 MB、64 格装得下所有形状；
         # 不共用时每个 session 自己一份 arena，只敢开 12
         args.ort_max_sessions = 64 if args.ort_share_mem else 12
-    # `--hwaccel` / `--frame-select` 的默认**跟着解码器走**（2026-09-20 整体检查时补的）：
-    # 两个都是 ffmpeg 后端才认的旋钮，翻默认那天我把默认值写死成了 `cuda` / `pts`，
-    # 于是当时文档里写着的回退命令 `--decoder cv2` **直接跑不起来**（"--hwaccel 要 --decoder ffmpeg"）。
-    # 没给 = 按解码器取；**显式给了和解码器冲突的组合仍然报错**（run_ocr2 / make_source 那两道）。
-    if args.hwaccel is None:
-        args.hwaccel = "cuda" if args.decoder == "ffmpeg" else ""
-    if args.frame_select is None:
-        args.frame_select = "pts" if args.decoder == "ffmpeg" else "index"
     if args.refine_fused is None:
         # ⚠ 2026-09-20 去掉了 `and not args.hwaccel`：辅路现在在显存里 `scale_cuda` 缩完再下传，
         # 硬解也能同一次解码分两路。原来那条让"开硬解 = 自动退回两遍回抠"，而那一遍 35–105 s
-        # 把硬解省下的全吃回去还倒欠（defaults.md §1.8）。
-        args.refine_fused = bool(args.reuse_v2 and args.decoder == "ffmpeg")
+        # 把硬解省下的全吃回去还倒欠（defaults-log.md §1.8）。
+        args.refine_fused = bool(args.reuse_v2)
     if not args.regions:
         # `--region-crop` 没有 --regions 时是空操作（全屏没得裁）。2026-09-24 它的默认翻成开——
         # 不在这里归一的话，全屏产物的 config 从 False 变 True，磁盘上所有现成 obs 都会被判"配置不同"而重建
@@ -663,22 +712,67 @@ def resolve(args: argparse.Namespace) -> argparse.Namespace:
     return args
 
 
+COREML_BATCH_LADDER = "4,16"
+"""Apple silicon 上走 CoreML 时 `--ort-batch-ladder` 没给取的梯子（defaults-log 1.103）：每个形状一个定死的 session，
+默认 2 的幂梯子在 quick 集上要 36 个形状，这把梯子 19 个。"""
+
+COREML_DECODE_SHARDS = 2
+"""Apple silicon 上走 CoreML 时 `--decode-shards` 没给取的路数（defaults-log 1.104，owner 2026-12-16）：VideoToolbox 单会话吞吐有限，
+推理上了 GPU 之后 vp9 1080p60 卡在解码上；两路墙钟 −28% ~ −35%、CPU +42%，四路反而慢。"""
+
+
+def resolve_gpu_backend(args: argparse.Namespace) -> None:
+    """按平台核 `--backend` / `--device` / `--det-precision` / `--ort-coreml-static-max`（`resolve` 的一部分，幂等；mac-accel 计划 D4）。
+    Apple silicon 上 GPU 只有 CoreML：`--backend trt` / `cuda` 和 `--device gpu:N`（N > 0）在解析参数时报错（同 `--hwaccel cuda`）；
+    det 喂 fp32 图（半精度派生图是给 CUDA EP 的，CoreML 自己定精度），所以 `--det-precision` 没给时取 fp32、给 fp16 报错；
+    `--ort-coreml-static-max` 没给取 32；`--ort-warm` 没给就关（defaults-log 1.102：CoreML 建 session 整段持 GIL，预热线程建的时候推理全停，
+    热缓存时开预热反而慢）；不是 `--device cpu` 时，`--ort-batch-ladder` 没给取 `4,16`（defaults-log 1.103：形状少一半，建 session 少、编译缓存小），
+    `--decode-shards` 没给取 2（defaults-log 1.104：推理上了 GPU 之后单路 VideoToolbox 卡 vp9 的墙钟；`--hwaccel=` 选了软解时取 1）。
+    别的平台上 `--backend coreml` 报错，`--ort-coreml-static-max` 没给就保持 None、不进 config，`--ort-warm` 没给就开、`--ort-batch-ladder` 没给取空、
+    `--decode-shards` 没给取 1（照旧）。"""
+    backend = getattr(args, "backend", "auto")
+    if gpu_ep() == "coreml":
+        if backend in ("trt", "cuda"):
+            raise SystemExit(f"--backend {backend}：{'TensorRT' if backend == 'trt' else 'CUDA EP'} 只支持 NVIDIA 显卡；"
+                             "Apple silicon 上 GPU 走 CoreML（--backend auto 或 coreml），要 CPU 就 --device cpu")
+        d = getattr(args, "device", "auto")
+        if d.startswith("gpu:") and int(d[4:]) > 0:
+            raise SystemExit(f"--device {d}：Apple silicon 上只有一个 GPU（gpu 或 gpu:0）")
+        if getattr(args, "det_precision", None) == "fp16":
+            raise SystemExit("--det-precision fp16 只给 NVIDIA 的 CUDA EP 用；Apple silicon 上 CoreML 喂 fp32 图、自己定精度")
+        if hasattr(args, "det_precision") and args.det_precision is None:
+            args.det_precision = "fp32"
+        if getattr(args, "ort_coreml_static_max", 0) is None:
+            args.ort_coreml_static_max = 32
+        if hasattr(args, "ort_warm") and args.ort_warm is None:
+            args.ort_warm = False
+        gpu = getattr(args, "device", "auto") != "cpu"
+        if hasattr(args, "ort_batch_ladder") and args.ort_batch_ladder is None:
+            args.ort_batch_ladder = COREML_BATCH_LADDER if gpu else ""
+        if hasattr(args, "decode_shards") and args.decode_shards is None:
+            args.decode_shards = COREML_DECODE_SHARDS if gpu and getattr(args, "hwaccel", "auto") else 1   # 选了软解（`--hwaccel=`）就一路
+        return
+    if backend == "coreml":
+        raise SystemExit("--backend coreml 只在 Apple silicon（macOS arm64）上可用")
+    if hasattr(args, "ort_warm") and args.ort_warm is None:
+        args.ort_warm = True
+    if hasattr(args, "ort_batch_ladder") and args.ort_batch_ladder is None:
+        args.ort_batch_ladder = ""
+    if hasattr(args, "decode_shards") and args.decode_shards is None:
+        args.decode_shards = 1
+
+
 def resolve_split(args: argparse.Namespace) -> list[str]:
     """拆进程（`--edge-proc` 2026-09-23 默认开）遇到不支持的组合就**关掉那一刀、说明原因**，不报错——
     它们在 SCHEDULING 里（产物不变），关掉只是换回进程内跑。`config` 仍记请求的值（同 `--workers` 的规矩），
     实际生效的写 `_meta.proc_split`。返回原因（空 = 按请求生效）。
     **不并进 `resolve`**：那样 `config` 记的就是关掉之后的值了。"""
-    why = []
-    if args.edge_proc and args.refine_fused and args.refine_aux not in ("shared", "noop"):
-        args.edge_proc = False
-        why.append(f"--edge-proc 关：--refine-aux {args.refine_aux} 的辅助流是单独一路解码，要由那个进程直接收的只有 shared / noop")
+    why: list[str] = []
     if args.decode_shards > 1:
-        bad = ([f"--decoder {args.decoder}"] if args.decoder != "ffmpeg" else []) + (
-            ["--frame-select index"] if args.frame_select != "pts" else []) + (
-            ["--workers > 1"] if args.workers > 1 else []) + (
+        bad = (["--workers > 1"] if args.workers > 1 else []) + (
             ["回抠开着却没 --edge-proc"] if args.refine_fused and not args.edge_proc else [])
         if bad:
-            # 分片是**默认开**的调度优化：撞上别的拆法 / 解码器时安静地让路（不算"按请求关掉了一刀"，不进 why），
+            # 分片是调度优化（单组默认不开，多组共用解码时 run_groups 补 2 路）：撞上别的拆法时安静地让路（不算"按请求关掉了一刀"，不进 why），
             # 原因记在 `args.decode_shards_off`（run_ocr2 写进 `_meta.proc_split.decode_off`）
             args.decode_shards = 0
             args.decode_shards_off = f"不支持 {' / '.join(bad)}"
@@ -704,8 +798,10 @@ def product_config(args: argparse.Namespace) -> dict:
         cfg = {k: v for k, v in cfg.items() if k not in OPT_IN_FUSED}
     if not cfg.get("hwaccel"):
         cfg = {k: v for k, v in cfg.items() if k not in OPT_IN_HW}
+    if cfg.get("ort_coreml_static_max") is None:      # 只在 Apple silicon 上解析出值：别的平台的 config 不多这个键
+        cfg.pop("ort_coreml_static_max", None)
     cfg["video"] = portable(Path(cfg["video"]).resolve())
-    # **推理后端的身份串**（2026-10 去掉 Paddle 之后不再是选项，处理同下面的 `frame_id`）：不写的话这两个键两边都缺、
+    # **推理后端的身份串**（2026-10 去掉 Paddle 之后不再是选项）：不写的话这两个键两边都缺、
     # `config_differs` 就不比它们，09-18 之前没有 `rec_engine` 键的 Paddle-rec 旧 obs 会被当成 ORT 产物复用。
     # 旧产物缺键时按 `ADDED_NOOP`（= paddle）算；默认模型的 paddle-det 产物照旧按噪音级复用（`NOISE_EQUIV_IF`）
     cfg["rec_engine"] = cfg["det_engine"] = "ort"
@@ -714,11 +810,10 @@ def product_config(args: argparse.Namespace) -> dict:
         from flowocr.extract import regions as _rg
         cfg["regions"] = _rg.group_spec(cfg["regions"], cfg.get("region_group", ""))
     cfg.pop("region_group", None)
-    if cfg.get("decoder") == "ffmpeg":
-        # **帧身份的口径**（2026-09-20，复审第三轮 P1）：ffmpeg 路径的帧号改按名义帧率取整（framesource.id_rate）。
-        # 平均帧率那一版在有缺口的文件上会撞号——那些产物**不许**被当成现在的产物复用，所以这个键**不进 ADDED_NOOP**：
-        # 没有它的旧产物一律判"对不上"，用到时按需重建
-        cfg["frame_id"] = "nominal"
+    # 小字补检的门槛常数不是旋钮（finedet.py 里的常数），版本串照 OPT_IN 的先例只在不是 off 时写：改了门槛升版本串，旧的补检产物判重建
+    if cfg.get("small_text", SMALL_TEXT_MODES[0]) != SMALL_TEXT_MODES[0]:
+        cfg["small_text_rev"] = SMALL_TEXT_REV
+    # 帧身份的口径不进 config：它记在 `_meta.frame_key`，旧口径的产物在 `ocr_complete.obs_reusable` 里整份拦下（frame-pts 计划）
     return cfg
 
 
@@ -738,7 +833,7 @@ REMOVED_NOOP = {
     "rec_model": DEFAULT_REC_MODEL,
     "det_model": DEFAULT_DET_MODEL,
     "rec_near": 0.0,               # 2026-10-10 删（近宽分桶）：ORT 的形状网格下本来就是空操作，0 = 同宽
-    "ort_cuda_graph": 0,           # 2026-10-12 删（CUDA Graph 录图，两次量过不采纳；defaults.md 3 节）：0 = 没开
+    "ort_cuda_graph": 0,           # 2026-10-12 删（CUDA Graph 录图，两次量过不采纳；defaults-log.md 3 节）：0 = 没开
 }
 """**已经删掉的**旋钮：产物里记着、而当前的解析器不认识。值是它"没开"时的那个数——
 产物记的正好是这个值，就说明那一趟和现在的默认**行为相同**，不该因此重建。
@@ -754,6 +849,7 @@ ADDED_NOOP = {
     "ort_server_extra": "",        # 2026-09-25 加，空 = 加它之前的行为（它能透传 --cudnn-conv-search 这类改读数的，所以非空不赦免）
     "regions": "",                 # 2026-09-23 加，空 = 全屏（加它之前的行为）
     "region_crop": False,          # 2026-09-24 加，关 = det 看整帧（加它之前的行为）
+    "small_text": SMALL_TEXT_MODES[0],  # 2026-12 加，off = 只有整帧缩图检测（加它之前的行为；smalltext 计划，obs_identical 验过）
     "ort_batch_ladder": "",
     "pregate": False,
     "rec_async": False,
@@ -761,13 +857,16 @@ ADDED_NOOP = {
     "rec_window": 0,
     # `det_prefetch` 2026-09-20 从这里挪走了：它进了 `SCHEDULING`，`config_differs` 根本不看它，
     # 留在这儿只会让人以为"只有 0 才赦免"（实际是任何值都不改产物）。
-    "frame_select": "index",    # 2026-09-20 加的旋钮，默认 = 加它之前的行为
     # 2026-10 起这两个是身份串、固定 "ort"（`product_config`）：旧产物没这个键 = 加键之前的 Paddle，
     # 于是对上 "ort" 必然判差异（rec 的该重建；det 的默认模型那一对由 NOISE_EQUIV_IF 放行）。**别删**
     "rec_engine": "paddle",
     "det_engine": "paddle",
     "rec_onnx": "",
     "det_onnx": OLD_DET_ONNX,   # 加这两个键之前的产物用的就是当时的默认（和现在的默认同属 EQUIV_VALUES 的一类）
+    # 2026-12-07 加（gap-bridge 计划）：0 = 不补读、obs 逐字节同加它之前；旧产物缺键 = 关，于是对上默认的 2 照旧判要重建。
+    # 相关系数门在补读关着时不起作用，按它的默认值赦免：`--reuse-probe 0` 的对照臂能复用旧 obs
+    "reuse_probe": 0,
+    "reuse_probe_corr": 0.3,
 }
 """**后加的、默认是空操作的旋钮**：产物的 `config` 里没有这个键、而要的正好是这里的值时，**不算对不上**。
 
@@ -794,8 +893,8 @@ QUALITY = {
     "fast": {"fps": 1.0, "aux_max_fps": 15.0, "refine_scale": 0.25},
 }
 """精度档位（`--quality`，owner 2026-10-05）：只决定这三个参数的默认值。`high` 是档位之前的生产配置，开发和基线一律用它；
-`default` 辅助流降到 30 fps；`fast` 采样 1 fps、辅助流 15 fps、缩放 0.25（owner 2026-10-05 量完定的采样 1，见 defaults.md 的档位一节）。
-依据和代价见 defaults.md。"""
+`default` 辅助流降到 30 fps；`fast` 采样 1 fps、辅助流 15 fps、缩放 0.25（owner 2026-10-05 量完定的采样 1，见 defaults-log.md 的档位一节）。
+依据和代价见 defaults-log.md。"""
 
 DEFAULT_QUALITY = "default"
 """不给 `--quality` 时的档位（owner 2026-10-05 翻的：采纳规则第 1 条改成允许合理的取舍）。开发驱动都显式钉 `high`。"""
@@ -809,42 +908,28 @@ def quality_of(args: argparse.Namespace) -> str:
     got = {k: getattr(args, k) for k in QUALITY["high"]}
     return next((name for name, v in QUALITY.items() if v == got), "custom")
 
-EFFECTIVE_CHECKED = frozenset({"aux_max_fps", "refine_step"})
-"""`config_differs` **不直接比**的键：它们对产物的作用要结合素材本身才定得下来，由 `ocr_complete.obs_reusable`
-拿产物的 `_meta.src_fps` 算出**生效的采样网格和辅助流网格**（`sample_grid` / `aux_grid`）再比。
-（`fps` 本身照旧按值比；同一个 `fps` 在 59.94 这类素材上的生效采样网格变了——时间网格之前是整数步长——也由那边拦。）`aux_max_fps`：60 fps 的素材上 60 和"不封顶"是同一回事，
-直接比原始值会让加旋钮之前的全部产物重建（它们没有这个键），而真正改了产物的只有 60 fps 以上的素材。
-`refine_step`（2026-09-24 删，被时间网格取代）：旧产物记着它，它的作用同样折进生效网格里比。"""
+EFFECTIVE_CHECKED = frozenset({"aux_max_fps"})
+"""`config_differs` **不直接比**的键：它对产物的作用要结合素材本身才定得下来，由 `ocr_complete.obs_reusable`
+拿产物的 `_meta.nominal_fps` 算出**生效的采样桶和辅助桶**（`sample_clock` / `aux_clock`）再比。
+（`fps` 本身照旧按值比。）`aux_max_fps`：60 fps 的素材上 60 和 120 是同一回事（都是每帧都要），直接比原始值会让不该重建的产物重建。"""
 
 
-def sample_grid(src_fps: float, fps: float, frame_select: str = "pts"):
-    """采样的**生效网格**（`framegrid.TimeGrid`）：素材上按时间网格取 `fps` 帧 / 秒，锚在帧号 0 上（2026-09-24，
-    原来是 `stride = round(src_fps / fps)`，60 fps 上要 8 fps 实际给 7.5）。整除的情形和原来逐字节相同。
-
-    **不等距的网格要求最长间隔严格小于 1.5 个名义间隔**：相邻间隔在名义间隔上下差一帧，下游的容差（断链、并块）都是 1.5 个名义间隔。
-    第一版拦的是"名义间隔 ≥ 2 帧"，比这条依据严一档（59.94 上 `--fps 30` 最长 2 帧 < 2.997，本来盖得住，2026-09-24 审计）。
-    更密的采样本来也不该靠采样流做（细时间靠辅助流）。
-    按帧号 `n` 数的选法（`frame_select="index"`：cv2 / 显式回退）编不出不等距的网格，退回最近的整数步长（加时间网格之前的行为）。
+def sample_clock(nominal, fps: float):
+    """采样的**生效时间桶**（`framegrid.SampleClock`）：每 1/fps 秒一个目标点，和名义帧率之比是简单分数时吸附（`SampleClock.for_rate`）。
     **纯函数，守卫直接测。**"""
-    from flowocr.extract.framegrid import TimeGrid
+    from flowocr.extract.framegrid import SampleClock
 
-    if frame_select != "pts":
-        return TimeGrid.every(max(1, round(src_fps / fps)))
-    g = TimeGrid.for_rate(src_fps, fps)
-    if not g.uniform and 2 * g.max_gap * g.p >= 3 * g.q:
-        raise ValueError(f"--fps {fps:g} 在 {src_fps:.3f} fps 的素材上不整除，最长采样间隔 {g.max_gap} 帧不小于 1.5 个名义间隔"
-                         f"（{1.5 * g.q / g.p:.2f} 帧），下游的容差盖不住。给整除的值，或更低的采样帧率")
-    return g
+    return SampleClock.for_rate(nominal, fps)
 
 
-def aux_grid(src_fps: float, fps: float, aux_max_fps: float = AUX_MAX_FPS, frame_select: str = "pts"):
-    """辅助流的**生效网格**（`framegrid.AuxGrid`）：帧率 = min(`aux_max_fps`, 素材帧率)，按时间网格取帧、采样帧嵌套在里面。
+def aux_clock(nominal, fps: float, aux_max_fps: float = AUX_MAX_FPS):
+    """辅助流的**生效时间桶**（`framegrid.AuxClock`）：名义帧率 / k、不超过 `aux_max_fps`，采样帧一定在辅助流里。
     `aux_max_fps` 比采样帧率还小就抛 ValueError（辅助流的时间细粒度不能比采样还粗）。**纯函数，守卫直接测。**"""
-    from flowocr.extract.framegrid import AuxGrid
+    from flowocr.extract.framegrid import AuxClock
 
     if aux_max_fps < fps - 1e-9:
         raise ValueError(f"--aux-max-fps {aux_max_fps:g} 比采样帧率 --fps {fps:g} 还小——辅助流不能比采样还粗")
-    return AuxGrid.for_video(src_fps, aux_max_fps, sample_grid(src_fps, fps, frame_select))
+    return AuxClock.for_video(nominal, aux_max_fps, sample_clock(nominal, fps))
 
 
 def config_differs(got: dict, want: dict) -> list[str]:
@@ -854,7 +939,7 @@ def config_differs(got: dict, want: dict) -> list[str]:
     missing = object()
     for k in set(got) | set(want):
         if k in SCHEDULING or k in NOISE_EQUIV or k in EFFECTIVE_CHECKED or (k in NOISE_EQUIV_IF and NOISE_EQUIV_IF[k](got, want)):
-            continue                               # 只改什么时候算（SCHEDULING）/ owner 定的噪音级（NOISE_EQUIV）/ 按生效网格比（EFFECTIVE_CHECKED）
+            continue                               # 只改什么时候算（SCHEDULING）/ owner 定的噪音级（NOISE_EQUIV）/ 按生效值比（EFFECTIVE_CHECKED）
         g, w = got.get(k, missing), want.get(k, missing)
         if g is missing:
             g = ADDED_NOOP.get(k, missing)         # 旧产物没这个键：按"加它之前的行为"算

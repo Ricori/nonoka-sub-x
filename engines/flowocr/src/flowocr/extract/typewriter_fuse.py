@@ -11,7 +11,7 @@
 | OCR 中途读数（`ocr_fit`）：打字中途读到的半截字数对时间做直线，外推到第 0.5 / N−0.5 个字 | ✓ | ✓ | 多数事件只有 1–2 个中途读数（只有 1 个时借同一段视频的典型速度） |
 | 首字格"开始出现"（`rise_onset`）：首字格字形一致率从定稿帧往回走到单调上升的起点 | ✓ | | 立绘压在首字格上 |
 | 逐字格定稿时刻 + Theil–Sen 直线（`cell_fit`）：截距 = 首字，末端 = 全字 | ✓ | ✓ | 半角字 / 淡入长的字体上截距偏晚 |
-| 尾字格定稿（`glyph_onset`） | | ✓ | 淡入长时偏晚 |
+| 尾字格定稿（`settled_at`） | | ✓ | 淡入长时偏晚 |
 | 整框不像窗口首帧（旧判据） | ✓ | | 背景一动就偏早 |
 
 融合（`fuse`）：**OCR 证据给硬区间**（首字 ∈ [t_start − 一个采样间隔, t_start]；全字不早于首字、
@@ -52,6 +52,10 @@ OCR_MIN_SIM = 0.6
 """中途读数和终稿前缀的相似度门。"""
 CELL_MIN_PX = 8
 """一个字格里字形像素少于这么多就不给它定时（空格 / 标点缝）。"""
+STEP_HIGH = 0.9
+"""`settled_at` 认跳变：跳上去以后每一帧的一致率都不低于它（字出来以后，字形像素几乎全和模板一样）。"""
+STEP_RISE = 0.15
+"""`settled_at` 认跳变：跳之前的最高一致率至少比跳之后的最低低这么多（一直在的字只是在高处抖，抖不出这么大的落差）。"""
 
 
 def chars(s: str) -> str:
@@ -229,6 +233,30 @@ def last_onset(ok) -> int | None:
     return i
 
 
+def settled_at(scores) -> int | None:
+    """一格从哪一帧起"定稿"：最后一段一直过 `GLYPH_THR` 到窗末的起点（`last_onset`）。
+
+    这一段从窗首就开始时，下标 0 只说明"开窗时字形像素已经像模板"，真正定稿可能更晚：亮字压在亮底上（暗字压在暗底上同理），
+    出字之前字形像素那里本来就亮，一致率停在门上方的一个平台，出字时再跳到接近 1（issue #3）。所以落在窗首时再找一次跳变：
+    跳上去以后一路不低于 `STEP_HIGH`、跳之前的最高比跳之后的最低低 `STEP_RISE` 以上、跳上去的不只是窗末的模板帧——找到就取跳变那一帧。
+    一直在的字（水印、招牌）一致率一路高或一路抖，找不到这样的跳变，仍给 0。"""
+    s = np.asarray(scores, float)
+    at = last_onset(s >= GLYPH_THR)
+    if at == 0:
+        jump = last_onset(s >= STEP_HIGH)
+        if jump is not None and 0 < jump < len(s) - 1 and s[:jump].max() <= s[jump:].min() - STEP_RISE:
+            return jump
+    return at
+
+
+def fit_cells(cells: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """逐字格直线可以只用哪些格（`(格号, 定稿帧下标)`）：定稿在窗首（下标 0）的格只说明"不晚于开窗"，拿来拟直线会把首字拽到窗首——
+    亮底上有的格字形像素那一片出字前后一模一样，`settled_at` 也找不到跳变。没在窗首的格有两格以上、且不少于一半时只用它们；
+    不够时照旧全用（整行开窗前就在，各格都在窗首）。只用它们拟出的直线还要过 `cell_fit` 里那道 `first_old` 的检查。"""
+    later = [c for c in cells if c[1] != 0]
+    return later if len(later) >= 2 and 2 * len(later) >= len(cells) else cells
+
+
 def rise_onset(scores) -> int | None:
     """首字格"开始出现"：从最后一段过门的起点往回走，分数还在单调下降就继续，停在局部最低点的下一帧。
     字一帧弹出（星铁 / 绝区零 / 像素 RPG）时和定稿同一帧；逐字淡入（魔裁）时退到淡入起点。"""
@@ -256,8 +284,19 @@ def theil_sen(xs, ys) -> tuple[float, float] | None:
     return float(np.median(y - b * x)), b
 
 
-def cell_fit(frames: np.ndarray, ts: list[int], x0: int, x1: int, n_chars: int) -> tuple[float, float] | None:
-    """整行按字数等分成格，每格找"定稿"帧，Theil–Sen 拟合 → (首字, 全字)。"""
+def _line(cells: list[tuple[int, int]], ts: list[int], n_chars: int) -> tuple[float, float] | None:
+    fit = theil_sen([c for c, _ in cells], [ts[o] for _, o in cells])
+    return None if fit is None else (fit[0], fit[0] + fit[1] * (n_chars - 1))
+
+
+def cell_fit(frames: np.ndarray, ts: list[int], x0: int, x1: int, n_chars: int, *,
+             first_old: int | None) -> tuple[float, float] | None:
+    """整行按字数等分成格，每格找"定稿"帧，Theil–Sen 拟合 → (首字, 全字)。
+
+    `fit_cells` 去掉窗首的格以后拟出的首字，要不晚于 `first_old`（整框第一次不像窗首帧，+ `FUSE_TOL_US`）才用，否则退回全部格：
+    窗首的格只有在字真是开窗后才出来时才可疑，那时整框也在那一刻前后变样；首字比整框开始变样还晚，说明剩下的格是被挡了一下、
+    被后面的字压着才晚定稿的，窗首那几格反倒是对的（字早在屏上；hsr 名牌「？？？」、台词「アハトピア…」，defaults-log 1.96 的"真值之外"）。
+    整框一直没变样（`first_old` 为空）同理全用。"""
     if n_chars < 2:
         return None
     k = len(frames) - 1
@@ -265,21 +304,21 @@ def cell_fit(frames: np.ndarray, ts: list[int], x0: int, x1: int, n_chars: int) 
     px, py = np.nonzero(mask.T)                       # 字形像素按列排：每格是一段连续的切片
     close = _hits(frames, frames[k], py, px)
     cw = (x1 - x0) / n_chars
-    xs, ys = [], []
+    cells = []
     for c in range(n_chars):
         lo, hi, _ = slice(int(round(x0 + c * cw)), int(round(x0 + (c + 1) * cw))).indices(mask.shape[1])
         i0, i1 = np.searchsorted(px, (lo, hi))
         if i1 - i0 < CELL_MIN_PX:
             continue
-        o = last_onset(np.count_nonzero(close[:, i0:i1], axis=1) / (i1 - i0) >= GLYPH_THR)
+        o = settled_at(np.count_nonzero(close[:, i0:i1], axis=1) / (i1 - i0))
         if o is not None:
-            xs.append(c)
-            ys.append(ts[o])
-    fit = theil_sen(xs, ys)
-    if fit is None:
-        return None
-    a, b = fit
-    return a, a + b * (n_chars - 1)
+            cells.append((c, o))
+    later = fit_cells(cells)
+    if len(later) < len(cells) and first_old is not None:
+        fit = _line(later, ts, n_chars)
+        if fit is not None and fit[0] <= first_old + FUSE_TOL_US:
+            return fit
+    return _line(cells, ts, n_chars)
 
 
 def ocr_points(rows, box, final: str) -> list[tuple[int, int]]:
@@ -393,10 +432,10 @@ def signals(frames: np.ndarray, ts: list[int], inner: tuple[int, int, int, int],
     first_rise = ts[r] if r is not None else None
     # 尾字格定稿（极性按这一格自己判）
     tail = frames[:, :, max(0, x1 - cell):]
-    g = last_onset(glyph_score(tail, tail[k]) >= GLYPH_THR)
+    g = settled_at(glyph_score(tail, tail[k]))
     full_glyph = ts[g] if g is not None else None
     return {"ts": ts, "n": N, "first_old": first_old, "first_rise": first_rise, "full_glyph": full_glyph,
-            "cell": cell_fit(frames, ts, x0, x1, N)}
+            "cell": cell_fit(frames, ts, x0, x1, N, first_old=first_old)}
 
 
 def cell_speed(sig: dict | None) -> float | None:

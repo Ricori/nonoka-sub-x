@@ -155,9 +155,9 @@ class RegionGroup:
         return (full if before is None else before) != (full if after is None else after)
 
 
-def take(polys: list, boxes: list, own_of: dict, keep: list[int]) -> tuple[list, list, dict]:
-    """按保留的下标 `keep` 同时取多边形、框和子框遮罩（`split_polys` 的三件套是平行的，**必须一起重排**）。"""
-    return ([polys[i] for i in keep], [boxes[i] for i in keep],
+def take(polys: list, scores: list, boxes: list, own_of: dict, keep: list[int]) -> tuple[list, list, list, dict]:
+    """按保留的下标 `keep` 同时取多边形、检测分数、框和子框遮罩（`split_polys` 的四件套是平行的，**必须一起重排**）。"""
+    return ([polys[i] for i in keep], [scores[i] for i in keep], [boxes[i] for i in keep],
             {j: own_of[i] for j, i in enumerate(keep) if i in own_of})
 
 
@@ -316,23 +316,22 @@ class MaskedSource:
         return self._closed[key]
 
     def __iter__(self):
-        for idx, t_sec, frame in self._src:
-            yield idx, t_sec, apply_mask(frame, self._g.mask_at(t_sec))
+        for f in self._src:
+            yield f._replace(image=apply_mask(f.image, self._g.mask_at(f.t)))
 
     def __getattr__(self, k):
         return getattr(self._src, k)
 
 
-def aux_masker(group: RegionGroup, Ws: int, Hs: int, src_fps: float):
-    """辅助流（缩小的灰度帧，edge_refine 的帧环）用的遮罩：同一个范围按比例缩到辅助流尺寸（最近邻），按帧号换算时间。
-    ⚠ 辅助流只有帧号没有逐帧 pts（edge_refine 文件头），时间按 `帧号 / 名义帧率` 算——切点附近可能差一帧。
+def aux_masker(group: RegionGroup, Ws: int, Hs: int):
+    """辅助流（缩小的灰度帧，edge_refine 的帧环）用的遮罩：同一个范围按比例缩到辅助流尺寸（最近邻），时刻就是帧的键（`t_us`）。
     辅助流的帧可能是只读的（`np.frombuffer`），要涂就先拷。"""
     ry = np.minimum((np.arange(Hs) * group.H) // Hs, group.H - 1)       # 最近邻取样（不依赖 cv2）
     rx = np.minimum((np.arange(Ws) * group.W) // Ws, group.W - 1)
     cache: dict[tuple, np.ndarray | None] = {}
 
-    def pre(idx: int, frame: np.ndarray) -> np.ndarray:
-        key = group.key_at(idx / src_fps)
+    def pre(t_us: int, frame: np.ndarray) -> np.ndarray:
+        key = group.key_at(t_us / 1e6)
         if key not in cache:
             m = group.mask_for(key)
             cache[key] = None if m is None else m[ry][:, rx]
@@ -357,7 +356,8 @@ class CroppedDet:
         return np.ascontiguousarray(img[y0:y1, x0:x1])
 
     def _shift(self, polys):
-        return [np.asarray(p) + self.off for p in polys]
+        # asanyarray：细检来的框是 ndarray 的子类（`finedet.FinePoly`），平移之后标记还在；普通数组上和 asarray 一样
+        return [np.asanyarray(p) + self.off for p in polys]
 
     def predict(self, img: np.ndarray):
         polys, scores = self.inner.predict(self._crop(img))
@@ -374,21 +374,27 @@ class CroppedDet:
         return [(self._shift(p), s) for p, s in self.inner.post_batch(state)]
 
 
-def split_polys(polys, mask: np.ndarray | None):
-    """det 的多边形按遮罩拆（`split_box`）。返回 (新多边形表, 新框表, {新下标: own})。
-    框没被遮到的原样保留多边形；裁过 / 拆过的换成子框的矩形（几何裁剪不是模型的新检测，方案第 2 条）。"""
+def split_polys(polys, scores, mask: np.ndarray | None):
+    """det 的多边形按遮罩拆（`split_box`）。`scores` 是和 `polys` 平行的检测分数。返回 (新多边形表, 新分数表, 新框表, {新下标: own})。
+    框没被遮到的原样保留多边形；裁过 / 拆过的换成子框的矩形（几何裁剪不是模型的新检测，方案第 2 条），子框沿用原框的检测分数；
+    带来源标记的框（细检来的 `finedet.FinePoly`，按 `DET` 属性认、不 import 那个模块）拆出来的子框照样带。"""
     boxes_in = [[round(min(float(p[0]) for p in q)), round(min(float(p[1]) for p in q)),     # 口径同 run_ocr2.poly_to_box
                  round(max(float(p[0]) for p in q)), round(max(float(p[1]) for p in q))] for q in polys]
     if mask is None:
-        return list(polys), boxes_in, {}
-    out_p, out_b, own_of = [], [], {}
-    for q, b in zip(polys, boxes_in):
+        return list(polys), list(scores), boxes_in, {}
+    out_p, out_s, out_b, own_of = [], [], [], {}
+    for q, s, b in zip(polys, scores, boxes_in, strict=True):
         for sb, own in split_box(b, mask):
-            out_p.append(q if sb == b else [[sb[0], sb[1]], [sb[2], sb[1]], [sb[2], sb[3]], [sb[0], sb[3]]])
+            out_s.append(s)
+            if sb == b:
+                out_p.append(q)
+            else:
+                r = [[sb[0], sb[1]], [sb[2], sb[1]], [sb[2], sb[3]], [sb[0], sb[3]]]
+                out_p.append(np.asarray(r, np.int16).view(type(q)) if getattr(q, "DET", None) else r)
             if own is not None:
                 own_of[len(out_b)] = own
             out_b.append(sb)
-    return out_p, out_b, own_of
+    return out_p, out_s, out_b, own_of
 
 
 def cuts_us(group: RegionGroup) -> list[tuple[int, np.ndarray]]:

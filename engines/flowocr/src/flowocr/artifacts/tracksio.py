@@ -8,9 +8,10 @@
 
 现在的契约：
 
-* `build_tracks` 写**一份** JSON，它是唯一的事实来源；
-* **切分（cue）、常驻 UI 的判定、并带的结果都已经写在 JSON 里**；
-* 导出器（`flowocr.output.export`）只做**投影**：按 flag 取舍、按 cue 排版，不重新判断。
+* `build_tracks` 只写**一份** JSON，它是唯一的事实来源，不写 SRT（owner 2026-12-04）；
+* **切分（cue）、常驻 UI 的判定、主轨挑选的结果都已经写在 JSON 里**；
+* 导出器（`flowocr.output.export`）只做**投影**：按 flag 取舍、按 cue 排版，不重新判断；
+  要轨上 cue 的程序用 `track_cues` / `main_cues` 在内存里投影，和导出的 SRT 逐条相同。
 
 `srtio` 是同一个思路（"一条 = 一个 cue"只有一处口径），这里照抄它的做法：
 **读的时候就校验**，对不上直接抛，不静默少算。
@@ -19,17 +20,25 @@
 
 ```text
 schema / tag / meta / frame_us / size / window_sec / n_windows
-provenance : git_head, code_fp, argv, args, main_track, main_srt, main_cues, main_candidates
+provenance : git_head, code_fp, argv, args, main_track, main_cues（主轨导出时的条数）, main_candidates
 regions[]  : index, label, lang, primary_score, n_windows_present, features,
              align?（left / center / right，叠加导出锚哪条边，flowocr.analyze.align 判的）,
              align_how?（by = stats / vote / none、n、spread、votes：判定依据）
-tracks[]   : id("r00" / "main"), kind, region|regions, label, srt, ui_lines[], cues[]
+regions[].panel?（true：主轨挑选判成面板的非种子区域，其中同时可见多行的 run 不进主轨）
+tracks[]   : id("r00" / "main" / "np" / "g-<组>"), kind（region / main / nameplate / group）, region|seed+band|group, label,
+             srt（`flowocr-export` 导出这条轨时的文件名，相对 tracks.json 所在目录；建轨不写 SRT。区域轨在 `<tag>-regions/` 里，主轨是 `<tag>-main.srt`）, ui_lines[], cues[]
              cues[] : id, t_start, t_end, events[]（事件 id，**顺序就是导出时的行序**）
+             主轨（有主轨时恰有一条，id = kind = "main"）：seed（种子区域号）、band（主带几何，画面比例：cy、h、x0、x1、y0、y1、n_core，`MAIN_BAND_KEYS`）
 events[]   : id, region, t_start, t_full, t_end, box, text, conf, n_obs,
-             n_independent, flags[], boxes[]?（只有 moving 的才落）, texts[]?（可选）,
+             n_independent, flags[]（`main`：在主轨某条 cue 的 events 里；`main_doubt`：其中拿不准的）, main_why[]?（`MAIN_WHY`，带 `main_doubt` 的和 `near_main` 组的才有）,
+             boxes[]?（只有 moving 的才落）, texts[]?（可选）,
+             rbox?（转过的框 [cx, cy, w, h, deg]：中心、摆正时的宽高、角度（逆时针为正，同 \\frz，±45° 里），build_tracks.event_rbox；在动的、没有可信四点框的不写）,
+             junk?（不是字的概率，`flowocr.analyze.textscore`；早于它的产物没有）,
+             forks?（和定下来的文字不同、连着 ≥2 票的几段读数 [{text, t_start, t_end, n, edge?}]，`build_tracks.forks`；没有就不写）,
+             group? / group_why[]?（非主轨分组：组名和标签，`flowocr.analyze.offmain`；主轨上看得见的、名牌、只当半截行的没有）,
              t_full_sampled?（采样级"全字出现"，build_tracks.sampled_full；t_full 只由回抠填）,
-             t_full_how?（回抠填：{"first", "full"} 各是 agree / single / none，全字还可能是 capped，见 typewriter_fuse）,
-             t_full_end?（回抠填：完全显示结束，淡出开始的前一帧；没淡出时 ≈ t_end）, t_end_how?（curve / ncc / open / moving：open = 窗里没看到消失，t_end 只是下界；moving = 末段在平移、结尾窗给的终点早于采样级，t_end 留采样级、不填 t_full_end）
+             t_full_how?（回抠填：{"first", "full"} 各是 agree / single / none，全字还可能是 capped，见 typewriter_fuse；首字还可能是 track：在动的字按轨迹外推的进屏，`analyze.trackkf`；或 hop：停着一跳拆开的后一段，起点放到同一跳的离开时刻，`build_tracks.seam_hops`）,
+             t_full_end?（回抠填：完全显示结束，淡出开始的前一帧；没淡出时 ≈ t_end）, t_end_how?（curve / ncc / open / moving：open = 窗里没看到消失，t_end 只是下界；moving = 末段在平移、结尾窗给的终点早于采样级，t_end 留采样级、不填 t_full_end；track = 在动的字按轨迹外推的出屏，不填 t_full_end，`analyze.trackkf`；hop = 停着一跳拆开的前一段，终点对齐到同一跳的离开时刻，不填 t_full_end，`build_tracks.seam_hops`）
 text_effect? : 回抠写的整段素材的效果统计：samples, verdict?（instant / typewriter / likely-typewriter；
              样本 < 8 时不写）, ms_per_char_median?, iqr_over_median?, fade_out_*?
 ```
@@ -53,7 +62,18 @@ import json
 import math
 from pathlib import Path
 
-SCHEMA = "flowocr-tracks/1"
+from flowocr.artifacts import srtio, textdir
+
+SCHEMA = "flowocr-tracks/2"
+"""`/2`（main-runs 计划）：主轨总是一条 `kind=main` 的轨（`seed` + `band`），事件上的 `main` 标是"在不在主轨"的唯一事实来源；
+`/1` 的 `band_merged` 标和主轨的 `regions` 没有了。旧产物 `load` 当场报错，重跑阶段 2。"""
+
+MAIN_BAND_KEYS = ("cy", "h", "x0", "x1", "y0", "y1", "n_core")
+"""主轨 `band` 的键（画面比例；`n_core` 是种子区域核心的 run 数）：`cy` / `h` 是核心的中位中心和字高（判成员用的主带），
+`x0`–`y1` 是整个种子区域框的 5% / 95% 分位范围（非主轨分组的字幕带，`offmain.band_of_track`）。"""
+
+MAIN_WHY = ("edge", "off_band", "short", "static", "brief", "junk")
+"""`events[].main_why` 的取值（`flowocr.analyze.mainpick.WHY`）。"""
 
 ALIGNS = ("left", "center", "right")
 """`regions[].align` 的取值。"""
@@ -95,13 +115,43 @@ SAMPLE_SLACK = 1.5
 `frame_us` 0.50018 s）卡在"一个间隔"的边上，它们也不是"被拉早"。时间疑点检测（`timing_check`）和正文块起点的修正（`scriptmatch.body_start`）共用。"""
 
 
-def same_row(a, b) -> bool:
-    """两个框（`[x0, y0, x1, y1]`）在不在同一行。"""
-    ha, hb = a[3] - a[1], b[3] - b[1]
+def vertical_line(b, text: str) -> bool:
+    """这个框（`[x0, y0, x1, y1]`）和它的字是不是一列竖排字（`textdir.vertical`：竖条、读数像竖排）。是的话"行"的几何对它转置——
+    列宽当字高、上下当左右。竖条框装着单个窄字（`Ⅱ`、数字）或乱码的照横排算：按列算它们会被排到所有横排行之后
+    （2026-11-23 wuwa 文字墙的 `Ⅱ`）。下面几个行几何的函数因此都要框和字一起给。"""
+    return textdir.vertical(b, text)
+
+
+def same_row(a, b, ta: str, tb: str) -> bool:
+    """两个框（`[x0, y0, x1, y1]`，字是 `ta` / `tb`）在不在同一行：字高（竖排是列宽）比不超过 `ROW_H_RATIO`、垂直于行的方向重叠过半。
+    两个都是竖排的列时（`vertical_line`）"行"是一列、比左右；**一竖一横的不算同一行**：同一行的成员要按同一个轴排、拼
+    （`reading_key`），混着的话横排按左沿、竖排按上沿，排出来没有意义（2026-11-23 全部 264 份 tracks 里同一条 cue 的一竖一横 33 对，原来判同一行的 1 对）。"""
+    va, vb = vertical_line(a, ta), vertical_line(b, tb)
+    if va != vb:
+        return False
+    if va:
+        a0, a1, b0, b1 = a[0], a[2], b[0], b[2]
+    else:
+        a0, a1, b0, b1 = a[1], a[3], b[1], b[3]
+    ha, hb = a1 - a0, b1 - b0
     lo, hi = min(ha, hb), max(ha, hb)
     if lo <= 0 or hi > ROW_H_RATIO * lo:
         return False
-    return min(a[3], b[3]) - max(a[1], b[1]) >= ROW_OVERLAP * lo
+    return min(a1, b1) - max(a0, b0) >= ROW_OVERLAP * lo
+
+
+def along_overlap(a, b, ta: str, tb: str) -> float:
+    """两个框顺着行的方向重叠了多少，占较短那个的比例（同一行上的"同一处字"）。两个都是竖排的列时按上下比，否则按左右比。"""
+    if vertical_line(a, ta) and vertical_line(b, tb):
+        a0, a1, b0, b1 = a[1], a[3], b[1], b[3]
+    else:
+        a0, a1, b0, b1 = a[0], a[2], b[0], b[2]
+    return (min(a1, b1) - max(a0, b0)) / max(1e-9, min(a1 - a0, b1 - b0))
+
+
+def reading_key(b, text: str) -> float:
+    """行内的先后：横排按左沿（从左往右），竖排的列按上沿（从上往下）。"""
+    return b[1] if vertical_line(b, text) else b[0]
 
 
 def boxes_cross(a, b) -> bool:
@@ -115,6 +165,24 @@ NAME_GAP = 3.0
 原来的 2.0 下匹配器收不进这些名牌、tracks 里 40 块有 21 块挂不上（3.0 时 3 块）。
 从 2.0 放到 3.0：匹配器 11 段（四场整场、《魔裁》f1–f5、gi-s2、zzz-s2）的记录、选项和名牌以外的条目逐条不变，默认画出的名牌多 29 块，
 除一块绝区零聊天面板的「ラミル」都是真名牌（绝区零的铃、哲、比利）；多收进来的界面字归 `stray_name`、默认不画。"""
+
+
+def on_screen(b: list[float], size) -> list[float] | None:
+    """框在画面里看得见的部分（宽高 `size`）；整个在画面外是 None。轨迹点可以是伸出画面的整句虚框（横滚、进出屏截断），
+    要画框、按位置摆块的下游先过它（事件的轨迹点用 `visible`）。"""
+    x0, y0, x1, y1 = max(b[0], 0), max(b[1], 0), min(b[2], size[0]), min(b[3], size[1])
+    return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
+
+
+def visible(ev: dict, b: list[float], size=None) -> list[float] | None:
+    """事件 `ev` 的一个轨迹点 `b` 看得见的部分：裁到画面里（`size` 给了时），横滚拼接的（带 `marquee`）再裁到它的条带
+    （事件的 `box`）里——窄 ticker 的整句虚框伸出条带的那截在画面里也看不见。整个看不见是 None。"""
+    v = on_screen(b, size) if size else list(b)
+    if v is not None and "marquee" in (ev.get("flags") or ()):
+        bx = ev["box"]
+        v = [max(v[0], bx[0]), max(v[1], bx[1]), min(v[2], bx[2]), min(v[3], bx[3])]
+        v = v if v[0] < v[2] and v[1] < v[3] else None
+    return v
 
 
 def name_over_body(nb: list[float], bb: list[float]) -> bool:
@@ -249,19 +317,28 @@ class EventIndex:
         return [e for e in self.window(t - self.span_us, t + slack) if e["t_end"] > t]
 
 
-def row_index(boxes: list) -> list[int]:
+def row_index(boxes: list, texts: list[str]) -> list[int]:
     """每个框归到第几行：按纵向中心从上往下贪心归行，一个框要和这一行的**每个**成员都 `same_row` 才进这一行，
     不做传递闭包——一个字高介于两行之间的框（称号、略大的一行）同时压着上下两行时，并查集会把两行串成一行，
-    拼行时横向间隙是负数、两行字被横着拼在一起。行按成员纵向中心的均值从上往下编号；结果只看几何，和输入顺序无关。"""
+    拼行时横向间隙是负数、两行字被横着拼在一起。结果只看几何，和输入顺序无关。
+
+    行号就是阅读顺序：横排的行按成员纵向中心的均值从上往下排在前，竖排的列（成员全是竖排的列的行，`vertical_line`）
+    按横向中心的均值**从右往左**排在后——日文竖排一列读完往左换列。横竖同在一条 cue 里的少见（同一处的说明字一般只有一种写法），
+    先横后竖只是定一个确定的顺序。"""
     n = len(boxes)
     groups: list[list[int]] = []
     for i in sorted(range(n), key=lambda i: ((boxes[i][1] + boxes[i][3]) / 2, boxes[i][0], i)):
-        g = next((g for g in groups if all(same_row(boxes[i], boxes[j]) for j in g)), None)
+        g = next((g for g in groups if all(same_row(boxes[i], boxes[j], texts[i], texts[j]) for j in g)), None)
         if g is None:
             groups.append([i])
         else:
             g.append(i)
-    order = sorted(groups, key=lambda m: (sum((boxes[i][1] + boxes[i][3]) / 2 for i in m) / len(m), min(m)))
+
+    def key(m):
+        if all(vertical_line(boxes[i], texts[i]) for i in m):
+            return (1, -sum((boxes[i][0] + boxes[i][2]) / 2 for i in m) / len(m), min(m))
+        return (0, sum((boxes[i][1] + boxes[i][3]) / 2 for i in m) / len(m), min(m))
+    order = sorted(groups, key=key)
     out = [0] * n
     for k, m in enumerate(order):
         for i in m:
@@ -292,7 +369,7 @@ def validate(doc: dict) -> None:
     """结构自检。**只查"自己说的和自己有的对不对得上"**，不查数值好坏。"""
     if doc.get("schema") != SCHEMA:
         raise SchemaError(f"schema 不是 {SCHEMA}：{doc.get('schema')!r}"
-                          "（旧产物不做兼容，重跑 build_tracks）")
+                          "（旧产物不做兼容，重跑阶段 2 build_tracks）")
     for key in ("meta", "frame_us", "size", "provenance", "regions", "tracks", "events"):
         if key not in doc:
             raise SchemaError(f"缺字段 {key}")
@@ -308,6 +385,14 @@ def validate(doc: dict) -> None:
             raise SchemaError(f"events[{i}].t_full_sampled 不在 [t_start, t_end] 里")
         if ev.get("t_full_end") is not None and not (ev["t_start"] <= ev["t_full_end"] <= ev["t_end"]):
             raise SchemaError(f"events[{i}].t_full_end 不在 [t_start, t_end] 里")
+        rb = ev.get("rbox")
+        if rb is not None and not (len(rb) == 5 and rb[2] > 0 and rb[3] > 0 and -45 <= rb[4] <= 45):
+            raise SchemaError(f"events[{i}].rbox={rb!r}：要 [cx, cy, w, h, deg]，宽高为正、角度在 ±45° 里（`obsio.poly_rbox` 归过）")
+        path = ev.get("boxes") or []
+        if any(not (b[2] > b[0] and b[3] > b[1]) for b in [ev["box"], *(b for _, b in path)]):
+            raise SchemaError(f"events[{i}] 有宽或高不为正的框（轨迹点的虚框可以伸出画面，但要是个框）")
+        if any(b <= a for (a, _), (b, _) in zip(path, path[1:])):
+            raise SchemaError(f"events[{i}].boxes 的时刻没有严格递增")
     regions = {r["index"] for r in doc["regions"]}
     for r in doc["regions"]:
         if "align" in r and (r["align"] not in ALIGNS or "align_how" not in r):
@@ -317,7 +402,7 @@ def validate(doc: dict) -> None:
             raise SchemaError(f"events[{ev['id']}].region={ev['region']} 没有对应的区域")
     seen: set[str] = set()
     # **非区域轨装的必须是区域轨里已有的事件**（2026-09-20 复审第 1 条）：
-    # `kind="main"`（并带的聚合投影）和 `kind="nameplate"`（名牌轨）都是
+    # `kind="main"`（主轨，挑出的 run 的聚合投影）和 `kind="nameplate"`（名牌轨）都是
     # **同一批 run 的另一种投影**——"打标不删"的核心不变量就是这个子集关系。
     # 放在 schema 校验里而不是守卫里：每次 `load` 都核一遍，覆盖面更广。
     in_region = {eid for tr in doc["tracks"] if tr.get("kind") == "region"
@@ -340,6 +425,63 @@ def validate(doc: dict) -> None:
             for eid in cue["events"]:
                 if not 0 <= eid < n:
                     raise SchemaError(f"{tr['id']}/{cue['id']} 指向不存在的事件 {eid}")
+    validate_main(doc)
+
+
+def validate_main(doc: dict) -> None:
+    """主轨的契约（`flowocr-tracks/2`，main-runs 计划）：`main` 标 ⇔ 在主轨 cue 的 `events` 里；`main_doubt` ⇒ `main` 且有 `main_why`；
+    有 `main_why` ⇔ `main_doubt` 或 `group == near_main`；`near_main` 组的事件没有 `main`，`g-near_main` 轨装的正是它们；
+    有主轨时恰有一条 `kind=main`、`id=main`，`seed` 是存在的区域、`band` 的键齐；没有主轨时这些标、组都没有；
+    `regions[].panel` 只出现在非种子区域。"""
+    regions = {r["index"] for r in doc["regions"]}
+    mains = [tr for tr in doc["tracks"] if tr.get("kind") == "main"]
+    tid = doc["provenance"].get("main_track") or ""
+    if tid not in ("", "main"):
+        raise SchemaError(f"provenance.main_track={tid!r}：只能是 'main' 或空（主轨总是 kind=main 的那条轨）")
+    if len(mains) != (1 if tid else 0) or (tid and mains[0]["id"] != "main"):
+        raise SchemaError(f"main_track={tid!r} 却有 {[t['id'] for t in mains]} 这几条 kind=main 的轨（有主轨时恰有一条、id 是 main）")
+    seed = None
+    if mains:
+        mt = mains[0]
+        if "regions" in mt or "region" in mt:
+            raise SchemaError("主轨不再带 regions / region（换成 seed + band；在不在主轨看事件的 main 标）")
+        seed = mt.get("seed")
+        if seed not in regions:
+            raise SchemaError(f"主轨的 seed={seed!r} 不是存在的区域")
+        band = mt.get("band") or {}
+        if set(band) != set(MAIN_BAND_KEYS):
+            raise SchemaError(f"主轨的 band 键是 {sorted(band)}，要 {list(MAIN_BAND_KEYS)}")
+    for r in doc["regions"]:
+        if "panel" in r and (r["panel"] is not True or seed is None or r["index"] == seed):
+            raise SchemaError(f"regions[{r['index']}].panel={r['panel']!r}：只许是 true，而且只在有主轨时的非种子区域上")
+    in_cue = {i for tr in mains for c in tr["cues"] for i in c["events"]}
+    near_track = {i for tr in doc["tracks"] if tr.get("kind") == "group" and tr.get("group") == "near_main"
+                  for c in tr["cues"] for i in c["events"]}
+    near = set()
+    for ev in doc["events"]:
+        fl = set(ev.get("flags") or ())
+        i = ev["id"]
+        if "band_merged" in fl:
+            raise SchemaError(f"events[{i}] 带 band_merged（/1 的标，/2 看 main 标）")
+        if ("main" in fl) != (i in in_cue):
+            raise SchemaError(f"events[{i}]：main 标和「在主轨 cue 的 events 里」对不上（标 {'main' in fl}，在 cue 里 {i in in_cue}）")
+        why = ev.get("main_why")
+        if "main_doubt" in fl and ("main" not in fl or not why):
+            raise SchemaError(f"events[{i}] 带 main_doubt，却没有 main 标或 main_why")
+        g = ev.get("group")
+        if g == "near_main":
+            near.add(i)
+            if "main" in fl:
+                raise SchemaError(f"events[{i}] 在 near_main 组里却带 main 标")
+        if (why is not None) != ("main_doubt" in fl or g == "near_main"):
+            raise SchemaError(f"events[{i}]：有 main_why ⇔ main_doubt 或 near_main 组，对不上（main_why={why!r}，group={g!r}）")
+        if why is not None and (not why or any(w not in MAIN_WHY for w in why)):
+            raise SchemaError(f"events[{i}].main_why={why!r}：要非空，取值只能是 {MAIN_WHY}")
+    if near and not mains:
+        raise SchemaError(f"没有主轨却有 near_main 组的事件（如 {sorted(near)[:5]}）")
+    if near != near_track:
+        raise SchemaError(f"g-near_main 轨的事件和 group == near_main 的事件对不上（只在轨里 {sorted(near_track - near)[:5]}，"
+                          f"只在组里 {sorted(near - near_track)[:5]}）")
 
 
 def track(doc: dict, track_id: str) -> dict:
@@ -355,26 +497,17 @@ def main_track(doc: dict) -> dict | None:
     return track(doc, tid) if tid else None
 
 
-def main_regions(doc: dict) -> set[int]:
-    """**整块**并进主轨的区域（主轨是真实区域时就是它自己）；没有主轨是空集。"""
-    main = main_track(doc)
-    if not main:
-        return set()
-    return set(main.get("regions") or ([main["region"]] if "region" in main else []))
-
-
-def in_main(ev: dict, regions: set[int]) -> bool:
-    """一个事件在不在主轨上——**按事件判**，`regions` 给 `main_regions(doc)`（调用方算一次）。
-
-    并带按窗补进来的事件（`build_tracks --main-band-unit window`）只有所在区域的一部分进了主轨，那块区域不在 `regions` 里，
-    靠事件上的 `band_merged` 标认；只按区域判的话，它在叠加 / 字幕稿里被当成主轨外，在 `choice_items` 里又会被当成选项候选。"""
-    return ev["region"] in regions or "band_merged" in (ev.get("flags") or ())
+def in_main(ev: dict) -> bool:
+    """一个事件在不在主轨上：事件带 `main` 标（在主轨某条 cue 的 `events` 里，`validate_main` 核）。**按事件判，不按区域判**：
+    同一个区域里可以一部分事件在主轨、一部分不在（跨窗缝合缝进来的画面字、主轨挑选逐条挡掉的 UI），
+    按区域判的话它们在叠加 / 字幕稿里会被当成主轨，在选项层（`scriptmatch.choice_items`）里又被排除。"""
+    return "main" in (ev.get("flags") or ())
 
 
 def cue_lines(doc: dict, tr: dict, cue: dict, drop_filtered: bool = True) -> list[dict]:
     """一条 cue 在这条轨上要导出的事件。**投影，不是判断**：
 
-    `drop_filtered=True`（SRT、`default` 叠加用）剔常驻 UI；`False`（`dev` / `default_all` 叠加用）全给，
+    `drop_filtered=True`（SRT、`default_main` 叠加用）剔常驻 UI；`False`（`dev` / `default_all` 叠加用）全给，
     由调用方按 flag 换外观。
 
     剔谁由**两条判据**合起来定（2026-09-20）：
@@ -391,10 +524,14 @@ def cue_lines(doc: dict, tr: dict, cue: dict, drop_filtered: bool = True) -> lis
     `False` 只剔其中的半截行 `partial`（它是另一行的早先状态，不是另一段字），杂行照给、由调用方按 UI 换外观。
 
     事件上的 `ruby` 标（振り仮名，`build_tracks.ruby_runs`，全局、按几何）也只在 `drop_filtered=True` 时剔：
-    它不是 UI，是正文的注音，SRT / 匹配器 / `default` 叠加不单独画它；可判据是几何的、会误标
+    它不是 UI，是正文的注音，SRT / 匹配器 / `default_main` 叠加不单独画它；可判据是几何的、会误标
     （任务 HUD 里的假名、面板小标题），所以全部文字的视图（`False`）照给，由调用方按标换外观——
     分类写进产物，藏不藏是输出的策略（2026-09-26 审计）。
+
+    组轨（`kind="group"`，`flowocr.analyze.offmain`）的 cue 只装这一组的事件、半截行已经去掉，两种口径都全给。
     """
+    if tr.get("kind") == "group":            # 组轨的 cue 建轨时已经挑好了成员（UI 组本来就是 UI），全给
+        return [doc["events"][i] for i in cue["events"]]
     ui = set(tr.get("ui_lines") or ())
     gone = set(cue.get("hide") or ()) if drop_filtered else set(cue.get("partial") or ())
     evs = [doc["events"][i] for i in cue["events"] if i not in gone]
@@ -403,9 +540,54 @@ def cue_lines(doc: dict, tr: dict, cue: dict, drop_filtered: bool = True) -> lis
                                        or {"ui_footprint", "ruby"} & set(e.get("flags") or ())))]
 
 
+def cue_start(cue: dict, evs: list[dict], start: str = "first") -> int:
+    """这条 cue 用哪个起点。**这是投影，不是产物里的状态**（第二轮复审）：
+
+    `full`（"整条打完"）= 各成员 `t_full` 的**最大值**，夹在 cue 里。
+    逐行各算各的是错的：一条字幕里说话人名短、打完得早，台词长、打完得晚，
+    取最早那行会把起点拉回"首字出现"——整片实测起点误差 0.100 s 退回 0.400 s。
+
+    ⚠ **算完不许写回 `cue["t_start"]`**：写回去之后那个值就不再等于任何事件的
+    首字时间，下一次想切回 `first` 就配不上、**回不去了**。
+    两个起点口径必须都能从同一份 JSON 投影出来。
+    """
+    lo, hi = cue["t_start"], cue["t_end"]
+    if start != "full":
+        return lo
+    fulls = [e["t_full"] for e in evs if e.get("t_full") is not None]
+    return max(lo, min(max(fulls), hi - 1)) if fulls else lo
+
+
+def track_blocks(doc: dict, tr: dict, start: str = "first") -> list[tuple[int, int, list[str]]]:
+    """一条轨投影成 SRT 的块 `(起点 µs, 终点 µs, [行…])`：每条 cue 按 `cue_lines` 取要导出的事件（剔常驻 UI、藏半截行和杂行），
+    剔完为空的 cue 不出。`flowocr-export` 写文件、`track_cues` 在内存里读都从这里来。"""
+    out = []
+    for cue in tr["cues"]:
+        evs = cue_lines(doc, tr, cue)
+        if evs:
+            out.append((cue_start(cue, evs, start), cue["t_end"], [e["text"] for e in evs]))
+    return out
+
+
+def track_cues(doc: dict, tr: dict, start: str = "first") -> list[srtio.Cue]:
+    """一条轨的 cue，和 `flowocr-export` 把它写成 SRT 再读回来的逐条相同（时刻向下取整到整厘秒、行同样切）：
+    建轨不写 SRT（owner 2026-12-04），要"主轨的字幕"的下游从这里取，不读文件。`source` 是这条轨导出时的文件名。"""
+    txt, _ = srtio.format_srt(track_blocks(doc, tr, start))
+    return srtio.parse_srt(txt, Path(tr["srt"]).name)
+
+
+def main_cues(doc: dict, what: str = "") -> list[srtio.Cue]:
+    """provenance 指定的那条主轨的 cue（`track_cues`）。没有主轨时直接退出，不退回去猜别的轨——
+    "没有可接受的主轨"是正当结果（`build_tracks` 会打出来），要主轨的下游应当明确失败。`what` 是报错里指这份产物的名字。"""
+    tr = main_track(doc)
+    if tr is None:
+        raise SystemExit(f"{what or doc.get('tag', 'tracks.json')} 没有主轨（provenance.main_track 为空）")
+    return track_cues(doc, tr)
+
+
 ROW_JOIN_GAP = 3.0
 """同一行里相邻两段拼成一行的横向间隙上限，单位是行高（`cue_rows`）：破折号断开的那一例间隙约两个字宽；
-并带主轨里左右并排的两个对话框、表格的两栏远在这之外。"""
+主轨里左右并排的两个对话框、表格的两栏远在这之外。"""
 
 
 def _cjk(ch: str) -> bool:
@@ -422,20 +604,24 @@ def join_row_text(a: str, b: str) -> str:
 
 
 def rows_of_events(evs: list[dict]) -> list[dict]:
-    """一组事件按可见的行拼好：`row_index` 分行，行内从左到右，横向间隙 ≤ `ROW_JOIN_GAP` 倍行高的相邻两段拼成一行
-    （框取并集、文字按 `join_row_text` 相接），隔得更远的同一行各自成行。返回 `[{"events", "box", "text"}]`，按行从上往下、行内从左往右。"""
+    """一组事件按可见的行拼好：`row_index` 分行，行内从左到右（竖排的列从上到下，`reading_key`），顺着行的间隙
+    ≤ `ROW_JOIN_GAP` 倍行高（竖排是列宽）的相邻两段拼成一行（框取并集、文字按 `join_row_text` 相接），隔得更远的同一行各自成行。
+    返回 `[{"events", "box", "text"}]`，按 `row_index` 的阅读顺序（横排从上往下，竖排从右往左）。"""
     if not evs:
         return []
-    row = row_index([e["box"] for e in evs])
-    order = sorted(range(len(evs)), key=lambda i: (row[i], evs[i]["box"][0], i))
+    row = row_index([e["box"] for e in evs], [e["text"] for e in evs])
+    order = sorted(range(len(evs)), key=lambda i: (row[i], reading_key(evs[i]["box"], evs[i]["text"]), i))
     out: list[dict] = []
     for i in order:
         e = evs[i]
         b = list(e["box"])
         last = out[-1] if out else None
         if last is not None and last["row"] == row[i]:
-            h = max(b[3] - b[1], last["box"][3] - last["box"][1])
-            if b[0] - last["box"][2] <= ROW_JOIN_GAP * h:
+            if vertical_line(b, e["text"]) and vertical_line(last["box"], last["text"]):
+                h, gap = max(b[2] - b[0], last["box"][2] - last["box"][0]), b[1] - last["box"][3]
+            else:
+                h, gap = max(b[3] - b[1], last["box"][3] - last["box"][1]), b[0] - last["box"][2]
+            if gap <= ROW_JOIN_GAP * h:
                 last["events"].append(e)
                 last["box"] = [min(last["box"][0], b[0]), min(last["box"][1], b[1]), max(last["box"][2], b[2]), max(last["box"][3], b[3])]
                 last["text"] = join_row_text(last["text"], e["text"])
@@ -610,11 +796,13 @@ def load_regions(path: Path) -> tuple[dict, list[dict]]:
 def _main(argv: list[str] | None = None) -> int:
     """给 shell 脚本用的取值口：
 
-        python -m flowocr.artifacts.tracksio <tracks.json>            # 整个 provenance（JSON）
-        python -m flowocr.artifacts.tracksio <tracks.json> main_srt   # 其中一个字段
+        python -m flowocr.artifacts.tracksio <tracks.json>              # 整个 provenance（JSON）
+        python -m flowocr.artifacts.tracksio <tracks.json> main_track   # 其中一个字段
+
+    要主轨的 SRT 文件用 `flowocr-export <tracks.json> --main`（建轨不写 SRT）。
 
     **驱动脚本别再自己 `json.load` 一份**——校验也就跟着丢了。
-    产物坏了这里会抛，退出码非零，脚本当场停，而不是拿空字符串往下走。
+    产物坏了、或者问的字段 provenance 里没有，这里会抛，退出码非零，脚本当场停，而不是拿空字符串往下走。
     """
     import argparse
 
@@ -626,7 +814,11 @@ def _main(argv: list[str] | None = None) -> int:
     if not a.key:
         print(json.dumps(prov, ensure_ascii=False, indent=1))
     else:
-        v = prov.get(a.key, "")
+        if a.key not in prov:
+            # 不在就报错，不打空串：驱动按"空 = 没有主轨"往下走，旧写法 `main_srt` 会静默走错分支
+            hint = "；主轨是哪条看 `main_track`，要文件用 `flowocr-export <tracks.json> --main`（建轨不写 SRT）" if a.key == "main_srt" else ""
+            raise SystemExit(f"{a.tracks} 的 provenance 里没有 `{a.key}`{hint}")
+        v = prov[a.key]
         print(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
     return 0
 

@@ -10,7 +10,7 @@
 建轨时给同一个匹配器的 `--matcher-ctx game=`（记在轨的 `provenance.matcher.ctx`）在这里继承，`--ctx game=` 给了以它为准：
 《魔裁》建轨写过 `game=mocai`，匹配就不用再写一次（版式文件按它找，owner 2026-11-10）。
 
-产物拿去阶段 3：`python -m flowocr.output.render <out.json> --preset matched_srt|default|dev`；
+产物拿去阶段 3：`python -m flowocr.output.render <out.json> [--preset default_main|default_all|default_srt|matched_srt|dev]`（不给是 `default`，三份一次出齐）；
 匹配器声明了推荐预设（`PRESET`，`extensions.recommendation`）时它记在产物的 `provenance.recommend`，不给 `--preset` 就照它渲
 （内置匹配器 `gametext` / `naninovel` 写的是 `flowocr-matched/8`；用户匹配器写自己的格式，配自己的预设）。
 ⚠ 换预设不重跑匹配、换匹配器不重跑提取——这就是三个阶段各写一份产物的意义。
@@ -63,11 +63,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--opt", action="append", default=[], metavar="K=V", help="给匹配器的选项，可多次")
     a = ap.parse_args(argv)
 
+    ctx, opts = kv(a.ctx, "--ctx"), kv(a.opt, "--opt")
+    matcher = extensions.load(a.matcher, "matcher")
+    extensions.warn_unknown_keys(matcher, a.matcher, "--ctx", ctx)
+    extensions.warn_unknown_keys(matcher, a.matcher, "--opt", opts)
     src = Path(a.tracks)
     doc = tracksio.load(src)
-    context = context_of(doc, src, list(sys.argv[1:] if argv is None else argv), kv(a.ctx, "--ctx"), a.matcher)
-    matcher = extensions.load(a.matcher, "matcher")
-    out_doc = matcher.match(doc, context, kv(a.opt, "--opt"))
+    context = context_of(doc, src, list(sys.argv[1:] if argv is None else argv), ctx, a.matcher)
+    out_doc = matcher.match(doc, context, opts)
     if not isinstance(out_doc, dict):
         raise SystemExit(f"匹配器 `{a.matcher}` 的 match() 要返回 dict，给的是 {type(out_doc).__name__}")
     rec = extensions.recommendation(matcher, a.matcher)

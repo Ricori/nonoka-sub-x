@@ -19,12 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import pickle
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from flowocr.analyze import build_tracks as bt  # noqa: E402
+from flowocr.analyze import edgeclip, marquee, regioncuts  # noqa: E402
 from flowocr import paths  # noqa: E402
 from flowocr.provenance import local  # noqa: E402
 
@@ -55,9 +57,7 @@ class Layers:
     key: str = ""
 
 
-LAYER_ARGS = ("min_conf", "iou", "sim", "gap_frames", "no_typewriter", "text_pick", "tail_max", "vote_independent",
-              "prefix_min", "typewriter_min_chars", "window_sec", "mutual_x", "region_time_gate",
-              "region_h_ratio", "grow_h_ratio", "rejoin_split")
+LAYER_ARGS = ("min_conf", *bt.RUN_ARGS, "window_sec", "mutual_x", "region_time_gate", "region_h_ratio", "region_assign")
 """run / 窗区域这两层吃的参数——**只有它们**进层缓存的键。第一版把整份参数和整个 `build_tracks.py` 的 hash 都放进去，
 于是翻一个缝合层的默认值、甚至改一句帮助文本，七部片子各 7 分钟的缓存就全废（2026-09-21 一天内重建了三遍）。"""
 LAYER_END = "def slot_fits("
@@ -65,10 +65,17 @@ LAYER_END = "def slot_fits("
 `cluster_windowed` / `region_geom` 都在它前面）；之后是缝合、打标、导出。守卫核着这个假设。"""
 
 
+RUN_MODULES = (marquee, edgeclip, regioncuts)
+"""`make_runs` 在 `build_tracks.py` 之外调的模块：它们的代码也决定 run，进层缓存的键。"""
+
+
 def _code(part: str) -> str:
-    src = "\n".join(Path(bt.__file__).read_text(encoding="utf-8").splitlines())     # 换行归一
+    def norm(m) -> str:
+        return "\n".join(Path(m.__file__).read_text(encoding="utf-8").splitlines())    # 换行归一
+    src = norm(bt)
     cut = src.index("\n" + LAYER_END)
-    return hashlib.sha1((src[:cut] if part == "layers" else src).encode()).hexdigest()[:12]
+    body = src[:cut] + "".join(norm(m) for m in RUN_MODULES) if part == "layers" else src
+    return hashlib.sha1(body.encode()).hexdigest()[:12]
 
 
 def _args(tag: str, extra: list[str]) -> dict:
@@ -91,9 +98,37 @@ def from_cache(d: dict, a: dict, key: str) -> Layers:
     return Layers(**{**d, "obs": Path(d["obs"]), "key": key, "args": a})
 
 
+STITCH_ARGS = ("no_slot_anchor", "slot_mutual_x", "slot_span_ratio", "slot_geom", "move_seed_last", "slot_reassign",
+               "slot_reassign_iters", "slot_h_ratio")
+"""`stitch` 从参数里读的缝合层旋钮。和 `LAYER_ARGS` 合起来就是尺重建时**真用上**的全部建轨参数。"""
+
+
+def check_extra(extra: list[str], forbid: tuple[str, ...] = ()) -> None:
+    """`extra`（`slot_pairs --build-args`）只许写尺真用上的参数（`LAYER_ARGS` + `STITCH_ARGS`），按**写出来的选项**查：
+    别的（`--min-obs` 这类生产路径在层之后才用的、`--matcher` 这种会换掉匹配器补丁的）能解析却不按以为的生效，
+    量出来的不是以为的那条臂；按"和默认值的差"查，写了等于默认值的、被 `_args` 滤掉的键都漏过去（窗内聚类外审 2026-12-05）。
+    `forbid`：调用方的各臂会覆盖的旋钮（`slot_pairs` 的 `--slot-geom` 这类），写了也不生效。不认缩写。"""
+    dest = {o: act.dest for act in bt.make_parser()._actions for o in act.option_strings}
+    for tok in extra:
+        if not tok.startswith("--"):
+            continue
+        opt = tok.split("=", 1)[0]
+        d = dest.get(opt)
+        if d is None:
+            raise SystemExit(f"--build-args 的 {opt} 不认识（写全名，不用缩写）")
+        if d not in LAYER_ARGS + STITCH_ARGS:
+            raise SystemExit(f"--build-args 的 {opt} 尺不用、写了不生效；只认 {list(LAYER_ARGS + STITCH_ARGS)}")
+        if d in forbid:
+            raise SystemExit(f"--build-args 的 {opt} 会被尺的各臂覆盖、写了不生效")
+
+
 def load(tag: str, extra: list[str] | None = None, verbose: bool = True) -> Layers:
     obs = obs_path(tag)
+    check_extra(list(extra or []))
     a = _args(tag, list(extra or []))
+    w_us = a["window_sec"] * 1e6              # 用的是换成微秒之后的窗长（1e-7 s 换出来是 0；nan / inf 转不了整数）
+    if not math.isfinite(w_us) or int(w_us) <= 0:
+        raise SystemExit("--window-sec 换成微秒要是有限的、≥ 1（生产里 0 是不分窗，尺没有实现）")
     st = obs.stat()
     key = layer_key(obs, a)
     cache = paths.data_root() / "tmp" / "cluster" / f"{tag}-{key}.pkl"
@@ -110,13 +145,9 @@ def load(tag: str, extra: list[str] | None = None, verbose: bool = True) -> Laye
     if not W:
         raise SystemExit(bt.OBS_NO_SIZE)
     frame_us = int(round(1e6 / meta["sample_fps"]))
-    runs = bt.build_runs(rows, frame_us, a["iou"], a["sim"], a["gap_frames"],
-                         grow_typewriter=not a["no_typewriter"], text_pick=a["text_pick"],
-                         tail_max=a["tail_max"], vote_independent=a["vote_independent"],
-                         prefix_min=a["prefix_min"], typewriter_min_chars=a["typewriter_min_chars"],
-                         grow_h_ratio=a["grow_h_ratio"], rejoin_split=a["rejoin_split"])
+    runs = bt.make_runs(rows, W, H, frame_us, a)
     _, wr = bt.cluster_windowed(runs, W, H, int(a["window_sec"] * 1e6), a["mutual_x"],
-                                a["region_time_gate"], a["region_h_ratio"])
+                                a["region_time_gate"], a["region_h_ratio"], a["region_assign"])
     L = Layers(tag, obs, str(local(meta["video"])), W, H, frame_us, a, runs, wr, key)   # obs 记的是 portable()，开文件要本机路径
     cache.parent.mkdir(parents=True, exist_ok=True)
     with open(cache, "wb") as f:

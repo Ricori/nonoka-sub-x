@@ -60,9 +60,22 @@ def check_rest(rest: list[str]) -> None:
             raise SystemExit(f"run_groups：{key} 由这里按组给 / 不支持（多组 × 多段 = 进程数相乘），别放进转给 run_ocr2 的参数里")
 
 
+GROUP_DECODE_SHARDS = 2
+"""多组共用广播解码（`--share-decode`）时、没给 `--decode-shards` 的分片路数。单组默认 2026-12-10 改成不分片（defaults-log.md 1.18），
+多组没跟着改（暂按建议执行）：广播解码进程本身就是分片解码，一路时各组根本不去接它（`hub_wanted`）；
+多组那边的依据（模块说明：各组各自不分片供帧跟不上）是另量的，单组的 A/B 没覆盖它。"""
+
+
+def group_rest(rest: list[str], share_decode: bool) -> list[str]:
+    """转给各组 run_ocr2 的参数：共用解码、又没给 `--decode-shards` 时补上 `GROUP_DECODE_SHARDS`。纯函数，守卫直接测。"""
+    if not share_decode or any(a.split("=", 1)[0] == "--decode-shards" for a in rest):
+        return rest
+    return [*rest, "--decode-shards", str(GROUP_DECODE_SHARDS)]
+
+
 def hub_wanted(args) -> str:
-    """该不该起广播解码：返回不起的原因（空 = 起）。**看 `resolve_split` 之后的值**（审核：`--decode-shards 0/1` / `--decoder cv2` /
-    `--frame-select index` 时各组根本不会去接广播进程，它就永远等不满订阅数、全体挂到超时）。纯函数，守卫直接测。"""
+    """该不该起广播解码：返回不起的原因（空 = 起）。**看 `resolve_split` 之后的值**（审核：`--decode-shards 0/1`、
+    分片被别的组合关掉时各组根本不会去接广播进程，它就永远等不满订阅数、全体挂到超时）。纯函数，守卫直接测。"""
     import contextlib
     import copy
     import io
@@ -161,10 +174,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--end", type=float, default=0.0)
     ap.add_argument("--serial", action="store_true", help="逐组串行（对照臂；不共用 ORT 服务）")
     ap.add_argument("--share-decode", action=argparse.BooleanOptionalAction, default=True,
-                    help="多组共用一个广播解码进程（默认开；关 = 各组各解各的）")
+                    help="多组共用一个广播解码进程（默认开；关 = 各组各解各的）。广播解码就是分片解码：没给 --decode-shards 时按 2 路，给了 0 / 1 就不起广播解码、各组各解各的（打印一行）")
     ns, rest = ap.parse_known_args(argv)
     check_rest(rest)
     names = group_names(ns.regions)
+    if not ns.serial and len(names) > 1:
+        rest = group_rest(rest, ns.share_decode)
     out = Path(ns.outdir)
     out.mkdir(parents=True, exist_ok=True)
     base = [ns.video, "--start", repr(ns.start), "--end", repr(ns.end), "--regions", ns.regions, *rest]

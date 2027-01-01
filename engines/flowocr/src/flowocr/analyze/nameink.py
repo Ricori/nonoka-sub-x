@@ -7,10 +7,11 @@
 这款游戏这一层没有名牌色）不记。判过的产物另在 `overlay.name_ink` 记这款游戏各层的名牌色（`#rrggbb`），阶段 3 写进 `Name` / `Title` 样式。
 
 只按游戏给名牌色（可以按游戏特化）：没有这款游戏的（只有 tracks、文本库里没有的游戏、naninovel）不上色；绝区零的名牌是白字，和不上色一样，也不判。
-依据和代价见 docs/architecture/defaults.md 的名牌字色一节。
+依据和代价见 docs/architecture/defaults-log.md 的名牌字色一节。
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from flowocr import provenance
+from flowocr import provenance, timeaxis
 
 INK: dict[str, dict[str, tuple[float, float, float]]] = {
     "genshin": {"name": (81.1, 2.5, 78.2), "title": (69.6, 0.4, 61.2)},
@@ -30,7 +31,7 @@ INK: dict[str, dict[str, tuple[float, float, float]]] = {
 PIX = 15.0
 """像素的颜色离名牌色不超过这么多（ΔE，Lab 里的欧氏距离）算"名牌色的笔画"。"""
 MIN_SHARE = 0.01
-"""名牌框里"名牌色的笔画"的像素占比，比框外一圈多出不到这么多，这一块就不算名牌色写的（`ink_share`）。读数见 docs/architecture/defaults.md 的名牌字色一节：
+"""名牌框里"名牌色的笔画"的像素占比，比框外一圈多出不到这么多，这一块就不算名牌色写的（`ink_share`）。读数见 docs/architecture/defaults-log.md 的名牌字色一节：
 真名牌、称号除了整屏压暗的都在这以上，特例、名牌层里的称号（拿名字色比）、被误标成名牌的界面字大多在这以下——星铁和名牌同色的 `R2` 按钮、
 任务提示判不出来，靠 `scriptmatch.name_roles` 不让它们进 `name` 组。"""
 DIM = 0.5
@@ -87,14 +88,34 @@ def ink_share(rgb: np.ndarray, box: list[float], target: tuple[float, float, flo
 
 
 def grab(video: str, t_us: int, w: int, h: int) -> np.ndarray | None:
-    """视频 `t_us` 那一刻的一帧，缩到 `w`×`h`（产物的坐标），sRGB uint8；取不到（视频结尾之后、解码失败）是 None。
-    `-seek_timestamp`：`-ss` 按文件里的时间戳算，和阶段 4 底板取色同一口径。"""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-seek_timestamp", "1", "-ss", "%.3f" % (t_us / 1e6), "-i", video,
-                        "-frames:v", "1", "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                       capture_output=True)
-    if p.returncode != 0 or len(p.stdout) != w * h * 3:
-        return None
-    return np.frombuffer(p.stdout, np.uint8).reshape(h, w, 3)
+    """视频 `t_us` 那一刻（相对秒到毫秒，`t_us` 那把尺：减过容器的 start_time）及之后的第一帧，缩到 `w`×`h`（产物的坐标），
+    sRGB uint8；取不到（视频结尾之后、解码失败）是 None。时刻的换算和 seek 见 `flowocr.timeaxis`：`-ss` 给相对秒、
+    `-copyts` 自己减，第一次就从 t 起解（精确 seek 剪掉 t 之前的帧）；解出的第一帧晚过一个源帧（mpegts 落到下一个关键帧），
+    或一帧都没有（t 在片尾最后一个关键帧之后），就从 `timeaxis.seek_from` 退到的地方重解，`select` 挑 t 及之后的第一帧。"""
+    t = round(t_us / 1e6, 3)
+    tol = timeaxis.frame_step(video) + 1e-3
+    first, img = _grab_from(video, t, t, w, h)
+    if first is not None and first <= t + tol:
+        return img
+    p = timeaxis.seek_from(video, t, tol)
+    return _grab_from(video, p, t, w, h)[1] if p < t else img
+
+
+SHOWINFO_SEEK = re.compile(r"\[showinfo@seek @ [^]]*\] n:\s*\d+ pts:\s*-?\d+ pts_time:\s*(-?[\d.e+-]+)")
+
+
+def _grab_from(video: str, p: float, t: float, w: int, h: int) -> tuple[float | None, np.ndarray | None]:
+    """从相对秒 `p`（≤ t）起解，取 t 及之后的第一帧：(解出的第一帧在相对时间轴上的时刻，取到的帧)，没有就是 None。"""
+    S = timeaxis.origin(video)
+    vf = f"{timeaxis.rebase(S, t)},showinfo@seek,select='gte(pts\\,0)',scale={w}:{h}"
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-nostdin", "-copyts", "-ss", "%.3f" % p, "-i", video,
+                        "-map", "0:v:0", "-frames:v", "1", "-vf", vf, "-fps_mode", "passthrough",
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+    m = SHOWINFO_SEEK.search(r.stderr.decode("utf-8", "replace"))
+    first = t + float(m.group(1)) if m else None
+    if r.returncode != 0 or len(r.stdout) != w * h * 3:
+        return first, None
+    return first, np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3)
 
 
 def spread(n: int, k: int) -> list[int]:

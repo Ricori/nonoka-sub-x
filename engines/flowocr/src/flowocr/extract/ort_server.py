@@ -20,6 +20,11 @@
 ORT 版本对不上、建不出来、载不起来、自检不过，这个模型就退回 CUDA EP（`--model` 给的那份图），原因进握手的 `trt`；
 跑的时候形状超出 profile、或 TRT 报错，那一次退回 CUDA EP 的按形状 session，分开计数（回信的 `trt_oop` / `trt_err`）。
 
+**CoreML 后端**（`--gpu-ep coreml`，Apple silicon，mac-accel 计划 M2）：基础 session 是 CPU EP 的；每个形状的 CoreML session 由同目录的
+`coreml_ep.py`（按文件路径载入）建——前 `--coreml-static-max` 个形状各一个定死维度的 session，之后的走每个模型一个动态形状的 session，
+建时数分到 CoreML 的节点和分区，过不了门的退回 CPU EP（计数和原因进回信的 `coreml`）；编译缓存按子目录加文件锁、编完瘦身、读不了就重编。CUDA 专用的共用 arena、共享权重、cuBLAS、TensorRT 都不建，
+池子也不按 LRU 淘汰（定死的个数已经封顶，淘汰了再建要 1~4 s）。
+
 协议（够用就好，不做通用 RPC）：
 * 调用方建一块共享内存，输入张量原样写进前半段（float32、C 序）；
 * 一行 JSON 进来：`{"model": 名字, "shape": [...]}`；或者 rec 送**原样的 uint8 裁剪**（依次紧排）：
@@ -165,6 +170,17 @@ def start_trt(a, models: dict, cuda_opts: dict, make_so, note) -> tuple[dict, di
     return pools, info
 
 
+@functools.lru_cache(maxsize=1)
+def load_coreml():
+    """按文件路径加载同目录的 `coreml_ep.py`（理由同 `load_recprep`），只载一次。"""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("_flowocr_coreml_ep", Path(__file__).with_name("coreml_ep.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_timeline():
     """`run_ocr2 --timeline` 开着时（环境变量 `FLOWOCR_TIMELINE`，起服务的客户端进程设的），这个进程也写一份 `<路径>.ort.jsonl`：
     每个请求在服务端的几段（取 / 建 session、前处理、推理、写输出）。同目录的 `timeline.py` 按文件路径加载（只有标准库，理由同
@@ -190,13 +206,15 @@ class Admit:
     激活显存从结构上有界——多组时各组的 det 批、各组的 rec 请求会同时压在一个服务上（4 组实测 rec 8.1 GB + det 6.4 GB）。
     令牌的单位（`unit`）：`img` = 批里几张图（det：长边缩到 960，一张图的激活大致一样大，竖屏、裁切也一样按张数算）；
     `bw` = 批 × 张量宽（rec：高固定 48，激活跟着 批 × 宽 走）。手上一个都没有时照放（单个超过 `cap` 的请求也能跑，不死锁）。
-    没有先来后到：放行时谁装得下谁先走，大请求可能被别组的小请求一直挤着。所以每次等了多久回给调用方（`with … as 等待秒数`，
-    回信的 `admit_ms`），客户端记进 `stats()` 的 `server_admit_sec` / `server_admit_max_ms`。"""
+    **先来后到**（2026-12-06）：有人在等时新来的也排队（`q` 是等待的队），只有队首装得下才放行——放行只看"谁装得下"时，
+    大请求会被别组源源不断的小请求一直挤着（4 组 wuwa-s2 5 分钟单次最长等待是平均推理的 4.6–10.9 倍）。
+    每次等了多久回给调用方（`with … as 等待秒数`，回信的 `admit_ms`），客户端记进 `stats()` 的 `server_admit_sec` / `server_admit_max_ms`。"""
 
     def __init__(self, cap: int, unit: str = "bw") -> None:
         if unit not in ("img", "bw"):
             raise ValueError(f"--admit 的单位只认 img / bw：{unit}")
         self.cap, self.unit, self.used = cap, unit, 0
+        self.q: list = []
         self.cv = threading.Condition()
 
     def units(self, shape: tuple) -> int:
@@ -205,10 +223,19 @@ class Admit:
     @contextlib.contextmanager
     def __call__(self, units: int):
         t0 = time.perf_counter()
+        me = object()
         with self.cv:
-            while self.used and self.used + units > self.cap:
-                self.cv.wait()
+            self.q.append(me)
+            try:
+                while self.q[0] is not me or (self.used and self.used + units > self.cap):
+                    self.cv.wait()
+            except BaseException:                     # 等的时候被打断：出队，别让后面的永远等一个不会来的队首
+                self.q.remove(me)
+                self.cv.notify_all()
+                raise
+            self.q.pop(0)
             self.used += units
+            self.cv.notify_all()                      # 新的队首可能也装得下
         try:
             yield time.perf_counter() - t0
         finally:
@@ -377,7 +404,8 @@ def serve_socket(a, hello: dict, infer, background: bool = False, on_close=None)
             buf, in_bytes = shm.buf, int(h["in_bytes"])
             f.write((json.dumps({"ok": 1, "models": served, "providers": hello.get("providers"), "trt": hello.get("trt"),
                                  "pre": hello.get("pre"), "device": hello.get("device"), "ort_version": hello.get("ort_version"),
-                                 "cublas_ws": hello.get("cublas_ws", "")}) + "\n").encode())
+                                 "cublas_ws": hello.get("cublas_ws", ""),
+                                 **({"coreml": hello["coreml"]} if "coreml" in hello else {})}) + "\n").encode())
             f.flush()
             while True:
                 line = f.readline()
@@ -489,13 +517,20 @@ def main() -> int:
     ap.add_argument("--trt-ort", default="", help="这版 TensorRT 对的 onnxruntime 主次版本（如 1.29，几个用逗号隔开）；推理服务的对不上就退回 CUDA EP")
     ap.add_argument("--trt-precision", default="fp32", choices=("fp32", "fp16"))
     ap.add_argument("--trt-sessions", default="", help="每个模型几个 TRT session：`det=1,rec=2`（没写的按 `TRT_SESSIONS`）")
+    ap.add_argument("--gpu-ep", default="cuda", choices=("cuda", "coreml"),
+                    help="`--device gpu` 用哪个 EP：cuda = CUDA EP（默认，可再选 TensorRT）；coreml = CoreML EP（Apple silicon，`coreml_ep.py`；"
+                         "这份 onnxruntime 没有它就退出码 3，同 CUDA）。由调用方按平台给（`run_ocr2.ort_server_args`）")
+    ap.add_argument("--coreml-cache", default="", help="CoreML 编译缓存的根（`paths.coreml_root()`），每个 session 一个子目录；空 = 不缓存")
+    ap.add_argument("--coreml-static-max", type=int, default=32,
+                    help="CoreML：整个服务进程最多定死几个形状（每个形状一个 session），超出的走每个模型一个的动态形状 session")
     a = ap.parse_args()
 
     # 在 CUDA 库载入（preload_dlls、建 session）之前设：cuBLAS 建句柄时读它
     import os
     if a.cublas_ws and not os.environ.get("CUBLAS_WORKSPACE_CONFIG"):
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = a.cublas_ws
-    use_trt = bool(a.trt_model) and norm_device(a.device) != "cpu"
+    coreml = a.gpu_ep == "coreml" and norm_device(a.device) != "cpu"
+    use_trt = bool(a.trt_model) and norm_device(a.device) != "cpu" and not coreml
     if use_trt and a.trt_lib:
         # TensorRT 的 DLL 目录也在载 CUDA 库之前放进搜索路径（`trt_engine.setup_dlls`：建引擎资源是 nvinfer 按名字载的，要进 PATH）
         try:
@@ -505,14 +540,26 @@ def main() -> int:
     if hasattr(ort, "preload_dlls"):
         ort.preload_dlls()                 # 不调它 CUDA EP 的 DLL 找不到、建 session 直接失败（CPU 包上是空操作）
         # 它在 Windows 上不载 NVRTC，cuDNN 每个形状挑算法时刷一行 "Could not locate nvrtc64_130_0.dll"（stderr 进临时文件）。
-        # 故意不补：补上之后稳态耗时和输出都不变，每个形状首次 Run 多 1~1.7 s 运行时编译（defaults.md 没采纳的表）
+        # 故意不补：补上之后稳态耗时和输出都不变，每个形状首次 Run 多 1~1.7 s 运行时编译（defaults-log.md §3 没采纳的表）
     models = dict(m.split("=", 1) for m in a.model)
     # **设备由调用方说了算**（2026-09-22，Codex 审计 P1）：原来按"这份 onnxruntime 有没有 CUDA EP"自己挑，
     # 于是 NVIDIA 包里 `run_ocr2 --device cpu` 时 rec 照样上 GPU；CPU 包里要 GPU 却静默跑 CPU。
     # 现在：gpu 就必须用上 CUDA EP（没有 / 回落都退出码 3），cpu 就只给 CPU EP；hello 里报出实际用的
     a.device = norm_device(a.device)
+    if coreml:
+        # 同 CUDA 那条规矩：要 GPU 就必须真有 CoreML EP，没有就退出码 3，不静默跑 CPU
+        if load_coreml().EP not in ort.get_available_providers():
+            print(json.dumps({"error": f"要 GPU，但这份 onnxruntime（{ort.__version__}）没有 CoreMLExecutionProvider"
+                                       f"（有的是 {ort.get_available_providers()}）"}, ensure_ascii=False), flush=True)
+            return 3
+        if a.device != "gpu:0":
+            print(json.dumps({"error": f"CoreML 只有一个 GPU（gpu / gpu:0），给的是 {a.device}"}, ensure_ascii=False), flush=True)
+            return 3
+        # 池子不按 LRU 淘汰：定死的 session 由 coreml_ep.Factory 握着、个数由 --coreml-static-max 封顶，
+        # 淘汰了再建一次要 0.94 s（缓存命中）到 3.7 s（冷编译）
+        a.max_sessions = 0
     has_cuda = "CUDAExecutionProvider" in ort.get_available_providers()
-    cuda_ok = a.device != "cpu"
+    cuda_ok = a.device != "cpu" and not coreml
     if cuda_ok and not has_cuda:
         print(json.dumps({"error": f"要 GPU，但这份 onnxruntime（{ort.__version__}）没有 CUDAExecutionProvider"
                                    f"（有的是 {ort.get_available_providers()}）；CPU 包请给 --device cpu"}), flush=True)
@@ -575,7 +622,7 @@ def main() -> int:
     trt, trt_info = start_trt(a, models, cuda_opts, trt_so, note) if use_trt and cuda_ok else ({}, None)
 
     def make(path: str):
-        """建一个 CUDA EP（或 CPU）session。ORT 的 python 封装在**建 session 失败和第一次 run 抛错时**都会打一行 "EP Error" 到 stdout、
+        """建一个 CUDA EP（或 CPU；走 CoreML 时这是基础的 CPU session，CoreML 的由 `cm` 建）session。ORT 的 python 封装在**建 session 失败和第一次 run 抛错时**都会打一行 "EP Error" 到 stdout、
         换成 CPU 重建再试（`_fallback_providers`）——stdout 是管道模式的回信通道，而且这和"有 CUDA EP 却没用上就退出码 3"是同一条规矩：
         错就报错，不静默换后端。所以 GPU 上建的时候就关掉（`enable_fallback=0`），建出来首选不是 CUDA 就抛。"""
         if not cuda_ok:
@@ -601,6 +648,12 @@ def main() -> int:
             return 3
         providers[name] = s.get_providers()[0]
         base[name] = s
+    cm = None
+    if coreml:
+        # 基础 session 是 CPU EP 的（取输入名、维度，也是过不了门的形状退回的那个）；每个形状的 CoreML session 由工厂建
+        cm = load_coreml().Factory(ort, models, base, a.coreml_cache, a.coreml_static_max, make_so=trt_so,
+                                   note=lambda msg: print(msg, file=sys.stderr, flush=True))
+        providers = dict.fromkeys(models, load_coreml().EP)
     pool: dict = {}                              # (模型, 形状) -> session
     pool_lock = threading.Lock()
     n_built = n_evicted = 0
@@ -616,7 +669,8 @@ def main() -> int:
                 tl.dump()
     hello = {"ready": 1, "providers": providers, "trt": trt_info, "device": a.device, "ort_version": ort.__version__,
              "cublas_ws": os.environ.get("CUBLAS_WORKSPACE_CONFIG", ""),
-             "models": {n: [i.name for i in s.get_inputs()] for n, s in base.items()}, "pre": rp is not None}
+             "models": {n: [i.name for i in s.get_inputs()] for n, s in base.items()}, "pre": rp is not None,
+             **({"coreml": cm.info()} if cm is not None else {})}
 
     n_warmed = 0
 
@@ -665,6 +719,17 @@ def main() -> int:
                 b, w = (int(v) for v in bw.lower().split("x"))
                 shape = (b, 3, h, w)
                 key = (name, shape)
+                if cm is not None:
+                    # CoreML：只在还有定死名额时建（占一个名额），建好的由工厂握着；过不了门（退回 CPU）的不算预热
+                    if not cm.reserve(name, shape):
+                        continue
+                    made, kind, _ = cm.session_for(name, shape)
+                    if kind == "static":
+                        with admits[name](admits[name].units(shape)) if name in admits else contextlib.nullcontext():
+                            made.run(None, {made.get_inputs()[0].name: np.zeros(shape, np.float32)})
+                        with pool_lock:
+                            n_warmed += 1
+                    continue
                 with pool_lock:
                     if key in pool or (a.max_sessions and len(pool) >= a.max_sessions):
                         continue
@@ -683,6 +748,7 @@ def main() -> int:
 
     def infer(req: dict, buf, in_bytes: int) -> dict:
         """一次推理。**这段是两种模式共用的**——别抄第二份。"""
+        nonlocal n_built, build_sec                 # CoreML 那支在这里记建 session 的账（CUDA 的在 get_session 里）
         name = req["model"]
         t_req = time.perf_counter()
         pre_ms, t_p = 0.0, t_req
@@ -708,6 +774,13 @@ def main() -> int:
         tp = trt.get(name)
         if tp is not None:
             sess = None                             # 在 profile 里就从池子领，不在才建 CUDA EP 的按形状 session（`Pool.run` 的 fallback）
+        elif cm is not None:                        # CoreML：定死的 / 动态的 / 过不了门退回 CPU 的，由工厂挑（`--per-shape 0` 时一律动态）
+            sess, kind, built = cm.session_for(name, shape) if a.per_shape else cm.dynamic(name)
+            cm.count(name, kind)
+            if built:
+                with pool_lock:
+                    build_sec += time.perf_counter() - t_session
+                    n_built += 1
         elif a.per_shape:
             sess = get_session(name, shape)
         else:
@@ -734,6 +807,8 @@ def main() -> int:
             counters = {"built": n_built, "evicted": n_evicted, "build_ms": build_sec * 1000, "warmed": n_warmed}
         if tp is not None:
             counters.update(trt_oop=tp.oop, trt_err=tp.err, **({"trt_err_first": tp.first_err} if tp.err else {}))
+        if cm is not None:
+            counters["coreml"] = cm.counters(name)
         if tl is not None and t0 - t_wait > 1e-4:
             tl.span("ort_wait", t_wait, t0, name)
         t_output = time.perf_counter()

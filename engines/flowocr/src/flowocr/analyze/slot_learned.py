@@ -228,21 +228,19 @@ def cluster_groups(kind: str, runs: list, W: int, H: int, fallback: dict[int, in
     raise ValueError(f"未知的 --cluster {kind!r}")
 
 
-FP_FILES = {"learned": ("slot_learned.py", "slot_lines.py", "slot_modes.py", "pair_features.py", "models/slot_pair.json"),
-            "lines": ("slot_lines.py", "slot_modes.py")}
+FP_FILES = {"learned": tuple(f"src/flowocr/analyze/{f}" for f in ("slot_learned.py", "slot_lines.py", "slot_modes.py",
+                                                                   "pair_features.py", "models/slot_pair.json")),
+            "lines": ("src/flowocr/analyze/slot_lines.py", "src/flowocr/analyze/slot_modes.py")}
 """`--cluster learned` / `lines` 各自依赖的代码（+ 模型）。lines 不碰模型：重训模型不该让 lines 的产物失效。
 lines 也不列本文件：lines 经 `cluster_groups` 分派进来，但本文件绝大部分是 learned 的代码，列进来的话改 learned 就让 lines 的产物全失效；
 分派那几行改了要靠 build_tracks 自己的 `code_fp`（本文件在它的 `CODE_FP_FILES` 里）兜住。"""
 
 
 def fingerprint(kind: str = "learned") -> str:
-    """这条聚类路径（`FP_FILES` 的键）的代码 + 模型的内容指纹（换行归一），写进产物的 provenance。"""
-    import hashlib
-    h = hashlib.sha256()
-    here = Path(__file__).resolve().parent
-    for f in FP_FILES[kind]:
-        h.update("\n".join((here / f).read_text(encoding="utf-8").splitlines()).encode())
-    return h.hexdigest()[:12]
+    """这条聚类路径（`FP_FILES` 的键）的代码 + 模型的指纹，写进产物的 provenance。
+    算法同建轨的 `code_fp`（`flowocr.provenance`：只改注释、docstring 不换指纹）。"""
+    from flowocr.provenance import code_fp
+    return code_fp(FP_FILES[kind])
 
 
 def main() -> int:
@@ -276,6 +274,7 @@ def main() -> int:
     tot: dict[str, Counter] = {}
     pairs = []
     n_lost = 0
+    cache: dict = {}        # 按片名：留一部片子训练时同一部片子的几批标注用的是同一个模型，配置固定
     for p in sorted(glob.glob(str(paths.data_root() / "data/gt/slotpairs-*.json"))):
         doc = json.loads(Path(p).read_text(encoding="utf-8"))
         if (f"seed{doc['seed']}" not in a.test.split(",") or (a.only and doc["tag"] not in a.only.split(","))
@@ -288,12 +287,12 @@ def main() -> int:
         extra = {"learned": lambda L, m=model: SP.pipeline_assign(L, "learned", m),     # 管线的最终分组（散 run 回落到缝合）
                  "lines": lambda L: SP.pipeline_assign(L, "lines")}
         arms = {k: v for k, v in SP.ARMS.items() if k in ("pooled", "median")}
-        for name, c in SP.score_doc(doc, arms, extra).items():
+        for name, c in SP.score_doc(doc, arms, extra, cache=cache).items():
             tot.setdefault(name, Counter()).update(c)
-        asg = SP._ASSIGN[tag]
+        asg, runs = cache[tag]
         for it in doc["items"]:
             if it["label"] in ("same", "different"):
-                v = SP.verdicts(asg, it, SP._RUNS.get(tag))     # 和 score_doc 一样先重新锚定
+                v = SP.verdicts(asg, it, runs)                  # 和 score_doc 一样先重新锚定
                 if v is None:
                     n_lost += 1
                 else:

@@ -35,6 +35,12 @@
     python -m flowocr.analyze.slot_pairs sample-adjacent zzz --n 20 --seed 6  # S5：同刻相邻行（不照任何臂）
     python -m flowocr.analyze.slot_pairs merge data/gt/slotpairs-f5-s1.json tmp/slotpairs/f5/labels.json --by sonnet
     python -m flowocr.analyze.slot_pairs score data/gt/slotpairs-*.json       # 各臂的误合并 / 误拆分
+    python -m flowocr.analyze.slot_pairs score data/gt/slotpairs-*.json --build-args "--region-assign cap"   # 换窗内那一层再量
+
+`--build-args`（`sample` / `score`）：重建 run / 窗区域两层时多给 build_tracks 的参数（同 `cluster_layers.load` 的 `extra`），
+给"改的是窗内聚类、不是缝合"的臂用——各臂只差缝合的那几条（`ARMS`）量不到它。只认尺真用上的参数（`cluster_layers.check_extra`），
+`ARMS` 会覆盖的（`ARM_DESTS`：`--slot-geom` / `--slot-reassign`）写了不生效、也拒。`sample --out-dir` 把真值文件和摆的帧写到别处
+（新抽的 acceptance 批不进 `data/gt/`，标完再并）。
 """
 from __future__ import annotations
 
@@ -49,6 +55,7 @@ from pathlib import Path
 from flowocr.analyze import build_tracks as bt  # noqa: E402
 from flowocr.analyze import cluster_layers as CL  # noqa: E402
 from flowocr import paths  # noqa: E402
+from flowocr.artifacts import tracksio  # noqa: E402
 
 ARMS: dict[str, dict] = {
     "pooled": {"geom_mode": "pooled"},
@@ -59,6 +66,9 @@ ARMS: dict[str, dict] = {
 """挑分歧对用的臂（`cluster_layers.stitch` 的覆盖项）。`score` 另外还能量外部给的分配。
 **每条臂都把旋钮显式写出来**：第一版有一条 `"default": {}`，`--slot-geom` 一翻默认它就和 `median` 塌成同一条
 （docs/dev-guide/verification.md「A/B 的规矩」：对照臂把关掉的旋钮显式写出来）。seed 1 / 2 的真值是按当时的默认（= 现在的 `pooled`）抽的。"""
+
+ARM_DESTS = {"geom_mode": "slot_geom", "reassign": "slot_reassign"}
+"""`ARMS` 覆盖的 `stitch` 关键字 -> 对应的建轨参数：抽样、评分时这些参数由各臂定，`--build-args` 里写了不生效，拒。"""
 
 BASE = "median"
 """S2 / S3 按哪条臂的同槽 / 异槽关系抽——取当前默认，于是这两层对**它**是无偏的率。"""
@@ -105,7 +115,7 @@ def sample(L, n: int, seed: int) -> list[dict]:
         return rnd.choices(c, [weight[j] for j in c])[0] if c else None
 
     def near(i: int) -> int | None:
-        _, x0, x1, y0, y1, h = geom[i]
+        _, x0, x1, y0, y1, h, _, _ = geom[i]     # h 是框高（空间尺度）
         c = [j for j in idx if weight[j] and arms[BASE][j] != arms[BASE][i] and wr[j]["win"] != wr[i]["win"]
              and bt.span_overlap(y0, y1, geom[j][3], geom[j][4], min(h, geom[j][5])) >= 0.5
              and min(x1, geom[j][2]) > max(x0, geom[j][1])]
@@ -179,7 +189,7 @@ def panel(L, r, tag: str, t: float | None = None):
     sc = 960 / im.width
     small = im.resize((960, round(im.height * sc)))
     d = ImageDraw.Draw(small)
-    box = box_at(r, t * 1e6)
+    box = tracksio.on_screen(box_at(r, t * 1e6), im.size) or r.box
     x0, y0, x1, y1 = [v * sc for v in box]
     d.rectangle([x0 - 3, y0 - 3, x1 + 3, y1 + 3], outline=(255, 230, 0), width=3)
     d.text((8, 6), f"{tag}  t={t:.1f}s", fill=(255, 230, 0))
@@ -205,30 +215,44 @@ def render(L, pair: dict, dest: Path) -> None:
     im.save(dest, quality=85)
 
 
+def out_dirs(a) -> tuple[Path, Path]:
+    """(真值文件的目录, 摆帧的目录)：缺省 `data/gt/`、`tmp/slotpairs/<tag>/`；给了 `--out-dir` 就都放在 `<out-dir>/`（相对数据根）。"""
+    root = paths.data_root()
+    if getattr(a, "out_dir", ""):
+        d = root / a.out_dir
+        return d, d / a.tag
+    return root / "data" / "gt", root / "tmp" / "slotpairs" / a.tag
+
+
 def cmd_sample(a) -> int:
     root = paths.data_root()
-    L = CL.load(a.tag)
+    CL.check_extra(a.build_args.split(), tuple(ARM_DESTS.values()))
+    gtdir, imgdir = out_dirs(a)
+    dest = gtdir / f"slotpairs-{a.tag}-s{a.seed}.json"
+    if dest.exists() and not a.force:                   # 先查再摆帧：否则旧真值留着、图片已换成新抽的对（窗内聚类外审 2026-12-05）
+        raise SystemExit(f"{dest} 已存在（里面可能有标注）；要覆盖给 --force")
+    L = CL.load(a.tag, a.build_args.split())
     pairs = sample(L, a.n, a.seed)
-    imgdir = root / "tmp" / "slotpairs" / a.tag
+    # 图片另查一遍：`--out-dir` 的摆帧目录可以和别的真值引用的目录重合（`--out-dir tmp/slotpairs` 就是缺省那个）
+    clash = [f"{a.tag}-s{a.seed}-{n:03d}.jpg" for n in range(len(pairs)) if (imgdir / f"{a.tag}-s{a.seed}-{n:03d}.jpg").exists()]
+    if clash and not a.force:
+        raise SystemExit(f"{imgdir} 里已有同名摆帧 {len(clash)} 张（如 {clash[0]}，可能被别的真值引用）；换 --out-dir 或给 --force")
     imgdir.mkdir(parents=True, exist_ok=True)
     items = []
     for n, p in enumerate(pairs):
         pid = f"{a.tag}-s{a.seed}-{n:03d}"
         render(L, p, imgdir / f"{pid}.jpg")
         ra, rb = (L.runs[i] for i in p["runs"])
-        items.append({"id": pid, "image": f"tmp/slotpairs/{a.tag}/{pid}.jpg",
+        items.append({"id": pid, "image": (imgdir / f"{pid}.jpg").relative_to(root).as_posix(),
                       "a": {"key": run_key(ra), "win": L.win_regions[p["wr"][0]]["win"]},
                       "b": {"key": run_key(rb), "win": L.win_regions[p["wr"][1]]["win"]},
                       "label": None, "labeled_by": None, "note": "",
                       # 下面两样**标注时不给看**（`labeling_view` 会剥掉），只在分析时用
                       "stratum": p["stratum"], "together": p["together"]})
         print(f"  {pid}  {p['stratum']}  A={ra.text[:18]!r}  B={rb.text[:18]!r}", flush=True)
-    dest = root / "data" / "gt" / f"slotpairs-{a.tag}-s{a.seed}.json"
     doc = {"schema": SCHEMA, "tag": a.tag, "video": L.video, "obs": str(L.obs), "seed": a.seed,
-           "arms": ARMS, "base": BASE, "share": SHARE, "split": a.split,
+           "arms": ARMS, "base": BASE, "share": SHARE, "split": a.split, "build_args": a.build_args,
            "filter": {"min_content": MIN_CONTENT, "min_obs": MIN_OBS}, "items": items}
-    if dest.exists() and not a.force:
-        raise SystemExit(f"{dest} 已存在（里面可能有标注）；要覆盖给 --force")
     dest.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     view = [{"id": it["id"], "image": it["image"], "a_text": it["a"]["key"][3], "b_text": it["b"]["key"][3]}
             for it in items]
@@ -471,30 +495,38 @@ def verdicts(assigns: dict[str, dict], it: dict, runs: list | None = None) -> di
     return out
 
 
-_ASSIGN: dict[str, dict] = {}
-_RUNS: dict[str, list] = {}
+def assign_doc(tag: str, arms: dict[str, dict], extra=None, build_args: list[str] | None = None) -> tuple[dict, list]:
+    """这部片子上各臂的分配表（臂名 -> run 键 -> 槽号）和 run 表：`arms` 是 `stitch` 的覆盖项，`extra` 是外部给的分配函数。"""
+    L = CL.load(tag, build_args)
+    assigns = {name: assignment(L, CL.stitch(L, **over)) for name, over in arms.items()}
+    for name, fn in (extra or {}).items():
+        got = fn(L)                                      # 槽位表（窗区域下标）或 run 下标 -> 槽号
+        assigns[name] = ({(r.t_start, r.t_end, r.text, tuple(round(v) for v in r.box)): got[i]
+                          for i, r in enumerate(L.runs) if i in got} if isinstance(got, dict) else assignment(L, got))
+    return assigns, L.runs
 
 
-def score_doc(doc: dict, arms: dict[str, dict], extra=None) -> dict:
+def score_doc(doc: dict, arms: dict[str, dict], extra=None, build_args: list[str] | None = None,
+              cache: dict | None = None) -> dict:
     """每条臂：误合并 = 标 different 却同槽；误拆分 = 标 same 却异槽。`widget` / `unsure` 不进分母。
-    S1 是按分歧挑的，**单独报**；S2 / S3 / S4 才是率。对不回的 run 先重新锚定（`reanchor`），锚上的记 `(层, "reanchored")`。"""
-    res = {}
-    if doc["tag"] not in _ASSIGN:                       # 同一部片子的几批标注共用一次缝合
-        L = CL.load(doc["tag"])
-        _RUNS[doc["tag"]] = L.runs
-        _ASSIGN[doc["tag"]] = {name: assignment(L, CL.stitch(L, **over)) for name, over in arms.items()}
-        for name, fn in (extra or {}).items():
-            got = fn(L)                                  # 槽位表（窗区域下标）或 run 下标 -> 槽号
-            _ASSIGN[doc["tag"]][name] = (
-                {(r.t_start, r.t_end, r.text, tuple(round(v) for v in r.box)): got[i]
-                 for i, r in enumerate(L.runs) if i in got} if isinstance(got, dict) else assignment(L, got))
-    assigns = _ASSIGN[doc["tag"]]
+    S1 是按分歧挑的，**单独报**；S2 / S3 / S4 才是率。对不回的 run 先重新锚定（`reanchor`），锚上的记 `(层, "reanchored")`。
+
+    `cache`：调用方在**一套固定配置**（臂、额外臂的实现、建轨参数）的一次评估里持有的 {片名: `assign_doc` 的结果}，
+    同一部片子的几批标注共用一次缝合，调用方也从这里取同一次算出的分配表和 run。换配置就换一个 dict；不给不缓存。
+    （缓存原来是模块级的、按片名或配置串作键，同进程换臂的实现照样读到旧分数，窗内聚类外审 2026-12-05。）"""
+    tag = doc["tag"]
+    got = cache.get(tag) if cache is not None else None
+    if got is None:
+        got = assign_doc(tag, arms, extra, build_args)
+        if cache is not None:
+            cache[tag] = got
+    assigns, runs = got
     res = {name: Counter() for name in assigns}
     any_asg = next(iter(assigns.values()))
     for it in doc["items"]:
         if it["label"] not in ("same", "different"):
             continue
-        v = verdicts(assigns, it, _RUNS.get(doc["tag"]))  # 任何一条臂对不回 -> 各臂都记 lost：**各臂的分母必须一致**
+        v = verdicts(assigns, it, runs)  # 任何一条臂对不回 -> 各臂都记 lost：**各臂的分母必须一致**
         moved = (item_key(it["a"]) not in any_asg) or (item_key(it["b"]) not in any_asg)
         for name in assigns:
             if v is not None and moved:
@@ -536,14 +568,16 @@ def cmd_score(a) -> int:
     extra = {"modes": slot_modes.stitch, "lines": lambda L: pipeline_assign(L, "lines"), "veto": slot_veto.stitch,
              "veto+soft": lambda L: slot_veto.stitch(L, soft=0.3),
              "soft-only": lambda L: slot_veto.stitch(L, td_max=99.0, soft=0.3)}
+    CL.check_extra(a.build_args.split(), tuple(ARM_DESTS.values()))
     tot: dict[str, Counter] = {}
+    cache: dict = {}
     for p in a.gt:
         doc = json.loads(Path(p).read_text(encoding="utf-8"))
         if a.split and doc.get("split") != a.split:
             continue
         lab = Counter(it["label"] for it in doc["items"])
         print(f"[{doc['tag']} s{doc['seed']} {doc.get('split')}] {dict(lab)}")
-        for name, c in score_doc(doc, ARMS, extra).items():
+        for name, c in score_doc(doc, ARMS, extra, a.build_args.split(), cache).items():
             tot.setdefault(name, Counter()).update(c)
     strata = ("S1", "S2", "S3", "S4", "S2-4", "S5")
     for c in tot.values():                               # S2-4 = 三个"率"层合起来（S1 按分歧挑，不并）
@@ -579,6 +613,8 @@ def main() -> int:
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--split", default="dev", choices=("dev", "acceptance"))
     s.add_argument("--force", action="store_true")
+    s.add_argument("--build-args", default="", help="重建 run / 窗区域时多给 build_tracks 的参数（如 \"--region-assign cap\"）")
+    s.add_argument("--out-dir", default="", help="真值文件和摆帧都写到这里（相对数据根；缺省 data/gt/ 与 tmp/slotpairs/<tag>/）")
     s.set_defaults(fn=cmd_sample)
     sl = sub.add_parser("sample-learned")
     sl.add_argument("tag")
@@ -611,6 +647,7 @@ def main() -> int:
     c = sub.add_parser("score")
     c.add_argument("gt", nargs="+")
     c.add_argument("--split", default="", help="只量 dev 或 acceptance")
+    c.add_argument("--build-args", default="", help="重建 run / 窗区域时多给 build_tracks 的参数（各臂共用这两层，只差缝合）")
     c.set_defaults(fn=cmd_score)
     a = ap.parse_args()
     return a.fn(a)

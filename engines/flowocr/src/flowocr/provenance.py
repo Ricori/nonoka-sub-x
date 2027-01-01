@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+import ast
+import functools
 import hashlib
 import subprocess
 from pathlib import Path
@@ -104,16 +106,47 @@ def git_head(root: Path | None = None) -> str:
     return head + ("+dirty" if dirty else "")
 
 
+def _strip_docstrings(tree: ast.AST) -> ast.AST:
+    """删掉语句位置上的裸字符串常量（模块 / 类 / 函数的 docstring，和赋值后面那种属性说明）。
+    它们不执行任何东西；f-string 和别的表达式语句可能有副作用，留着。删空的块补一个 `pass`，好让树仍合法（模块可以是空的，不补）。"""
+    for node in ast.walk(tree):
+        for field in ("body", "orelse", "finalbody"):
+            body = getattr(node, field, None)
+            if not isinstance(body, list) or not body or not isinstance(body[0], ast.stmt):
+                continue
+            kept = [s for s in body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)
+                                             and isinstance(s.value.value, str))]
+            if len(kept) != len(body):
+                setattr(node, field, kept or ([] if isinstance(node, ast.Module) else [ast.Pass()]))
+    return tree
+
+
+def code_bytes(path: Path) -> bytes:
+    """一个文件进指纹的字节。`.py` 取去掉注释、docstring 和排版之后的语法树（`ast.dump`），
+    所以只改注释、说明文字或空行不换指纹，建轨缓存也不因此失效（owner 2026-12-05）；
+    别的文件（随包模型的 JSON 等）取原字节、换行统一成 LF（主 checkout 和槽的 `core.autocrlf` 可能不同）。
+    语法树的形状随 Python 小版本可能变：换了解释器，指纹会整体变一次。"""
+    raw = path.read_bytes()
+    if path.suffix == ".py":
+        return _py_tree_bytes(raw, str(path))
+    return raw.replace(b"\r\n", b"\n")
+
+
+@functools.lru_cache(maxsize=1024)
+def _py_tree_bytes(raw: bytes, filename: str) -> bytes:
+    """按源码字节记住语法树那份字节：一个进程里同一批文件常要算好几次指纹（每次 `config_of` 都算），解析占了大头。"""
+    return ast.dump(_strip_docstrings(ast.parse(raw, filename=filename))).encode("utf-8")
+
+
 def code_fp(files: tuple[str, ...], root: Path | None = None) -> str:
-    """`files`（仓库相对路径）的**内容指纹**：sha256 前 12 位，换行统一成 LF。
+    """`files`（仓库相对路径）的**代码指纹**：sha256 前 12 位，每个文件按 `code_bytes` 取。
 
     `git_head` 回答"最后一次提交是谁"，回答不了"这份代码是不是同一份"：HEAD 移动而代码没变时它会不同
     （feat/game-text 默认臂混了两个 git_head，靠人去 `git diff` 解释），`+dirty` 相同时它又证明不了相同。
-    指纹两件都能回答，报表机械地比它（audit-6）。换行统一是因为主 checkout 和槽的
-    `core.autocrlf` 可能不同，同一份代码不该因此两个指纹。`root` 只给自检用（默认代码根）。
+    指纹两件都能回答，报表机械地比它（audit-6）。`root` 只给自检用（默认代码根）。
     路径进 hash（不只内容）：同一份内容换了位置也算换了代码。"""
     h = hashlib.sha256()
     for name in sorted(files):
         h.update(name.encode("utf-8") + b"\0")
-        h.update(file_of(name, root).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        h.update(code_bytes(file_of(name, root)) + b"\0")
     return h.hexdigest()[:12]

@@ -9,6 +9,8 @@ console script 会先把模块整个 import 进来，监督者"自己不占显�
 契约测试：`dev_tools/hw_retry_check.py`（重试前整棵树退干净，Job Object 与 psutil 兜底两条路）。
 Linux 没有 Job Object（2026-10-17，WSL 上的 Linux 试跑后补）：监督者设成 child subreaper、worker 设 `PR_SET_PDEATHSIG`，
 收尾照样按进程树（`_become_subreaper` / `_die_with_parent`）。
+macOS 两样都没有（2026-12-15，mac-accel M1 的 `hw_retry_check.py` 跑出来的：故意不收的孙进程被 launchd 收养、活过了第二趟开始）：
+每一趟的环境里带一个这一趟独有的标记（`TRIP_ENV`），收尾时归到 launchd 名下、这一趟开始之后起的进程，环境里带着这个标记的也算这棵树。
 """
 from __future__ import annotations
 
@@ -34,6 +36,9 @@ EXIT_HW_UNCLEAN = 76
 OCR_LANG_ENV = "FLOWOCR_OCR_LANG_PROBE"
 """`--ocr-lang auto` 判出的结果（`langprobe` 写的 JSON 文件路径）。监督者 / run_groups 探测一次后设，worker、切段的子进程、
 整段重跑和多组的各组都读同一份；已经设了的（多组的各组子进程又经过一次监督者）不再探。"""
+TRIP_ENV = "FLOWOCR_SUPERVISOR_TRIP"
+"""监督者给每一趟 worker 的环境里放的标记（监督者 pid + 起动时刻，每趟不同），worker 起的 ffmpeg / ORT 服务都继承。
+macOS 上孤儿被 launchd（pid 1）收养、ppid 指不回这棵树，`_drain_tree` 靠它认出来（`_orphan_of_trip`）。"""
 FAULT_ORPHAN_ENV = "FLOWOCR_FAULT_ORPHAN"
 """**只给测试用**：值是一个文件路径。硬解故障那一刻 worker 故意留下一个**不收的孙进程**（模拟不听话的模型服务），
 pid 写进这个文件——验证监督者在起第二趟之前把它清掉（`hw_retry_check.py`）。"""
@@ -270,12 +275,25 @@ def _ppid_table(psutil) -> dict[int, int]:
     return {q.pid: q.info["ppid"] for q in psutil.process_iter(["ppid"])}
 
 
-def _drain_tree(seen: dict, root_pid: int, t_start: float, timeout: float = 30.0) -> bool:
+def _orphan_of_trip(psutil, pid: int, ppid: int, trip: str | None, t_start: float) -> bool:
+    """macOS：`pid` 是这一趟留下、被 launchd 收养的孤儿吗（ppid 是 1、这一趟开始之后起的、环境里带着这一趟的 `TRIP_ENV`）。
+    别的平台、没给标记一律 False。读不到环境（别的用户的进程、刚退了）按不是算。"""
+    if not trip or ppid != 1 or sys.platform != "darwin":
+        return False
+    try:
+        q = psutil.Process(pid)
+        return q.create_time() >= t_start - 1 and q.environ().get(TRIP_ENV) == trip
+    except psutil.Error:
+        return False
+
+
+def _drain_tree(seen: dict, root_pid: int, t_start: float, timeout: float = 30.0, trip: str | None = None) -> bool:
     """兜底的收尾：记下来的那些进程里还活着的（create_time 对得上），逐个杀掉并等它们退出。
 
     ⚠ 轮询是每 0.5 s 一次，**worker 退出前一瞬间才起的子进程**记不到——所以收尾时再按 `ppid` 扫一遍、求闭包：
     Windows 上孤儿进程的 `ppid` 仍然指着已经死掉的父进程，起始时间晚于这一趟开始的就是它的后代；
-    Linux 上孤儿归到设成 subreaper 的本进程名下（`_become_subreaper`），所以本进程也算一个根。"""
+    Linux 上孤儿归到设成 subreaper 的本进程名下（`_become_subreaper`），所以本进程也算一个根；
+    macOS 上孤儿归 launchd，按这一趟的环境标记 `trip` 认（`_orphan_of_trip`），认出来的也当根、它的后代照样顺 ppid 找到。"""
     try:
         import psutil
     except ImportError:
@@ -288,7 +306,7 @@ def _drain_tree(seen: dict, root_pid: int, t_start: float, timeout: float = 30.0
         # pid -> ppid 全表一次拿，`create_time` 只问父进程在树里的那几个（2026-09-23，decode-buffer）：
         # `process_iter` 冷的时候要给每个进程建 Process 对象、逐个打开进程取 create_time，全机 325 个 1.07 s——每次 worker 退出都白付
         for pid, ppid in _ppid_table(psutil).items():
-            if ppid not in roots or pid in roots:
+            if pid in roots or (ppid not in roots and not _orphan_of_trip(psutil, pid, ppid, trip, t_start)):
                 continue
             try:
                 ct = psutil.Process(pid).create_time()
@@ -319,7 +337,8 @@ def _run_worker(argv: list[str], env: dict) -> tuple[int, bool]:
     """跑一趟 worker，返回 `(退出码, 这一趟的整棵进程树确认清空了没有)`。"""
     t_start = time.time()
     _become_subreaper()
-    p = subprocess.Popen(argv, env=env, preexec_fn=_die_with_parent())
+    trip = f"{os.getpid()}-{time.time_ns()}"
+    p = subprocess.Popen(argv, env=dict(env, **{TRIP_ENV: trip}), preexec_fn=_die_with_parent())
     job = _kill_on_close_job()
     if job is not None:
         from ctypes import wintypes
@@ -346,7 +365,7 @@ def _run_worker(argv: list[str], env: dict) -> tuple[int, bool]:
     # 上一轮"只杀监督者、3 秒后全没了"能过，靠的是连锁反应（worker 死 -> ORT 服务读到 stdin EOF、ffmpeg 管道断），
     # 不是 Job 杀的。所以 Job 只当"监督者被强杀"时的尽力保险，**确认清空靠进程树**
     clean_job = _drain_job(job) if job is not None else True
-    clean = _drain_tree(seen, p.pid, t_start) and clean_job
+    clean = _drain_tree(seen, p.pid, t_start, trip=trip) and clean_job
     return rc, clean
 
 

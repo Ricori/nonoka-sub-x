@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import importlib.metadata
+import os
 import platform
 import re
 import shutil
@@ -60,8 +61,10 @@ def require() -> dict:
     """缺了就带着说明退出；版本低于验证过的打一行警告；够用就返回 `probe()`。"""
     p = probe()
     if p["missing"]:
+        how = ("用原生 arm64 的 Homebrew（/opt/homebrew）`brew install ffmpeg-full`，让它排在 PATH 前面" if sys.platform == "darwin"
+               else "如 gyan.dev / BtbN 的 Windows full build，把它的 bin 目录放进 PATH")
         raise SystemExit(f"ffmpeg 不够用：缺 {', '.join(p['missing'])}。flowocr 不带 ffmpeg，要自己装一个完整构建"
-                         f"（如 gyan.dev / BtbN 的 Windows full build），把它的 bin 目录放进 PATH（ffmpeg 与 ffprobe 都要）")
+                         f"（{how}；ffmpeg 与 ffprobe 都要）")
     if warn := version_warning(p["version"]):
         print(warn, flush=True)
     return p
@@ -74,7 +77,8 @@ ORT_DISTS = ("onnxruntime-gpu", "onnxruntime")
 def require_runtime() -> None:
     """推理后端装对了没有、平台是不是验证过的。装成包时 extras 的互斥进不了元数据，所以起跑时查：
     一个都没有 -> 退出并说装哪个 extra；两个都在 -> 退出并说只留一个（后装的那个盖掉前一个，可能装成了不带 CUDA 的那份）；
-    不是 Windows -> 打一行说明照跑（owner 2026-10-02：不挡想试的人）：Linux 只在 WSL2 的 Ubuntu 24.04 上验证过（2026-10-17），别的系统没验证过。"""
+    不是 Windows -> 打一行说明照跑（owner 2026-10-02：不挡想试的人）：Linux 只在 WSL2 的 Ubuntu 24.04 上验证过（2026-10-17），
+    macOS 只支持 Apple silicon（`mac_warnings`），别的系统没验证过。"""
     have = []
     for d in ORT_DISTS:
         try:
@@ -90,8 +94,49 @@ def require_runtime() -> None:
                          "（源码装删掉 .venv 再 `uv sync`）")
     if sys.platform.startswith("linux"):
         print("[平台] Linux 只在 WSL2 的 Ubuntu 24.04 上验证过（CPU 与 NVIDIA GPU）：照跑，原生 Linux 上出了问题欢迎反馈", flush=True)
+    elif sys.platform == "darwin":
+        for w in mac_warnings(_apple_silicon(), platform.machine(), _macho_arch(shutil.which("ffmpeg"))):
+            print(w, flush=True)
     elif sys.platform != "win32":
-        print(f"[平台] ⚠ flowocr 只在 Windows 和 Linux（WSL2）上验证过，这台是 {platform.system()}：照跑，出了问题欢迎反馈", flush=True)
+        print(f"[平台] ⚠ flowocr 只在 Windows、Linux（WSL2）和 Apple silicon 的 Mac 上验证过，这台是 {platform.system()}：照跑，出了问题欢迎反馈",
+              flush=True)
+
+
+def mac_warnings(apple_silicon: bool, py_machine: str, ffmpeg_arch: str | None) -> list[str]:
+    """macOS 上要打的警告：Intel 芯片的 Mac 不支持（照跑）；Apple silicon 上 Python 或 ffmpeg 不是原生 arm64（Rosetta 下跑）时，
+    CoreML 推理 / VideoToolbox 用不上或慢得多。都是原生 arm64 时没有警告。`ffmpeg_arch` 是 `_macho_arch` 的结果，None = 没认出来、不报。"""
+    if not apple_silicon:
+        return ["[平台] ⚠ Intel 芯片的 Mac 不在支持范围内（macOS 只支持 Apple silicon）：照跑，硬件加速用不上，出了问题不保证修"]
+    out = []
+    if py_machine != "arm64":
+        out.append(f"[平台] ⚠ Python 是 {py_machine} 的（在 Rosetta 下跑）：CoreML 推理用不上、整体慢得多。装原生 arm64 的 Python 重建环境")
+    if ffmpeg_arch == "x86_64":
+        out.append("[平台] ⚠ ffmpeg 是 x86_64 的（在 Rosetta 下跑）：解码、编码都慢得多。"
+                   "装 /opt/homebrew 下原生 arm64 的 Homebrew 和 ffmpeg-full，并让它排在 PATH 前面")
+    return out
+
+
+def _apple_silicon() -> bool:
+    """这台 Mac 的芯片是不是 Apple silicon：Rosetta 下的 Python 里 `platform.machine()` 是 x86_64，所以看内核的版本串
+    （Apple silicon 上是 `…RELEASE_ARM64_…`，转译不改它）。"""
+    return "ARM64" in os.uname().version or platform.machine() == "arm64"
+
+
+_MACHO_CPU = {0x0100000C: "arm64", 0x01000007: "x86_64"}
+
+
+def _macho_arch(path: str | None) -> str | None:
+    """可执行文件是哪个架构的：单架构的 64 位 Mach-O 读文件头的 cputype；通用二进制（fat）、读不了或认不出时返回 None。"""
+    if not path:
+        return None
+    try:
+        with open(os.path.realpath(path), "rb") as f:
+            head = f.read(8)
+    except OSError:
+        return None
+    if len(head) < 8 or head[:4] != b"\xcf\xfa\xed\xfe":
+        return None
+    return _MACHO_CPU.get(int.from_bytes(head[4:8], "little"))
 
 
 def runtime() -> dict:

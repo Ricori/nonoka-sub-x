@@ -116,7 +116,7 @@ def _tracks() -> dict[str, Any]:
         event(2, 1, 0, 9_000_000, [20, 20, 140, 50], "12:00"),
     ]
     return {
-        "schema": "flowocr-tracks/1", "tag": "v", "meta": {}, "frame_us": 500_000, "size": [1920, 1080],
+        "schema": "flowocr-tracks/2", "tag": "v", "meta": {}, "frame_us": 500_000, "size": [1920, 1080],
         "window_sec": 60, "n_windows": 1, "provenance": {"main_track": ""},
         "regions": [{"index": 0, "label": "dialogue-or-caption", "align": "right", "align_how": {"by": "stats"}},
                     {"index": 1, "label": "clock"}],
@@ -162,11 +162,67 @@ class ConversionTests(unittest.TestCase):
         document = self.ops.to_ocr_document(tracks)
         self.assertEqual([region["name"] for region in document["regions"]], ["画面·对白", "画面·对白 2"])
 
-    def test_the_main_band_is_kept_by_default(self) -> None:
+    def test_the_main_track_is_kept_by_default_and_dropped_line_by_line(self) -> None:
+        from flowocr.artifacts import tracksio
+
         tracks = _tracks()
-        tracks["provenance"]["main_track"] = "r00"
-        regions = {region["id"]: region for region in self.ops.to_ocr_document(tracks)["regions"]}
-        self.assertFalse(regions["r00"]["skip"])
+        tracks["provenance"]["main_track"] = "main"
+        tracks["tracks"].append({
+            "id": "main", "kind": "main", "seed": 0, "label": "dialogue-or-caption", "srt": "", "ui_lines": [],
+            "band": {"cy": 0.2, "h": 0.05, "x0": 0.7, "x1": 0.95, "y0": 0.18, "y1": 0.31, "n_core": 1},
+            "cues": [{"id": "mainc00000", "t_start": 1_000_000, "t_end": 3_000_000, "events": [0]}]})
+        tracks["events"][0]["flags"] = ["main"]
+        tracksio.validate(tracks)
+
+        def captions(document: dict[str, Any]) -> list[str]:
+            return [line["text"] for cue in document["cues"] if cue["region"] == "r00" for line in cue["lines"]]
+
+        self.assertEqual(captions(self.ops.to_ocr_document(tracks)), ["限定ガチャ", "本日まで"])
+        skipped = self.ops.to_ocr_document(tracks, skip_main=True)
+        self.assertEqual(captions(skipped), ["本日まで"], "the region's other text stays")
+        self.assertFalse(skipped["regions"][0]["skip"])
+        tracks["events"][1]["flags"] = ["main"]
+        tracks["tracks"][-1]["cues"][0]["events"] = [0, 1]
+        emptied = self.ops.to_ocr_document(tracks, skip_main=True)
+        self.assertEqual(captions(emptied), [])
+        self.assertTrue(emptied["regions"][0]["skip"], "nothing of it is left")
+
+    def test_a_column_is_sized_by_its_width(self) -> None:
+        from nonoka_x import screen_text
+
+        tracks = _tracks()
+        tracks["events"][0].update(box=[1700, 200, 1760, 620], text="今回作るのは")
+        tracks["events"][1].update(box=[1620, 260, 1680, 620], text="栗ご飯です")
+        cue = next(cue for cue in self.ops.to_ocr_document(tracks)["cues"] if cue["region"] == "r00")
+        self.assertEqual([line["text"] for line in cue["lines"]], ["今回作るのは", "栗ご飯です"], "right to left")
+        self.assertTrue(all(line["vertical"] for line in cue["lines"]))
+        self.assertAlmostEqual(cue["fs"], 60 / 1080, places=4)
+        self.assertNotIn("lh", screen_text._pos(cue), "staggered column tops are no line pitch")
+
+    def test_a_column_is_fitted_to_the_ink_sideways_only(self) -> None:
+        import numpy as np
+
+        frame = np.full((200, 100, 3), (40, 20, 30), dtype=np.uint8)
+        frame[20:120, 30:50] = (250, 250, 250)
+        box = [0.25, 0.05, 0.55, 0.75]
+        cue = {"lines": [{"text": "縦書", "box": box, "vertical": True}], "box": box, "fs": 0.15}
+        self.ops._tighten_lines(cue, frame, (40, 20, 30), np)
+        self.assertEqual(cue["lines"][0]["box"], [0.3, 0.05, 0.5, 0.75])
+        self.assertEqual(cue["fs"], 0.1)
+
+    def test_moving_text_is_placed_where_it_rests_and_a_ticker_on_its_strip(self) -> None:
+        def box_of(**event: Any) -> list[float]:
+            return self.ops._resting_box({"t_end": 9_000_000, **event}, (1920, 1080))
+
+        sliver = [0, 500, 40, 560]
+        rests = [[0, [900, 500, 1300, 560]], [6_000_000, [900, 500, 1300, 560]], [8_000_000, [-360, 500, 40, 560]]]
+        self.assertEqual(box_of(box=sliver, flags=["moving"], boxes=rests), [900, 500, 1300, 560])
+        crosses = [[0, [1900, 500, 2300, 560]], [8_000_000, [-380, 500, 20, 560]]]
+        x0, _y0, x1, _y1 = box_of(box=sliver, flags=["moving"], boxes=crosses)
+        self.assertAlmostEqual(x1 - x0, 400, msg="all of it in the frame, not the sliver it ended on")
+        strip = [100, 500, 1800, 560]
+        self.assertEqual(box_of(box=strip, flags=["moving", "marquee"], boxes=crosses), strip)
+        self.assertEqual(box_of(box=sliver, flags=[]), sliver)
 
     def test_the_roi_keeps_only_lines_wholly_inside(self) -> None:
         # 限定ガチャ spans x 0.729–0.938, y 0.185–0.241; 本日まで reaches down to y 0.306

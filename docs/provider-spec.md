@@ -812,7 +812,7 @@ Local Provider 额外提供两个仅限本机执行的文字识别任务目标�
 ```jsonc
 {
   "schema": 1,
-  "engine": { "id": "flowocr", "version": "1.0.0", "commit": "fc813fc" },
+  "engine": { "id": "flowocr", "version": "1.3.0", "commit": "5f87267" },
   "video": { "w": 1920, "h": 1080, "fps": 60.0, "duration": 120.0 },
   "range": { "start": 0.0, "end": 120.0 },
   "regions": [
@@ -829,6 +829,7 @@ Local Provider 额外提供两个仅限本机执行的文字识别任务目标�
 }
 ```
 
+- 竖排的列在 `lines[]` 里多一个 `"vertical": true`；`fs` 是字号占画面高的比例，横排取行高，竖排取列宽。
 - 坐标一律归一化到 `0..1`，与 `PlayRes` 无关；`screen_text.json` 在 `ocr.json` 基础上补入每个 cue 的 `zh` 译文与本次运行的 `options`。
 
 ### 14.3 Sidecar 附加 HTTP 路由

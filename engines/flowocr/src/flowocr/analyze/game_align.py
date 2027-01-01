@@ -10,7 +10,7 @@
    只覆盖 4% 的节点，而且屏幕上的名牌和库里的 `speaker` 字段不是一回事。
 2. **对齐按时间圈候选，不走游标**（`run` 的说明）。剧本行带 gamescript 从 obs 锚来的时刻，
    各臂共用；时间只圈范围，命中仍看文本。主认领之后还有**第二遍**（`claim_contained`）：
-   一条 cue 常常装着两行剧本（选项按钮 + 正文、并带把两个说话人并成一条），整行落在 cue 里
+   一条 cue 常常装着两行剧本（选项按钮 + 正文、主轨把同带的两个说话人收进一条），整行落在 cue 里
    就算认领，但**不许和主认领占同一段字**——否则库里近似重复的另一行会被白送一个命中。
 3. **分母里排掉 `gamescript.NON_BAND_KINDS` 的类型和有处境（`gamescript.STATUSES`）的行**（选项 / 黑屏 / 没走的分支 / 单元外 / 重演拷贝 /
    读到过但不在字幕带，判据见那边）。排掉的条目仍参与对齐、只是不计分母；它们若被主轨命中会单独报出来——
@@ -51,7 +51,7 @@ CLI_DESCRIPTION = """拿 gamescript 圈出来的剧本量一条轨（用途 2 �
 分母排掉选项、黑屏旁白、没走到的分支、没播的那截、重演拷贝和不在字幕带的行；量的是原始轨、不过匹配器，
 所以"对不上剧本"那一档是幽灵条目的上限（UI、路人、主播自己的字幕都落在这里）。
 
-    python -m flowocr.analyze.game_align out/gametext/gi-s2-ref.json --subs out/gs-gi-s2/gi-s2-main.srt
+    python -m flowocr.analyze.game_align out/gametext/gi-s2-ref.json --subs out/gs-gi-s2/gi-s2-tracks.json
     # 两条臂比命中集合（按归一化文本的多重集）：
     python -m flowocr.analyze.game_align <ref.json> --subs <A 主轨> --vs <B 主轨>"""
 
@@ -122,17 +122,17 @@ def obs_side(doc: dict) -> dict[str, str]:
     return out
 
 
-def resolve(p: str) -> tuple[Path, dict]:
-    """轨可以直接给 SRT，也可以给 `*-tracks.json`——后者从 provenance 取 `main_srt`
-    （**不许 glob 猜**，字典序事故见 docs/dev-guide/verification.md「追溯」），并带回产它的 `git_head` / `code_fp`。"""
+def resolve(p: str) -> tuple[list[srtio.Cue], dict]:
+    """被量的轨 -> (cue, 产它的 `git_head` / `code_fp`)。可以直接给字幕文件（SRT / ASS，比如别人的字幕），
+    也可以给 `*-tracks.json`——后者在内存里投影 provenance 指定的主轨（`tracksio.main_cues`，**不许猜别的轨**，
+    字典序事故见 docs/dev-guide/verification.md「追溯」；建轨不写 SRT）。"""
     path = Path(p)
     if not path.name.endswith("-tracks.json"):
-        return path, {}
+        return srtio.read_subs([path]), {}
     from flowocr.artifacts import tracksio
-    prov = tracksio.load(path)["provenance"]
-    if not prov.get("main_srt"):
-        raise SystemExit(f"{path} 没有主轨（provenance.main_srt 为空）")
-    return path.parent / prov["main_srt"], {k: prov.get(k) for k in ("git_head", "code_fp")}
+    doc = tracksio.load(path)
+    prov = doc["provenance"]
+    return tracksio.main_cues(doc, str(path)), {k: prov.get(k) for k in ("git_head", "code_fp", "main_track")}
 
 
 def code_same(a: dict, b: dict) -> bool | None:
@@ -142,14 +142,14 @@ def code_same(a: dict, b: dict) -> bool | None:
     return None if not (fa and fb) else fa == fb
 
 
-def read_cues(p: Path) -> list[tuple[float, str, str]]:
-    """(起点秒, 各行用换行拼起来的原文, 文件名)。**保留行结构**，读法要按行切。"""
-    return [(c.start, "\n".join(c.lines), p.name) for c in srtio.read_subs([p])]
+def read_cues(cues: list[srtio.Cue]) -> list[tuple[float, str, str]]:
+    """(起点秒, 各行用换行拼起来的原文, 来源的文件名)。**保留行结构**，读法要按行切。"""
+    return [(c.start, "\n".join(c.lines), c.source) for c in cues]
 
 
-def read_ends(p: Path) -> list[float]:
-    """和 `read_cues(p)` 一条对一条的终点秒（`run` / `score` 的 `ends`）。"""
-    return [c.end for c in srtio.read_subs([p])]
+def read_ends(cues: list[srtio.Cue]) -> list[float]:
+    """和 `read_cues` 一条对一条的终点秒（`run` / `score` 的 `ends`）。"""
+    return [c.end for c in cues]
 
 
 HEAD_MIN_BODIES = 3
@@ -303,7 +303,7 @@ def claim_contained(script: list[SA.Entry], subs, cand, sub_hit: list[int],
     """第二遍：一条 cue 认领**整行落在它里面**的其他剧本行；返回每条 cue 多认领了哪些行。
 
     为什么需要（2026-09-11 数的）：主认领是一对一的，而屏幕上一条 cue 常常装着两行剧本——
-    绝区零的选项按钮和正文同屏（`また後で来るね` + 对白）、星铁并带把两个说话人并进一条 cue；
+    绝区零的选项按钮和正文同屏（`また後で来るね` + 对白）、星铁主轨把同带的两个说话人收进一条 cue；
     还有一类是 cue 里混进了 OCR 垃圾行（`ユーちゃん / キュン / 1`），几种读法都够不着模糊阈值，
     但那一行的字**整行都在**。这两种主轨都确实读到了，算漏是错的。
 
@@ -484,7 +484,7 @@ def flank_fits(r: str, c: str) -> bool:
 
 def claim_flanked(script: list[SA.Entry], subs, cand, sub_hit: list[int], sub_extra: list[list[int]],
                   heads: frozenset[str], cn: list[str], rows: dict[str, tuple[str, int]],
-                  variant_of: dict[str, str], step: float = 0.0) -> list[int]:
+                  variant_of: dict[str, str], step: float = 0.0, reserve: list[bool] | None = None) -> list[int]:
     """第五遍，**夹缝认领**：前四遍都没认上任何行的 cue X，夹在同一单元**相邻两行**的两次认领之间，就认中间那一行。
     就地改 `sub_hit` / `Entry.matched`，返回认上的 cue 下标（升序）。四条都要成立（shortline-context 计划的判据）：
 
@@ -494,11 +494,13 @@ def claim_flanked(script: list[SA.Entry], subs, cand, sub_hit: list[int], sub_ex
        取最近的那两次，两次之间（开区间）这个单元**没有别的行**被认领。"认领"是前四遍的主认领和包含认领，本遍新认的不当证据（不连锁）；
     2. m 是带内行、还没人认（变体组按整组算）、X 的起点在 m 的可认领时段里（`cand(t)`）；
     3. X 的某种读法（`variants`，开头行先剥）和 m 相容（`flank_fits`：是 m 的一截、错字不超过门、占过半）；
-    4. 一个 X 只认一行：同时对上两行就不认；同一行有几条 X 时认给最早的那条（同一次显示切成几条 cue 时不多出重复认领）。
+       m 是纯标点行时，看 X 的纯标点读法和它的标点类相容不相容（`textfold.punct_fits`）；
+    4. 一个 X 只认一行：同时对上两行就不认；同一行有几条 X 时认给最早的那条（同一次显示切成几条 cue 时不多出重复认领），
+       普通 cue 优先于保留 cue（`reserve`，`run`）：保留 cue 只在没有普通 cue 对得上时才认，不抢原来的认领。
 
     为什么（owner 2026-10-24 定方向：短句靠匹配器按上下文和惯性推测）：2–4 个内容字、句尾拖一串标点的行（`でも…`、`そう…`），
     OCR 常读不出句尾，NFKC 后 `…` 展成 `...`，相似度过不了 `--fuzzy`、整行包含又要 ≥ 3 字，前四遍都够不着。
-    相似度里去句尾标点分不开单独上屏的人名和"人名…？"这种台词（defaults.md 3.1）；这里靠**单元内的行序**挡：
+    相似度里去句尾标点分不开单独上屏的人名和"人名…？"这种台词（defaults-log.md 3.1）；这里靠**单元内的行序**挡：
     地图标记、记录面板说话人栏上的人名，要恰好落在"人名…？"上下两行的认领之间才会被认。"""
     from collections import defaultdict
     pos = {i: rows[e.key] for i, e in enumerate(script) if e.key in rows}
@@ -518,17 +520,27 @@ def claim_flanked(script: list[SA.Entry], subs, cand, sub_hit: list[int], sub_ex
             return False
         lo, hi = min(ta, tb), max(ta, tb)               # 容差下两端可以倒序（下一行早 X 一两帧、上一行晚一两帧）
         return not any(lo < x < hi and r not in (li - 1, li + 1) for x, r in cl)
-    best: dict[int, int] = {}                             # 行 -> 最早的 X
+    best: dict[int, int] = {}                             # 行 -> 最早的 X（普通 cue 优先于保留 cue）
+
+    def rank(x: int) -> tuple[bool, float, int]:
+        return bool(reserve and reserve[x]), subs[x][0], x
     for si, (t, raw, _) in enumerate(subs):
         if sub_hit[si] >= 0 or sub_extra[si]:
             continue
-        rs = [r for r in dict.fromkeys(GS.cnorm(v) for v in variants(raw, heads)) if r]
-        if not rs:
+        vs = variants(raw, heads)
+        rs = [r for r in dict.fromkeys(GS.cnorm(v) for v in vs) if r]
+        ps = [v for v in vs if textfold.punct_only(v)]   # 纯标点的读法（owner 2026-12-04：检测收到了、只有标点的字，靠上下文认回来）
+        if not rs and not ps:
             continue
+
+        def fits(i: int) -> bool:          # 认得出类的纯标点行只按 `punct_fits` 比（同 naninovel 的 `fork_line`：`——ッ！` 归一后剩 `ツ`，`ッ？` 不该认）
+            if not cn[i] or textfold.by_kind(script[i].text):
+                return any(textfold.punct_fits(v, script[i].text) for v in ps)
+            return any(flank_fits(r, cn[i]) for r in rs)
         hits = [i for i in cand(t)
                 if i in pos and band(script[i]) and rep[i] not in taken
-                and any(flank_fits(r, cn[i]) for r in rs) and flanked(*pos[i], t)]
-        if len(hits) == 1 and (hits[0] not in best or (t, si) < (subs[best[hits[0]]][0], best[hits[0]])):
+                and fits(i) and flanked(*pos[i], t)]
+        if len(hits) == 1 and (hits[0] not in best or rank(si) < rank(best[hits[0]])):
             best[hits[0]] = si
     for i, si in best.items():
         sub_hit[si] = i
@@ -538,7 +550,7 @@ def claim_flanked(script: list[SA.Entry], subs, cand, sub_hit: list[int], sub_ex
 
 def run(script: list[SA.Entry], windows: list[list], subs, fuzzy: float, ends: list[float] | None = None,
         main: list[bool] | None = None, rows: dict[str, tuple[str, int]] | None = None,
-        variant_of: dict[str, str] | None = None, step: float = 0.0) -> dict:
+        variant_of: dict[str, str] | None = None, step: float = 0.0, reserve: list[bool] | None = None) -> dict:
     """**按时间圈候选**的对齐：cue 在 t 秒，只和"t 落在它可认领时段里"的剧本行比
     （时段由 gamescript 从 obs 定，见 `gamescript.sequence`）；精确相等优先，否则取相似度
     最高的（≥ fuzzy）；平手时先给还没被认领的行、再按序列先后。
@@ -548,8 +560,13 @@ def run(script: list[SA.Entry], windows: list[list], subs, fuzzy: float, ends: l
     在这里会被短句带跑——一条 `うん` 的精确匹配把游标甩到很远的后面，之后读得几乎一样的
     cue 也够不着（gi1 实测 `カチ一ナちゃんを助けて…` 在主轨里只差一个 `ー`，被记成漏）。
     这里的剧本行本来就带 obs 时段，用它圈范围更稳；**时间只圈范围，命中仍看文本**。
-    主认领之后四遍补漏（包含、打字机半截、读到一大段、夹缝）；`rows`（`Ref.rows`）不给时夹缝那一遍不跑。"""
+    主认领之后四遍补漏（包含、打字机半截、读到一大段、夹缝）；`rows`（`Ref.rows`）不给时夹缝那一遍不跑。
+    `reserve`：只给夹缝那一遍的 cue（`scriptmatch.feed_from_doc` 的保留 cue：打分判成不是字的事件）。前几遍和开头行都当它没有字，
+    它也不当别人的夹缝证据；只在它自己夹在相邻两行的认领之间、读法和中间那行相容、又没有普通 cue 对得上那一行时认上。"""
     from collections import defaultdict
+    full = subs
+    if reserve:
+        subs = [(t, "" if rv else raw, src) for (t, raw, src), rv in zip(subs, reserve)]
     for e in script:
         e.matched, e.sim = -1, 0.0
     bins: dict[int, list[int]] = defaultdict(list)
@@ -619,22 +636,23 @@ def run(script: list[SA.Entry], windows: list[list], subs, fuzzy: float, ends: l
     n_contain = sum(1 for h, ex in zip(sub_hit, sub_extra) if h < 0 and ex)
     n_prefix = claim_prefix(script, subs, cand, sub_hit, sub_extra, heads, cn, ends)
     n_infix = claim_infix(script, subs, cand, sub_hit, sub_extra, heads, cn, ends, main)
-    ctx = claim_flanked(script, subs, cand, sub_hit, sub_extra, heads, cn, rows, variant_of or {}, step) if rows else []
+    ctx = claim_flanked(script, full, cand, sub_hit, sub_extra, heads, cn, rows, variant_of or {}, step, reserve) if rows else []
     n_more = n_prefix + n_infix + len(ctx)
-    n_fuzzy, n_none = n_fuzzy + n_more, n_none - n_more
-    return {"subs": len(subs), "exact": n_exact, "fuzzy": n_fuzzy, "contain": n_contain,
+    n_res = sum(1 for si in ctx if reserve and reserve[si])     # 认上的保留 cue：算喂进去的，原来不在 n_none 里
+    n_fuzzy, n_none = n_fuzzy + n_more, n_none - n_more + n_res
+    return {"subs": len(subs) - sum(reserve or ()) + n_res, "exact": n_exact, "fuzzy": n_fuzzy, "contain": n_contain,
             "superset": n_super, "prefix": n_prefix, "infix": n_infix, "context": len(ctx),   # 这四种都已算在 fuzzy 里
             "context_subs": ctx, "unmatched_subs": n_none - n_contain, "jumps": 0,
             "sub_hit": sub_hit, "sub_extra": sub_extra, "heads": heads}
 
 
 def score(ref: Ref, script: list[SA.Entry], subs, fuzzy: float, ends: list[float] | None = None,
-          main: list[bool] | None = None, step: float = 0.0) -> dict:
+          main: list[bool] | None = None, step: float = 0.0, reserve: list[bool] | None = None) -> dict:
     """`run` + 把变体组折成一个条目：组里任何一种说法被认领，就记在代表行上
     （`via`：代表行 key -> 实际被认领的那一行）；`sub_hit` 里指向变体的也改指代表行，
     免得同一句话的两种说法各被一条 cue 认领时，重复认领数不出来。
     `script` 可以是 `ref.script` 的深拷贝（两臂各量各的，不互相覆盖 `matched`）。"""
-    st = run(script, ref.windows, subs, fuzzy, ends, main, ref.rows, ref.variant_of, step)
+    st = run(script, ref.windows, subs, fuzzy, ends, main, ref.rows, ref.variant_of, step, reserve)
     idx = {e.key: i for i, e in enumerate(script)}
     via: dict[str, SA.Entry] = {}
     for e in script:
@@ -707,7 +725,7 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ref", help="gamescript.py 的剧本 JSON")
     ap.add_argument("--subs", required=True,
-                    help="被量的轨：SRT，或 `*-tracks.json`（取 provenance 里的 main_srt）")
+                    help="被量的轨：字幕文件（SRT / ASS），或 `*-tracks.json`（取 provenance 指定的主轨）")
     ap.add_argument("--vs", default=None,
                     help="对比臂的轨（同上两种写法）：报命中集合差（三档）与重复认领的变化")
     ap.add_argument("--fuzzy", type=float, default=0.75, help="同 script_align")
@@ -729,12 +747,12 @@ def main() -> int:
           f"（gamescript git_head {pv['git_head']}）")
     if not gt.get("integrity_checked"):
         print("  ⚠ 文本包：上游快照的完整性检查没过或没做")
-    subs_path, tp = resolve(a.subs)
-    subs = read_cues(subs_path)
-    st = score(ref, script, subs, a.fuzzy, read_ends(subs_path))
+    sub_cues, tp = resolve(a.subs)
+    subs = read_cues(sub_cues)
+    st = score(ref, script, subs, a.fuzzy, read_ends(sub_cues))
     n_empty = st["subs"] - st["exact"] - st["fuzzy"] - st["contain"] - st["unmatched_subs"]
-    print(f"轨 {subs_path.name}"
-          + (f"（build_tracks git_head {tp['git_head']}，代码指纹 {tp['code_fp']}）" if tp else "")
+    print(f"轨 {Path(a.subs).name}"
+          + (f"（主轨 {tp['main_track']}；build_tracks git_head {tp['git_head']}，代码指纹 {tp['code_fp']}）" if tp else "")
           + f"：{st['subs']} 条 cue；精确 {st['exact']}、模糊 {st['fuzzy']}、"
           f"只靠包含认上 {st['contain']}、"
           f"**对不上剧本 {st['unmatched_subs']}（{st['unmatched_subs']/max(1,st['subs']):.1%}，"
@@ -830,10 +848,10 @@ def main() -> int:
     delta = None
     if a.vs:
         ha = hitset(script)
-        vs_path, vp = resolve(a.vs)
-        subs_b = read_cues(vs_path)
+        vs_cues, vp = resolve(a.vs)
+        subs_b = read_cues(vs_cues)
         script_b = copy.deepcopy(script)       # B 臂量自己那份，A 的 matched 原样留给下面写 JSON
-        st_b = score(ref, script_b, subs_b, a.fuzzy, read_ends(vs_path))
+        st_b = score(ref, script_b, subs_b, a.fuzzy, read_ends(vs_cues))
         hb = hitset(script_b)
         gained, lost = hb - ha, ha - hb
         g = Counter(evalkit.triviality(t) for t in gained.elements())
@@ -868,7 +886,7 @@ def main() -> int:
         p = Path(a.out)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({
-            "ref": a.ref, "subs": str(subs_path), "ref_git_head": pv["git_head"],
+            "ref": a.ref, "subs": a.subs, "ref_git_head": pv["git_head"],
             "ref_code_fp": pv.get("code_fp"),
             "tracks_git_head": tp.get("git_head"), "tracks_code_fp": tp.get("code_fp"),
             "gametext_fingerprint": pv["gametext"]["fingerprint"],

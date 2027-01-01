@@ -6,7 +6,7 @@
 * 底板 `rows`，近黑、α 0x80（50%，看得见底下的原文）；对齐按阶段 2 判的 `regions[].align`（matched 正文 / extra 按文本框画像的），效果检出即开；
 * 字幕稿里每行的 `fo` 另带 `why`（效果判定的依据）。
 
-写两份：字幕稿 `…-dev.script.ass` 和最终的 `…-dev.ass`。选项和实现见 `flowocr.output.presets._overlay`；方案见 script-fx 计划。
+写两份：字幕稿 `<tag>[-<lang>]-dev.script.ass` 和最终的 `<tag>[-<lang>]-dev.ass`。选项和实现见 `flowocr.output.presets._overlay`。
 """
 from __future__ import annotations
 
@@ -19,4 +19,4 @@ ACCEPTS = (tracksio.SCHEMA, matchedio.SCHEMA)
 
 
 def render(document: dict, output_dir, options: dict | None = None) -> list[Path]:
-    return _overlay.render(document, output_dir, options, "dev")
+    return _overlay.render(document, output_dir, options, "dev", _overlay.BURN_PLATE.get())

@@ -25,6 +25,7 @@ import functools
 import hashlib
 import itertools
 import json
+import math
 import os
 import subprocess
 import sys
@@ -33,6 +34,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from flowocr import priority
 from flowocr.paths import child_env, resolve_model   # 子进程要找得到 flowocr（源码 checkout 里 src/ 不在默认 sys.path）
 
 from flowocr.extract import supervisor   # 外层监督者 + 环境变量名 / 退出码（不 import 推理库，console script 也能起）
@@ -49,7 +51,7 @@ import numpy as np
 from flowocr.extract import (  # noqa: E402
     edge_refine,     # 两遍合一遍：在线回抠的信号（--refine-fused）
     ffcheck,         # ffmpeg / ffprobe 够不够用；`_meta.runtime`（只追溯）
-    framesource,     # 采样帧从哪来（cv2 / ffmpeg 子进程 / 预取）
+    framesource,     # 采样帧从哪来（ffmpeg 子进程 / 预取）
     decode_proc,     # --decode-shards：只解码的子进程（模块顶层只有标准库）
     ocr_args,        # 参数定义：复用判据要用同一个解析器（见文件头）
     ocr_complete,    # 判据放在共享层，守卫才够得着（audit-4 C8 的教训）
@@ -60,14 +62,16 @@ from flowocr.extract import (  # noqa: E402
     regions,         # 自选 OCR 范围：遮罩、拆框、时间切点（--regions，ocr-regions 计划）
     reuse_v2,        # `--pregate` 要用它的 `_crop`（判据只有一份）；模块本身只依赖 numpy
 )
-from flowocr.extract.framegrid import TimeGrid  # noqa: E402    采样 / 辅助流的时间网格
+from flowocr.extract.framegrid import DELTA_US, SampleClock, Window  # noqa: E402    采样的时间桶、窗口
 from flowocr.extract.fast_det import FastDet  # noqa: E402
+from flowocr.extract import finedet  # noqa: E402    --small-text：原分辨率切块补检（smalltext 计划）
 from flowocr.extract.recpool import RecPool  # noqa: E402    组批第二步：rec 的异步消费者（--rec-async）
 
 
 STAGE: dict = defaultdict(float)
 """主线程各段的墙钟（秒），写进 `_meta.stage_sec`：wait_frames = 等取帧那一层交帧（解码跟不上时涨的就是它）、det、
 decide（复用判据 + 灰度）、rec（裁剪 + 识别）、commit（建行 / 回补 / 落盘，含等在线回抠的证据）。
+det 含 `--small-text` 的细检（单算的秒数在 `_meta.small_text.sec`，`--timeline` 里是嵌在 det 里的 `det_fine` 区间）。
 2026-09-17 加：融合多付的 +30% 猜了三轮（CPU / 帧环 / GIL）都不对，该直接量。"""
 
 
@@ -103,9 +107,10 @@ def pregate_of(gray, prev_gray, polys):
 
 
 def det_stream(source, fast_det, batch: int, pregate: bool = False, lookahead: int = 0):
-    """取帧 + 检测（`pregate` 时顺手算灰度和静态相关系数）。`batch > 1` 时 det **先行**：
+    """取帧 + 检测（`pregate` 时顺手算灰度和静态相关系数）。逐帧交 `(身份, 时刻, 帧, (多边形, 检测分数), pregate)`：
+    检测那一项原样是检测器给的 `(polys, scores)`（两表平行，分数写进 obs 行的 `det_score`）。`batch > 1` 时 det **先行**：
     攒 N 帧一批检测，再逐帧交出去——复用判断和 rec 依赖上一帧的结果，仍然严格逐帧；det 不依赖，所以可以先行。
-    取帧那一层每帧都是新数组（cv2 `read()` / ffmpeg 的 copy / cvtColor），攒着不会被覆盖。
+    取帧那一层每帧都是新数组（ffmpeg 管道的 copy / cvtColor），攒着不会被覆盖。
 
     `lookahead = 1`（`--det-lookahead`，2026-09-25）：下一批的**前处理 + 推理**在辅助线程上跑，这边同时做上一批的**后处理**。
     原来三段串在一个线程上（gi-s1：推理 10.9 s、后处理 3.7 s、前处理 1.5 s，det 线程忙 16.5 s / 主循环 18.1 s），
@@ -113,6 +118,7 @@ def det_stream(source, fast_det, batch: int, pregate: bool = False, lookahead: i
     只是解码头比 det 线程再多领先一批，帧环容量按它加（`edge_refine.ring_in_flight`）。"""
     prev_gray = None
     closed_at = getattr(source, "detection_closed_at", None)
+    frames = ((f.key, f.t, f.image) for f in source)     # 取帧层交 `framesource.Frame`；这里只要身份、时刻、画面
 
     def closed(chunk):
         # 只省整批：不压缩混合批，避免改变开放帧的批维 / 推理结果。
@@ -135,11 +141,11 @@ def det_stream(source, fast_det, batch: int, pregate: bool = False, lookahead: i
         return out
 
     if batch <= 1:
-        for idx, t_sec, frame in source:
-            polys = [] if closed_at is not None and closed_at(t_sec) else fast_det.predict(frame)[0]
-            yield idx, t_sec, frame, polys, pack(frame, polys)
+        for idx, t_sec, frame in frames:
+            det = ([], []) if closed_at is not None and closed_at(t_sec) else fast_det.predict(frame)
+            yield idx, t_sec, frame, det, pack(frame, det[0])
         return
-    it = iter(source)
+    it = iter(frames)
     if lookahead and hasattr(fast_det, "infer_batch"):
         import concurrent.futures as _cf
         pool = _cf.ThreadPoolExecutor(1, thread_name_prefix="det-infer")
@@ -158,8 +164,8 @@ def det_stream(source, fast_det, batch: int, pregate: bool = False, lookahead: i
                 state = fut.result()
                 preds = [([], []) for _ in chunk] if state is None else fast_det.post_batch(state)
                 stage("det", t0)        # 开流水时 = 等辅助线程的推理 + 后处理（和上一批重叠掉的推理不在这里），和不开时不可直接比；分项看 --timeline
-                for (idx, t_sec, frame), (polys, _) in zip(chunk, preds):
-                    yield idx, t_sec, frame, polys, pack(frame, polys)
+                for (idx, t_sec, frame), det in zip(chunk, preds):
+                    yield idx, t_sec, frame, det, pack(frame, det[0])
                 chunk, fut = nxt, fut_n
         finally:
             pool.shutdown(wait=True)
@@ -174,8 +180,8 @@ def det_stream(source, fast_det, batch: int, pregate: bool = False, lookahead: i
         preds = ([([], []) for _ in chunk] if closed(chunk) else
                  fast_det.predict_batch([f for _, _, f in chunk]))
         stage("det", t0)
-        for (idx, t_sec, frame), (polys, _) in zip(chunk, preds):
-            yield idx, t_sec, frame, polys, pack(frame, polys)
+        for (idx, t_sec, frame), det in zip(chunk, preds):
+            yield idx, t_sec, frame, det, pack(frame, det[0])
 
 
 def det_stream_threaded(source, fast_det, batch: int, depth: int, pregate: bool = False, lookahead: int = 0):
@@ -254,6 +260,8 @@ def start_ort_services(args, n: int, who: str = " worker") -> tuple[list, dict]:
         # 服务的设备：显式给了就照给；`auto` 这里只做便宜检查——**试推理由各段自己做**（`resolve_device`），
         # 某段退回了 CPU，它握手时报的设备和服务对不上，服务不接、它自己起一个 CPU worker（ort_server 握手核设备）
         srv_dev = ort_device(args.device if args.device != "auto" else ("gpu" if gpu_blocker() is None else "cpu"))
+        if srv_dev == "cpu":                        # 服务是最吃 CPU 的那块：父进程先降，服务、广播解码和各段 / 各组都继承
+            lower_priority_for_cpu()
         want = [("rec", onnx_path(args, "rec")), ("det", onnx_path(args, "det", srv_dev))]
         from flowocr.extract import recort
         admit = f"det={det_batch(args, 'cpu' if srv_dev == 'cpu' else 'gpu')}:img,rec={recort.BATCH_AREA}:bw"
@@ -280,31 +288,19 @@ def start_ort_services(args, n: int, who: str = " worker") -> tuple[list, dict]:
     return srvs, env
 
 
-def run_parallel(args, meta: dict, src_fps: float, grid, start_idx: int,
-                 end_idx: int, total_frames: int) -> int:
+def run_parallel(args, meta: dict, vp: "VideoProbe") -> int:
     """`--workers N`：切成 N 段、N 个子进程同时跑，拼成一份观测。父进程不建模型。
 
     子进程的参数 = 父进程的 argv 去掉 `--out/--start/--end/--workers` 再补上各段的值，
-    所以**其余旋钮一个不漏**地传下去。拼好之前先写一份 `complete=false` 的占位，
-    父进程中途被杀也不会留下一份旧的"已完成"产物。
+    所以**其余旋钮一个不漏**地传下去。切点在目标点上（`Window.split`），子进程的 `--start` / `--end` 直接给 `T_k`。
+    拼好之前先写一份 `complete=false` 的占位，父进程中途被杀也不会留下一份旧的"已完成"产物。
     """
     import subprocess
 
     try:
-        cuts = ocr_parallel.split_frames(start_idx, end_idx, grid, args.workers)
+        cuts = vp.split(args.workers)
     except ValueError as exc:
         raise SystemExit(f"--workers {args.workers}：{exc}——窗口太短，用 --workers 1") from None
-    interval = grid.interval_us(src_fps) / 1e6
-    # 平均帧率偏离名义帧率的素材（有丢帧缺口，f3 / f4）上，"切点帧号 ÷ src_fps"换出来的起点会漂，
-    # 段与段重叠或漏帧（flowocr.extract.ocr_parallel 文件头）。**按整个文件**预估漂移，超过半个源帧就不开
-    nominal, avg = ocr_parallel.probe_rates(args.video)
-    if nominal and avg:
-        drift = ocr_parallel.seam_drift_sec(total_frames, avg, nominal)
-        if drift > ocr_parallel.DRIFT_MAX_FRAMES / nominal:
-            raise SystemExit(
-                f"--workers {args.workers}：这段素材的平均帧率 {avg:.4f} 和名义帧率 {nominal:.4f} "
-                f"对不上（有丢帧缺口），切点最多会漂 {drift:.2f} s——段与段会重叠或漏帧。"
-                f"用 --workers 1（根治要等窗口改成按 pts 定义）")
     out_path = Path(args.out)
     out_path.write_text(json.dumps({"_meta": {**meta, "complete": False}}, ensure_ascii=False)
                         + "\n", encoding="utf-8")
@@ -317,12 +313,12 @@ def run_parallel(args, meta: dict, src_fps: float, grid, start_idx: int,
     procs = []
     try:
         for k, part in enumerate(parts):
-            s = args.start if bounds[k] is None else bounds[k] / src_fps
-            e = args.end if bounds[k + 1] is None else bounds[k + 1] / src_fps
+            s = args.start if bounds[k] is None else float(vp.clock.start_sec(bounds[k]))
+            e = args.end if bounds[k + 1] is None else float(vp.clock.start_sec(bounds[k + 1]))
             cmd = [sys.executable, "-m", "flowocr.extract.run_ocr2", *base_argv,
                    "--out", str(part), "--start", repr(s), "--end", repr(e), *ocr_parallel.CHILD_ARGS]
             procs.append(subprocess.Popen(cmd, env=child_env(env)))
-        print(f"[并行] {args.workers} 段，切点 {[round(c / src_fps, 3) for c in cuts]} s", flush=True)
+        print(f"[并行] {args.workers} 段，切点 {[round(float(vp.clock.start_sec(c)), 3) for c in cuts]} s", flush=True)
         rcs = [p.wait() for p in procs]
     finally:
         # **服务是这一趟起的，跟着这一趟走**——`try/finally`，不是只管正常路径：
@@ -340,8 +336,14 @@ def run_parallel(args, meta: dict, src_fps: float, grid, start_idx: int,
     for part in parts:
         with part.open(encoding="utf-8") as fh:
             metas.append(json.loads(fh.readline())["_meta"])
-    merged = ocr_parallel.merge_metas(metas, meta, wall=wall,
-                                      cuts_sec=[c / src_fps for c in cuts], interval=interval)
+    packets = framesource.PacketIndex(args.video, vp.stream.axis)
+
+    def gap_has_frames(a: int, b: int) -> bool | None:
+        """源文件里桶 a、b 之间（不含两端）有没有帧（拼缝核对）。"""
+        got = packets.between(vp.clock.cell_start(a + 1), vp.clock.cell_start(b))
+        return None if got is None else any(a < vp.clock.cell(p, vp.stream.axis) < b for p in got)
+    merged = ocr_parallel.merge_metas(metas, meta, wall=wall, cuts_sec=[float(vp.clock.start_sec(c)) for c in cuts],
+                                      gap_has_frames=gap_has_frames)
     with out_path.open("w", encoding="utf-8") as out:
         out.write(json.dumps({"_meta": merged}, ensure_ascii=False) + "\n")
         for part in parts:
@@ -366,19 +368,12 @@ def run_parallel(args, meta: dict, src_fps: float, grid, start_idx: int,
     return 0 if merged["complete"] else 3
 
 
-def parallel_blocker(args, src_fps: float, grid, start_idx: int, end_idx: int,
-                     total_frames: int) -> str | None:
-    """`--workers N` 能不能开：不能就返回原因（同 run_parallel 开头那两道门，抽出来给退回单进程用）。"""
+def parallel_blocker(args, vp: "VideoProbe") -> str | None:
+    """`--workers N` 能不能开：不能就返回原因（同 run_parallel 开头那道门，抽出来给退回单进程用）。"""
     try:
-        ocr_parallel.split_frames(start_idx, end_idx, grid, args.workers)
+        vp.split(args.workers)
     except ValueError as exc:
         return f"{exc}——窗口太短"
-    nominal, avg = ocr_parallel.probe_rates(args.video)
-    if nominal and avg:
-        drift = ocr_parallel.seam_drift_sec(total_frames, avg, nominal)
-        if drift > ocr_parallel.DRIFT_MAX_FRAMES / nominal:
-            return (f"平均帧率 {avg:.4f} 和名义帧率 {nominal:.4f} 对不上（有丢帧缺口），"
-                    f"切点最多会漂 {drift:.2f} s")
     return None
 
 
@@ -450,18 +445,30 @@ def ort_server_args(args, device: str) -> list[str]:
     from flowocr.extract import recort
     warm = ",".join(f"{b}x{w}" for b, w in recort.warm_shapes(max(1, args.rec_bucket or 1)))
     cpu = device == "cpu"
+    cuda = not cpu and ocr_args.gpu_ep() == "cuda"   # Apple silicon 的 GPU 是 CoreML：共用 arena / 权重、cuBLAS、TensorRT 都是 CUDA 那边的
     # CPU 上**不按形状分 session、也不预热**（2026-09-25，defaults §1.27）：按形状分 session 是 CUDA EP 每换形状就重规划的对策，CPU EP 没有这个坑，
     # 23 个预热 session 只是白建（每个一池线程 + 一份权重）——gi-s1 60 s `--device cpu` 47.6 / 48.0 → 43.5 / 44.0 s（两个时间点）
-    return ((["--share-mem", "1"] if args.ort_share_mem else [])
+    return ((["--share-mem", "1"] if args.ort_share_mem and (cpu or cuda) else [])
             + (["--warm", f"rec={warm}"] if args.ort_warm and not cpu else [])
             + (["--per-shape", "0"] if cpu else [])
             + ([] if args.ort_spin == "on" else ["--spin", "0"])      # 默认不自旋（owner 2026-09-25，defaults §1.27）
             # 显存两件（defaults §1.41）：arena 按需扩、cuBLAS 工作区 4 MB；CPU 上没有这两样
-            + (["--arena-extend", args.ort_arena_extend] if args.ort_arena_extend != "pow2" and not cpu else [])
-            + (["--cublas-ws", args.ort_cublas_ws] if args.ort_cublas_ws not in ("", "off") and not cpu else [])
-            + ([] if cpu else trt_plan(args)["server_args"])
+            + (["--arena-extend", args.ort_arena_extend] if args.ort_arena_extend != "pow2" and cuda else [])
+            + (["--cublas-ws", args.ort_cublas_ws] if args.ort_cublas_ws not in ("", "off") and cuda else [])
+            + (trt_plan(args)["server_args"] if cuda else [])
+            + (coreml_server_args(args) if not cpu and not cuda else [])
             # 探针 / A/B 用的原样透传（`--threads 4 --per-shape 0` 这类服务端旋钮）：进 config（ADDED_NOOP 只赦免空），整串记 `_meta.ort_server_args`
             + shlex.split(args.ort_server_extra))
+
+
+def coreml_server_args(args) -> list[str]:
+    """Apple silicon 的 GPU（CoreML EP）给推理服务的参数：编译缓存的根（`paths.coreml_root()`）、定死形状的 session 数上限
+    （`--ort-coreml-static-max`；没过 `ocr_args.resolve` 的参数表——判语言的探测——按默认 32）。别的平台返回空表。"""
+    if ocr_args.gpu_ep() != "coreml":
+        return []
+    from flowocr import paths
+    n = getattr(args, "ort_coreml_static_max", None)
+    return ["--gpu-ep", "coreml", "--coreml-cache", str(paths.coreml_root()), "--coreml-static-max", str(32 if n is None else n)]
 
 
 def trt_plan(args) -> dict:
@@ -508,6 +515,10 @@ def gpu_blocker(device: str = "gpu") -> str | None:
     卡数按 `ocr_args.visible_gpu_count` 数（`CUDA_VISIBLE_DEVICES` 或 `nvidia-smi -L`）——`--device gpu:1` 在一卡机器上原来要到 ORT 服务建 session 才报。
     数不到就照旧交给建 session 时报。"""
     import onnxruntime as ort
+    if ocr_args.gpu_ep() == "coreml":            # Apple silicon：GPU 只有 CoreML EP 一条路，卡号只有 0（`ocr_args.resolve_gpu_backend` 已拦过 gpu:N）
+        if "CoreMLExecutionProvider" not in ort.get_available_providers():
+            return f"这份 onnxruntime（{ort.__version__}）没有 CoreMLExecutionProvider（有的是 {ort.get_available_providers()}）"
+        return None if ort_device(device) == "gpu:0" else f"Apple silicon 上只有一个 GPU，要的是 {device}"
     if "CUDAExecutionProvider" not in ort.get_available_providers():
         return f"这份 onnxruntime（{ort.__version__}）没有 CUDAExecutionProvider（有的是 {ort.get_available_providers()}）"
     n = ocr_args.visible_gpu_count()
@@ -583,7 +594,8 @@ def build_models(args, device: str, rec_start: RecWorkerStart | None = None):
                                           device=ort_device(device), extra_args=ort_server_args(args, device))
             print(f"[ort] det worker：{onnx_path(args, 'det', device)}", flush=True)
         rec = recort.OrtRec(model=onnx_path(args, "rec"),
-                            max_batch=max(1, args.rec_bucket or 1), client=ort_cli, pre=args.rec_pre)
+                            max_batch=max(1, args.rec_bucket or 1), client=ort_cli, pre=args.rec_pre,
+                            vertical=args.rec_vertical)
         if args.ort_batch_ladder:
             rec.ladder = tuple(sorted(int(x) for x in args.ort_batch_ladder.split(",")))
         # det 的前后处理配置和模型名读 ONNX 旁边的 inference.yml（FastDet.from_onnx），后处理是 detpost 照抄的那份
@@ -609,16 +621,18 @@ def close_clients(*clis) -> None:
                 pass
 
 
-def trial_infer(rec, fast_det) -> None:
+def trial_infer(rec, fast_det, frame_hw: tuple[int, int] | None = None) -> None:
     """GPU 试推理（project-structure 计划："架构、驱动、运行库和实际 det / rec 初始化／试推理检查"）：det 过一帧、rec 过一个裁剪，
     **真走一遍前向**——只建得起模型不算数：缺这张卡的 SASS、cuDNN 找不到引擎、库版本不对，都在第一次前向才炸。
-    走的是管线自己的调用路径，所以试过的就是之后要跑的。"""
-    frame = np.zeros((320, 320, 3), np.uint8)
+    走的是管线自己的调用路径，所以试过的就是之后要跑的。
+    `frame_hw`：det 那一帧的大小，不给是 320×320。CoreML 上给素材的帧大小：每个 det 形状要编译一个定死的 session（冷的约 2 s、缓存约 120 MB 盘、
+    占一个定死名额），320×320 这个形状之后用不上，用素材的帧大小就是之后真跑的那个形状（批 1）。"""
+    frame = np.zeros((*(frame_hw or (320, 320)), 3), np.uint8)
     fast_det.predict(frame)
     rec.predict([np.full((48, 160, 3), 255, np.uint8)], batch_size=1)
 
 
-def resolve_device(args):
+def resolve_device(args, frame_hw: tuple[int, int] | None = None):
     """`--device` -> `(实际设备, 退回原因或 None, build_models 的四元组)`。
 
     * `gpu` / `gpu:N` / `cpu`：原样建。显式 `gpu` 不可用就照常报错——**不回退**，要的就是 GPU；
@@ -650,7 +664,7 @@ def resolve_device(args):
         models = None
         try:
             models = build_models(args, "gpu", rec_start)
-            trial_infer(models[0], models[1])
+            trial_infer(models[0], models[1], frame_hw if ocr_args.gpu_ep() == "coreml" else None)
         except Exception as exc:
             text = str(exc).strip()
             why = f"GPU 试推理失败：{type(exc).__name__}: {text.splitlines()[-1] if text else ''}"
@@ -663,7 +677,17 @@ def resolve_device(args):
         if models is not None:
             return "gpu", None, models
     print(f"[设备] ⚠ --device auto 退回 CPU：{why}", flush=True)
+    lower_priority_for_cpu()
     return "cpu", why, build_models(args, "cpu")
+
+
+def lower_priority_for_cpu() -> None:
+    """CPU 推理会把核吃满（det、rec 两个 ORT session 各开物理核数的线程，软解的 ffmpeg 也在 CPU 上）：起 ORT 服务和 ffmpeg 之前
+    把本进程降到低于正常，它们跟着继承，机器上别的事先走（`flowocr.priority`）。GPU 路径占不满 CPU，不降。
+    三处调：`main` 开头（显式 `--device cpu`）、`resolve_device` 退回 CPU 时、`start_ort_services` 判定共享服务走 CPU 时；
+    降过一次之后再调什么都不做。"""
+    if priority.lower():
+        print("[设备] CPU 推理：本进程和之后起的 ORT 服务、ffmpeg 降到低于正常的优先级（只在 CPU 被争用时让路）", flush=True)
 
 
 def poly_to_box(poly) -> list[int]:
@@ -728,64 +752,64 @@ def corr(a: np.ndarray | None, b: np.ndarray | None) -> float:
 
 @dataclass
 class VideoProbe:
-    """`probe_video` 的结果：帧身份的帧率、画面尺寸、采样网格、窗口的起止帧号。"""
-    src_fps: float
-    avg_fps: float
-    W: int
-    H: int
-    total_frames: int
-    grid: TimeGrid
-    start_idx: int
-    end_idx: int
+    """`probe_video` 的结果：流的元数据（时间基、名义 / 平均帧率、时长、画面尺寸）、采样的时间桶、窗口。"""
+    stream: framesource.StreamInfo
+    clock: SampleClock
+    window: Window
+
+    @property
+    def src_fps(self) -> float:
+        """参考帧率（`framesource.ref_rate`）：下游拿它算"一个源帧多长"，不决定任何帧的身份。"""
+        return self.stream.ref_fps
+
+    @property
+    def W(self) -> int:
+        return self.stream.width
+
+    @property
+    def H(self) -> int:
+        return self.stream.height
+
+    def requested_us(self) -> int:
+        """要求的长度（µs）：窗口长；`--end 0` 时到容器时长（先 `stream=duration`、没有再 `format=duration`）。"""
+        w = self.window
+        if w.b is not None:
+            return w.span_us(w.b)
+        dur = self.stream.duration
+        return max(1, int(round(dur * 1e6)) - w.start_us) if dur else 1
+
+    def split(self, n: int) -> list[int]:
+        """`--workers N` 的切点（桶号）；`--end 0` 时按容器时长切。"""
+        dur = self.stream.duration
+        b_est = self.clock.nearest(dur) if dur else self.window.a + n
+        return self.window.split(n, b_est)
 
 
 def probe_video(args) -> VideoProbe:
-    """探视频的元数据、定采样网格和窗口（`main` 跑前准备的第一步）。探完就放掉 `cv2.VideoCapture`，真正的解码交给 framesource。"""
-    cap = cv2.VideoCapture(args.video)
-    if not cap.isOpened():
-        raise SystemExit(f"无法打开 {args.video}")
+    """探视频的元数据（ffprobe）、定采样的时间桶和窗口（`main` 跑前准备的第一步）。"""
+    st = framesource.probe_stream(args.video)
+    if not (st.width and st.height):
+        raise SystemExit(f"读不出画面尺寸：{args.video}")
+    if not st.ref_fps:
+        raise SystemExit(f"读不出帧率（名义 / 平均都没有）：{args.video}")
+    clock = ocr_args.sample_clock(st.nominal, args.fps)
+    # 窗口起止吸附到最近的目标点（桶边界）：窗口跑和整片跑取到同一批帧（`Window.seek_sec`）
     try:
-        avg_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        # **帧身份的帧率**：ffmpeg 路径用容器的名义帧率（framesource.id_rate，复审第三轮 P1）——平均帧率在有缺口的文件上
-        # 偏低，`round(t × 平均帧率)` 会让相邻两帧撞号。cv2 路径维持平均帧率：它的 seek（`POS_FRAMES`）语义就是平均帧率
-        src_fps = avg_fps
-        if args.decoder == "ffmpeg":
-            src_fps = framesource.id_rate(ocr_parallel.probe_rates(args.video)[0], avg_fps)
-        W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    finally:
-        cap.release()
-    # **采样网格**（`framegrid.TimeGrid`，2026-09-24）：按时间取 `--fps` 帧 / 秒，锚在帧号 0 上；整除时就是原来的每 stride 帧一帧。
-    # 按帧号 `n` 数的选法（cv2 / `--frame-select index`）编不出不等距的网格，退回最近的整数步长（加时间网格之前的行为）
-    try:
-        grid = ocr_args.sample_grid(src_fps, args.fps, args.frame_select)
+        window = Window.of(clock, args.start, args.end)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    if args.frame_select != "pts" and TimeGrid.for_rate(src_fps, args.fps) != grid:
-        print(f"[采样] --frame-select index 只能等距：{grid.describe(src_fps)}（{grid.fps(src_fps):.3f} fps，要的是 {args.fps:g}）",
-              flush=True)
-    # 窗口起点对齐到采样网格，采样点才和整片跑时落在同一批帧上
-    start_idx = grid.nearest(args.start * src_fps)
-    # `--end 0` 的窗口尾按**时长 × 帧率**算，不按帧的个数：名义帧率下有缺口的文件，最后一帧的帧号比帧数大
-    # （f3 大 728），按个数截会少跑最后约 12 秒。没缺口的文件两者相同
-    end_idx = (int(round(args.end * src_fps)) if args.end > 0
-               else int(-(-total_frames * src_fps // avg_fps)) if src_fps != avg_fps else total_frames)
-    return VideoProbe(src_fps, avg_fps, W, H, total_frames, grid, start_idx, end_idx)
+    return VideoProbe(st, clock, window)
 
 
 def check_args(args) -> None:
     """只看参数组合就能判的冲突，**在碰视频、建模型之前**一次报完（原来散在 `main` 里，有几条要等模型建完才报）。"""
     if (args.det_batch != "auto" and args.det_batch < 1) or args.workers < 1:
         raise SystemExit("--det-batch / --workers 至少是 1")
-    if args.refine_fused and (not args.reuse_v2 or args.decoder != "ffmpeg"):
-        raise SystemExit("--refine-fused 要 --reuse-v2（链事件从它来）和 --decoder ffmpeg（辅助流和采样流数同一批帧）")
-    if args.hwaccel and args.decoder != "ffmpeg":
-        # `--decoder cv2` 是显式回退，这里不自作主张退硬解——两个都显式给了就是自相矛盾，该报错
-        raise SystemExit("--hwaccel 要 --decoder ffmpeg（要软解就 --hwaccel=）")
+    if args.refine_fused and not args.reuse_v2:
+        raise SystemExit("--refine-fused 要 --reuse-v2（链事件从它来）")
     # ⚠ 2026-09-20 之前这里还拦着 `--hwaccel` + `--refine-fused --refine-aux shared`，
     # 于是开硬解就自动退回两遍回抠（35–105 s），把硬解省下的全吃回去还倒欠。
-    # 现在辅路在显存里 `scale_cuda` 缩完再 `hwdownload`，同一个 ffmpeg 分两路仍然成立。
+    # 现在辅路在解码面上缩（`scale_cuda` / `scale_vt`）完再 `hwdownload`，同一个 ffmpeg 分两路仍然成立。
     if args.trace and args.workers > 1:
         # 子进程的 argv 只换 `--out/--start/--end/--workers`，`--trace` 会**原样传给每个 worker**，
         # 三份轨迹写进同一个文件、最后一个赢——而文件看着一切正常（2026-09-19 自查）。
@@ -800,25 +824,19 @@ def check_args(args) -> None:
         raise SystemExit("--exclude-regions 需要同时给 --predet")
 
 
-def resolve_aux_grid(args, src_fps: float):
-    """辅助流取哪些帧（`--aux-max-fps` + 时间网格，flowocr.extract.framegrid）；没开两遍合一遍是 None。
-    120 fps 的片子默认也只收 60 fps、不要求整除、采样帧嵌套在里面。`config` 记的是请求值，
-    生效网格记 `_meta.aux_grid`，复用判据比生效网格（ocr_complete.obs_reusable）。"""
+def resolve_aux_clock(args, vp: VideoProbe):
+    """辅助流取哪些帧（`--aux-max-fps` + 时间桶，flowocr.extract.framegrid）；没开两遍合一遍是 None。
+    `config` 记的是请求值，生效值记 `_meta.aux_clock`，复用判据比生效值（ocr_complete.obs_reusable）。"""
     if not args.refine_fused:
         return None
     try:
-        aux_grid = ocr_args.aux_grid(src_fps, args.fps, args.aux_max_fps, args.frame_select)
+        return ocr_args.aux_clock(vp.stream.nominal, args.fps, args.aux_max_fps)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    if not aux_grid.uniform and (args.frame_select != "pts" or args.refine_aux in ("nvdec", "cuvid")):
-        raise SystemExit(f"辅助流{aux_grid.describe(src_fps)}只配 --frame-select pts + --refine-aux shared / noop："
-                         f"按帧号 `n` 数的选法和单独一路的硬解辅助流都编不出绝对帧号")
-    return aux_grid
 
 
-def base_meta(args, config: dict, vp: VideoProbe, aux_grid) -> dict:
+def base_meta(args, config: dict, vp: VideoProbe, aux_clock) -> dict:
     """obs 头一行 `_meta` 的起始内容（跑的过程中和跑完还会往里补：设备、范围、pts 区间……）。"""
-    grid = vp.grid
     # `engine` 是没人读的历史身份串（det / rec 分离的那版管线最早跑在 PaddleOCR 上），不改
     # 路径记 `portable()`（同 `config["video"]`）；不记命令行 `argv`（owner 2026-10-06）：`config` 已是生效值，
     # 字面 argv 里的视频、`--out`、`--regions` 文件都是本机路径，逐个改要维护一张"哪些参数是路径"的表
@@ -837,13 +855,19 @@ def base_meta(args, config: dict, vp: VideoProbe, aux_grid) -> dict:
             "reuse": not args.no_reuse, "reuse_corr": args.reuse_corr,
             "refresh_every": args.refresh_every,
             "width": vp.W, "height": vp.H, "device": args.device,
-            "decoder": args.decoder, "pipe_pix": args.pipe_pix,
+            "pipe_pix": args.pipe_pix,
             "prefetch": args.prefetch,
-            "src_fps": vp.src_fps, "avg_fps": vp.avg_fps, "sample_fps": grid.fps(vp.src_fps),
-            # 等距时照旧记 `stride`（探针按它数）；不等距的只有 `sample_grid`
-            "sample_grid": grid.as_list(), **({"stride": grid.step} if grid.uniform else {}),
-            **({"aux_grid": aux_grid.as_list()} if aux_grid is not None else {}),
+            # **帧身份 = 这一帧自己的 pts**（`t_us`，frame-pts 计划）：复用判据认这个标记，没有它的旧产物整份重跑
+            "frame_key": "t_us",
+            # `src_fps` 只作参考帧率（下游算"一个源帧多长"的容差，`framesource.ref_rate`）；`nominal_fps` 是 `r_frame_rate`
+            "src_fps": vp.src_fps,
+            "avg_fps": float(vp.stream.avg) if vp.stream.avg else None,
+            "nominal_fps": float(vp.stream.nominal) if vp.stream.nominal else None,
+            "sample_fps": vp.clock.fps, "sample_clock": vp.clock.as_list(),
+            **({"aux_clock": aux_clock.as_list()} if aux_clock is not None else {}),
+            "cell_tol_us": DELTA_US,
             "quality": ocr_args.quality_of(args),
+            "small_text": {"mode": args.small_text},     # 不是 off 时跑完换成 FineDet 的账（finedet.FineDet.meta）
             **({"ocr_lang_probe": lang_probe(args)} if getattr(args, "ocr_lang", "zh") == "auto" else {}),
             # 头一行只是占位，跑完会连同 pts 区间一起重写（见文末的 `clock.meta()`）。
             # **`t_us` 是解码器给的真实 PTS，不是 `idx / src_fps`**——为什么、
@@ -882,6 +906,17 @@ def apply_region_crop(args, grp, fast_det, meta: dict, W: int, H: int):
     return regions.CroppedDet(fast_det, bb)
 
 
+def make_fine(args, fast_det, vp: "VideoProbe"):
+    """`--small-text`：不是 off 时把粗检包成 `FineDet`（off 时返回 None、路径和加旋钮之前一模一样）。
+    ⚠ 在 GPU 试推理之后、`apply_region_crop` 之前调：试推理那一帧不进切块缓存；裁剪包在外层（`CroppedDet(FineDet(FastDet))`），
+    细检拿到的就是裁好的图。"""
+    if args.small_text == finedet.OFF:
+        return None
+    fine = finedet.FineDet(fast_det, args.small_text, batch=args.det_batch, interval_sec=vp.clock.interval_us / 1e6)
+    print(f"[小字] --small-text {args.small_text}：原分辨率切块补检（门槛版本 {finedet.SMALL_TEXT_REV}）", flush=True)
+    return fine
+
+
 def record_devices(args, meta: dict, device: str, fallback, fast_det, det_cli, ort_cli) -> None:
     """**实际用上的设备和回退原因**（project-structure 计划："实际生效的设备和回退原因可见，不用 auto 代替结果"），以及用的是哪份模型。
     `config.device` 记的是**请求的**值（`auto` 也照记，它在 NOISE_EQUIV 里、不触发重建），这几个键记结果：
@@ -909,6 +944,20 @@ def record_backend(args, meta: dict, device: str, det_cli, ort_cli) -> None:
     （服务端 `ort_server.start_trt` 的说明，握手带回来）。跑完之后退回 CUDA EP 的次数在 `_meta.ort.<模型>.trt_oop / trt_err`。"""
     got = {"requested": args.backend, "trt_precision": args.trt_precision, "models": {}}
     plan = {"server_args": []}
+    if device != "cpu" and ocr_args.gpu_ep() == "coreml":
+        # CoreML（Apple silicon）：EP 选项、定死形状的上限、缓存位置、门槛由服务端说（握手的 `coreml`）；按形状退回 CPU / 走动态的计数在 `_meta.ort.<模型>.coreml`
+        for k, cli in (("det", det_cli), ("rec", ort_cli)):
+            info = getattr(cli, "coreml", None)
+            got["models"][k] = ({"backend": "coreml", "compute_units": info["options"].get("MLComputeUnits"),
+                                 "format": info["options"].get("ModelFormat")} if info
+                                else {"backend": "coreml", "fallback": "server: 推理服务没回 CoreML 的说明"})
+            if info:
+                got["coreml"] = info
+        meta["backend"] = got
+        print("[后端] " + "、".join(f"{k} {v['backend']}" + (f"（{v['fallback']}）" if v.get("fallback") else
+                                                           f"（{v['format']}、{v['compute_units']}）")
+                                   for k, v in got["models"].items()), flush=True)
+        return
     if device == "cpu":
         got["why"] = "--device cpu"
     else:
@@ -939,7 +988,8 @@ def make_rec_pool(args, device: str, rec, ort_cli):
     side_recs = []
     if side_clis:
         from flowocr.extract import recort
-        side_recs = [recort.OrtRec(model=rec.model, max_batch=rec.max_batch, grid=rec.grid, client=c, pre=args.rec_pre)
+        side_recs = [recort.OrtRec(model=rec.model, max_batch=rec.max_batch, grid=rec.grid, client=c, pre=args.rec_pre,
+                                   vertical=rec.vertical)
                      for c in side_clis]
         for r in side_recs:
             r.ladder = rec.ladder
@@ -948,7 +998,7 @@ def make_rec_pool(args, device: str, rec, ort_cli):
     return side_clis, pool
 
 
-def make_reuse(args, rec, pool, src_fps: float):
+def make_reuse(args, rec, pool):
     """复用判据第二版（`reuse_v2.ReuseV2`），回补的读接到池子上（有池子时）或直接调 rec。"""
     def rec_one(crop):
         # 回补用掉的 rec **不在这里记账**：commit_stage2 把这一批的次数当返回值交出去
@@ -970,7 +1020,6 @@ def make_reuse(args, rec, pool, src_fps: float):
         return [got[r] if got[r] is not None else ("", 0.0) for r in ids]
 
     v2 = reuse_v2.ReuseV2(args, corr, estimate_shift, rec_one)
-    v2.src_fps = src_fps        # 它自己也写 obs 行，`frame` 认 pts 要用（framesource.pts_frame）
     if pool is not None:
         v2.rec_many = rec_many
         if args.recover_async:              # 回补异步（rec-reads 计划的 B）：二分交给池子推进，主线程不等
@@ -995,27 +1044,24 @@ def load_dense(args) -> list[list[float]]:
     return dense
 
 
-def setup_edge(args, v2, meta: dict, grp, vp: VideoProbe, aux_grid):
-    """两遍合一遍：辅助流（缩、灰度、全帧率）进帧环，reuse_v2 的链事件驱动在线回抠（flowocr.extract.edge_refine）。
+def setup_edge(args, v2, meta: dict, grp, vp: VideoProbe, aux_clock):
+    """两遍合一遍：辅助流（缩、灰度、按辅助桶取帧）进帧环，reuse_v2 的链事件驱动在线回抠（flowocr.extract.edge_refine）。
     `--edge-proc`（默认）时回抠在自己的进程里、返回它的代理；否则进程内的 `EdgeRefiner`。挂到 `v2.edge` 上。"""
-    src_fps = vp.src_fps
-    edge_kw = dict(src_fps=src_fps, start_idx=vp.start_idx, width=vp.W, height=vp.H,
-                   scale=args.refine_scale, grid=aux_grid.as_list(), thr=args.refine_thr,
+    w = vp.window
+    edge_kw = dict(start_us=int(math.floor(w.clock.cell_start(w.a) * 1e6)), width=vp.W, height=vp.H,
+                   scale=args.refine_scale, clock=aux_clock.as_list(), ref_fps=vp.src_fps, thr=args.refine_thr,
                    noop=args.refine_aux == "noop",
-                   ring_cap=edge_refine.ring_capacity(
-                       vp.grid.max_gap, int(round(edge_refine.LEAD_US * src_fps / 1e6)),
-                       int(round(edge_refine.END_TAIL_US * src_fps / 1e6)),
-                       args.refine_ring, edge_refine.ring_in_flight(args), aux=aux_grid))
+                   ring_cap=edge_refine.ring_capacity(vp.clock.interval_us, aux_clock.fps, vp.clock.fps,
+                                                      args.refine_ring, edge_refine.ring_in_flight(args)))
     if args.edge_proc:
         # 回抠放进自己的进程（edge_proc）：辅助流直接连过去，这边只发链事件、收证据。范围遮罩那边自己按规格建
         from flowocr.extract import edge_proc
-        edge = edge_proc.EdgeProxy(edge_kwargs=edge_kw, start_idx=vp.start_idx, end_idx=vp.end_idx, src_fps=src_fps,
-                                   width=vp.W, height=vp.H,
+        edge = edge_proc.EdgeProxy(edge_kwargs=edge_kw, width=vp.W, height=vp.H,
                                    regions_spec=(meta["regions"] if grp is not None else None))
     else:
         edge = edge_refine.EdgeRefiner(**edge_kw)
         if grp is not None:                 # 辅助流也只看得见范围里的像素（在线回抠的信号不许读进被遮掉的东西）
-            edge.ring.premask = regions.aux_masker(grp, edge.Ws, edge.Hs, src_fps)
+            edge.ring.premask = regions.aux_masker(grp, edge.Ws, edge.Hs)
     v2.edge = edge
     # 延迟落盘要等"那一批开的段都停变了"（edge_refine.settled_by）；缓冲的采样点数不够长的话每次落盘都得等工作线程
     # 追平主线程，两个线程就串行了（--refresh-every 小的时候 horizon 只有二十几）
@@ -1025,27 +1071,33 @@ def setup_edge(args, v2, meta: dict, grp, vp: VideoProbe, aux_grid):
 
 def settle_hwaccel(args, hw_probe, hw_pool, meta: dict) -> None:
     """**硬解开不开得了，先试解几格**（同 `--workers` 的老规矩：开不了就退回去、打印原因、meta 记生效值）。
-    NVDEC 在有前摇的 av1 上少交付 1~3 帧；`gi-s2` 连 pts 0.000 都不交付，`--frame-select pts` 也选不出第 0 格。
-    进了默认就不能让这类素材整段跑不了。判据是 FfmpegSource 自己那道硬解格子核对，不另写一份。
-    试解在起动时就在后台跑了（`hw_probe`，和建模型并行），这里取结论；开不了就把 `args.hwaccel` 置空。"""
+    NVDEC 在有前摇的 av1 上少交付 1~3 帧（`gi-s2` 连 pts 0.000 都不交付）；进了默认就不能让这类素材整段跑不了。
+    判据：两路试解都正常结束、硬解和软解交出的 pts 列表逐个相同（`framesource.hwaccel_blocker`）。
+    `args.hwaccel` 到这里已是解析过的值（`auto` 在 `ocr_args.resolve` 里按平台解析，config 记的也是它）；回退语义对 cuda / videotoolbox 一样。
+    试解在起动时就在后台跑了（`hw_probe`，和建模型并行），这里取结论；开不了就把 `args.hwaccel` 置空、原因记 `_meta.hwaccel_blocked`；
+    撞上 NVDEC 解码面超限、减线程重试过了的，选中的线程数放进 `args.hw_threads`（取帧层的每个硬解 ffmpeg 都带它），记 `_meta.hwaccel_retry`。"""
+    args.hw_threads = None
     if args.hwaccel:
-        why = hw_probe.result()
+        v = hw_probe.result()
         hw_pool.shutdown()
-        if why:
-            print(f"[硬解] --hwaccel {args.hwaccel} 在这段素材上开不了，退回软解：{why}", flush=True)
+        if v.blocked:
+            print(f"[硬解] --hwaccel {args.hwaccel} 在这段素材上开不了，退回软解：{v.blocked}", flush=True)
+            meta["hwaccel_blocked"] = v.blocked
             args.hwaccel = ""
+        elif v.threads is not None:
+            print(f"[硬解] 解码面超限，减到 -threads:v {v.threads} 重试过了：{v.retry}", flush=True)
+            meta["hwaccel_retry"] = {"threads": v.threads, "why": v.retry}
+            args.hw_threads = v.threads
     meta["hwaccel_effective"] = args.hwaccel or ""
     if os.environ.get(HW_RETRY_ENV):
         meta["hwaccel_fallback"] = os.environ[HW_RETRY_ENV]     # 硬解跑到一半交付不对、整段改软解重跑的原因
 
 
-def open_source(args, dec, edge, meta: dict, vp: VideoProbe, aux_grid):
+def open_source(args, dec, edge, meta: dict, vp: VideoProbe, aux_clock):
     """取帧层：`--decode-shards` 的只解码子进程（硬解开得了才分片），或 framesource 的一路解码；辅助流跟着接到回抠上。
     返回 `(source, dec)`——不分片时 `dec` 已关、是 None。"""
-    source_kw = dict(backend=args.decoder, grid=vp.grid, start_idx=vp.start_idx,
-                     end_idx=vp.end_idx, src_fps=vp.src_fps, width=vp.W, height=vp.H,
-                     prefetch=args.prefetch, pix=args.pipe_pix, hwaccel=args.hwaccel or None,
-                     select_by=args.frame_select)
+    source_kw = dict(stream=vp.stream, window=vp.window, width=vp.W, height=vp.H,
+                     prefetch=args.prefetch, pix=args.pipe_pix, hwaccel=args.hwaccel or None, hw_threads=args.hw_threads)
     lanes = None
     if dec is not None:
         # 硬解开得了才分片（试解不过 / 没 GPU 就走一路软解：owner 要每个操作都有能跑的 CPU 版，不求调度一样）
@@ -1063,15 +1115,15 @@ def open_source(args, dec, edge, meta: dict, vp: VideoProbe, aux_grid):
         dec.start({
             "video": args.video, "source_kw": source_kw, "W": vp.W, "H": vp.H,
             "slots": decode_proc.slots_for(args.det_batch, args.det_prefetch), "lanes": lanes, "block_sec": args.decode_block,
-            "aux": ({"url": edge.url, "pts_addr": edge.pts_addr, "grid": aux_grid.as_list(), "scale": args.refine_scale}
-                    if edge is not None and args.refine_aux in ("shared", "noop") else None)})
+            "aux": ({"url": edge.url, "pts_addr": edge.pts_addr, "clock": aux_clock.as_list(), "scale": args.refine_scale}
+                    if edge is not None else None)})
         meta["decode_shards"] = {"lanes": lanes, "block_sec": args.decode_block, "wait_start_sec": round(dec.wait_start_sec, 2)}
         return dec, dec
     source = framesource.make_source(
         args.video, **source_kw,
         aux=(({"remote": edge} if args.edge_proc else {"sink": edge.ring})
-             | {"grid": aux_grid.as_list(), "scale": args.refine_scale}
-             if edge is not None and args.refine_aux in ("shared", "noop") else None))
+             | {"clock": aux_clock.as_list(), "scale": args.refine_scale}
+             if edge is not None else None))
     return source, dec
 
 
@@ -1087,6 +1139,7 @@ class Counts:
     tiny: int = 0           # 太小送不进 rec 的框：既不是复用也不是识别
     lost: int = 0           # 后端少返回的框（报警，实测恒 0）
     settled: int = 0        # 窗口路径结算过的帧（收尾自检：必须等于 frames）
+    probe: int = 0          # 按旧框补读送进 rec 的裁剪（已含在 rec 里；`--reuse-probe`）
 
 
 def crop_hashes(c) -> dict:
@@ -1163,11 +1216,12 @@ class Loop:
         # 它**独立于覆盖率那道门**——坏 pts 出现在最后几帧时 `got/want` 照样过。
         self.bad_pts: str | None = None
         self.clock = ptsclock.PtsClock()
-        self.idx = vp.start_idx                 # 最后一个采样帧的帧号（交付序号空间；收尾时回抠和辅助流核对要它）
+        self.last_us: int | None = None         # 最后一个采样帧的 t_us（收尾时回抠和辅助流核对要它）
         self.t_us = 0
         self.win: list[dict] = []               # `--rec-window`：已 stage1、等文本的帧（按帧序）
         self.win_q: list[tuple] = []            # 同步路径：排队的裁剪 (窗内第几帧, 框下标, 裁剪)
         self.win_ids: list[list[tuple]] = []    # 异步路径：逐帧的 [(请求号, 框下标)]（和 win 同下标）
+        self.held_probes: list[tuple] = []      # 异步路径：链文本还在途、先不发的补读 (那一帧的 win_ids 项, 读数下标, 链, 裁剪, 链当时的 last_seq)
         self.settle_lag: dict[int, int] = {}     # 异步路径：结算时它后面已判决几帧 -> 帧数（`_meta.rec_settle_lag`）
 
     def in_dense(self, b: list[int]) -> bool:
@@ -1216,7 +1270,7 @@ class Loop:
                 continue
             texts[pos][i] = (r["rec_text"], float(r["rec_score"]))
         if n_none:
-            print(f"  ⚠ 窗口 帧 {win[0]['idx']}–{win[-1]['idx']}: 送进去 {len(win_q)} 个框，"
+            print(f"  ⚠ 窗口 {win[0]['t_us'] / 1e6:.3f}–{win[-1]['t_us'] / 1e6:.3f} s: 送进去 {len(win_q)} 个框，"
                   f"丢了 {n_none} 个", flush=True)
             n.lost += n_none
         t_st = time.perf_counter()
@@ -1256,14 +1310,44 @@ class Loop:
         lag = self.n.frames - 1 - st_["seq"]     # 结算时它后面已经判决了几帧（rec-batching 计划：逐帧结算延迟）
         self.settle_lag[lag] = self.settle_lag.get(lag, 0) + 1
         if n_none:
-            print(f"  ⚠ 帧 {st_['idx']}: rec 丢了 {n_none} 个框", flush=True)
+            print(f"  ⚠ 帧 {st_['t_us'] / 1e6:.3f} s: rec 丢了 {n_none} 个框", flush=True)
             self.n.lost += n_none
         t_st = time.perf_counter()
         # 回补用掉的调用数由池子自己数（`stats().calls` 含它），这里只并裁剪数
         self.n.rec += self.v2.commit_stage2(st_, texts, self.fh)
         self.n.settled += 1
         stage("commit", t_st)
+        self.resolve_probes()
         return True
+
+    def resolve_probes(self) -> None:
+        """异步路径，每结算一帧之后：先没发的补读里，链在补读那一刻之前的读都结算完了的（结算推进过它当时的 `last_seq`），
+        按那时的文本决定——够 `PROBE_MIN_CHARS` 个字就发、记进补读那一帧的请求（补读帧在 `last_seq` 之后、还没结算，
+        结算时等它回来），不够就丢（补读行留空文本，落盘时不写）。效果和"文本已知时不到 3 个字不补读"一样，只是把门挪到了
+        文本定下来的那一刻。不看 `text_pending`：链被跨空档接回后可能在补读帧之后又真读，那些读等不得。"""
+        if not self.held_probes:
+            return
+        head = self.win[0]["seq"] if self.win else None
+        held, send = [], []
+        for item in self.held_probes:
+            chain, last_seq = item[2], item[4]
+            if head is not None and head <= last_seq:
+                held.append(item)
+            elif reuse_v2.probe_wanted(chain):
+                send.append(item)
+            else:
+                self.v2.stats["probe_dropped"] += 1
+        self.held_probes = held
+        if send:
+            ids = self.pool.new_ids(len(send))
+            self.pool.submit([(r, item[3]) for r, item in zip(ids, send)])
+            for r, (entry, k, *_rest) in zip(ids, send):
+                # 补读帧在 last_seq 之后，结算刚推进过 last_seq，所以它一定还在 win 里
+                if not any(e is entry for e in self.win_ids):
+                    raise SystemExit("补读自检不过：补读帧先于链在补读前的读结算了")
+                entry.append((r, k))
+            self.n.probe += len(send)
+            self.n.rec += len(send)
 
     def drain(self, keep: int) -> None:
         """异步路径：把未结算的帧压到 `keep` 帧以内（阻塞）——主线程领先结算的上限（`--rec-window` − 1），
@@ -1282,43 +1366,43 @@ class Loop:
         args, n = self.args, self.n
         if args.progress_every and n.frames % args.progress_every == 0:
             el = time.time() - self.t_start
-            done = (self.idx - self.vp.start_idx) / max(1, self.vp.end_idx - self.vp.start_idx)
+            done = (self.t_us - self.vp.window.start_us) / self.vp.requested_us()
             print(f"[{done:5.1%}] 视频 {self.t_us/1e6/60:6.1f}min(pts)  已用 {el/60:5.1f}min  "
                   f"框 {n.boxes} rec {n.rec} 回补 {self.v2.stats['recover_reads']}", flush=True)
 
     def run(self, frames_in) -> None:
-        for idx, t_sec, frame, polys, pre in frames_in:
-            self.idx = idx
-            if not self.step(idx, t_sec, frame, polys, pre):
+        for idx, t_sec, frame, det, pre in frames_in:
+            if not self.step(idx, t_sec, frame, det, pre):
                 break
 
-    def step(self, idx: int, t_sec: float, frame, polys, pre) -> bool:
-        """一个采样帧。返回 False = 时间轴坏了、停下（`bad_pts`）。"""
+    def step(self, idx: int, t_sec: float, frame, det, pre) -> bool:
+        """一个采样帧（`idx` 是它的身份 `t_us`，`det` 是检测器给的 `(多边形, 检测分数)`）。返回 False = 时间轴坏了、停下（`bad_pts`）。"""
         args, grp, v2, pool, n = self.args, self.grp, self.v2, self.pool, self.n
-        W, H, src_fps = self.vp.W, self.vp.H, self.vp.src_fps
+        W, H = self.vp.W, self.vp.H
         tl.mark("frame", idx)
-        # 真实 PTS。`cv2` 那条是 `read()` 之后的 `CAP_PROP_POS_MSEC`
-        # （实测对齐 ffprobe 的 `pts_time`），ffmpeg 那条是 `showinfo` 报的
-        # `pts_time`——两条都是解码器给的，不是帧号推的（docs/architecture/pipeline.md §4）。
+        # 真实 PTS：`showinfo` 报的 `pts_time` 减去容器的 start_time（`Frame.t`），解码器给的、不是帧号推的。和身份是同一个换算（`framegrid.frame_key`）
         try:
-            t_us = self.t_us = self.clock.push(t_sec, where=f"帧 {idx}")
+            t_us = self.t_us = self.clock.push(t_sec, where=f"{t_sec:.6f} s")
         except ptsclock.BadPts as exc:
             self.bad_pts = str(exc)
             return False
+        self.last_us = t_us
+        polys, scores = det[0], list(det[1])
         boxes = [poly_to_box(p) for p in polys]
         own_of: dict = {}
         if grp is not None:
             # 被遮罩完全分断的 det 框拆成子框、各自裁到有效部分（ocr-regions 计划）；
             # 子框外接矩形里有别的块时 own_of 给出本块的遮罩，rec 裁剪按它涂灰
-            polys, boxes, own_of = regions.split_polys(polys, grp.mask_at(t_sec))
+            polys, scores, boxes, own_of = regions.split_polys(polys, scores, grp.mask_at(t_sec))
         if self.dense:                  # 噪声区里的框连 rec 都不用送
             keep_idx = [i for i, b in enumerate(boxes) if not self.in_dense(b)]
             n.dropped += len(boxes) - len(keep_idx)
             # 多边形 / 框 / 子框遮罩**一起**按保留的下标取（2026-09-23 Codex 审计：原来 own_of 没跟着重排，
             # 删掉前面的框后遮罩配到别的框上 -> IndexError / 涂错）
-            polys, boxes, own_of = regions.take(polys, boxes, own_of, keep_idx)
+            polys, scores, boxes, own_of = regions.take(polys, scores, boxes, own_of, keep_idx)
 
         decided: list[tuple[int, str, float, int]] = []   # 沿用上一帧的
+        probe_boxes: list[tuple[list[int], float, object]] = []  # 按旧框补读的 (框, 原位像素相关, 链)（只在 v2 路径上有）；读数下标接在 boxes 之后
         todo: list[int] = []                             # 需要识别的
         corr_of: dict[int, float] = {}                   # 复用判据算过的框内相关系数（--record-corr 才写出）
         v2_assign: dict = {}
@@ -1347,6 +1431,9 @@ class Loop:
             tr0 = len(v2.trace) if v2.trace is not None else None     # 这一帧的轨迹从哪一条起（decide 每个框写一条）
             decided, todo, v2_assign = v2.decide(n.frames, gray_full, boxes,
                                                  pre=(pre[1] if pre is not None else None))
+            # 按旧框补读（`--reuse-probe`）：断了的链原位再读一次，给建轨的事后续接当"字还在"的证据
+            probe_boxes = [(list(c.box), cv, c) for c, cv in v2.probe_targets(n.frames, boxes, v2_assign)]
+            probe_boxes = [p for p in probe_boxes if not self.in_dense(p[0])]
             stage("decide", t_st)
         for i, b in enumerate(boxes):
             if v2 is not None:
@@ -1379,7 +1466,7 @@ class Loop:
         n_reused_here = len(decided)       # 此刻 decided 里只有沿用上一帧的
         # 只把**送进 rec 的裁剪**外扩，obs 里记的仍是原始 det 框——
         # 复用判据、聚类、几何统计全都不动，这样外扩是个单变量改动。
-        rec_crop = make_rec_crop(args, W, H, frame, boxes, gray)
+        rec_crop = make_rec_crop(args, W, H, frame, boxes + [p[0] for p in probe_boxes], gray)
         if own_of:
             # 绑到这一帧（同 make_rec_crop 的规矩：异步 / 窗口路径会晚一点才调它）
             rec_crop = (lambda i, _base=rec_crop, _f=frame, _b=boxes, _o=own_of:
@@ -1390,29 +1477,46 @@ class Loop:
         keep = [i for i, c in zip(todo_r, crops) if c.size and c.shape[0] > 3 and c.shape[1] > 3]
         crops = [c for c in crops if c.size and c.shape[0] > 3 and c.shape[1] > 3]
         n.tiny += len(todo_r) - len(keep)  # 太小送不进 rec 的：既不是复用也不是识别
+        # 补读的裁剪接在 det 框后面编号；不套自选范围的遮罩（`own_of` 按 det 框记）：补读行只当续接证据，
+        # 读进范围外的字只会让文字对不上 A、证据不成立
+        pk = [len(boxes) + j for j in range(len(probe_boxes))]
+        pcrops = [rec_crop(k) for k in pk]
+        ok_p = [(k, c) for k, c in zip(pk, pcrops) if c.size and c.shape[0] > 3 and c.shape[1] > 3]
+        probes = [(k, *probe_boxes[k - len(boxes)][:2]) for k, _ in ok_p]
+        pchain = {k: probe_boxes[k - len(boxes)][2] for k, _ in ok_p}
+        pcrops = [c for _, c in ok_p]
         if v2 is not None and tr0 is not None:
             for i, c in zip(keep, crops):     # 真读的裁剪指纹（`--trace`，量"同一张图重复读"有多少）
-                v2.trace[tr0 + i].update(idx=idx, **crop_hashes(c))
+                v2.trace[tr0 + i].update(t_us=t_us, **crop_hashes(c))
         if args.rec_window:
             # 组批（inference-runtime 计划）：这一帧**不发 rec**，裁剪排进队列；
             # 判决里和文本无关的那一半（stage1）照常做完，等文本的那一半（stage2）留到窗口结算。
             # 裁剪是整帧的切片，而帧马上就要放掉——**必须拷**（异步那条还要给后台线程用）。
             if pool is not None:
-                ids = pool.new_ids(len(keep))
-                pool.submit([(r, c.copy()) for r, c in zip(ids, crops)])
-                self.win_ids.append(list(zip(ids, keep)))
+                # 链的文本还在途的补读先不发，等文本定了再决定（`resolve_probes`）：多半是 1–2 个字的链，读回来用不上
+                now_p = [(k, c) for k, c in ok_p if not pchain[k].text_pending]
+                keep_p, crops_p = keep + [k for k, _ in now_p], crops + [c for _, c in now_p]
+                ids = pool.new_ids(len(keep_p))
+                pool.submit([(r, c.copy()) for r, c in zip(ids, crops_p)])
+                entry = list(zip(ids, keep_p))
+                self.win_ids.append(entry)
+                self.held_probes += [(entry, k, pchain[k], c.copy(), pchain[k].last_seq) for k, c in ok_p if pchain[k].text_pending]
+                self.resolve_probes()          # 正常情况下这一刻还定不了（链在途的读在 last_seq 及之前、还没结算），保险起见当场判一次
+                n.probe += len(now_p)
             else:
-                for i, c in zip(keep, crops):
+                keep_p, crops_p = keep + [k for k, _ in ok_p], crops + pcrops
+                for i, c in zip(keep_p, crops_p):
                     self.win_q.append((len(self.win), i, c.copy()))
-            n.rec += len(crops)
+                n.probe += len(pcrops)
+            n.rec += len(crops_p)
             stage("rec", t_rec0)
             n.reused += n_reused_here
             t_st = time.perf_counter()
             if args.record_corr:
                 corr_of.update(v2.last_corr)
-            st = v2.commit_stage1(n.frames, idx, t_us, boxes, polys,
+            st = v2.commit_stage1(n.frames, t_us, boxes, polys,
                                   decided + [(i, "", 0.0, 0) for i in keep], set(keep),
-                                  v2_assign, rec_crop, corr_of, args.record_corr)
+                                  v2_assign, rec_crop, corr_of, args.record_corr, probes, det_scores=scores)
             stage("commit", t_st)
             if tr0 is not None:
                 for d in st["deferred"]:     # 真读最后落在哪条链（`chain` 字段只是匹配到的候选；被拦下的跨空档链接会另起新链）
@@ -1426,7 +1530,10 @@ class Loop:
                 self.settle_window()
             self.progress_v2()
             return True
-        results, calls = self.run_rec(crops)    # 后端少返回时**不许错位**：缺的位置是 None
+        n.probe += len(pcrops)
+        results, calls = self.run_rec(crops + pcrops)    # 后端少返回时**不许错位**：缺的位置是 None
+        results, presults = results[:len(crops)], results[len(crops):]
+        probe_texts = {k: (r["rec_text"], float(r["rec_score"])) for (k, _, _), r in zip(probes, presults) if r is not None}
         n.rec_calls += calls
         stage("rec", t_rec0)
         # 长度对不上就别静默 zip——短的那一头会把框直接吞掉，输出里不留痕迹。
@@ -1434,7 +1541,7 @@ class Loop:
         n_none = sum(r is None for r in results)
         if len(results) != len(crops) or n_none:
             lost = len(crops) - len(results) + n_none
-            print(f"  ⚠ 帧 {idx}: rec 返回 {len(results) - n_none} 条，"
+            print(f"  ⚠ 帧 {t_us / 1e6:.3f} s: rec 返回 {len(results) - n_none} 条，"
                   f"送进去 {len(crops)} 个框，丢了 {lost} 个", flush=True)
             n.lost += lost
         for i, r in zip(keep, results):
@@ -1442,7 +1549,7 @@ class Loop:
                 continue
             decided.append((i, r["rec_text"], float(r["rec_score"]), 0))
         read_set = set(keep)
-        n.rec += len(crops)
+        n.rec += len(crops) + len(pcrops)
         # 复用数按**真走了复用分支的框**算。原来是 len(boxes) - len(crops)，
         # 把"太小被过滤掉的框"也算成复用，reuse_rate 虚高。
         n.reused += n_reused_here
@@ -1451,8 +1558,8 @@ class Loop:
             t_st = time.perf_counter()
             if args.record_corr:
                 corr_of.update(v2.last_corr)   # v2 的相关系数在它自己那儿算（上面 corr_of 只有老路径会填）
-            extra = v2.commit(n.frames, idx, t_us, boxes, polys, decided, read_set, v2_assign,
-                              rec_crop, corr_of, args.record_corr, self.fh)
+            extra = v2.commit(n.frames, t_us, boxes, polys, decided, read_set, v2_assign,
+                              rec_crop, corr_of, args.record_corr, self.fh, probes, probe_texts, det_scores=scores)
             stage("commit", t_st)
             n.rec += extra
             n.rec_calls += extra
@@ -1465,19 +1572,13 @@ class Loop:
             b = boxes[i]
             reused = i not in read_set
             self.fh.write(json.dumps({
-                # **`frame` 认 pts，不认"这是第几个采样帧"**（2026-09-20，owner："是 bug 就直接修掉"）。
-                # 09-09 把 `t_us` 改成了真实 pts，`frame` 当时没跟着改，于是有丢帧缺口的素材上
-                # 它是"第几个采样帧 × 采样间隔 + 起点"而不是源帧号（f3 跨缺口窗实测差 309~330 帧，
-                # 606 行里 335 行的 `frame/src_fps` 对不上 `t_us`）。下游只拿它当身份用、
-                # 时间一律走 `t_us`，所以轨没被带偏；但"拿 frame 回视频找那一帧"会找错。
-                # ⚠ **只在写出去的这一处换**：`idx` 本身必须留在交付序号那个空间里，
-                # 因为辅助流的帧环是按交付序号编号的（framesource 的 yield 注释）。
-                "frame": framesource.pts_frame(t_us, idx, src_fps),
+                # 帧身份就是 `t_us`（frame-pts 计划：obs 行不再有 `frame`）；写 obs 的另一处在 reuse_v2，两处字段一致
                 "t_us": t_us, "box": b,
                 "poly": [[round(float(p[0])), round(float(p[1]))] for p in polys[i]],
                 "text": text, "conf": round(score, 4),
                 **({"reused": True} if reused else {}),
                 **({"corr": round(corr_of[i], 4)} if args.record_corr and i in corr_of else {}),
+                **reuse_v2.det_fields(polys[i], scores[i]),     # 框本身的来源和检测分数（两处共用一个函数）
             }, ensure_ascii=False) + "\n")
             n.boxes += 1
             cur.append((b, text, score, age))
@@ -1488,16 +1589,15 @@ class Loop:
         # 文件里最后一条的时间戳会远远落后于实际处理到的位置。
         if args.progress_every and n.frames % args.progress_every == 0:
             el = time.time() - self.t_start
-            done = (idx - self.vp.start_idx) / max(1, self.vp.end_idx - self.vp.start_idx)
-            # 分子是真 pts、分母是帧号推算的——有丢帧缺口的素材上这两个口径
-            # 差几秒（f3 尾端 9.5 s），所以两边都标出来，别看着像同一把尺
+            req = self.vp.requested_us()
+            done = (t_us - self.vp.window.start_us) / req
             print(f"[{done:5.1%}] 视频 {t_us/1e6/60:6.1f}min(pts) / "
-                  f"{self.vp.end_idx/src_fps/60:.0f}min(帧号推算)  "
+                  f"{(self.vp.window.start_us + req)/1e6/60:.0f}min  "
                   f"已用 {el/60:5.1f}min  预计还要 {el*(1-done)/max(done,1e-6)/60:5.1f}min  "
                   f"框 {n.boxes} rec {n.rec} 丢 {n.dropped}", flush=True)
         return True
 
-    def finish(self, meta: dict, edge, aux, source, side_clis: list) -> None:
+    def finish(self, meta: dict, edge, source, side_clis: list) -> None:
         """循环之后、产物文件关上之前：结算最后不满一窗的几帧（edge.finish 会排空队列，必须在它之前）、
         回抠收尾与辅助流的账、组批自检、复用判据剩下的行落盘。"""
         args, pool, v2 = self.args, self.pool, self.v2
@@ -1516,11 +1616,10 @@ class Loop:
             self.settle_window()
         if edge is not None:
             if self.bad_pts is None:
-                meta["edge"] = edge.finish(self.idx)
+                meta["edge"] = edge.finish(self.last_us if self.last_us is not None else self.vp.window.start_us)
             else:
                 edge.abort()
-            if aux is None:                             # shared：第二路读线程挂在采样流上
-                aux = getattr(source, "inner", source).aux
+            aux = getattr(source, "inner", source).aux       # 第二路读线程挂在采样流上（不是 --edge-proc / 分片时）
             if aux is not None:
                 aux.join()
                 meta.setdefault("edge", {})["aux_sent"] = aux.sent
@@ -1531,7 +1630,6 @@ class Loop:
                     meta["edge"]["aux_misaligned"] = aux.misaligned
                     print(f"[回抠] ⚠ 辅助流的 pts 和帧对不上、提前停了：{aux.misaligned}", flush=True)
                 meta["edge"]["aux_cpu_sec"] = round(getattr(aux, "cpu_sec", 0.0), 2)
-                meta["edge"]["aux_shift"] = getattr(aux, "shift", 0)
                 meta["edge"]["aux_mode"] = args.refine_aux
                 meta["edge"]["noop"] = edge.noop
             elif args.edge_proc and "edge" in meta:     # 辅助流收在回抠进程里，它的统计随 finish 一起回来
@@ -1542,6 +1640,9 @@ class Loop:
             # 看不见"接错了"。这一条走的是主循环本身：stage1 过几帧，stage2 就得结算几帧。
             raise SystemExit(f"组批自检不过：stage1 了 {self.n.frames} 帧，stage2 只结算了 {self.n.settled} 帧"
                              f"——窗口没排空，或者结算那一路被绕过了")
+        if self.held_probes:
+            # 先没发的补读在链的在途读结算后就该定下来；全部结算之后还剩，就是有链的在途计数没归零
+            raise SystemExit(f"补读自检不过：全部结算之后还有 {len(self.held_probes)} 个补读没定下来发不发")
         if v2 is not None and v2.held:
             # 结束了、还有读在途的链等最后一次读结算完才丢缓存（`ReuseV2.held`）；全部结算之后还剩，就是有链的在途计数没归零
             raise SystemExit(f"回补缓存自检不过：全部结算之后还有 {len(v2.held)} 条结束的链握着缓存（在途计数没归零）")
@@ -1556,30 +1657,32 @@ def close_source(meta: dict, source, dec) -> None:
         meta["decode_shards"].update(dec.shards or {})   # 各路领了几块、各花多久、预取峰值
         meta["decode_shards"]["wait_sec"] = round(dec.wait_sec, 2)   # 这边等解码进程交帧的时间
         meta["hw_preroll_ticks"] = dec.preroll_ticks   # 第一块才知道（开流时读到的是 0）
-    # 采样格核对（framesource.grid_step）：**偏离格子**的帧 vs **没交付的格**分开记（复审 P1 第 2 条）。
-    # 软解两样都只记——偏离格子只在 index 选帧遇到缺口时出现，缺格是素材自己的缺口；
-    # 硬解那条路在来源里就判过了（偏离、或者源里有却没交付，都 raise HwaccelMismatch -> 整段改软解）
-    off = getattr(source, "grid_off", {}) or {}
-    skipped = getattr(source, "grid_skipped", 0) or 0
-    if off:
-        meta["grid_off"] = {str(k): v for k, v in sorted(off.items())}
+    # 相邻采样帧之间的空桶（素材缺口和 VFR 的稀处都会有）：只记账。硬解那条路在来源里核过（源里有却没交付 -> HwaccelMismatch）
+    skipped = getattr(source, "cells_skipped", 0) or 0
     if skipped:
-        meta["grid_skipped"] = skipped
-    if off or skipped:
-        print(f"[采样格] ⚠ 偏离格子 {sum(off.values())} 帧（偏移取值 {sorted(off)}）、没交付的格 {skipped} 个。"
-              f"有丢帧缺口的素材上这是正常的；否则见 hw-decode-results 报告", flush=True)
+        meta["cells_skipped"] = skipped
     if getattr(source, "stderr_tail", None):
         print("[解码] ffmpeg 最后几行：\n  " + "\n  ".join(source.stderr_tail[-4:]),
               flush=True)
 
 
-def final_meta(args, meta: dict, loop: Loop, source, edge, aux_grid, clis: dict) -> None:
+def final_meta(args, meta: dict, loop: Loop, source, edge, clis: dict) -> None:
     """一趟跑完的账：ORT 分因、完成判据、计数、各段耗时，并进 `meta`。"""
+    from flowocr.extract import recort
     n, vp, v2, clock = loop.n, loop.vp, loop.v2, loop.clock
     for _tag, _cli in clis.items():
         if _cli is not None:                       # ORT 那条路的分因数据（ortclient.stats 的说明）
             meta.setdefault("ort", {})[_tag] = _st = _cli.stats()
             _st["provider"] = _cli.provider_for(_tag)    # 默认拓扑下 det / rec 两个 client 都带着两个模型，按这个模型取
+            _sides = meta["ort"].get(f"{_tag}_side") or []
+            _st["shape_calls"] = ocr_parallel.add_counts([x.pop("shape_calls", {}).get(_tag, {}) for x in [_st] + _sides])
+            _cm = [x.get("coreml") for x in [_st] + _sides if x.get("coreml")]
+            if _cm:                                   # CoreML 的计数也是服务端累计的：取几条连接里最新（计数最大）的那份
+                _st["coreml"] = max(_cm, key=ocr_parallel.coreml_total)
+                if _st["coreml"].get("dyn_calls") or _st["coreml"].get("cpu_calls"):
+                    print(f"[后端] {_tag}：{_st['coreml'].get('dyn_calls', 0)} 次走动态形状的 CoreML session、"
+                          f"{_st['coreml'].get('cpu_calls', 0)} 次退回 CPU EP" + (f"（{_st['coreml']['why'][:200]}）" if _st["coreml"].get("why") else ""),
+                          flush=True)
             for _k in ("trt_oop", "trt_err"):         # 服务端的累计数，几条连接里最后看到的最大（rec 的旁路连接也在回信里带）
                 _v = max([_st.get(_k, 0)] + [x.get(_k, 0) for x in (meta["ort"].get(f"{_tag}_side") or [])])
                 if _v:
@@ -1588,25 +1691,15 @@ def final_meta(args, meta: dict, loop: Loop, source, edge, aux_grid, clis: dict)
                 print(f"[后端] ⚠ {_tag} 有 {_st.get('trt_oop', 0)} 次形状超出 TensorRT 引擎的范围、{_st.get('trt_err', 0)} 次 TensorRT 报错，"
                       f"这些退回 CUDA EP 跑了" + (f"；第一次的错：{_st['trt_err_first'][:200]}" if _st.get("trt_err_first") else ""), flush=True)
     wall = time.time() - loop.t_start
-    # 完成判据看**实际推进到哪一帧**，不看"文件里有没有东西"。
-    # `total_frames` 在某些容器上不准，所以留 2% 余量，只有明显短缺才判未完成。
-    want = max(1, vp.end_idx - vp.start_idx)
-    # **推进了多少源帧由来源自己报**：`cv2` 数的是 grab/read 的次数，
-    # ffmpeg 那条数的是"最后一个采样帧的下一格 − 起点"——两者口径一致，
-    # 都能喂进同一个 `is_complete`。别再用 `loop.idx`：
-    # 它是**最后一个采样帧的帧号**，天生比推进量少最多一个采样间隔。
-    got = source.advanced
-    # **`stopped_early` 不能直接当"没跑完"**（2026-09-08 修）：解码器读到文件真正的
-    # 结尾也会置上它，而 `CAP_PROP_FRAME_COUNT` 在这批切片上比实际多报了 1%
-    # （36,361 声称 vs 36,001 实际）。于是**九段切片每次跑完都自称未完成**、
-    # 退出码 3，驱动脚本会永远重跑它们。当时我是把产物的 `complete` 手工回填了，
-    # **改数据没改代码**，这次连代码一起改。
-    # 覆盖率这道门本来就是为容器元数据不准留的余量；中途真断了（比如 40% 处
-    # 解码失败）`got/want` 自然过不了这道门，`stopped_early` 那一项是多余且有害的。
-    # 它仍然记进 `_meta`，因为"是读到头了还是被我们停了"是排查时要看的信息。
-    # **坏 PTS 一票否决。** 覆盖率那道门管的是"推进到哪一帧"，管不着时间轴对不对。
+    # 完成判据看**实际推进到哪儿**，不看"文件里有没有东西"（µs，frame-pts 计划）：要的是窗口长度（`--end 0` 时到容器时长，
+    # 容器时长不准，所以留 2% 余量）；推进到的是"最后一个采样帧所在桶的结束 − 窗口起点"，由来源自己报——缺口 / VFR 稀处的空桶不算没跑完。
+    # **`stopped_early` 不能直接当"没跑完"**（2026-09-08 修）：读到文件真正的结尾也会置上它，九段切片曾每次跑完都自称未完成。
+    # 中途真断了（比如 40% 处解码失败）`got/want` 自然过不了这道门。它仍然记进 `_meta`，排查时要看。
+    # **坏 PTS 一票否决。** 覆盖率那道门管的是"推进到哪儿"，管不着时间轴对不对。
     # **辅助流没交够也一票否决**（2026-09-24 审计）：回抠证据半路断掉的 obs 不能当成做完了、被一直复用
-    aux_bad = (ocr_complete.aux_shortfall(meta.get("edge"), loop.idx if n.frames else None, aux_grid)
+    want = vp.requested_us()
+    got = source.advanced_us
+    aux_bad = (ocr_complete.aux_shortfall(meta.get("edge"), loop.last_us if n.frames else None)
                if edge is not None and loop.bad_pts is None else None)
     if aux_bad:
         meta["aux_incomplete"] = aux_bad
@@ -1617,12 +1710,14 @@ def final_meta(args, meta: dict, loop: Loop, source, edge, aux_grid, clis: dict)
     # `start_sec` 仍是**请求的**窗口起点：`tools/ocr_complete.obs_reusable` 拿它和
     # `data/samples.json` 的 `start_s` 对账，那是"跑的是不是同一段"的判据，不是时间轴。
     # 实际覆盖到的 PTS 区间另记两个键，谁要判覆盖用它们。
-    meta.update({"complete": complete, "frames_advanced": got, "frames_requested": want,
+    # 首末采样帧的桶号（`--workers` 拼缝核对，`ocr_parallel.seam_problems`）
+    meta.update({"complete": complete, "advanced_us": got, "requested_us": want,
+                 "cell_first": getattr(source, "cell_first", None), "cell_last": getattr(source, "cell_last", None),
                  "stopped_early": source.stopped_early, "bad_pts": loop.bad_pts,
                  "sampled_frames": n.frames, "boxes": n.boxes,
                  "rec_calls": n.rec, "rec_predict_calls": n.rec_calls, "reused_boxes": n.reused,
                  "reuse_rate": round(n.reused / max(1, n.boxes), 4),
-                 "dropped_dense": n.dropped, "dropped_tiny": n.tiny, "lost_rec": n.lost,
+                 "dropped_dense": n.dropped, "dropped_tiny": n.tiny, "lost_rec": n.lost, "probe_reads": n.probe,
                  "wall_sec": round(wall, 2), "sec_per_frame": round(wall / max(n.frames, 1), 3),
                  "start_sec": args.start,
                  "end_sec": (args.end if args.end > 0 else
@@ -1635,6 +1730,8 @@ def final_meta(args, meta: dict, loop: Loop, source, edge, aux_grid, clis: dict)
                  # 平均批直接记下来：**这次就是它把"窗口分支被误删"抓出来的**（5.01 -> 1.67），
                  # 而 rec_calls / rec_predict_calls 两个数要自己相除才看得出来
                  "rec_avg_batch": round(n.rec / max(1, n.rec_calls), 2),
+                 # 竖排读法多花的（`recort.VERTICAL_COST`）：`extra_runs / runs` 是多出的推理次数占比
+                 "rec_vertical": dict(recort.VERTICAL_COST),
                  })
 
 
@@ -1676,8 +1773,8 @@ def exit_status(meta: dict) -> int:
     if not meta["complete"]:
         # 部分产物留着（可以拿来续跑/排查），但**退出码必须非零**，
         # 而且 `_meta.complete=false` 会让驱动脚本不把它当成已完成。
-        want, got = meta["frames_requested"], meta["frames_advanced"]
-        print(f"**没跑完**：请求 {want} 帧，只推进到 {got} 帧"
+        want, got = meta["requested_us"], meta["advanced_us"]
+        print(f"**没跑完**：要 {want / 1e6:.3f} s，只推进到 {got / 1e6:.3f} s"
               f"（{got/want:.1%}）；stopped_early={meta['stopped_early']}。"
               f"\n  产物留着但**不算完成**——不要拿它进正式成绩。", flush=True)
         return 3
@@ -1699,29 +1796,29 @@ def main() -> int:
         tl.start(args.timeline)                     # 子进程（回抠 / 解码）从环境变量认出来、各写各的
     tl.mark("boot", "args")                         # 起动 / 收尾各段的分界（timeline_report 的"起动"那张表）
     split_off = ocr_args.resolve_split(args)
+    if args.device == "cpu":                        # 在起任何子进程（解码分片、共享服务、各段）之前降，它们都继承
+        lower_priority_for_cpu()
     # `--decode-shards`：只解码的子进程第一件事就起（它不 import 推理库，起动约 1 s，和这边建模型并行；`--workers` 下每个 worker 自己起）
     # （`run_groups --share-decode` 时不起自己的，接上多组共用的广播解码进程，decode_proc.connect_decoder）
     dec = decode_proc.connect_decoder() if args.workers == 1 and args.decode_shards > 1 else None
 
     vp = probe_video(args)
-    src_fps, W, H, grid = vp.src_fps, vp.W, vp.H, vp.grid
-    total_frames, start_idx, end_idx = vp.total_frames, vp.start_idx, vp.end_idx
+    W, H = vp.W, vp.H
 
-    aux_grid = resolve_aux_grid(args, src_fps)
+    aux_clock = resolve_aux_clock(args, vp)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    meta = base_meta(args, config, vp, aux_grid)
+    meta = base_meta(args, config, vp, aux_clock)
     grp = setup_regions(args, meta, W, H)
 
     if args.workers > 1:
         # **在建模型之前分叉**：父进程只切段、起子进程、拼结果，不占 GPU。
-        # `--workers 3` 是默认（owner 2026-09-16），所以开不了的情况（窗口太短切不出段、有丢帧缺口的素材
-        # 切点会漂）**不能再退出**，退回单进程、把原因打出来、meta 记 `workers_effective`。
+        # 开不了的情况（窗口太短切不出段）**不退出**，退回单进程、把原因打出来、meta 记 `workers_effective`。
         # `config.workers` 仍记**请求的**值——复用判据比的是同一段 + 同一条臂，退回是这段素材的确定性行为，
         # 同样的 argv 再跑一遍还是退回，产物可复现
-        why = parallel_blocker(args, src_fps, grid, start_idx, end_idx, total_frames)
+        why = parallel_blocker(args, vp)
         if why is None:
-            return run_parallel(args, meta, src_fps, grid, start_idx, end_idx, total_frames)
+            return run_parallel(args, meta, vp)
         print(f"[并行] --workers {args.workers} 开不了，退回单进程：{why}", flush=True)
         if not args.det_prefetch:
             print("[并行] 提示：`--det-prefetch` 被显式关掉了；它现在默认是 2，quick 六段上省 15%~25%"
@@ -1733,17 +1830,17 @@ def main() -> int:
                           **({"decode_off": args.decode_shards_off} if getattr(args, "decode_shards_off", "") else {}),
                           **({"off": split_off} if split_off else {})}
 
-    # 硬解试解（ffmpeg 解 4 格，约 0.65 s）和建模型无关：后台先跑着，用到的时候（建取帧层之前）再取结论
+    # 硬解试解（硬解、软解各解 4 个采样桶）和建模型无关：后台先跑着，用到的时候（建取帧层之前）再取结论
     hw_probe = hw_pool = None
     if args.hwaccel:
         import concurrent.futures as _cf
         hw_pool = _cf.ThreadPoolExecutor(1, thread_name_prefix="hw-probe")
         hw_probe = hw_pool.submit(
-            framesource.hwaccel_blocker, args.video, grid=grid, start_idx=start_idx, src_fps=src_fps,
-            width=W, height=H, hwaccel=args.hwaccel, select_by=args.frame_select)
+            framesource.hwaccel_blocker, args.video, stream=vp.stream, window=vp.window,
+            width=W, height=H, hwaccel=args.hwaccel)
     tl.mark("boot", "probed")
     try:
-        device, fallback, (rec, fast_det, det_cli, ort_cli) = resolve_device(args)
+        device, fallback, (rec, fast_det, det_cli, ort_cli) = resolve_device(args, (H, W))
     except BaseException:
         if dec is not None:
             dec.close()
@@ -1752,52 +1849,50 @@ def main() -> int:
     # `--det-batch auto` 等设备定了才能定（`--device auto` 可能退回 CPU）；之后帧环容量、解码槽、det 流都读这个整数
     args.det_batch = meta["det_batch"] = det_batch(args, device)
     record_devices(args, meta, device, fallback, fast_det, det_cli, ort_cli)
-    fast_det = apply_region_crop(args, grp, fast_det, meta, W, H)
+    fine = make_fine(args, fast_det, vp)
+    fast_det = apply_region_crop(args, grp, fine or fast_det, meta, W, H)
     side_clis, pool = make_rec_pool(args, device, rec, ort_cli)
-    v2 = make_reuse(args, rec, pool, src_fps) if args.reuse_v2 else None
+    v2 = make_reuse(args, rec, pool) if args.reuse_v2 else None
     dense = load_dense(args)
     t_start = time.time()
 
-    aux = None
-    edge = setup_edge(args, v2, meta, grp, vp, aux_grid) if args.refine_fused else None
+    edge = setup_edge(args, v2, meta, grp, vp, aux_clock) if args.refine_fused else None
     tl.mark("boot", "edge")
     settle_hwaccel(args, hw_probe, hw_pool, meta)
     tl.mark("boot", "hw_checked")
-    source, dec = open_source(args, dec, edge, meta, vp, aux_grid)
+    source, dec = open_source(args, dec, edge, meta, vp, aux_clock)
     print(f"[解码] {source.describe()}", flush=True)   # 7aa8e1a 删 --front-proc 时连这两行一起删了（2026-09-24 审计找回）
     tl.mark("boot", "source")
     # 有前摇的 av1 从文件头起硬解时的平移修法（framesource.av1_preroll_ticks）：生效就记刻度，追溯用
     meta["hw_preroll_ticks"] = getattr(getattr(source, "inner", source), "preroll_ticks", 0)
-    meta["seek_rev"] = framesource.SEEK_REV
     if meta["hw_preroll_ticks"]:
         print(f"[硬解] 有前摇的 av1：-ignore_editlist + setpts 平移 {meta['hw_preroll_ticks']} 刻度（试解已核对像素）",
               flush=True)
-    if edge is not None and args.refine_aux in ("nvdec", "cuvid"):
-        aux = framesource.FfmpegFullRate(args.video, start_idx=start_idx, end_idx=end_idx, src_fps=src_fps,
-                                         width=W, height=H, step=aux_grid.step, scale=args.refine_scale,
-                                         sink=edge.ring, hwaccel="cuda", cuvid=args.refine_aux == "cuvid").start()
     if edge is not None:
-        print(f"[回抠] 在线：辅助流 {edge.Ws}x{edge.Hs} 灰度、{aux_grid.describe(src_fps)}，"
+        print(f"[回抠] 在线：辅助流 {edge.Ws}x{edge.Hs} 灰度、{aux_clock.describe()}，"
               f"帧环 {edge.ring.cap} 帧（{edge.ring.cap * edge.Ws * edge.Hs / 1e6:.0f} MB）", flush=True)
 
     with out_path.open("w", encoding="utf-8") as fh:
         fh.write(json.dumps({"_meta": meta}, ensure_ascii=False) + "\n")
         loop = Loop(args, vp, grp=grp, v2=v2, pool=pool, rec=rec, dense=dense, fh=fh, t_start=t_start)
-        if start_idx:
-            print(f"[窗口] 帧 {start_idx}–{end_idx}"
-                  f"（{start_idx/src_fps/60:.1f}–{end_idx/src_fps/60:.1f} min，"
-                  f"时间戳仍按原片绝对时间）", flush=True)
+        w = vp.window
+        if w.a or w.b is not None:
+            print(f"[窗口] 采样桶 [{w.a}, {w.b if w.b is not None else '文件尾'})"
+                  f"（{w.start_sec:.3f}–{f'{w.end_sec:.3f}' if w.b is not None else '…'} s，"
+                  f"时间戳和整片跑一样从片头算）", flush=True)
         # 自选范围：det 之前把范围外涂灰（取帧那一层包一下，其余属性照旧从 `source` 取）
         src_in = regions.MaskedSource(source, grp) if grp is not None else source
         frames_in = (det_stream_threaded(src_in, fast_det, args.det_batch, args.det_prefetch, args.pregate, args.det_lookahead)
                      if args.det_prefetch else det_stream(src_in, fast_det, args.det_batch, args.pregate, args.det_lookahead))
         loop.run(frames_in)
-        loop.finish(meta, edge, aux, source, side_clis)
+        loop.finish(meta, edge, source, side_clis)
     tl.mark("boot", "loop_done")
     close_source(meta, source, dec)
-    final_meta(args, meta, loop, source, edge, aux_grid, {"rec": ort_cli, "det": det_cli})
+    final_meta(args, meta, loop, source, edge, {"rec": ort_cli, "det": det_cli})
+    if fine is not None:
+        meta["small_text"] = fine.meta()
     if args.trace and v2 is not None and v2.trace is not None:
-        write_trace(args.trace, v2, out_path, args, int(round(grid.interval_us(src_fps))))
+        write_trace(args.trace, v2, out_path, args, int(round(vp.clock.interval_us)))
     if args.timeline:
         tl.mark("boot", "end")
         print(f"[时间线] -> {tl.dump()}", flush=True)

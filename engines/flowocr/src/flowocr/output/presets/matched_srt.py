@@ -18,7 +18,8 @@ options：
 * `lang`：`jp`（默认）/ `cn` / `en`，正文取哪种语言；
 * `echo`：`drop`（默认）不出同一句的同时回显和记录面板回显（记录的 `echo` 是 `matchedio.SRT_DROP_ECHOES` 之一，一句一条；
   主落在别的记录的 `extra` 上时照出，见 `matchedio.record_kept`）/ `keep` 放回来（屏上出现过的每一次）；
-* `name`：文件名（默认 `<matched 的 stem 去掉 -matched>-<lang>.srt`）。
+* `name`：stem（带 `.srt` 等扩展名的先剥掉，`script.name_stem`），写 `<name>.srt`；默认 `<tag>-<lang>-flat.srt`，tag 取 `provenance.subs` 的文件名去掉 `-tracks`（`script.stem_of`，不读 tracks）；
+  `-flat` 和新 `default` / `default_srt` 在同一份产物上写的 `<tag>-<lang>.srt` 分开——那份是叠加上可见的那批、一句一条，这份把记录整份拍平）。
 """
 from __future__ import annotations
 
@@ -32,10 +33,15 @@ ACCEPTS = (matchedio.SCHEMA,)
 """这个预设吃哪几种阶段 2 产物（`flowocr.output.render` 按 `document["schema"]` 核）。"""
 OUTPUTS = ("srt",)
 """只出 SRT（见 `default_srt.OUTPUTS`）。"""
+OPTIONS = ("show", "hide", "lang", "echo", "name", "keep", "layers")
+"""认的选项；`keep` / `layers` 留着是为了让 `script.matched_visible` 给出"已去掉、改用 show / hide"的提示。别的键报错。"""
 
 
 def render(document: dict, output_dir, options: dict | None = None) -> list[Path]:
     o = dict(options or {})
+    bad = sorted(set(o) - set(OPTIONS))
+    if bad:
+        raise ValueError(f"matched_srt 不认识的选项：{bad}（认的：{list(OPTIONS)}）")
     matchedio.validate(document)
     vis = script.matched_visible(document, o)
     lang = str(o.get("lang", "jp"))
@@ -61,9 +67,8 @@ def render(document: dict, output_dir, options: dict | None = None) -> list[Path
             se[0], se[1] = min(se[0], it["start_us"]), max(se[1], it["end_us"])
     marks = placeholders.Marks(document.get("fills"), lang)
     d = Path(output_dir)
+    p = d / (f"{script.name_stem(str(o['name']))}.srt" if o.get("name") else f"{script.stem_of(document, lang)}-flat.srt")
     d.mkdir(parents=True, exist_ok=True)
-    stem = Path(matchedio.tracks_path(document) or "matched").stem.removesuffix("-tracks")
-    p = d / str(o.get("name") or f"{stem}-{lang}.srt")
     # record_kept 为 False 时 echo_of 一定是 [记录, -1]：主那条记录这次没出，这条回显就是这一句唯一出的一次，照出
     srtio.write_srt_blocks(p, ((*body.get(ri, (int(r["start"] * 1e6), int(r["end"] * 1e6))), matchedio.body(r, lang, marks))
                                for ri, r in enumerate(cues)

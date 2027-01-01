@@ -13,8 +13,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-o", "--out", default="", help="默认 x.script.ass -> x.ass，其余 x.ass -> x.fx.ass；--restore 时 -> x.script.ass")
     ap.add_argument("--preset", default="default", choices=list(core.LOOKS), help="长什么样")
     ap.add_argument("--opt", action="append", default=[], metavar="K=V",
-                    help="plate（box / rows / text / src）、plate_alpha（如 0x20，只管近黑底板）、plate_color（on / off：底板颜色取自画面，要读源视频）、"
-                         "typewriter（on / dim / off）、fade（on / off）、unknown（error / ignore：不认识的 fo 参数）")
+                    help="plate_src（cover / keep / erase：原文用底板盖住 / 不管 / 记下范围给阶段 5 --inpaint 抹）、plate_tr（on / off：译文垫不垫底，"
+                         "erase 时默认 off）、plate_shape（rows / tidy / block：逐行 / 修整齐 / 一整块）、plate_fill（RRGGBB，默认 101010）、"
+                         "plate_opacity（0–100，默认 94，erase 时 30）、"
+                         "typewriter（on / dim / off）、fade（on / off）、flow（auto / v / h：竖排列的摆法，auto 按译文有没有中日韩字选）、"
+                         "latin_font（竖排列横排时的拉丁字体，默认随包的 Barlow Condensed，空是跟着样式；别的字体文件不在系统字体目录里时设 FLOWOCR_FONTS）、"
+                         "unknown（error / ignore：不认识的 fo 参数）")
     ap.add_argument("--video", default="", help="底板取色读的源视频（默认按字幕稿 [Script Info] 的 FlowOCR Video）")
     ap.add_argument("--fx", action="append", default=[], metavar="模块",
                     help="扩展效果：内置名 / 模块名 / .py 路径，可多次（见 flowocr.typeset.fx）")

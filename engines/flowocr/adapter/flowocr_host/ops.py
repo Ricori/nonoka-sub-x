@@ -8,13 +8,14 @@ only through `flowocr.artifacts.tracksio`, and turns it into Nonoka's
     {schema: 1, engine: {id, version, commit}, video: {w, h, fps, duration},
      range: {start, end},
      regions: [{id, label, name, box, skip}],
-     cues: [{id, region, t0, t1, lines: [{text, box, conf}], box, an, fs, fill}]}
+     cues: [{id, region, t0, t1, lines: [{text, box, conf, vertical?}], box, an, fs, fill}]}
 
 Every box is normalized to the frame (0..1, `[x0, y0, x1, y1]`); times are
 seconds. `an` is the ASS alignment the region's text anchors on (7/8/9: top
-left / centre / right); `fs` is the line height as a fraction of the frame
-height; `fill` is the background colour around the text (`#RRGGBB`), or None
-when it could not be measured.
+left / centre / right); `fs` is the glyph size as a fraction of the frame
+height: a line's height, or a column's width for a line written top to bottom
+(`vertical: true`, absent otherwise); `fill` is the background colour around
+the text (`#RRGGBB`), or None when it could not be measured.
 """
 
 from __future__ import annotations
@@ -394,6 +395,56 @@ def _inside(box: list[float], roi: list[float] | None) -> bool:
             and box[2] <= roi[2] + ROI_TOLERANCE and box[3] <= roi[3] + ROI_TOLERANCE)
 
 
+#: How many moments of a moving text's path are compared to find where it rests.
+PATH_SAMPLES = 41
+
+
+def _resting_box(event: Mapping[str, Any], size: tuple[float, float]) -> list[float]:
+    """Where a moving text is best covered: the spot it stays at longest, else where most of it shows.
+
+    FlowOCR's `box` is where it was last read, often a sliver at the frame's edge. A ticker
+    (`marquee`) is the exception: its `box` is the whole strip it scrolls through.
+    """
+
+    flags, path = event.get("flags") or (), event.get("boxes") or ()
+    if "moving" not in flags or "marquee" in flags or len(path) < 2:
+        return list(event["box"])
+    times = [float(t) for t, _ in path]
+    spots = []
+    step = 0
+    for index in range(PATH_SAMPLES):
+        now = times[0] + (times[-1] - times[0]) * index / (PATH_SAMPLES - 1)
+        while step < len(times) - 2 and times[step + 1] <= now:
+            step += 1
+        share = (now - times[step]) / max(1.0, times[step + 1] - times[step])
+        box = [a + (b - a) * share for a, b in zip(path[step][1], path[step + 1][1])]
+        seen = [max(0.0, box[0]), max(0.0, box[1]), min(size[0], box[2]), min(size[1], box[3])]
+        if seen[0] < seen[2] and seen[1] < seen[3]:
+            spots.append((box, seen))
+    if not spots:
+        return list(event["box"])
+
+    def rank(spot: tuple[list[float], list[float]]) -> tuple[int, float]:
+        box, seen = spot
+        near = min(box[2] - box[0], box[3] - box[1]) / 2
+        stays = sum(1 for other, _ in spots if all(abs(a - b) <= near for a, b in zip(box, other)))
+        return stays, (seen[2] - seen[0]) * (seen[3] - seen[1])
+
+    return max(spots, key=rank)[1]
+
+
+def _glyph_size(line: Mapping[str, Any], aspect: float) -> float:
+    """A line's glyph size as a fraction of the frame height (`aspect`: frame width / height)."""
+
+    x0, y0, x1, y1 = line["box"]
+    return (x1 - x0) * aspect if line.get("vertical") else y1 - y0
+
+
+def _fs(lines: list[dict[str, Any]], aspect: float) -> float:
+    sizes = sorted(_glyph_size(line, aspect) for line in lines)
+    return round(sizes[len(sizes) // 2], 5)
+
+
 def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None = None, start: float = 0.0,
                     end: float = 0.0, skip_main: bool = False, roi: list[float] | None = None,
                     engine: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -402,12 +453,12 @@ def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None =
     `roi` ([x0, y0, x1, y1], frame fractions) keeps only the lines wholly inside it. FlowOCR's
     classifier calls some real text "noise" (a menu's "Options", a one-off line of dialogue);
     such a region is kept when one of its cues reads as confident words (`_readable`).
+    `skip_main` drops the main track's lines; what else its regions hold stays.
     """
 
-    from flowocr.artifacts import tracksio
+    from flowocr.artifacts import textdir, tracksio
 
     w, h = (float(v) for v in doc["size"][:2])
-    main = tracksio.main_regions(doc) if skip_main else set()
     regions = sorted(doc["regions"], key=lambda region: int(region["index"]))
     names = _names(regions)
     region_rows: dict[int, dict[str, Any]] = {}
@@ -419,8 +470,8 @@ def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None =
             "label": label,
             "name": names[index],
             "align": str(region.get("align") or "center"),
-            "skip": label in SKIPPED_LABELS or index in main,
-            "rescuable": label == "noise" and index not in main,
+            "skip": label in SKIPPED_LABELS,
+            "rescuable": label == "noise",
             "boxes": [],
         }
     cues: list[dict[str, Any]] = []
@@ -438,17 +489,20 @@ def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None =
             lines = []
             for line in rows:
                 text = str(line["text"]).strip()
-                if not text:
+                if not text or (skip_main and any(tracksio.in_main(e) for e in line["events"])):
                     continue
                 confs = [float(e.get("conf") or 0.0) for e in line["events"]]
-                box = _norm(line["box"], w, h)
+                pixels = _union([_resting_box(e, (w, h)) for e in line["events"]])
+                box = _norm(pixels, w, h)
                 if not _inside(box, roi):
                     continue
-                lines.append({"text": text, "box": box, "conf": round(min(confs) if confs else 0.0, 3)})
+                entry = {"text": text, "box": box, "conf": round(min(confs) if confs else 0.0, 3)}
+                if textdir.vertical(pixels, text):
+                    entry["vertical"] = True
+                lines.append(entry)
             if not lines:
                 continue
             box = _union([line["box"] for line in lines])
-            heights = sorted(line["box"][3] - line["box"][1] for line in lines)
             row["boxes"].append(box)
             cues.append({
                 "id": str(cue["id"]),
@@ -458,7 +512,7 @@ def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None =
                 "lines": lines,
                 "box": box,
                 "an": ALIGN_AN.get(row["align"], 8),
-                "fs": round(heights[len(heights) // 2], 5),
+                "fs": _fs(lines, w / h),
                 "fill": None,
             })
     cues.sort(key=lambda cue: (cue["t0"], cue["region"], cue["box"][1]))
@@ -478,6 +532,8 @@ def to_ocr_document(doc: Mapping[str, Any], *, video: Mapping[str, Any] | None =
         if row.pop("rescuable") and row["id"] in rescued:
             row["skip"] = False
         boxes = row.pop("boxes")
+        if skip_main and not boxes:
+            row["skip"] = True
         row["box"] = _union(boxes) if boxes else [0.0, 0.0, 0.0, 0.0]
         row.pop("align")
         out_regions.append(row)
@@ -555,11 +611,11 @@ INK_MIN_SHARE = 0.45
 
 
 def _tighten_lines(cue: dict[str, Any], frame: Any, background: tuple[int, int, int], np: Any) -> None:
-    """Fit each line box's top and bottom to the ink on the frame, then the cue's box and `fs`.
+    """Fit each line box's top and bottom (a column's sides) to the ink on the frame, then the cue's box and `fs`.
 
     The detector's boxes carry a margin (about a third of the glyph height), so a translation sized
-    and placed by them comes out too big and too high. Only the vertical extent is fitted: at the
-    cue's middle frame typewriter text may be half typed, which a horizontal fit would cut off.
+    and placed by them comes out too big and too high. Only the extent across the line is fitted: at
+    the cue's middle frame typewriter text may be half typed, which a fit along it would cut off.
     """
 
     fh, fw = frame.shape[:2]
@@ -569,23 +625,26 @@ def _tighten_lines(cue: dict[str, Any], frame: Any, background: tuple[int, int, 
         x0, y0, x1, y1 = line["box"]
         px0, py0 = max(0, int(x0 * fw)), max(0, int(y0 * fh))
         px1, py1 = min(fw, int(round(x1 * fw))), min(fh, int(round(y1 * fh)))
-        if px1 - px0 < 2 or py1 - py0 < 4:
+        across, along = (px1 - px0, py1 - py0) if line.get("vertical") else (py1 - py0, px1 - px0)
+        if along < 2 or across < 4:
             continue
         patch = frame[py0:py1, px0:px1].astype(np.int32)
         ink = np.sqrt(((patch - reference) ** 2).sum(axis=2)) > INK_DISTANCE
-        counts = ink.sum(axis=1)
-        rows = np.flatnonzero((counts >= 2) & (counts >= INK_SHARE * (px1 - px0)))
+        counts = ink.sum(axis=0 if line.get("vertical") else 1)
+        rows = np.flatnonzero((counts >= 2) & (counts >= INK_SHARE * along))
         if rows.size == 0:
             continue
-        top, bottom = py0 + int(rows[0]), py0 + int(rows[-1]) + 1
-        if bottom - top < INK_MIN_SHARE * (py1 - py0):
+        first, last = int(rows[0]), int(rows[-1]) + 1
+        if last - first < INK_MIN_SHARE * across:
             continue
-        line["box"] = [x0, round(top / fh, 5), x1, round(bottom / fh, 5)]
+        if line.get("vertical"):
+            line["box"] = [round((px0 + first) / fw, 5), y0, round((px0 + last) / fw, 5), y1]
+        else:
+            line["box"] = [x0, round((py0 + first) / fh, 5), x1, round((py0 + last) / fh, 5)]
         changed = True
     if changed:
         cue["box"] = _union([line["box"] for line in cue["lines"]])
-        heights = sorted(line["box"][3] - line["box"][1] for line in cue["lines"])
-        cue["fs"] = round(heights[len(heights) // 2], 5)
+        cue["fs"] = _fs(cue["lines"], fw / fh)
 
 
 def _intermediate_encoder(device: str) -> tuple[str, list[str]]:

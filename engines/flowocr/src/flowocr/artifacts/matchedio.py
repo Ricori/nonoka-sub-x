@@ -9,8 +9,11 @@
 `speaker` / `speaker_cn`，旁白是 None——内置的 `naninovel` 匹配器给，字段名同 `gamescript` 的剧本行）、`stats`、`provenance`
 （含 `subs`：产它的那份 `*-tracks.json`），以及可选的 `overlay`（叠加层判定，`--no-overlay` 时没有）
 和 `fills`（匹配器猜的占位的值，`{占位: {"value": 值或 None, "by_lang": {"jp": …, "cn": …, "en"?: …}, "how": 从哪来, …}}`；没有占位、或匹配器不猜时没有）。
+记录的 `cues` 是它由哪几条 cue 组成，按匹配器投影出的 cue 下标记，`stats.cues_raw` 是投影的条数：naninovel 按分叉切开的两段都记原 cue 的下标；
+gametext 的 `scored` 喂法里只给夹缝认领的保留 cue 也占下标，没认上的不出记录（下标空着）。下游按 provenance 重投影时据此对上。
+gametext 的 `stats` 另记喂入计数：`cues_fed`（喂进去的 cue，认上的保留 cue 算在内），有保留 cue 时加 `reserve`（共几条）/ `reserve_claimed`（认上几条）。
 `cues[]` 的每条记录和它的每条 `extra` 都带 `echo` / `echo_of`（回显判定，`flowocr.analyze.echo`；见 `ECHOES`），
-`overlay.items` 的 `body` / `extra` 条目带 `claim`（它是哪次认领，`[记录下标, slot]`）和那次认领的 `echo` / `echo_of`
+`overlay.items` 的 `body` / `extra` 条目带 `claim`（它是哪次认领，`[记录下标, slot]`）和那次认领的 `echo` / `echo_of`（按时间切开的一个事件的几段另带 `split`）
 （SRT 投影按它们去回显：主那次认领有条目要出时才去，见 `script.srt_blocks`；叠加照画）。
 """
 from __future__ import annotations
@@ -135,7 +138,7 @@ def validate(doc: dict, need_overlay: bool = False, where: str = "<doc>") -> Non
         raise MatchedSchemaError(f"{where} 缺顶层键 {missing}")
     if need_overlay and (doc.get("overlay") or {}).get("items") is None:
         raise MatchedSchemaError(
-            f"{where} 没有 overlay.items（`--no-overlay` 产的，或匹配时 --subs 不是 *-tracks.json）")
+            f"{where} 没有 overlay.items（`--no-overlay` 产的，或匹配时 --subs 不是 *-tracks.json）；只要 SRT 用 --preset matched_srt")
     _check_display(doc, where)
 
 

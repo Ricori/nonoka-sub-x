@@ -34,7 +34,6 @@
 from __future__ import annotations
 
 import os
-import shlex
 import sys
 from pathlib import Path
 
@@ -125,6 +124,16 @@ def trt_root() -> Path:
     return data_root() / "trt"
 
 
+def coreml_root() -> Path:
+    """CoreML EP 编译缓存的根（Apple silicon，`extract/coreml_ep.py`）：`FLOWOCR_COREML` > 数据根的 `coreml/`（源码态是主 checkout 的 `coreml/`，
+    已 ignore；安装态是用户数据目录）。下面每个 session 一个子目录（名字带模型内容、形状、EP 选项、ORT 与 macOS 版本的哈希），
+    rec 每个定死的形状瘦身后约 119 MB；整个目录随时可删，删了下次按需重编（macOS 自己那层 e5rt 缓存不跟着删）。"""
+    configured = os.environ.get("FLOWOCR_COREML", "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return data_root() / "coreml"
+
+
 def gametext_root() -> Path:
     """游戏文本包（`gtd-bundle/1`，`flowocr.analyze.gtdbundle`）的默认位置：`FLOWOCR_GAMETEXT` > 数据根的 `gametext/`
     （源码态是主 checkout 的 `gametext/`，已 ignore；安装态是用户数据目录）。包是私下拿到的，放进来即可，不用解压。"""
@@ -144,15 +153,6 @@ def resolve_model(path: str) -> str:
         return str(p)
     cand = models_root() / p.name
     return str(cand) if cand.exists() else path
-
-
-def python_cmd() -> str:
-    """当前解释器写成能直接粘进终端的形式：`uv tool install` 装的用户 PATH 上的 `python` 导不进 flowocr，打给人照抄的
-    `-m flowocr.…` 命令要用这一个。Windows 上带空格时按 PowerShell 写（`& "…"`），别处按 POSIX shell 引（安全的路径原样）。"""
-    exe = sys.executable
-    if sys.platform == "win32":
-        return f'& "{exe}"' if " " in exe else exe
-    return shlex.quote(exe)
 
 
 def child_env(env: dict | None = None) -> dict:

@@ -1,7 +1,7 @@
 {
-  "commit": "fc813fcc4f15ea69c7b0af76b6c0c48cee9893ae",
-  "engine_bundle_id": "flowocr-1.0.0+fc813fc",
-  "engine_version": "1.0.0",
-  "ref": "v1.0.0",
+  "commit": "5f872671c044bdf15a30bb82c8d2b89eff7c9c98",
+  "engine_bundle_id": "flowocr-1.3.0+5f87267",
+  "engine_version": "1.3.0",
+  "ref": "v1.3.0",
   "repository": "https://github.com/caca2331/FlowOCR"
 }

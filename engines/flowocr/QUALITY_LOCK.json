@@ -16,34 +16,39 @@
       "sha256": "2fb7ed3dba0d595cbab3bd12afe96200ba2d8d1624f9a6385d4b9f645f15a833"
     },
     {
-      "bytes": 202315,
+      "bytes": 295807,
       "path": "flowocr/analyze/build_tracks.py",
-      "sha256": "8251be068fd4c6ede59bd0423d85006412bdf6a0a5d324d4817c8707fe9d6b3a"
+      "sha256": "954f353eb4e2565a4780d8bba274849bcae0210831d78189ca555c37da79c962"
     },
     {
-      "bytes": 8439,
+      "bytes": 10231,
       "path": "flowocr/analyze/cluster_layers.py",
-      "sha256": "48b0a97f6d7be9894d07010df5632fa9dfcd211ec73300f2ef715547eb3a613b"
+      "sha256": "ecf6899b311425fb45518b8192e6ced553566f11f970cb223789e497833e306f"
     },
     {
-      "bytes": 14022,
+      "bytes": 14652,
       "path": "flowocr/analyze/echo.py",
-      "sha256": "2c28389dee7ddccb935ad4e6ebc15c682ffcca6e771b7d566dc9f63d4bd9edb5"
+      "sha256": "191b6a32758a7ecbcfb880081c0d910e3841b1811250ec8bf0addd920f638a0c"
     },
     {
-      "bytes": 57225,
+      "bytes": 14238,
+      "path": "flowocr/analyze/edgeclip.py",
+      "sha256": "45244e2e54ee783055965c1da2fb8844333c419a48fd112700d19520f1af1bac"
+    },
+    {
+      "bytes": 59057,
       "path": "flowocr/analyze/game_align.py",
-      "sha256": "5e2c3f65b0609037a203d610be3669f4065811bfd7e3e111608467b27aeb61f5"
+      "sha256": "d4d3fceba8f29c4a3e8729047be48c61a5e51b2682609c83d0ae44e43d4235e8"
     },
     {
-      "bytes": 89134,
+      "bytes": 93209,
       "path": "flowocr/analyze/gamescript.py",
-      "sha256": "e44ba30b9069cd6fd610deb09e2cba2eebd89ea865f0c21f907f72e5fd2d7582"
+      "sha256": "7390d3b17e1289697514e5cca87f4f18e887725ef341426b034263e635a60e2d"
     },
     {
-      "bytes": 16003,
+      "bytes": 15920,
       "path": "flowocr/analyze/gtdbundle.py",
-      "sha256": "3a63d1033201bbbcfdd0cc3327fbc0c4d501784a7b6f8518158b80ed220defcf"
+      "sha256": "abc378c18f06915927a68eacfcc2d155398904b138ecf1bbff0e4dd547109394"
     },
     {
       "bytes": 338,
@@ -66,9 +71,19 @@
       "sha256": "9020659805495a9a2a7c67ad985796e33b5ca31c81e9c7149e9e7725aba9c331"
     },
     {
-      "bytes": 5050,
+      "bytes": 18247,
+      "path": "flowocr/analyze/mainpick.py",
+      "sha256": "91b5e073a64e2c58bb946951dc4c63b4ba08592917b653a45d66fcb46ab21846"
+    },
+    {
+      "bytes": 41099,
+      "path": "flowocr/analyze/marquee.py",
+      "sha256": "968050d490554e920257f76aa0c36bb3c3d7708b3ed9fa2fca5d8591cd2846bb"
+    },
+    {
+      "bytes": 5288,
       "path": "flowocr/analyze/match.py",
-      "sha256": "73612a9bad71479ec00c3888ce5fe2c53af4afb2987dbd11e46879544cf1dd59"
+      "sha256": "1fe1e5c0e5366b05d8df2b7ecdcab6cb45966d7daadf25925711993c281f3907"
     },
     {
       "bytes": 420,
@@ -76,19 +91,19 @@
       "sha256": "96fb40e4942af237bb77200cb67efc4b75f9d7550a57dc859414cb93ae7f7dee"
     },
     {
-      "bytes": 19453,
+      "bytes": 19826,
       "path": "flowocr/analyze/matchers/gametext.py",
-      "sha256": "f1c557acfe1ecb33052af42e1ad0ed1956725a21d83f8f9bd76b892977712bb7"
+      "sha256": "520fa55e13c385f9f8581712f0f2124fcb67dcc39b933a987ade0fec550c307d"
     },
     {
-      "bytes": 37894,
+      "bytes": 60688,
       "path": "flowocr/analyze/matchers/naninovel.py",
-      "sha256": "1e21af3761cebb3236d688070d56474f0678b7f97681c4699102b056095717c2"
+      "sha256": "701db7e3c471b2d0904029beae514a83aa1117b751afd4e348c7300489a16ba6"
     },
     {
-      "bytes": 10616,
+      "bytes": 10731,
       "path": "flowocr/analyze/merge_nameplate.py",
-      "sha256": "cf3c00cd313bc8b729bc4ab78b18e04dbab9ef1d2a9a3990b751f425eb631bba"
+      "sha256": "3c915a65e898764ee38bff20c3511b51a7422ffb15b8ac95ea2f4701d1b38ed6"
     },
     {
       "bytes": 2938,
@@ -96,19 +111,24 @@
       "sha256": "374a66b902c3bec262fefbf352199571d7945e265a80274dea459bd216ec471f"
     },
     {
-      "bytes": 12168,
+      "bytes": 61253,
+      "path": "flowocr/analyze/models/text_junk.json",
+      "sha256": "885f934eac4fa1bba185f9075bf8034804c2005ee2991124a8c1f214cf8e85ba"
+    },
+    {
+      "bytes": 13534,
       "path": "flowocr/analyze/nameink.py",
-      "sha256": "e87daf058e916565c9d333417f7c8d3274afef36a9d59b33637031827c3e4dd1"
+      "sha256": "130d468926503d69e5cdc11995193253c528100f0a42b3e5f0fb90e60dccbba9"
     },
     {
-      "bytes": 8770,
-      "path": "flowocr/analyze/nameplate.py",
-      "sha256": "ae1bbed00dd48440cdd9495e6cf3f4d4c709b76cb3a7484f7de839474d84628d"
+      "bytes": 14182,
+      "path": "flowocr/analyze/offmain.py",
+      "sha256": "10e19da1d746fe1221eac391552001c7ec14b9a263547fcaad69f67be4c2f199"
     },
     {
-      "bytes": 9497,
+      "bytes": 9789,
       "path": "flowocr/analyze/pair_features.py",
-      "sha256": "577891cd3aa5786b4dc89dc53339b673e57c30b86320137d2d2f91520c192a5d"
+      "sha256": "6ff2435a2b2cd3252c5bd90c5e825033da949c2508987334a1e8535be0abf826"
     },
     {
       "bytes": 6299,
@@ -116,24 +136,29 @@
       "sha256": "56fa07b0fbb3ad549fe1b1bf73877be71659ec7468f294305fd2c05a98d92a35"
     },
     {
-      "bytes": 33259,
+      "bytes": 33781,
       "path": "flowocr/analyze/refine_boundaries.py",
-      "sha256": "e8ae570e7e4aa033819104ddcd92491562efe09a9d364468c9bda777f522f833"
+      "sha256": "91045f83fa69ea319e2d9f60f17061dd64ed91870449a5e321eb1e9bd5571795"
     },
     {
-      "bytes": 42239,
+      "bytes": 925,
+      "path": "flowocr/analyze/regioncuts.py",
+      "sha256": "a4e81c16d8a00013320bf243995e8b191ae59db956b7e7d00b76f67df5460db2"
+    },
+    {
+      "bytes": 42253,
       "path": "flowocr/analyze/script_align.py",
-      "sha256": "7ce01a56b6e026f0219b9d68bde918c3f83cb7135d4ac9036f0291451e28b202"
+      "sha256": "f63d57cb72d27dea4746390edbe21eee1f7f00f23a8cf73f7f8855b5d8d6122d"
     },
     {
-      "bytes": 133585,
+      "bytes": 143254,
       "path": "flowocr/analyze/scriptmatch.py",
-      "sha256": "43de5219ab116890eb1b123ec6191400cb0b130b18c0e9fc0f13b676bd85c8a7"
+      "sha256": "7794b19478814f580c11bab226b2d62f13d6dabef89c34599dde40b4c6267273"
     },
     {
-      "bytes": 18747,
+      "bytes": 18967,
       "path": "flowocr/analyze/slot_learned.py",
-      "sha256": "cebbec4f02400eb2e1f9d312e5bad899eb9a0e90b00809b5bf570d8ceee176a1"
+      "sha256": "9a35a8e4fb683bc020f973a248d3daf56c3e3912857e23cb51e94aa15fffc6d2"
     },
     {
       "bytes": 12294,
@@ -141,14 +166,14 @@
       "sha256": "02c39cdec04f93181ec79627fc51cfe2b091cabf883fde56a898d9c24664becc"
     },
     {
-      "bytes": 7278,
+      "bytes": 7285,
       "path": "flowocr/analyze/slot_modes.py",
-      "sha256": "9387b0745f026678638a9ac6fdd3e7bc12527fb5ce35ba37861c3f7529aae3b4"
+      "sha256": "50ce2a413b37f3d3bcb172bd7aaed6029be7a71c7fadf4308fd39881a7c4ff1e"
     },
     {
-      "bytes": 32926,
+      "bytes": 36417,
       "path": "flowocr/analyze/slot_pairs.py",
-      "sha256": "f13f00f6651229b5deca0a3888cf313de9403c87d39e03e17923c1a01f0c36ef"
+      "sha256": "959958cce7abea79f3a9537658a3cf6d72c2aa56967d94015b0a47644c5e192c"
     },
     {
       "bytes": 5076,
@@ -156,14 +181,29 @@
       "sha256": "c307ebdbfaf1f68289055200a8dcb65eb9e426a80a977ddf37d63ae547816750"
     },
     {
-      "bytes": 66696,
+      "bytes": 91259,
       "path": "flowocr/analyze/textbox.py",
-      "sha256": "430ce19f9923eff17f5f994ea828cd4609d9bc6a72d92d42fe4f94b897926348"
+      "sha256": "372ff32909750925811b042884f62503de37671b269d07cda6f0c4785e844434"
     },
     {
-      "bytes": 20059,
+      "bytes": 14819,
+      "path": "flowocr/analyze/textscore.py",
+      "sha256": "afafc86032f35e9e51cc348e5a0194279886cf779ffcd615cbffaf3b66ecf320"
+    },
+    {
+      "bytes": 8271,
+      "path": "flowocr/analyze/tilt.py",
+      "sha256": "0f108f989c53be3f50f79d2fb9d9e9badee9c20e9b9198de68ebf67037583695"
+    },
+    {
+      "bytes": 22844,
+      "path": "flowocr/analyze/trackkf.py",
+      "sha256": "fffee37bcd87d7f0fe9486e3fa2a2cf441d27797addb1d8ac76b2992b32edd8c"
+    },
+    {
+      "bytes": 25363,
       "path": "flowocr/analyze/uigate.py",
-      "sha256": "a09df43b7cfad8bb16e018074a9d813fd6e075c745dc91921c27f92f00f3aa77"
+      "sha256": "a21cf14a93d009c43111add534404459793004f23b0221d13f5ff6cc06f4503f"
     },
     {
       "bytes": 320,
@@ -171,69 +211,74 @@
       "sha256": "59b8451bb1f074840d91117da4a2b74eb7771b83ffe7940d15251e1169b10bae"
     },
     {
-      "bytes": 5251,
+      "bytes": 5332,
       "path": "flowocr/artifacts/evalkit.py",
-      "sha256": "6562503ee61e1b27899f527ef820a04cb555ece4d834d80a149896334e01c1e5"
+      "sha256": "41e545e0d86379d2a048468b11c118ddb6d86ad5adb4629d52d18d977dd80dc1"
     },
     {
-      "bytes": 21112,
+      "bytes": 21765,
       "path": "flowocr/artifacts/matchedio.py",
-      "sha256": "24d364f4461bd2b87ead54bd5ecf9e2297cb43523d9d7c8e52c1056048641b3f"
+      "sha256": "184fbe458ba0317124cc6c5e016aa9a26137d91a63f2306cf0b5fbe1f038b966"
     },
     {
-      "bytes": 1751,
+      "bytes": 5193,
       "path": "flowocr/artifacts/obsio.py",
-      "sha256": "1ec6856dd6df3d84545c775bb31a67d9e0c518f5e6f06ea116983b97cced27f7"
+      "sha256": "c110d2e862f92261bf9b0a722cf50ea6ea79db0e3b63dc5292643b0fe7b683de"
     },
     {
-      "bytes": 6766,
+      "bytes": 8050,
       "path": "flowocr/artifacts/srtio.py",
-      "sha256": "1dbd15e659678e7eefd6d0a443afe91f800cadaa96a20ef452059b49f2eeafe4"
+      "sha256": "fdab24a004983a2a2f207e0881b0a395468e1766460a77f7a24f9fd9c4b5f3ff"
     },
     {
-      "bytes": 37671,
+      "bytes": 5577,
+      "path": "flowocr/artifacts/textdir.py",
+      "sha256": "546237e74f765b98cf4d506e16f8b8d29738ede446a1b2ec74836e0426f6a217"
+    },
+    {
+      "bytes": 52042,
       "path": "flowocr/artifacts/tracksio.py",
-      "sha256": "9ebf461aa1f0a633f966aab433c5ed45106341267a33c30ef61a51d7db96d1ca"
+      "sha256": "28ffed5d05033fd58b73ebb4fbe3632f1e152a1406eeb71294768bc08e3ea9ab"
     },
     {
-      "bytes": 657,
+      "bytes": 852,
       "path": "flowocr/burn/__init__.py",
-      "sha256": "fd940444d7d5f171ff70052cf93abe15e6ddb81b8010fe2f0800b3d83e5a8cf0"
+      "sha256": "f593eff34276bf9f81013977bd1cff34e069ed140d688b192387c8eeea0d6dab"
     },
     {
-      "bytes": 2828,
+      "bytes": 3606,
       "path": "flowocr/burn/__main__.py",
-      "sha256": "21d5b15c24067728042db3498436d5bca7bf1743c0418654eabb1b6fcb899557"
+      "sha256": "2ce4116e6e1022ef9c83034dfdadbe78df769186e2e34ddf7817ba383786d1ed"
     },
     {
-      "bytes": 12135,
+      "bytes": 14799,
       "path": "flowocr/burn/encode.py",
-      "sha256": "ef120bab38205dcd2f57a9a8384a6ef60e0aa71b654658a5d7d466b68ca76da7"
+      "sha256": "d83890f5f66d236e125e5404709a4022233d396b2c8bb0d3ca3fede61354b491"
     },
     {
-      "bytes": 19896,
+      "bytes": 40703,
       "path": "flowocr/burn/inpaint.py",
-      "sha256": "0f63de05bfa94bc25006282c01e4b6ae3f49467c2d0a65c2602702a1513ff397"
+      "sha256": "e6e5ca08f3ee1877e84988a39eb3091530b85ef93bc7685dafb051f60a9befa7"
     },
     {
-      "bytes": 12400,
+      "bytes": 16474,
       "path": "flowocr/burn/lamagraph.py",
-      "sha256": "877c0769ee66b3bebbe584ef785d89af192d807c490c82b573fd2d6af10175be"
+      "sha256": "2f67c77bb6c94615bd2f0238c31a086031fd06b5c25dc74736defcae99277e00"
     },
     {
-      "bytes": 20147,
+      "bytes": 32830,
       "path": "flowocr/burn/pipeline.py",
-      "sha256": "52d21b180a247cffbe788be55d3cab146cd89eb09fda21674dd2a95823156aa6"
+      "sha256": "1c09d2623dc461301ff6f1f60fe36ed5b91a4df688226aec264b3f05fabe9028"
     },
     {
-      "bytes": 6040,
+      "bytes": 11901,
       "path": "flowocr/burn/plates.py",
-      "sha256": "6b34a61c1945cb3ab657fa80406b2cfc2f791d6e0c11219d2940bd16cf8f7b33"
+      "sha256": "87c31a815eb86c0ff768d896e24a9345e36465c6bc9fc35e6bda7109e84a712c"
     },
     {
-      "bytes": 6351,
+      "bytes": 7915,
       "path": "flowocr/extensions.py",
-      "sha256": "7f30842f158b3929fdaabe63c07ae165eea727d4d2d52590365135f0277888cb"
+      "sha256": "4c895c73904fc88b46cf40d8bcffc61133c32d605ab40f7c1781509da01016ba"
     },
     {
       "bytes": 736,
@@ -241,9 +286,9 @@
       "sha256": "41a0d43dce36fe3119d00b4f3d42fdda7ac74a9a0c624a23aa747dd30c1e273a"
     },
     {
-      "bytes": 11831,
+      "bytes": 12004,
       "path": "flowocr/extract/aux_transport.py",
-      "sha256": "d1ca484d31a6a99820104c5bf23b9817764a7b728d132752c4b1ab5ffaaeda6b"
+      "sha256": "719d886beb44b55afca10874e0a09075cc9b1c8b8d4fbcea172d3f6763b60287"
     },
     {
       "bytes": 5829,
@@ -251,14 +296,19 @@
       "sha256": "01d301d49d54bf644fe05b4816c20283e04212ccf7866ca6bf7c5082e359152a"
     },
     {
-      "bytes": 21571,
-      "path": "flowocr/extract/decode_proc.py",
-      "sha256": "d5819b44af6591a9d25489e1a24bbbc15d672cfaa56858a98156c12ca6dc8813"
+      "bytes": 28770,
+      "path": "flowocr/extract/coreml_ep.py",
+      "sha256": "6e32cc05d58838cdddfd04fe262ebf3b465c5273c2cff69158863880433c6db0"
     },
     {
-      "bytes": 35373,
+      "bytes": 21774,
+      "path": "flowocr/extract/decode_proc.py",
+      "sha256": "9d0941638ae16ef036cc09215221c8903dc9065a1851c5ac76d1a2159167be24"
+    },
+    {
+      "bytes": 42202,
       "path": "flowocr/extract/decode_shards.py",
-      "sha256": "805f2999b7a13fe635f0366a6116ab5cc4b2e68dc10cb7489d3f3516c562098d"
+      "sha256": "fb28b712c7599d7132ca58523b13b9342c312b8b5d0d456644bdbd8e85459bfa"
     },
     {
       "bytes": 11871,
@@ -266,69 +316,74 @@
       "sha256": "9155b8ee496252d21dc75dd35841575b466d59bbaafc8405fe91286b428cb899"
     },
     {
-      "bytes": 16713,
+      "bytes": 16230,
       "path": "flowocr/extract/edge_proc.py",
-      "sha256": "97017ecdf7b0195f92c9efe0fe44a34ba4561bcdf8cde8a27948f116ee1dc9ca"
+      "sha256": "6b515208395bc73cbb00c96443b49fa2a0929e34b3936d1e119ba18860897eba"
     },
     {
-      "bytes": 38711,
+      "bytes": 38054,
       "path": "flowocr/extract/edge_refine.py",
-      "sha256": "0d27edcad21225ccc2da67e71473ea260d111d808650d566d01f970a3d26a1fe"
+      "sha256": "789fce9ad525402b54f5b53204c1ad7a1c9a69b79e72674e4b1e25216df00f1f"
     },
     {
-      "bytes": 11819,
+      "bytes": 13267,
       "path": "flowocr/extract/fast_det.py",
-      "sha256": "565516afb97555d5bfcb41d6b8d4b9377142454fd801293b5af3ccbfd1d857e1"
+      "sha256": "4c34b1caa5ce32272108d1054660878653b6ae3691ed8457ae4cadbaccb99db7"
     },
     {
-      "bytes": 6077,
+      "bytes": 8551,
       "path": "flowocr/extract/ffcheck.py",
-      "sha256": "500c7628fb3c6c805a30c1c066b4836284b498e01f7149a83cdb7ccbe336da21"
+      "sha256": "287718529b3cb49db6def59aba6c92488dbe4fa55490f560ce7fab1da1740111"
     },
     {
-      "bytes": 12930,
+      "bytes": 33577,
+      "path": "flowocr/extract/finedet.py",
+      "sha256": "2dc98c3fb6a5eb2dd02fd6002ce6eddaac06339b2d32d5be4338be0169773eb9"
+    },
+    {
+      "bytes": 17041,
       "path": "flowocr/extract/framegrid.py",
-      "sha256": "a5ad4b14a8b440a5c837c4a17a6cbac1267b0de15800333f0376f8f6ca6e2789"
+      "sha256": "4a430a6f8ace31b375f7467fcd194710e09105f87650e39fe5f2f422bf32f1dc"
     },
     {
-      "bytes": 77422,
+      "bytes": 64514,
       "path": "flowocr/extract/framesource.py",
-      "sha256": "021c0c6f00d754c64a917d629ea007d1170ca6923b814da3d572e3ce7e5edcaf"
+      "sha256": "040d2dd3e30d4f77a700bd7021127b2833dda30d0328401b84b9a3f71b25cc83"
     },
     {
-      "bytes": 8885,
+      "bytes": 9133,
       "path": "flowocr/extract/langprobe.py",
-      "sha256": "4edf763c1b0f61777731b2baa47d354ef881fe6ffc12e8330e32ccb83847a242"
+      "sha256": "a5e6b9c8a2b1ac78cd500b1cf1dfb3c484de19c2f65dcbf5fe370a5e6d10a681"
     },
     {
-      "bytes": 84064,
+      "bytes": 92010,
       "path": "flowocr/extract/ocr_args.py",
-      "sha256": "e4cd78094688909fc209be7180851481c3a2e7f483e4b34a816ff2708b8b0af7"
+      "sha256": "9e953e593f0f7b304e719e5b8d0f8609b1bcb1bff74ed70a1a22a6afb51f7622"
     },
     {
-      "bytes": 14520,
+      "bytes": 12376,
       "path": "flowocr/extract/ocr_complete.py",
-      "sha256": "88a5e7a59af47a31f32fedd925dfd74c58b4d30896a37dc23d5847d34ece5097"
+      "sha256": "2f0fb3536f6693125fc74d993f0aa9acf70054431611786f8247477208e4be33"
     },
     {
-      "bytes": 13661,
+      "bytes": 14887,
       "path": "flowocr/extract/ocr_parallel.py",
-      "sha256": "4f31a12af8feae51528e0c3200272d71a5718166725c0a60f69a2b671a9fddc9"
+      "sha256": "9c07769ee2b205568ee426070d8819cdd52a587e31b363ea6eb4dc9b96ad0f0c"
     },
     {
-      "bytes": 48002,
+      "bytes": 53614,
       "path": "flowocr/extract/ort_server.py",
-      "sha256": "4bae3002c03161ce76f697afa861f0399ec08b1a98d7799d9384c25494351cfc"
+      "sha256": "017964a3d031513d2d18da2740a3ce59300d5b33fe871a714b890285aa26e185"
     },
     {
-      "bytes": 25400,
+      "bytes": 27055,
       "path": "flowocr/extract/ortclient.py",
-      "sha256": "99f61fc9862c74f92a40b0d58bc3cbe3b73d2b1ba799f133fca70f41474bb27e"
+      "sha256": "8df9225c2cf14f947bdbfeafa58386492818e817037b18d29d8ce128d4c320b4"
     },
     {
-      "bytes": 7015,
+      "bytes": 3497,
       "path": "flowocr/extract/ptsclock.py",
-      "sha256": "100034b04d5a3faab9e105496b4ccc6475c37a3d8843efd8b03a24158c4b8982"
+      "sha256": "c5c515bb1ce3085606ec97cceef58a32275ff93438aa56ed35b36697e37c9220"
     },
     {
       "bytes": 4162,
@@ -336,14 +391,14 @@
       "sha256": "0b0c9080b2e15d3c942d0f5d39d89727335848c8d601fde439adf9809805bf70"
     },
     {
-      "bytes": 10754,
+      "bytes": 13478,
       "path": "flowocr/extract/recort.py",
-      "sha256": "8d2377463530cf42fecc6b2829799defa3531bf9cf6c1ebfff36b61977c55828"
+      "sha256": "52b55a3cbead296f2dadb694f74f8f83fe6a64d5befe541bb9f2ee2595c6a115"
     },
     {
-      "bytes": 4854,
+      "bytes": 4858,
       "path": "flowocr/extract/recpack.py",
-      "sha256": "00db009e12576e62a6de1c75eecbf3b3f04b7bb76b1d88c41a8e8b1c4813b8a5"
+      "sha256": "279ad5c1541ccf23826bf563d947172dc1bf174e96d4ab86c218e1b367dc1a18"
     },
     {
       "bytes": 16041,
@@ -356,34 +411,34 @@
       "sha256": "d85ea1c852d31a4884afd896d19951a9b242708c3eb46a90bcaf3bf9934deb1c"
     },
     {
-      "bytes": 15274,
+      "bytes": 986,
       "path": "flowocr/extract/refine_video.py",
-      "sha256": "ed6006ff36e50f79c89a1aee49f86e8f56c94414c4a7aaa1cac5a20c54f8c166"
+      "sha256": "001113744020a8ceb723f0b924da89cfad3d0451a7a8d6c71c832e3d1a81b8d5"
     },
     {
-      "bytes": 20146,
+      "bytes": 20676,
       "path": "flowocr/extract/regions.py",
-      "sha256": "21116c069d8697ae64cbf9e1722f34b7812f993dec98e4ee4e14bec351e61a2e"
+      "sha256": "b4ba510376ef196fae52e7b6a31db90151b86ad5610e497f5443740a6a549a4f"
     },
     {
-      "bytes": 48087,
+      "bytes": 52663,
       "path": "flowocr/extract/reuse_v2.py",
-      "sha256": "1560e82473e8a934aa945ee515c12a2c27c22d3bbc68d74b8d9c2f257693bd26"
+      "sha256": "4424568f7447896cb68841613ea3ae02c1338340a7b7d680c7201cf64261be88"
     },
     {
-      "bytes": 15047,
+      "bytes": 16126,
       "path": "flowocr/extract/run_groups.py",
-      "sha256": "a9e5a886d7e6ecfe44f977945286204b51fcff14c61452f4e146d26dbfc18fa5"
+      "sha256": "58a8d6d53f7ab473a41a5c9c22ae8fdddb5bc53cc0b1ef86226de8c104fb7a99"
     },
     {
-      "bytes": 113812,
+      "bytes": 120869,
       "path": "flowocr/extract/run_ocr2.py",
-      "sha256": "30b699264b19e4dc3e47a1a22fe5a966a6c42dbb28c71be30669839712fed2f9"
+      "sha256": "b59a0631dfaf37d3a490a4d08824fad68efaf5e71991ba5a6fdeb2390602b167"
     },
     {
-      "bytes": 20039,
+      "bytes": 21668,
       "path": "flowocr/extract/supervisor.py",
-      "sha256": "bb566733588718f612376789d03b18694f811696210cf8561ceb25087939231e"
+      "sha256": "2a5b8cdd5d97c4e20b5ff748231e925af2733eb3110e9856037b08ed83196cd6"
     },
     {
       "bytes": 3754,
@@ -401,14 +456,24 @@
       "sha256": "a252ffdbd1da3aede0aedf6a67a33f04a400a9b7e5d75c8bf5e2d9d966c18b4e"
     },
     {
-      "bytes": 27776,
+      "bytes": 30944,
       "path": "flowocr/extract/typewriter_fuse.py",
-      "sha256": "94394931341b2b72c737b63d3a86e761b7e6b42fd58dee387a6555da35bcebbe"
+      "sha256": "c63bfb70867bdfb5657c3e8ac3c85f37f9868c33e5620346486bb40d0fea482e"
     },
     {
-      "bytes": 24158,
+      "bytes": 102480,
+      "path": "flowocr/fonts/BarlowCondensed-Regular.ttf",
+      "sha256": "583cec5da3b84bc4dc7c9c72e2a565c94d34e431518b19d7e250b7830ad5f996"
+    },
+    {
+      "bytes": 3774,
+      "path": "flowocr/hwdecode.py",
+      "sha256": "3fa407acc8addb55e8f0bfc897c62f88d4cd1cb30081164d0fa77ad19eddab2b"
+    },
+    {
+      "bytes": 24162,
       "path": "flowocr/models.py",
-      "sha256": "0258e1ebf86e27bc247b2f793777cf06a3719926d8d813fb8ee937629e400686"
+      "sha256": "b575be8a07048fc538cc4b93934e7f253c85fedde037dc6792a21921a6efc13d"
     },
     {
       "bytes": 260,
@@ -416,79 +481,79 @@
       "sha256": "cffa3978828e29c9ac1cb7020028dd864a35b6efd931a78ab3c4ba9c9ff14cd7"
     },
     {
-      "bytes": 13721,
+      "bytes": 18294,
       "path": "flowocr/output/export.py",
-      "sha256": "4e17cc54525b544a77b8c5300632c9334684281c5e544211e0d1b6d4300f68a2"
+      "sha256": "8f1b2d6dea16d6d74e09eb794fd04029570f2b2b975d35db216eccb32524d708"
     },
     {
-      "bytes": 27601,
+      "bytes": 42359,
       "path": "flowocr/output/layout.py",
-      "sha256": "9d5930036d3b0fe4b384525729373178df622fb2bfcbe6964419051a897ad122"
+      "sha256": "28586ebc2891016216562f540af6d71bc2aa43607695106d46ad8ef2e77f3a1b"
     },
     {
-      "bytes": 583,
+      "bytes": 695,
       "path": "flowocr/output/presets/__init__.py",
-      "sha256": "57dfd9d66ff19e156b6d131be4a6eb1f3066f89ce135951e196e1ca746730ec5"
+      "sha256": "e6bcbd207f99d6bb2f23804d630143dbb64a3a02c463cb436dbbc59ce96d9fbc"
     },
     {
-      "bytes": 3311,
+      "bytes": 6511,
       "path": "flowocr/output/presets/_overlay.py",
-      "sha256": "83fb9ed302ce8752d79c6fe688c60bf2514b3196e55f9c1ae7a85385e0f79697"
+      "sha256": "1d64382667abf291c7b83074177093ed3f29daa129a074d3f666ebb164057f35"
     },
     {
-      "bytes": 1287,
+      "bytes": 7214,
       "path": "flowocr/output/presets/default.py",
-      "sha256": "154d362d84279995192ebc891b81b01d91229d77aa7d89e9d0a905b0f4b4dd71"
+      "sha256": "2f28395c779085c4670d433127ea485f758254b62ff143c9bb75bb1eb9a7d577"
     },
     {
-      "bytes": 1176,
+      "bytes": 1233,
       "path": "flowocr/output/presets/default_all.py",
-      "sha256": "7c6a329ae005366e17e412e5c60e127a3ebb41ea1bf0fbb29e796137671a323c"
+      "sha256": "a4db506f58cb79d23bbef7df406348d14394ff83e9b9cfff11c81f248b1ca4ed"
     },
     {
-      "bytes": 3792,
+      "bytes": 1423,
+      "path": "flowocr/output/presets/default_main.py",
+      "sha256": "ba043c4e4958777baf7b3e018eb6a8de5983e1542f6a33e8fb861969a6c12d14"
+    },
+    {
+      "bytes": 4335,
       "path": "flowocr/output/presets/default_srt.py",
-      "sha256": "35b0d764c0a144c8adb30981c1206cb67dcd19685b29747c5b63bfde958e48e5"
+      "sha256": "8f87ec9ba2ec19318bd205423437208a2e733e65faf0a82dd14dd82f70c2d2ba"
     },
     {
-      "bytes": 1305,
+      "bytes": 1325,
       "path": "flowocr/output/presets/dev.py",
-      "sha256": "46a3ef12e36fa0884fde7996b1bb498a93e25e85c7f630298fdaff58930dd7f0"
+      "sha256": "7024596ebc490c4a44ae3b8ae9b39089726e7e470afe07cdc34152a83ead72c5"
     },
     {
-      "bytes": 5032,
+      "bytes": 5711,
       "path": "flowocr/output/presets/matched_srt.py",
-      "sha256": "9d0e21ddf4c66da055232e7dd61b77300d5f051fa7ef0d54fb1912f993a90ce3"
+      "sha256": "4754003b6a6406bb8d0c4c617e927542825ee0a36036949f929b2fa776bb8a5a"
     },
     {
-      "bytes": 1044,
+      "bytes": 1575,
       "path": "flowocr/output/presets/script.py",
-      "sha256": "aca563879da16b2f0e50f01d00aededa97f3aa7ccd0c2e2af1d64aba66ddac26"
+      "sha256": "03673a1950f6ed850962e9680674a5e4fb5f571ebb7168c835441b138ed90152"
     },
     {
-      "bytes": 8640,
+      "bytes": 9721,
       "path": "flowocr/output/render.py",
-      "sha256": "56d13af5064e8eea10e02b3cc3b97b1317413e478f7e5de0bb225b593617892a"
+      "sha256": "9c66da3b2e775df08b9ad0cf4dffc8448e63c23f2ae1868bddf4d3a3e92c6b15"
     },
     {
-      "bytes": 5422,
-      "path": "flowocr/output/run_srt.py",
-      "sha256": "32ccafa1b9926b72f1d6559c5957358af3149c02a4b794e3003352d0b6b71a89"
-    },
-    {
-      "bytes": 88001,
+      "bytes": 129765,
       "path": "flowocr/output/script.py",
-      "sha256": "6755eb8d5c8d16ffe5bc43f881c330ab8ab636e4435e5ad1493c43b9d8ea9cd2"
+      "sha256": "44616979de0347b35a2035946b2983ce7f7565a58b580adae7a56f789b765a00"
     },
     {
-      "bytes": 30741,
+      "bytes": 31034,
       "path": "flowocr/output/timing_check.py",
-      "sha256": "8e4730a2931034c32aaab166bd6077da86401e6b6deb2cce9b9b8c632b73a8cd"
+      "sha256": "030e4e704da14eb5c15f5cbf3f6befb1eb96650a627f1f3d6f6069d20f576f12"
     },
     {
-      "bytes": 9130,
+      "bytes": 9336,
       "path": "flowocr/paths.py",
-      "sha256": "f2dcf39a48865e05fe05a46bae0d1c184c57ef534048c3790a87c97cf285d82a"
+      "sha256": "01019f73ea79e4188a9c8f2400af3794ee6fe6ebc222ad8232d1953faf75bc8f"
     },
     {
       "bytes": 10272,
@@ -496,9 +561,14 @@
       "sha256": "3c24948842557f9c77f5db5e5657d66ec7d9331487f1a74347c25482ed23c463"
     },
     {
-      "bytes": 6482,
+      "bytes": 2441,
+      "path": "flowocr/priority.py",
+      "sha256": "8c3b3f6aa56a4cc5a448d351f42df7fefd2e6f4a35a2ebb21528ae2457abc918"
+    },
+    {
+      "bytes": 8350,
       "path": "flowocr/provenance.py",
-      "sha256": "b34294484fe486df6a81ac960656e8a1553d243525cb5ca9b11d2a51f648fd98"
+      "sha256": "79cd20e132a6a80d83a146b7692ec305a266f093abe312080a8b2d0427fc9d7d"
     },
     {
       "bytes": 14704,
@@ -506,9 +576,14 @@
       "sha256": "c75298d47b0a44f079e98277f5904577887220fbb77ca029270051436b65f22b"
     },
     {
-      "bytes": 3938,
+      "bytes": 7572,
       "path": "flowocr/textfold.py",
-      "sha256": "321865a0558c38036e5169bcbe9837cdd686a79122e2c3bc162e228be48bc296"
+      "sha256": "e127679de7cb8b82ee7686b4995dc8954b0e0530b79f19d35714050d7b48efb2"
+    },
+    {
+      "bytes": 7779,
+      "path": "flowocr/timeaxis.py",
+      "sha256": "aaf064ef2c416d70821b406ea5af2a5951bf786974a912d7333908f7b6649083"
     },
     {
       "bytes": 23606,
@@ -516,49 +591,54 @@
       "sha256": "092bc9a798869535c0309a29b41692eb95826a515d15d13f0ae3ff507ead3b9f"
     },
     {
-      "bytes": 706,
+      "bytes": 701,
       "path": "flowocr/typeset/__init__.py",
-      "sha256": "8fdf8853e32533e89944c70b7119b1fef6c83216b97726f0c3a1587e6459c65d"
+      "sha256": "b7994601a064e26b302f91bedcf478fb3106936c0b5f0e683b33eacda3527c86"
     },
     {
-      "bytes": 2260,
+      "bytes": 2824,
       "path": "flowocr/typeset/__main__.py",
-      "sha256": "f9a509ed138bd6d74a17552b9c6054d33fa4a368270e98ce08f09ca3d7d8f8c0"
+      "sha256": "d361b2b432b3e390835d8521fdf7531e19d4cf28d8d014fcc31c9cf61139ac27"
     },
     {
-      "bytes": 9315,
+      "bytes": 9548,
       "path": "flowocr/typeset/assfile.py",
-      "sha256": "45bf9bbd44ba10eda9a802a0f1e0e74f19f6bf2c3a589423607ae86dda0e847d"
+      "sha256": "558cb5f275d9e02ea65f72d71be91502a6096fe2ec7964947f728286bbda68aa"
     },
     {
-      "bytes": 75146,
+      "bytes": 120535,
       "path": "flowocr/typeset/core.py",
-      "sha256": "a5319b7152a204dffeaf2144f92de409ce62cfc1c5e5968d2085984ace7060ab"
+      "sha256": "a777bab682b4777ca589113eeada82930cbb2b694789ffbef2091c4b18e1d42f"
     },
     {
-      "bytes": 1063,
+      "bytes": 1170,
       "path": "flowocr/typeset/fx/__init__.py",
-      "sha256": "c24ec9b73e85bc2f4f0572e2a56135d128a28d2d40467da30d969fe0dd90522e"
+      "sha256": "14affbf924a0cba95b7c96c89d5bc27f87ba66ac183372cfcefe3ba1d940bd04"
     },
     {
-      "bytes": 8974,
+      "bytes": 15083,
       "path": "flowocr/typeset/grow.py",
-      "sha256": "22be0f2824a230f80c3d5dfc79e783c965b50466dcfc9b6f2752d9cd3d899992"
+      "sha256": "9a2b4a3ba43eccd721cb01b874a53255b16980261acfc821b9439ad93f5318e1"
     },
     {
-      "bytes": 29569,
+      "bytes": 34811,
       "path": "flowocr/typeset/platecolor.py",
-      "sha256": "7441ecf70d143c109e70128f669198e0800facd226ca4c1d122d1f8a57c0df8d"
+      "sha256": "11582fae6fd0111af52215543eef8fa3e4bd00c46fd4965189c8a391af1e491c"
     },
     {
-      "bytes": 8230,
+      "bytes": 8261,
       "path": "flowocr/typeset/ruby.py",
-      "sha256": "c27a975b0a3a58e9f6839d333f0a76d70242b5524cd29a3386d78b38707176cc"
+      "sha256": "ea3faaa6fd040bd143747d937cafb1bc91635b5853fc025996dfe97fbe149db2"
+    },
+    {
+      "bytes": 42404,
+      "path": "flowocr/typeset/vertical.py",
+      "sha256": "3e7b1c58c8382eaa140ec65427e0439377dfd03c7e5a924a5c8b6d26020c36d5"
     }
   ],
   "root": "engines/flowocr/src",
   "rule": "Every file below root must match this list byte for byte, and no file may be added or removed. The list is upstream FlowOCR's src/ at UPSTREAM.json's commit. Updating it is an upstream upgrade the owner approves (LOCAL_CHANGES.md).",
   "schema": 1,
   "unlocked": [],
-  "upstream": "fc813fcc4f15ea69c7b0af76b6c0c48cee9893ae"
+  "upstream": "5f872671c044bdf15a30bb82c8d2b89eff7c9c98"
 }

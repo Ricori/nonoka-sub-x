@@ -104,6 +104,8 @@ def pick_addr(env: str, models) -> str:
 class OrtClient:
     cublas_ws = ""
     trt = None
+    coreml = None
+    """CoreML 那边的说明（Apple silicon 上 GPU 走 CoreML 时才有）：EP 选项、定死形状的上限、缓存位置、门槛（`coreml_ep.Factory.info`）。"""
     providers: dict = {}
     server_id = ""
     """连的是哪个服务：接上现成服务时是它的地址，自己起的是 `pid:<服务进程号>`。几个进程的 `_meta` 合并时据此分辨服务端累计数是不是同一份（`ocr_parallel.merge_metas`）。"""
@@ -167,6 +169,7 @@ class OrtClient:
         """每个模型实际用的 provider（同一个服务里 det 走 TRT、rec 退回 CUDA EP 时两者不同）：`provider_for` 按模型取。"""
         self.trt = hello.get("trt")
         """TensorRT 那边的说明（服务没被要求用 TRT 时是 None）：版本、精度、每个模型 trt 还是退回了 cuda（`ort_server.start_trt`）。"""
+        self.coreml = hello.get("coreml")
         self.cublas_ws = hello.get("cublas_ws", "")     # 服务进程里生效的 CUBLAS_WORKSPACE_CONFIG（环境里原有的优先于 --cublas-ws）
         self.side_addr = f"127.0.0.1:{hello['port']}" if hello.get("port") else ""
         """服务开了旁路端口（`extra_args` 里有 `--side-listen`）时，`side_channel()` 从这里再接连接进去。"""
@@ -213,6 +216,7 @@ class OrtClient:
         self.provider, self.ort_version = provider_of(ok, models), ok.get("ort_version", "")
         self.providers = ok.get("providers") or {}
         self.trt = ok.get("trt")
+        self.coreml = ok.get("coreml")
         self.cublas_ws = ok.get("cublas_ws", "")
         self.side_addr = addr
         self.pre = bool(ok.get("pre"))
@@ -307,6 +311,8 @@ class OrtClient:
             self.t["trt_oop"], self.t["trt_err"] = rep["trt_oop"], rep["trt_err"]
             if rep.get("trt_err_first"):
                 self.t["trt_err_first"] = rep["trt_err_first"]
+        if "coreml" in rep:                            # CoreML 这个模型的计数（服务端累计）：定死了几个形状、走动态 / 退回 CPU 各几次、节点占比
+            self.t["coreml"] = rep["coreml"]
         self.t["calls"] += 1
         key = (model, tuple(rep.get("shape") or req_d.get("shape") or ()))
         self.shapes[key] = self.shapes.get(key, 0) + 1
@@ -320,9 +326,12 @@ class OrtClient:
           `overhead_sec` 还扣掉服务端前处理；新增的 `server_session_sec` / `server_output_sec` 是其中的子项，不能重复相加。
           session 子项包括获取/构建及计数锁等待，output 子项只计服务端写共享内存；都不是独立 CUDA 核函数时间。
           `server_admit_sec` 也是其中的子项：服务端准入（`ort_server.Admit`，多组共享服务时按激活大小封顶）挡着这个客户端的请求等了多久；
-          `server_admit_max_ms` 是单次最长的一等——准入没有先来后到，大请求被别组的小请求一直挤着时看它。
+          `server_admit_max_ms` 是单次最长的一等（准入先来后到，排在几个请求后面就等几次推理）。
           走 TRT 池子时 `server_session_sec` 还含等空闲 TRT session 的时间；`trt_oop` / `trt_err` 是这个模型退回 CUDA EP 的次数
           （超 profile / 运行中报错，服务端累计，`trt_err_first` 是第一次的错）。
+          `shape_calls` 是这个客户端按模型、按输入形状数的调用次数（`final_meta` 把它换成这个模型的、主连接和旁路连接加在一起的那份）。
+          `coreml`（Apple silicon）：这个模型定死了几个形状（`static`）、几个过不了防降级的门退回 CPU（`rejected`）、走动态形状 session / CPU 各几次
+          （`dyn_calls` / `cpu_calls`）、分到 CoreML 的节点占比与分区数（`static_nodes` 是定死的里面最低的、`static_parts` 最多的；`dyn_*` 同理）、第一次退回 CPU 的原因（`why`）。
         ⚠ **共享服务下 `built` / `evicted` / `build_sec` 是跨客户端的全局累计值**
           （服务端一份计数器、逐次回给每个客户端），所以多 worker 时**别把它当这一个 worker 的账**。
           那组证据是单进程量的、不受影响（审计七第三条）。
@@ -341,9 +350,17 @@ class OrtClient:
                 "server_admit_max_ms": round(self.t.get("admit_max", 0.0), 2),
                 "built": self.t.get("built", 0), "evicted": self.t.get("evicted", 0), "warmed": self.t.get("warmed", 0),
                 "build_sec": round(self.t.get("build", 0.0), 2),
-                "shapes": len(self.shapes), "device": self.device, "provider": self.provider,
+                "shapes": len(self.shapes), "shape_calls": self.shape_calls(), "device": self.device, "provider": self.provider,
                 "ort_version": self.ort_version, "cublas_ws": self.cublas_ws, "server": self.server_id,
-                **{k: self.t[k] for k in ("trt_oop", "trt_err", "trt_err_first") if k in self.t}}
+                **{k: self.t[k] for k in ("trt_oop", "trt_err", "trt_err_first", "coreml") if k in self.t}}
+
+    def shape_calls(self) -> dict:
+        """每个模型、每个输入形状这个客户端调了几次：`{模型: {"批x通道x高x宽": 次数}}`，按次数从多到少。
+        CoreML 上用来定 `--ort-coreml-static-max`（定死几个形状能接住多少调用）。"""
+        out: dict = {}
+        for (model, shape), n in self.shapes.items():
+            out.setdefault(model, {})["x".join(str(v) for v in shape)] = n
+        return {m: dict(sorted(d.items(), key=lambda kv: -kv[1])) for m, d in out.items()}
 
     def report(self, tag: str = "") -> None:
         if not self.t["calls"]:

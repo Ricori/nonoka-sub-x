@@ -10,7 +10,13 @@
    对"激活和全部偏置一起缩放"是齐次的：入口乘 1/k、卷积 / 反卷积的偏置和 BN 的 beta、mean 除以 k、Sigmoid 前乘回 k，输出不变
    （k 取 2 的幂，fp32 下只差舍入）。不缩的话 fp16 在后几个残差块和解码器上溢出（fp32 下量到约 85 万，超过 fp16 上限 65504），出 NaN。
 
-只有第 3 步的结果落盘（模型目录里的 `lama_<高>x<宽>_act<k>_v<版本>.onnx`），中间的两份每份约 200 MB，不留。
+4. **CoreML 版**（只给 CoreML EP，`coreml=True`；mac-accel 计划 M3）：两处 CoreML EP 不收的写法换成等价的，图就整张进 CoreML、只有一个分区
+   （不换时 320×768 的窗 1549 个节点里 75 个留在 CPU、切成 40 段，单窗 193 ms；换了 82 ms，CPU EP 519 ms）：
+   - 第 2 步里取实部、虚部的 `Gather`（5 维、标量下标；CoreML 只收 4 维以内）→ 在 ReLU 的输出上按通道步长 2 `Slice`（通道本来就是实虚交错的）；
+   - 解码器 3 个带 `output_padding` 的 `ConvTranspose`（CoreML 不收）→ 不带 pads 的 `ConvTranspose` 再 `Slice` 裁成原来的输出范围。
+   CPU EP 上换前换后逐位相同（守卫核）。别的后端不用它：TensorRT / CUDA / CPU 照旧加载第 3 步的图。
+
+第 3 步（CoreML 版是第 4 步）的结果落盘（模型目录里的 `lama_<高>x<宽>_act<k>[_cm]_v<版本>.onnx`），中间的两份每份约 200 MB，不留。
 旁边的来源标记记源文件的 sha256、做法版本（`VERSION`）和 ORT 版本（第 1 步用的是 ORT 的图优化）：对不上就重做。
 """
 from __future__ import annotations
@@ -28,17 +34,20 @@ VERSION = 1
 """做法的版本（文件名和来源标记都带它）：派生的做法改了，已经派生过的图要重做。"""
 
 
-def path(h: int, w: int, act: int) -> str:
-    """h × w 输入、激活缩小 act 倍的派生图；缺了（或过期了）就从源文件做一份。源文件缺了按 `flowocr.models` 的规矩取。"""
+def path(h: int, w: int, act: int, coreml: bool = False) -> str:
+    """h × w 输入、激活缩小 act 倍的派生图（`coreml` 时是给 CoreML EP 的那一版，见文件头第 4 步）；缺了（或过期了）就从源文件做一份。
+    源文件缺了按 `flowocr.models` 的规矩取。"""
     import onnxruntime as ort
     m = models.MODELS["lama"]
     src = Path(models.path("lama"))
-    dst = m.dir / f"lama_{h}x{w}_act{act}_v{VERSION}.onnx"
+    cm = "_cm" if coreml else ""
+    dst = m.dir / f"lama_{h}x{w}_act{act}{cm}_v{VERSION}.onnx"
     mark = dst.with_name(dst.name + ".src-sha256")
-    want = f"{m.files[m.main]} lamagraph{VERSION} ort{ort.__version__}"
+    want = f"{m.files[m.main]} lamagraph{VERSION}{cm} ort{ort.__version__}"
     if not (dst.is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == want):
-        print(f"[模型] 派生 LaMa {h}×{w}（折叠、扁窗、激活缩小 {act} 倍），只在第一次跑…", flush=True)
-        models._save_derived(scaled(flat(folded(src), h, w), act), dst, mark, want)
+        print(f"[模型] 派生 LaMa {h}×{w}（折叠、扁窗、激活缩小 {act} 倍{'、改成 CoreML 收的写法' if coreml else ''}），只在第一次跑…", flush=True)
+        g = scaled(flat(folded(src), h, w), act)
+        models._save_derived(for_coreml(g) if coreml else g, dst, mark, want)
         print(f"[模型] {dst.name}（{dst.stat().st_size / 2**20:.1f} MB）", flush=True)
     return str(dst)
 
@@ -214,4 +223,58 @@ def scaled(m, k: int):
     nodes.insert(nodes.index(sig), helper.make_node("Mul", [x, "act_up"], [f"{x}__up"], name="/act_up"))
     del g.node[:]
     g.node.extend(nodes)
+    return m
+
+
+BIG = 1 << 62
+"""`Slice` 的"到头"。"""
+
+
+def for_coreml(m):
+    """第 4 步：换掉 CoreML EP 不收的两种写法（见文件头）。原地改 m 并返回它；数学上不变。"""
+    import onnx
+    from onnx import helper, numpy_helper
+    g = m.graph
+    made = {o: n for n in g.node for o in n.output}
+    i64 = lambda name, v: numpy_helper.from_array(np.array(v, np.int64), name)       # noqa: E731
+    g.initializer.extend([i64("cm_s0", [0]), i64("cm_s1", [1]), i64("cm_end", [BIG]), i64("cm_ax1", [1]), i64("cm_st2", [2]),
+                          i64("cm_ax23", [2, 3])])
+    nodes, n_gather, n_ct = [], 0, 0
+    for n in g.node:
+        if n.op_type == "Gather" and re.search(r"_flat/(Re|Im)$", n.name):
+            r2 = made[n.input[0]]                    # Reshape(ReLU 的输出, [1, -1, 2, h, k])：通道是实虚交错的
+            assert r2.op_type == "Reshape", r2.op_type
+            start = "cm_s0" if n.name.endswith("/Re") else "cm_s1"
+            nodes.append(helper.make_node("Slice", [r2.input[0], start, "cm_end", "cm_ax1", "cm_st2"], [n.output[0]], name=n.name))
+            n_gather += 1
+            continue
+        at = {a.name: helper.get_attribute_value(a) for a in n.attribute}
+        if n.op_type == "ConvTranspose" and any(at.get("output_padding", [])):
+            op, pads = list(at.pop("output_padding")), list(at.get("pads", [0] * 4))
+            k = len(op)
+            if at.get("auto_pad", b"NOTSET") not in (b"NOTSET", "NOTSET") or any(o > e for o, e in zip(op, pads[k:])):
+                raise ValueError(f"{n.name}：output_padding {op} 超过末端的 pads {pads[k:]}，换不了")
+            # 不带 pads 时输出是完整的 s·(in−1)+(k−1)·d+1；原来的输出 = 头上裁 pads[:k]、尾上裁 pads[k:] − output_padding
+            at["pads"] = [0] * (2 * k)
+            full = n.output[0] + "__full"
+            ends = [-(e - o) if e > o else BIG for o, e in zip(op, pads[k:])]
+            g.initializer.extend([i64(f"{n.name}__b", pads[:k]), i64(f"{n.name}__e", ends)])
+            nodes.append(helper.make_node("ConvTranspose", list(n.input), [full], name=n.name, **at))
+            nodes.append(helper.make_node("Slice", [full, f"{n.name}__b", f"{n.name}__e", "cm_ax23"], [n.output[0]], name=n.name + "__crop"))
+            n_ct += 1
+            continue
+        nodes.append(n)
+    used, live = {x.name for x in g.output}, []
+    for n in reversed(nodes):                        # 去掉没人用了的节点（取实虚部之前那个 Reshape）
+        if any(o in used for o in n.output):
+            used.update(n.input)
+            live.append(n)
+    del g.node[:]
+    g.node.extend(reversed(live))
+    keep = [x for x in g.initializer if x.name in used]
+    del g.initializer[:]
+    g.initializer.extend(keep)
+    if not n_gather or not n_ct:
+        raise ValueError(f"CoreML 版：换了 {n_gather} 个 Gather、{n_ct} 个 ConvTranspose，图和预期不同（源模型换了？）")
+    onnx.checker.check_model(m)
     return m

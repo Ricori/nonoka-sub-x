@@ -10,7 +10,7 @@
   按时段圈候选、第二遍的整行包含认领，全部**直接调 `game_align`**。量尺和产品共用判据、不共用入口——
   拿匹配后的文本去量匹配器是循环论证（docs/dev-guide/verification.md「归因：问『这一处发生了什么』」）。
 * **一条 cue 可以带第二条剧本行**（`extra`）：屏幕上一条 cue 装两行剧本是常事（选项按钮 + 正文、
-  并带并进两个说话人）。产品侧**不拆 cue**——拆开要分时间，而时间是我们唯一的自有信息。
+  主轨把同带的两个说话人收进一条）。产品侧**不拆 cue**——拆开要分时间，而时间是我们唯一的自有信息。
   **导出契约（owner 2026-09-14，product-goals 第 16 条）**：主产物是**叠加 ASS**，`extra` 是它独立的一层
   （`LAYERS`，层只管怎么画）；各层盖哪些块在 `overlay_items` 里判定、写进 JSON 的 `overlay.items`，每块带显示协议的组
   （`DISPLAY` / `group_of`），画不画由预设按组开关，导出器只投影。SRT 是拍平投影，只出主 `ref`（`body()`），所以"覆盖"（`ref` ∪ `extra`，
@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from flowocr import paths  # noqa: E402
+from flowocr.artifacts import obsio  # noqa: E402
 from flowocr import placeholders as PH  # noqa: E402
 from flowocr import textfold  # noqa: E402
 from flowocr.artifacts import evalkit  # noqa: E402
@@ -43,16 +44,17 @@ from flowocr.analyze import game_align as GA  # noqa: E402
 from flowocr.analyze import nameink as NI  # noqa: E402
 from flowocr.analyze import script_align as SA  # noqa: E402
 from flowocr.analyze import textbox as TB  # noqa: E402
+from flowocr.analyze import tilt  # noqa: E402
 from flowocr.artifacts import srtio  # noqa: E402
 from flowocr.artifacts import tracksio  # noqa: E402
 
 CODE_FP_FILES = ("src/flowocr/analyze/scriptmatch.py", "src/flowocr/artifacts/evalkit.py", "src/flowocr/analyze/game_align.py",
                  "src/flowocr/analyze/script_align.py", "src/flowocr/artifacts/srtio.py", "src/flowocr/artifacts/tracksio.py",
-                 "src/flowocr/artifacts/matchedio.py", "src/flowocr/placeholders.py",
+                 "src/flowocr/artifacts/matchedio.py", "src/flowocr/artifacts/obsio.py", "src/flowocr/placeholders.py",
                  "src/flowocr/analyze/matchers/gametext.py", "src/flowocr/analyze/gamescript.py", "src/flowocr/textfold.py", "src/flowocr/richtext.py",
                  "src/flowocr/analyze/gtdbundle.py", "src/flowocr/paths.py", "src/flowocr/analyze/echo.py",
                  "src/flowocr/extract/framegrid.py", "src/flowocr/analyze/nameink.py", "src/flowocr/provenance.py",
-                 "src/flowocr/analyze/textbox.py")
+                 "src/flowocr/analyze/textbox.py", "src/flowocr/analyze/tilt.py", "src/flowocr/timeaxis.py")
 """本文件 + 它 import 的本地模块（同 `build_tracks.CODE_FP_FILES` 的口径，仓库相对路径）。
 再往上的两层各自有指纹、写在 provenance 里：剧本是 `ref_code_fp`（gamescript），轨是 `tracks_code_fp`。
 `gamescript`（连同它 import 的本地模块）也列在这里：匹配时还调 `gamescript.cnorm`（检索归一，依赖 `textfold`），`ref_code_fp` 记的是产剧本那次的代码。"""
@@ -135,21 +137,22 @@ PANEL_MIN_SCORE = 0.85
 
 当初的立论是"弱认领 + 面板形状"才是拿旧台词冒充此刻的特征（单看形状会误伤原神"台词 + 选项按钮"）；
 2026-09-18 审计后撤回：定性过的错认分数 0.857–0.974，0.85 的门挡不住，hsr 上还误挡 3 条真正文。
-不采纳的理由见 docs/architecture/defaults.md 3 节。`contain` 不受这条限制：整行原文就在 cue 里，相似度不是它的判据。"""
+不采纳的理由见 docs/architecture/defaults-log.md 3 节。`contain` 不受这条限制：整行原文就在 cue 里，相似度不是它的判据。"""
 
 
 def match(ref: GA.Ref, cues: list[srtio.Cue], fuzzy: float,
           panel_of: list[bool] | None = None, panel_mode: str = "keep", main_of: list[bool] | None = None,
-          step: float = 0.0) -> tuple[list[dict], dict]:
+          step: float = 0.0, reserve: list[bool] | None = None) -> tuple[list[dict], dict]:
     """每条 cue 一条记录。返回 (记录, `game_align.score` 的统计)。`main_of`：每条 cue 在不在主轨上（`cue_main`），第四遍认领只给主轨上的 cue。
     `step`：tracks 的采样间隔（秒），夹缝认领判"同刻"用（`game_align.claim_flanked`）；0 = 不知道。
+    `reserve`：只给夹缝认领的保留 cue（`feed_from_doc`）；没认上的也有一条 `none` 记录，由 `run_match` 丢掉。
 
     `panel_mode="strict"` + `panel_of`：面板样 cue 的**弱认领**（score < `PANEL_MIN_SCORE`）退回"没认上"。
     `how`：`exact` / `fuzzy`（主认领，打字机半截和读到一大段也记 `fuzzy`）/ `contain`（只靠整行包含认上）/ `context`（夹缝认领）/ `none`。
     """
     script = GA.fresh_script(ref)
     subs = [(c.start, "\n".join(c.lines), "") for c in cues]
-    st = GA.score(ref, script, subs, fuzzy, [c.end for c in cues], main_of, step)
+    st = GA.score(ref, script, subs, fuzzy, [c.end for c in cues], main_of, step, reserve)
     cn = {ln["key"]: {"cn": ln.get("cn"), **{k: ln[k] for k in TR_EXTRA if ln.get(k)}}
           for u in ref.doc["units"] for ln in u["lines"]}
     unit = {ln["key"]: u["uid"] for u in ref.doc["units"] for ln in u["lines"]}
@@ -330,38 +333,54 @@ body = matchedio.body
 """一条 cue 的正文取法（`flowocr.artifacts.matchedio.body`）：匹配上用剧本原文，否则原样留 OCR。"""
 
 
-FEEDS = ("main", "nonoise", "all")
+FEEDS = ("main", "nonoise", "scored", "all")
 """**喂给匹配器的是哪些文本**（owner 2026-09-17，product-goals 第 18 条）。
 
 owner 把匹配器定为"特化的聚类规则 + 文本替换"，**"被匹配器吸收"本身就是一条分类判据**——
-那就不该在它前面再插一道有损过滤。而 `main` 正是那道过滤：主轨 = "按分数挑一个区域 + 并带"的投影。
+那就不该在它前面再插一道有损过滤。而 `main` 正是那道过滤：主轨 = "按分数挑种子区域、逐条 run 过主带"的投影。
 
-* `main`（默认，现状口径）：只喂主轨；
-* `nonoise`：喂**除 `noise` 之外的全部区域轨**（= owner 说的"保留全部非噪音的 OCR 文本"）；
+* `main`：只喂主轨（回退用）；
+* `nonoise`：喂**除 `noise` 之外的全部区域轨**（= owner 说的"保留全部非噪音的 OCR 文本"），按区域一刀切；
+* `scored`（默认，2026-12-04 owner 定，defaults-log.md 1.83）：全部区域轨，逐事件去掉"不是字"的（`junk ≥ FEED_JUNK`，`build_tracks` 里 `textscore` 写的）——
+  `noise` 区域里的真字照喂，别的区域里的图标、纹理不喂；
 * `all`：全部区域轨，连 `noise` 一起。
 
 量过的账在 game-text-corpus 报告：11 段没有一段变差，四个整场 +25~+69 命中，
 新吸收的抽 8 条摆帧 8/8 是真吸收。**2026-09-20 owner 把默认从 `main` 翻成 `nonoise`**
-（defaults.md §1.4；它顺带解掉了 `--slot-reassign` 的主要代价——主轨口径下丢的那批行，
+（defaults-log.md §1.4；它顺带解掉了 `--slot-reassign` 的主要代价——主轨口径下丢的那批行，
 `nonoise` 下 f2 看得见 64/66、f4 看得见 37/37）。⚠ 那次翻转的**代价侧当天补量是负的**：
-gi2 整场上重复认领涨、待 owner 重新决定，数字见 defaults.md §1.4 那张表。
+gi2 整场上重复认领涨、待 owner 重新决定，数字见 defaults-log.md §1.4 那张表。
 """
 
 
-def feed_from_doc(doc: dict, mode: str, panel: str = "keep") -> tuple[list, list[list[dict]], list[bool]]:
+FEED_JUNK = 0.5
+"""`--feed scored` 去掉事件的门（`junk`）。只看事件上已有的分、不看剧本：投影要能只凭 tracks.json 重做（疑似漏字幕判断器按 provenance 重投影），
+"剧本里找得到就不去"这种豁免在游戏直播上量过救不回东西（noise-score 计划）。
+去掉的事件不扔：另成一条**保留 cue**，只给夹缝认领（`game_align.claim_flanked`）用，认上了才算喂进去（owner 2026-12-05，见 `feed_from_doc`）。"""
+
+
+def _clip(part: list[dict], evs: list[dict], t0: int, t1: int) -> tuple[int, int]:
+    """cue 的一部分事件 `part` 的时段：cue 的哪头是别的事件撑出来的，就裁到 `part` 那头（仍不出 cue 的切点）。"""
+    ps, pe = min(e["t_start"] for e in part), max(e["t_end"] for e in part)
+    return (max(t0, ps) if ps > min(e["t_start"] for e in evs) else t0,
+            min(t1, pe) if pe < max(e["t_end"] for e in evs) else t1)
+
+
+def feed_from_doc(doc: dict, mode: str, panel: str = "keep") -> tuple[list, list[list[dict]], list[bool], list[bool]]:
     """从一级产物**投影**出要喂的 cue 流 + 每条 cue 的事件（`mode != "main"` 时用）。
 
-    **投影，不判断**（artifacts.md 第 1 条）：切分、常驻 UI 的剔除、并带都已经写在 JSON 里，
-    这里只做三件事——挑轨、按 `cue_lines` 取该导出的事件、按时间排序。
-    取舍和 `export.export_srt` 逐条对齐（剔完常驻 UI 为空的 cue 跳过）；**cue 的文字按可见的行拼**（`tracksio.rows_of_events`，
+    **投影，不判断**（artifacts.md 第 1 条）：切分、常驻 UI 的剔除、主轨挑选都已经写在 JSON 里，
+    这里只做这几件事——挑轨、按 `cue_lines` 取该导出的事件（`scored` 时按事件上已有的 `junk` 去掉一些，cue 的首尾若是去掉的事件撑出来的就裁到留下的事件那头，裁完没有时长的不喂）、按时间排序。
+    `scored` 去掉的事件另成一条**保留 cue**（时段同样裁到它们自己那头）：第四个返回值标出哪些是。匹配器只拿它们做夹缝认领，
+    没认上的整条丢掉、不进记录和叠加层（`run_match`）——判成"不是字"的分不确定，剧本的行序能证明它是那一行时就认回来
+    （owner 2026-12-05："给一些不确定的保留分叉，供匹配器进行确认"，同建轨的 `forks`）。
+    取舍和 `tracksio.track_blocks` 逐条对齐（剔完常驻 UI 为空的 cue 跳过）；**cue 的文字按可见的行拼**（`tracksio.rows_of_events`，
     同字幕稿）：`cue_lines` 是事件序，同一行被 det 切成的几段按框的上沿排，排出来是乱的——hsr「船の行き先は…境界 /
     「渡画泉隠」 / と呼ばれる場所よ。」三段在一行上，cue 读成「と呼ばれる場所よ。 / 「渡画泉隠」 / 船の行き先は…」，
     对这句只有 0.68（2026-10-05，匹配后漏行逐条追查）。返回的事件仍是 `cue_lines` 那一份。
 
-    ⚠ **要排除的是"聚合轨"（`kind == "main"`），不是 `provenance.main_track` 指的那条**
-    （2026-09-18 审计抓到的 P1）：`build_tracks` 只在**真的并了带**的时候才另建一条 `id="main"` 的聚合轨；
-    没并带时 `main_track` 直接指向一条**真实区域**（`r00` 那种），按 id 排就把正文整条扔了——
-    只有一条字幕区域的产物上 `nonoise` / `all` 会输出 0 条 cue。按 `kind` 排只扔掉真正重复的那份投影。
+    ⚠ **按 `kind` 只收区域轨**（2026-09-18 审计抓到的 P1）：主轨（`kind == "main"`）、名牌轨都是同一批 run 的另一种投影；
+    `flowocr-tracks/1` 没并带时 `main_track` 直接指向一条真实区域，按 id 排就把正文整条扔了；`/2` 起主轨总是 `kind=main`，按 `kind` 排仍是对的那条。
 
     `panel="drop"` 时把 `build_tracks` 标了 `panel_like` 的 cue 剔掉（对话记录面板那种：
     文本是真的、时间是错的，matcher 计划）。**判定是 build_tracks 做的，这里只按标取舍**
@@ -370,12 +389,12 @@ def feed_from_doc(doc: dict, mode: str, panel: str = "keep") -> tuple[list, list
     """
     if mode not in FEEDS:
         raise SystemExit(f"--feed 只能取 {'/'.join(FEEDS)}：{mode}")
-    rows: list[tuple[int, int, list[dict], str]] = []
+    rows: list[tuple[int, int, list[dict], str, bool, bool]] = []
     n_panel = 0
     n_agg = 0                              # 被白名单挡下的轨（聚合投影 / 名牌轨 / 以后别的）
     for tr in doc["tracks"]:
         # **白名单：只喂区域轨。** 别的轨都是同一批 run 的另一种投影，喂进来就是喂两遍：
-        #   `kind="main"`      聚合投影（并带的那条）；
+        #   `kind="main"`      聚合投影（主轨）；
         #   `kind="nameplate"` 名牌轨（2026-09-20 加的，和区域轨**有意重叠**）——
         #                      它独立成条喂进匹配器的代价见 methodology-audit-3：
         #                      只有名字的 cue 会去抢含名字的剧本行，重复认领涨 2.2~7.0 倍。
@@ -390,23 +409,41 @@ def feed_from_doc(doc: dict, mode: str, panel: str = "keep") -> tuple[list, list
                 n_panel += 1
                 continue
             evs = tracksio.cue_lines(doc, tr, cue)
-            if evs:
-                rows.append((cue["t_start"], cue["t_end"], evs, tr["srt"],
-                         bool(cue.get("panel_like"))))
-    rows.sort(key=lambda r: (r[0], r[1]))
+            if not evs:
+                continue
+            pl = bool(cue.get("panel_like"))
+            if mode != "scored":
+                rows.append((cue["t_start"], cue["t_end"], evs, tr["srt"], pl, False))
+                continue
+            if any("junk" not in e for e in evs):
+                raise SystemExit("--feed scored 要事件上的 `junk`（build_tracks 打的分）：这份 tracks.json 早于它，重跑 build_tracks")
+            # 留下的和去掉的各成一条：哪头是另一部分撑出来的，就裁到自己那头；裁完没有时长的（这部分字在这条 cue 的时段里根本没出现）不出
+            kept = [e for e in evs if e["junk"] < FEED_JUNK]
+            gone = [e for e in evs if e["junk"] >= FEED_JUNK]
+            for part, rv in ((kept, False), (gone, True)):
+                if not part:
+                    continue
+                if kept and gone:
+                    t0, t1 = _clip(part, evs, cue["t_start"], cue["t_end"])
+                    if t0 >= t1:
+                        continue
+                else:                                   # 没拆开的照 cue 原样（零时长的 cue 也照喂，同 nonoise）
+                    t0, t1 = cue["t_start"], cue["t_end"]
+                rows.append((t0, t1, part, tr["srt"], pl, rv))
+    rows.sort(key=lambda r: (r[0], r[1], r[5]))
     if panel == "drop":
         n_flag = sum(1 for tr in doc["tracks"] for c in tr["cues"] if c.get("panel_like"))
         print(f"[喂入] --feed-panel drop：剔掉 {n_panel} 条面板样 cue"
               + ("（这份产物里一个 `panel_like` 标都没有——是 build_tracks 打标之前产的？）"
                  if n_flag == 0 else ""))
     cues = [srtio.Cue(a / 1e6, b / 1e6, tuple(r["text"] for r in tracksio.rows_of_events(evs)), src)
-            for a, b, evs, src, _ in rows]
-    return cues, [evs for _, _, evs, _, _ in rows], [pl for *_, pl in rows]
+            for a, b, evs, src, _, _ in rows]
+    return cues, [r[2] for r in rows], [r[4] for r in rows], [r[5] for r in rows]
 
 
 def cue_events(doc: dict, cues: list) -> list[list[dict]]:
-    """主轨每条**导出了的** cue 的事件，和 SRT 一条对一条（`export.export_srt` 跳过剔完常驻 UI 为空的 cue，这里照做）。
-    条数或起点对不上就抛——叠加字幕要拿框，对错一条就整片错位。"""
+    """主轨每条**导出了的** cue 的事件，和喂进来的主轨 cue 一条对一条（`tracksio.track_blocks` 跳过剔完常驻 UI 为空的 cue，这里照做）。
+    条数或起点对不上就抛——叠加字幕要拿框，对错一条就整片错位（`--feed main` 喂的是别处来的字幕文件时会碰上）。"""
     tr = tracksio.main_track(doc)
     if tr is None:
         raise SystemExit("tracks.json 没有主轨")
@@ -489,7 +526,7 @@ DISPLAY = {
 也有短台词撞上界面里的同名字样（`カチーナ！` 对队伍列表的名字）；协议之前它们在 default 里也不画。
 填位（认领了、但 OCR 没读到这句）默认照画。"""
 LOOSE_CUTSCENE = ("Comic", "Cinema")
-"""绝区零散条目里的过场字幕（`role` 是 `head`）：漫画过场、片中字幕。"""
+"""绝区零散条目里的过场字幕（`role` 是 `head`）：漫画过场、片中字幕。星铁的过场字幕是单独的类型 `Cutscene`（`gamescript.load_hsr_captions`），同归 `cutscene`。"""
 LOOSE_SPECIAL = ("Tips", "MiddleTips")
 """绝区零散条目里游戏的提示 / 喊话系统出的字（`role` 是 `head`），归 `special`（owner 2026-11-07，special-lines 计划）：
 `Tips` 是野外 / 战斗中的喊话、系统通知、操作教程，`MiddleTips` 是战斗提示横幅，都在画面上方——对应原神语音字幕里 style 不是 `Normal` 的那些
@@ -506,6 +543,8 @@ def group_of(kind: str, status: str | None, role: str | None) -> str:
         return "narration"
     if kind == "ReminderUI" or (kind == "Loose" and role in LOOSE_SPECIAL):
         return matchedio.SPECIAL
+    if kind == "Cutscene":
+        return "cutscene"
     if kind == "Loose":
         return "cutscene" if role in LOOSE_CUTSCENE else "ui"
     if status == "OffBand":
@@ -573,8 +612,8 @@ def unit_spans(ref: GA.Ref) -> dict[str, list[float]]:
     return out
 
 
-def choice_items(doc: dict, main_regions: set[int], ref: GA.Ref, taken: set[int] = frozenset()) -> list[dict]:
-    """**主轨之外**、逐字等于剧本行的事件（选项按钮这一类）：同一条剧本行、隔 ≤1 s 的并成一段。
+def choice_items(doc: dict, ref: GA.Ref, taken: set[int] = frozenset()) -> list[dict]:
+    """**主轨之外**（事件不带 `main` 标，`tracksio.in_main`）、逐字等于剧本行的事件（选项按钮这一类）：同一条剧本行、隔 ≤1 s 的并成一段。
     `taken`：已经被正文 / 第二条认领 / 译出了的名牌用掉的事件，不再拿来出块（同一个按钮否则画两遍：主认领认成选项行时它已经在 `body` 里）。
 
     2026-09-12 owner 看预览：hsr 0:21 的五个选项不在主轨里，没盖。剧本里选项是 `Choice` 行（有中文），
@@ -595,7 +634,7 @@ def choice_items(doc: dict, main_regions: set[int], ref: GA.Ref, taken: set[int]
     squash = lambda s: "".join(unicodedata.normalize("NFKC", s).split())   # noqa: E731
     hits: dict[str, list] = {}
     for e in doc["events"]:
-        if tracksio.in_main(e, main_regions) or e["id"] in taken:
+        if tracksio.in_main(e) or e["id"] in taken:
             continue
         t, q0 = e["t_start"] / 1e6, GA.GS.cnorm(e["text"])
         cands = []
@@ -616,7 +655,7 @@ def choice_items(doc: dict, main_regions: set[int], ref: GA.Ref, taken: set[int]
         if not block_ok(e, best[3]):
             continue
         hits.setdefault(key, []).append((e, text, q, best[4], best[3], best[6]))
-    others = sorted((e for e in doc["events"] if not tracksio.in_main(e, main_regions) and e["id"] not in taken),
+    others = sorted((e for e in doc["events"] if not tracksio.in_main(e) and e["id"] not in taken),
                     key=lambda e: e["t_start"])
     starts = [e["t_start"] for e in others]
     out = []
@@ -752,10 +791,12 @@ READABLE_ONE_LINE = 0.5
 任务目标「ロマリタイムハーバーに行く」撞上一篇角色故事（gi1 14 块），这一行只占那一段的一小部分（2026-10-06）。"""
 
 
-def paragraphs(t: str) -> list[str]:
-    """TextMap 的一整条长文本拆成段：去掉 `<b>` / `<i>` 这类标签，按换行（字面的 `\\n` 或真换行）切，丢空段。"""
-    t = re.sub(r"<[^>]*>", "", t).replace("\\n", "\n").replace("\xa0", " ")
-    return [p.strip() for p in t.split("\n") if p.strip()]
+def paragraphs(t: str, gender: str) -> list[str]:
+    """TextMap 的一整条长文本拆成段：和剧本行同一道清洗（`gamescript.clean(keep=True)`：性别写法按 `gender` 二选一，
+    注音、标签、排版写法删掉，占位留着，阶段 3 标出来、阶段 4 填值或删掉），按换行（字面的 `\\n` 或真换行）切，丢空段。
+    星铁书籍正文里有 `{RUBY_B#…}…{RUBY_E#}`、`{M#…}{F#…}`、`{NICKNAME}`、`{TEXTJOIN#…}`（4.7.0 的 22,213 段里 227 段），
+    原来只剥 `<…>`，盖上的段会带着花括号画出来（2026-12-10）。"""
+    return [p for p in GA.GS.clean(t.replace("\xa0", " "), gender, keep=True).split("\\N") if p]
 
 
 def box_iou(a: list[float], b: list[float]) -> float:
@@ -770,12 +811,12 @@ READABLES_TABLE, READABLES_CONTRACT = "readables", 1
 """文本包里的阅读面板长文本表（game-text-data 的 `<游戏>.readables/1`：一行 `id` / `source` / `text`，各语种逐行 id 相同）。"""
 
 
-def readable_paras(game: str) -> dict[str, tuple[str, str, str | None]] | None:
+def readable_paras(game: str, gender: str) -> dict[str, tuple[str, str, str | None]] | None:
     """文本包的 `readables` 表 -> 段索引（归一键 -> (日文段, 中文段, 英文段或 None)），`readable_items` 用。包里没有这张表返回 None。
 
-    一条长文本按 `paragraphs` 切段，日中段数不等的整条跳过（英文段数和日文不等的，这条的英文段记 None）；段的内容字少于 `READABLE_MIN_CHARS` 的不进（短段撞车太多）。
+    一条长文本按 `paragraphs` 切段（性别写法按剧本的 `gender` 选），归一键从删掉占位的日文段算（屏上是玩家名或运行时的值，库里没有），日中段数不等的整条跳过（英文段数和日文不等的，这条的英文段记 None）；段的内容字少于 `READABLE_MIN_CHARS` 的不进（短段撞车太多）。
     表是阅读界面（书籍、信件、说明…）引用的长文本，已经在对话类表里的 game-text-data 那边去掉了，不和台词叠加抢字。
-    建一次要读完整张表，结果按 包的内容指纹 + 本模块的代码指纹 缓存到 `out/_cache/readables/`（同 `gamescript.library`）。"""
+    建一次要读完整张表，结果按 包的内容指纹 + 主角性别 + 本模块的代码指纹 缓存到 `out/_cache/readables/`（同 `gamescript.library`）。"""
     import hashlib
     import pickle
     from flowocr.analyze import build_tracks as bt
@@ -784,7 +825,7 @@ def readable_paras(game: str) -> dict[str, tuple[str, str, str | None]] | None:
     if not bd.has([READABLES_TABLE]):
         return None
     bd.require({READABLES_TABLE: READABLES_CONTRACT})
-    key = hashlib.sha256(json.dumps([game, bd.fingerprint, bt.code_fp(CODE_FP_FILES), READABLE_MIN_CHARS])
+    key = hashlib.sha256(json.dumps([game, gender, bd.fingerprint, bt.code_fp(CODE_FP_FILES), READABLE_MIN_CHARS])
                          .encode()).hexdigest()[:16]
     cp = paths.data_root() / "out" / "_cache" / "readables" / f"{game}-{key}.pkl"
     if cp.exists():
@@ -793,14 +834,14 @@ def readable_paras(game: str) -> dict[str, tuple[str, str, str | None]] | None:
             return pickle.load(f)
     paras: dict[str, tuple[str, str, str | None]] = {}
     for a, b, e in GS.paired(game, READABLES_TABLE):
-        pj, pc = paragraphs(a["text"] or ""), paragraphs(b["text"] or "")
+        pj, pc = paragraphs(a["text"] or "", gender), paragraphs(b["text"] or "", gender)
         if len(pj) != len(pc):
             continue
-        pe = paragraphs(e["text"] or "") if e else []
+        pe = paragraphs(e["text"] or "", gender) if e else []
         if len(pe) != len(pj):
             pe = [None] * len(pj)
         for x, y, z in zip(pj, pc, pe):
-            k = GS.cnorm(x)
+            k = GS.cnorm(PH.drop(x))
             if len(k) >= READABLE_MIN_CHARS:
                 paras.setdefault(k, (x, y, z))
     # 不清理别的键：不同代码 / 不同包的进程共用这个目录，删"旧键"会删掉别的进程正在读的那份（二次验收 2026-10-06）。
@@ -818,7 +859,9 @@ def readables_of(ref: GA.Ref) -> tuple[dict[str, tuple[str, str, str | None]], d
     返回 (段索引, 来源)：来源是这次读的那份包（`Bundle.provenance`）——面板读的是**现在找得到的**包，
     不一定是产剧本那份（`provenance.gametext` 抄的是剧本的），所以单独记进 `overlay.stats.panel_gametext`。"""
     game = (ref.doc.get("provenance") or {}).get("game")
-    paras = readable_paras(game) if game else None
+    if game and ref.doc.get("gender") not in ("M", "F"):
+        raise SystemExit("--readables：剧本里没有主角性别（`gender`），书籍正文的性别写法选不了；用现在的 gamescript 重出剧本")
+    paras = readable_paras(game, ref.doc["gender"]) if game else None
     if paras is None:
         raise SystemExit(f"--readables：{game or '这份剧本'}的文本包里没有 `{READABLES_TABLE}` 表（game-text-data 新版才有）")
     return paras, GA.GS.bundle_of(game).provenance()
@@ -883,6 +926,8 @@ def readable_items(obs_path: Path, paras: dict[str, tuple[str, str, str | None]]
         next(f)                                  # _meta
         for line in f:
             o = json.loads(line)
+            if obsio.is_probe(o):
+                continue
             t = o["t_us"]
             if t != cur_t:
                 if cur_t is not None and t < cur_t:
@@ -1199,13 +1244,13 @@ def position_segments(parts: list[tuple[int, list[dict]]], cues: list, s_us: int
     return out
 
 
-def event_segments(e: dict) -> list[tuple[list[float], int, int]]:
+def event_segments(e: dict, size) -> list[tuple[list[float], int, int]]:
     """一个事件按**位置**切成几段叠加块：(画的框, 起, 止)。名牌层一个事件一块（时间取事件自己的），事件在动时用的就是这个——
     和 `position_segments` 同一条规矩（`SAME_PLACE`，只和这一段画的框比、不和上一个采样点比，没有传递性）：
     沿着轨迹（`boxes`，只有在动的事件才有）每到一个和这一段画的框不在同一处的位置就另起一段，一段画它第一个采样点的框，
     到下一段的第一个采样点为止。只有一段（不动、或动了没离开过同一处）时就是事件的框和起止，和切段之前相同。
     不切的话在动的事件整段画在一个框上（事件的框取最终位置）：星铁对话记录里随列表滚动的 `ドロシー` 9 s 里挪了 322 px。"""
-    path = e.get("boxes") or []
+    path = [(t, v) for t, b in e.get("boxes") or [] if (v := tracksio.visible(e, b, size))]     # 只按看得见的部分摆
     if len(path) < 2:
         return [(list(e["box"]), e["t_start"], e["t_end"])]
     groups: list[list] = [[path[0]]]
@@ -1250,7 +1295,7 @@ def body_end(b: int, a: int, evs: list[dict], mates: list[dict] = (), ref_text: 
 
     这里认作"这句字还在"的读数**不**记进正文条目的 `events`（`body_start` 借的记）：它们都在正文事件之后，打字机按"全字出现"的最晚时刻判，
     记进去只会把打字机拖晚；"包住正文"的读数还可能是另一句（2026-10-24 摆帧：zzz 6160.5 s 技能面板上的另一行、《魔裁》f4 26606.8 s 被人物挡住的缺字读数，
-    记进去都判出了假打字机，defaults.md 1.66）。"""
+    记进去都判出了假打字机，defaults-log.md 1.66）。"""
     if any(e.get("t_end_how") == "open" for e in evs):
         return max(a, b)
     ids, boxes = {e["id"] for e in evs}, [e["box"] for e in evs]
@@ -1284,7 +1329,7 @@ def body_start(a: int, evs: list[dict], ref_text: str, index: tracksio.EventInde
 
     **借来的读数**（上面那些不在 `evs` 里、正文出现前就在屏的同一句读数）由调用方记进正文条目的 `events`（`overlay_items`）：
     块盖住了它们，不记的话选项路会拿它们在同一处再出一块、`unmatched` 组补画它们的 OCR 原文、打字机只看正文事件，
-    把早就在屏的整句判成慢慢打出（2026-10-24，zzz `SKILL INFO` 判成 66.5 s，defaults.md 1.66）。"""
+    把早就在屏的整句判成慢慢打出（2026-10-24，zzz `SKILL INFO` 判成 66.5 s，defaults-log.md 1.66）。"""
     first = min(e["t_start"] for e in evs)
     if first - a <= tol:
         return a, []
@@ -1358,10 +1403,26 @@ def yield_to_block(items: list[dict], doc: dict, textbox: dict) -> tuple[list[di
     return out, len(drop)
 
 
+def tilt_items(items: list[dict], doc: dict) -> int:
+    """独立成块的条目（名牌层、`choice_items` 的选项 / 画面字）按成员事件的转过的框（`rbox`）定整块角度、行框换成摆正的（`tilt.tilt`），写 `roll`；
+    返回转了的块数。正文 / extra 带原文整块、打字机按事件框归行，还没接（倾斜角计划）；面板是整块阅读框，不转；
+    匹配器自己那条选项层的路（`offband`）自己定角度（naninovel 的辩论屏按剧本）。
+    在所有按几何的判定（名牌挂不挂台词、选项去重、让给原文整块）之后做：那些判定比的是外接正框。"""
+    n = 0
+    for it in items:
+        rows, roll = tilt.tilt(it["rows"], [doc["events"][i] for i in it["events"]])
+        if roll:
+            it["rows"], it["roll"] = rows, round(roll, 2)
+            n += 1
+    return n
+
+
 def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: list,
                   ref: GA.Ref | None = None, readables: dict[str, tuple[str, str]] | None = None,
                   obs_path: Path | None = None, speakers: dict[str, str] | None = None,
-                  script_lines: frozenset[str] | None = None, layout: dict | None = None) -> tuple[list[dict], dict, dict]:
+                  script_lines: frozenset[str] | None = None, layout: dict | None = None,
+                  plates: list[tuple[dict, str, str]] | None = None,
+                  offband=None) -> tuple[list[dict], dict, dict]:
     """**判定**：各层该盖哪些块，产出写进 `matched.json` 的 `overlay.items`（语言无关，jp / cn 都带）。
     导出器（`export_overlay`）只按层和语言投影，不再现场判断（artifacts.md 第 1 条）。
     返回 (条目, 各层计数, 文本框画像 `overlay.textbox`)；正文 / extra 条目带原文整块（`textbox.annotate`，计数里的 `textbox` 是它的统计）。
@@ -1370,6 +1431,8 @@ def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: l
     没有 `GA.Ref` 的匹配器（`naninovel`）用它交进自己的名字表——不交的话名牌层整层没有译文（2026-10-24，宣传片素材上的 `セナ` / `リオ`）。
     `script_lines`：开头行要排掉的剧本台词（`GA.head_lines` 的同名参数）。不给就从 `ref` 取 `GA.band_lines`；
     `naninovel` 交自己的（`naninovel.head_script_lines`）——不交的话落在两行 cue 首行的短台词（`ああ。`）被认成名牌、画出 OCR 原文。
+    `plates`：匹配器在主轨以外认出的名牌事件（事件, 译名, `name_src`），和开头行那条路认的一起进名牌层（`naninovel.plate_events`）。
+    `offband`：没有 `GA.Ref` 的匹配器自己的选项层那条路，`offband(已用掉的事件 id)` 返回条目（`naninovel.offband_items`）。
 
     顺序 body → choice → panel → extra → name：前三层与 2026-09-14 之前 `export_overlay` 现场判出来的
     **顺序与内容相同**（开 body,choice,offmain 时叠加 ASS 与之前逐字节相同，带阅读面板（当时读上游 TextMap 的原型）再加 panel 也相同，
@@ -1410,7 +1473,9 @@ def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: l
                                "start_us": a, "end_us": b, "rows": rows,
                                "events": list(dict.fromkeys(e["id"] for e in evs + lent)), "key": r["ref"]["key"],
                                **{k: r["ref"][k] for k in matchedio.TEXT_KEYS if k in r["ref"]},
-                               "claim": [ri, -1], "echo": r.get("echo"), "echo_of": r.get("echo_of")})
+                               "claim": [ri, -1], "echo": r.get("echo"), "echo_of": r.get("echo_of"),
+                               # 匹配器把一个事件按时间切成几段喂进来的（naninovel 的分叉）：效果时刻是整个事件的，这一段不做
+                               **({"split": True} if any(e.get("split") for e in evs) else {})})
             shown_body.append((seg.shown, evs_of[seg.cue]))
         # extra 盖它自己的那几行：字落在这条剧本行里、而且不是主认领已经用掉的事件（含正文块定起点借来的读数）
         for xi, x in enumerate(r["extra"]):
@@ -1470,11 +1535,18 @@ def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: l
             n_terms_off += bool(terms.get(k) and not term and not names.get(k))
             cn, src = (names[k], "speakers") if names.get(k) else (term, "terms") if term else (None, None)
             # 在动的名牌按位置切段（`event_segments`，和正文 / extra 的 `position_segments` 同一条规矩）
-            for box, a, b in event_segments(e):
+            for box, a, b in event_segments(e, doc["size"]):
                 name_items.append({"layer": "name", "group": "name", "fill": False, "start_us": a, "end_us": b,
                                    "rows": [box], "events": [e["id"]],
                                    "jp": e["text"] if cn else None, "cn": cn, "name_src": src,
                                    "ocr": e["text"]})
+    for e, cn, src in plates or ():
+        if e["id"] in seen:
+            continue
+        seen.add(e["id"])
+        for box, a, b in event_segments(e, doc["size"]):
+            name_items.append({"layer": "name", "group": "name", "fill": False, "start_us": a, "end_us": b,
+                               "rows": [box], "events": [e["id"]], "jp": e["text"], "cn": cn, "name_src": src, "ocr": e["text"]})
     name_items, n_lent = yield_to_body(name_items, body_items)
     n_fz = fuzzy_names(name_items, share, votes)
     # 英文名只是跟着中文名带：认名（逐字查、投票、借）照旧只看中文，认出是谁以后按那个日文名查英文（说话人表优先，同中文）
@@ -1495,10 +1567,10 @@ def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: l
     # 名牌对上了译名（说话人表 / 短名词表 / 容错查）就归名牌——选项层按归一后逐字相等认，名牌 `カチーナ` 会撞上台词 `カチーナ！`；
     # 没译出的名牌多是被认成开头行的按钮 / 界面字（hsr 的选项 `絵の世界について`、zzz 的 `SKILL INFO`，2026-10-07 四场整场），归选项层那条路，名牌条目去掉
     choices: list[dict] = []
-    if ref is not None:
-        choices = choice_items(doc, tracksio.main_regions(doc), ref,
-                               {i for it in body_items + extra_items for i in it["events"]}
-                               | {it["events"][0] for it in name_items if it["cn"]})
+    if ref is not None or offband is not None:
+        used = ({i for it in body_items + extra_items for i in it["events"]}
+                | {it["events"][0] for it in name_items if it["cn"]})
+        choices = choice_items(doc, ref, used) if ref is not None else offband(used)
     panels, n_obs = [], 0
     if readables:
         # 台词先认领自己的正文事件，面板只拿剩下的：原型直接读上游 TextMap 时长条目里也有对话台词本身，
@@ -1528,6 +1600,9 @@ def overlay_items(recs: list[dict], doc: dict, evs_of: list[list[dict]], cues: l
         print(f"[名牌] 被正文原文整块借成首行、位置不在名牌处的 {n_head} 块：是台词首行，名牌层去掉")
     for ln in TB.summary(textbox, tb_stats):
         print(ln)
+    n_tilt = tilt_items(name_items + (choices if ref is not None else []), doc)
+    if n_tilt:
+        print(f"[倾斜] 按检测角转的名牌、选项 / 画面字 {n_tilt} 块")
     stats = {k: sum(1 for it in items if it["layer"] == k) for k in LAYERS}
     # 名牌层的 `name` / `title` 照层的惯例数块（在动的名牌切成几块，`event_segments`）；下面几个按**事件**数（去重、两层合起来），
     # 和 2026-10-05 之前的读数同口径（那时一个事件一块）
@@ -1551,38 +1626,53 @@ def run_match(ref: GA.Ref, subs: str, feed: str, feed_panel: str, fuzzy: float, 
     """匹配的**主体**：喂入 → 匹配 → 并相邻 → （有框时）判叠加层。**不打印统计、不写文件。**
 
     CLI（`main`）和内置匹配器（`flowocr.analyze.matchers.gametext.match`）都走这里，判据只有这一份
-    （2026-09-22 从 main 里拆出来，正规化 project-structure）。`subs` 是 SRT 或 `*-tracks.json` 的路径；
-    `doc` 给了就不再从 `subs` 读（匹配器 API 手上已经有 doc），`feed == "main"` 仍要 `subs` 指到文件。
+    （2026-09-22 从 main 里拆出来，正规化 project-structure）。`subs` 是 `*-tracks.json` 的路径，`feed == "main"` 时也可以是字幕文件（SRT / ASS）；
+    `doc` 给了就不再从 `subs` 读（匹配器 API 手上已经有 doc）。`feed == "main"` 给 tracks 时主轨在内存里投影（`tracksio.main_cues`），不读 SRT 文件。
     `events`：不判叠加层也要每条 cue 的事件（匹配器猜占位的值要用，比如原神读名牌）。
     `layout`：版式文件的路径（`--ctx layout=`，`none` 是不用）；没给按剧本的游戏找随代码走的那份（`textbox.layout_for`）。
     `viewport`：游戏画面在录像里的位置（`--ctx viewport=x,y,w,h`）；没给用建轨时记下的（`tracksio.recorded_viewport`），都没有按版式文件推算（`textbox.locate`）。
-    返回 `recs` / `n_raw` / `suspect_raw` / `cues` / `items` / `ov_stats` / `textbox` / `doc_t` / `evs`（每条 cue 的事件，没读 tracks 是 None）/
-    `subs_path` / `tp`。"""
-    panel_of = None
+    返回 `recs` / `n_raw`（喂进去的 cue 条数，合并前）/ `cues_raw`（投影出的条数，含保留 cue）/ `orig`（喂进去的第 k 条在投影里的下标，没有保留 cue 时 None）/
+    `feed_stats`（写进产物 `stats` 的喂入计数：`cues_fed`，有保留 cue 时加 `reserve` / `reserve_claimed`）/
+    `suspect_raw` / `cues` / `items` / `ov_stats` / `textbox` / `doc_t` / `evs`（每条喂进去的 cue 的事件，没读 tracks 是 None）/ `subs_path` / `tp`。"""
+    panel_of = reserve = None
+    subs_path = Path(subs) if subs else Path("")
     if feed == "main":
-        subs_path, tp = GA.resolve(subs)
-        cues = srtio.read_subs([subs_path])
-        evs_of = None                      # 下面按主轨和 SRT 逐条对账之后再取
-        if doc is None and subs.endswith("-tracks.json"):
-            doc = tracksio.load(Path(subs))    # 给的是 tracks：采样间隔、采样网格和叠加层都从它取，CLI 和匹配器 API 同一判法
+        if doc is not None:                # 匹配器 API：手上已经有 doc，主轨从它投影
+            cues = tracksio.main_cues(doc, subs)
+            tp = {k: doc["provenance"].get(k) for k in ("git_head", "code_fp")}
+        else:
+            cues, tp = GA.resolve(subs)
+            if subs.endswith("-tracks.json"):
+                doc = tracksio.load(subs_path)    # 给的是 tracks：采样间隔、采样网格和叠加层都从它取，CLI 和匹配器 API 同一判法
+        evs_of = None                      # 下面按主轨和 cue 逐条对账之后再取
     else:
         if doc is None and not subs.endswith("-tracks.json"):
             raise SystemExit(f"--feed {feed} 要从一级产物投影，--subs 必须给 *-tracks.json")
-        # **全量喂入不要求"有合格主轨"**（2026-09-18 审计）：`GA.resolve` 会在 `main_srt` 为空时直接退出，
+        # **全量喂入不要求"有合格主轨"**（2026-09-18 审计）：`GA.resolve` 会在没有主轨时直接退出，
         # 而"挑不出主轨、但屏幕上仍有可匹配文字"是合法产物——那正是全量喂入要覆盖的情形。
         # 所以这条路只从 tracks + provenance 取，不过 resolve。
         if doc is None:
-            doc = tracksio.load(Path(subs))
-        prov = doc["provenance"]
-        subs_path = Path(subs) if subs else Path("")
-        tp = {k: prov.get(k) for k in ("git_head", "code_fp")}
-        cues, evs_of, panel_of = feed_from_doc(doc, feed, feed_panel)
-        print(f"[喂入] --feed {feed}：{len(cues)} 条 cue（从 tracks.json 投影，"
-              f"并带的那条聚合轨已排除；没并带时不排——那是真实区域）")
+            doc = tracksio.load(subs_path)
+        tp = {k: doc["provenance"].get(k) for k in ("git_head", "code_fp")}
+        cues, evs_of, panel_of, reserve = feed_from_doc(doc, feed, feed_panel)
+        print(f"[喂入] --feed {feed}：{len(cues) - sum(reserve)} 条 cue（从 tracks.json 投影，"
+              f"主轨、名牌轨这些聚合投影已排除）"
+              + (f"；另有 {sum(reserve)} 条保留 cue（判成不是字的事件）只给夹缝认领" if any(reserve) else ""))
     main_of = cue_main(cues, evs_of, doc)
     # 帧级起点：夹缝认领的"同刻"容一个采样间隔（秒），回显判定的"这一刻"按采样格号比；只喂 SRT、手上没有 tracks 时都不知道，照原来的判法
     step, grid = (doc["frame_us"] / 1e6, EC.grid_of(doc)) if doc is not None else (0.0, None)
-    recs, _score = match(ref, cues, fuzzy, panel_of, feed_panel, main_of, step)
+    recs, _score = match(ref, cues, fuzzy, panel_of, feed_panel, main_of, step, reserve)
+    cues_raw, orig = len(cues), None
+    feed_stats = {"cues_fed": len(cues)}
+    if reserve and any(reserve):
+        # 没认上的保留 cue 当没喂过：之后的合并、回显、叠加层、名牌投票都只看喂进去的（认上的保留 cue 算喂进去了）。
+        # 记录的 `cues` 写产物时换回投影里的原下标（`matched_doc`），疑似漏字幕判断器按 provenance 重投影才对得上
+        orig = [i for i, (r, rv) in enumerate(zip(recs, reserve)) if not rv or r["ref"]]
+        cues, evs_of, panel_of, main_of = ([xs[i] for i in orig] for xs in (cues, evs_of, panel_of, main_of))
+        recs = [recs[i] for i in orig]
+        for k, r in enumerate(recs):
+            r["cues"] = [k]
+        feed_stats = {"cues_fed": len(orig), "reserve": sum(reserve), "reserve_claimed": sum(1 for i in orig if reserve[i])}
     n_raw = len(recs)
     suspect_raw = sum(1 for r in recs if r["ref"] and r["how"] not in NOT_BY_SIM and r["ref"]["score"] < SUSPECT)
     log_panel_of = log_panels(ref, cues, evs_of, panel_of, recs, merge_gap) if panel_of is not None else None
@@ -1607,16 +1697,15 @@ def run_match(ref: GA.Ref, subs: str, feed: str, feed_panel: str, fuzzy: float, 
         # 名牌字色（owner 2026-11-05）：和匹配器同一阶段，只判认上的名牌；阶段 3 照判定写样式，不读视频
         name_ink = NI.check(items, doc_t, (ref.doc.get("provenance") or {}).get("game"))
         ov_stats["name_plain"] = sum(1 for it in items if it.get("ink") is False)
-    return {"recs": recs, "n_raw": n_raw, "suspect_raw": suspect_raw, "cues": cues, "items": items, "ov_stats": ov_stats,
+    return {"recs": recs, "n_raw": n_raw, "cues_raw": cues_raw, "orig": orig, "feed_stats": feed_stats, "suspect_raw": suspect_raw, "cues": cues, "items": items, "ov_stats": ov_stats,
             "textbox": textbox, "name_ink": name_ink, "doc_t": doc_t, "evs": evs, "subs_path": subs_path, "tp": tp}
 
 
 def cue_main(cues: list, evs_of: list[list[dict]] | None, doc: dict | None) -> list[bool]:
-    """每条 cue 在不在主轨上：按 cue 的事件判（`tracksio.in_main`，任一个事件在主轨的区域就算）；只喂主轨（`--feed main`，没有事件）时全在主轨上。
+    """每条 cue 在不在主轨上：按 cue 的事件判（`tracksio.in_main`，任一个事件带 `main` 标就算）；只喂主轨（`--feed main`，没有事件）时全在主轨上。
     回显判定（定主）和第四遍认领（`game_align.claim_infix`）用的是同一份。"""
     if evs_of is not None and doc is not None:
-        regs = tracksio.main_regions(doc)
-        return [any(tracksio.in_main(e, regs) for e in evs) for evs in evs_of]
+        return [any(tracksio.in_main(e) for e in evs) for evs in evs_of]
     return [True] * len(cues)
 
 
@@ -1711,10 +1800,12 @@ def report(st: dict, recs: list[dict], n_raw: int, merge_gap: float, fuzzy: floa
               + f"（`--fuzzy {fuzzy}` 已经把更低的挡在门外，所以这条线必须更高）")
 
 
-def matched_doc(ref: GA.Ref, recs: list[dict], n_raw: int, st: dict, ref_path: str, subs_path: Path, tp: dict,
+def matched_doc(ref: GA.Ref, recs: list[dict], cues_raw: int, st: dict, ref_path: str, subs_path: Path, tp: dict,
                 argv: list[str], params: dict, items, ov_stats, evs, textbox: dict | None, fills: dict | None = None,
-                name_ink: dict | None = None) -> dict:
+                name_ink: dict | None = None, orig: list[int] | None = None, feed_stats: dict | None = None) -> dict:
     """`*-matched.json`（`SCHEMA`）。provenance 记这次是谁、用哪版代码、什么参数产的。
+    `cues_raw`：投影出的 cue 条数（含保留 cue，`run_match` 的 `cues_raw`）；`orig`：喂进去的第 k 条 cue 在投影里的下标，记录的 `cues` 按它写（没有保留 cue 时 None）；
+    `feed_stats`：喂入计数（`run_match` 的 `feed_stats`），原样并进 `stats`。
     `evs`：喂给匹配器的每条 cue 的事件（`run_match` 的 `evs`），叠加层的 `fed` 由它来（显示协议）。`textbox`：文本框画像（`run_match` 的 `textbox`）。
     `fills`：匹配器猜的占位的值（`{占位: {"value": 值或 None, "by_lang": {"jp": …, "cn": …, "en"?: …}, "how": 从哪来, …}}`，`flowocr.placeholders`）。
     `name_ink`：名牌字色判过时这款游戏各层的名牌色（`nameink.check`），记进 `overlay.name_ink`。"""
@@ -1733,7 +1824,7 @@ def matched_doc(ref: GA.Ref, recs: list[dict], n_raw: int, st: dict, ref_path: s
                            "params": {"fuzzy": params["fuzzy"], "merge_gap": params["merge_gap"], "feed": params["feed"],
                                       "feed_panel": params["feed_panel"],
                                       "readables": bool(params.get("readables"))}},
-            "stats": {"cues": len(recs), "cues_raw": n_raw, "how": dict(st["how"]), "conf": dict(st["conf"]),
+            "stats": {"cues": len(recs), "cues_raw": cues_raw, **(feed_stats or {}), "how": dict(st["how"]), "conf": dict(st["conf"]),
                       "band_entries": len(st["band"]), "band_claimed": st["n_band_claimed"],
                       "band_claimed_exported": st["n_band_main"], "extra_records": st["n_extra_recs"],
                       "suspect_below": SUSPECT,
@@ -1741,7 +1832,7 @@ def matched_doc(ref: GA.Ref, recs: list[dict], n_raw: int, st: dict, ref_path: s
                       "repeat_groups": st["groups"], "repeat_extra": st["extra"],
                       "repeat_groups_band": st["groups_band"], "repeat_extra_band": st["extra_band"],
                       "repeat_extra_band_echo": st["echo_band"]},
-            "cues": recs,
+            "cues": [{**r, "cues": [orig[i] for i in r["cues"]]} for r in recs] if orig else recs,
             **({"fills": fills} if fills else {}),
             "display": DISPLAY,
             **({"overlay": overlay_doc(items, ov_stats, evs, textbox, name_ink)} if items is not None else {})}
@@ -1753,14 +1844,15 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=CLI_DESCRIPTION,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ref", help="gamescript.py 的剧本 JSON")
-    ap.add_argument("--subs", required=True, help="主轨：SRT 或 `*-tracks.json`（取 provenance 的 main_srt）")
-    # nonoise 是 2026-09-20 翻的默认，依据两条：①owner 09-17 定的一般形态是『保留全部非噪音文本 + 聚类 + 排序』，
+    ap.add_argument("--subs", required=True, help="`*-tracks.json`（--feed main 时取 provenance 指定的主轨），--feed main 也可以给字幕文件（SRT / ASS）")
+    # scored 是 2026-12-04 翻的默认（defaults-log.md 1.83）：游戏直播 11 段上认上的剧本行一条不少、多 3 条，喂进的 cue 少 28%。
+    # 它之前的 nonoise 是 2026-09-20 翻的默认，依据两条：①owner 09-17 定的一般形态是『保留全部非噪音文本 + 聚类 + 排序』，
     # 匹配器只是特化的聚类规则、它前面不该有有损过滤；②实测 hsr 整场覆盖 78.0% -> 89.2%，09-18 三段切片验收覆盖只增不减
     # （zzz-s1 +1、其余 ±0），摆帧 24 张确认全量喂入没有把 UI 涂满。它可能顺带解掉 --slot-reassign 的主要代价（推断、没实测）：
-    # 主轨口径下丢的那批行，nonoise 的输入里 f2 64/66、f4 37/37 种文本还在——输入端的计数，不是命中（docs/architecture/defaults.md 1.4）
-    ap.add_argument("--feed", default="nonoise", choices=FEEDS,
-                    help="喂给匹配器的 cue 流：nonoise（默认，除 noise 的全部区域轨）/ "
-                         "main（只喂主轨，回退用）/ all（连 noise）。nonoise / all 要 --subs 给 *-tracks.json。"
+    # 主轨口径下丢的那批行，nonoise 的输入里 f2 64/66、f4 37/37 种文本还在——输入端的计数，不是命中（docs/architecture/defaults-log.md 1.4）
+    ap.add_argument("--feed", default="scored", choices=FEEDS,
+                    help="喂给匹配器的 cue 流：scored（默认，全部区域轨、逐事件去掉 junk ≥ 0.5 的）/ nonoise（除 noise 区域的全部区域轨）/ "
+                         "main（只喂主轨，回退用）/ all（全部区域轨）。scored / nonoise / all 要 --subs 给 *-tracks.json。"
                          "注意用途 2 的尺（`script_align` / `game_align`）量的仍是主轨 SRT，和产物喂入的口径不同")
     ap.add_argument("--feed-panel", default="keep", choices=("keep", "drop", "strict"),
                     help="喂入时怎么处理 build_tracks 标了 `panel_like` 的 cue（对话记录面板那种："
@@ -1777,10 +1869,11 @@ def main() -> int:
     ap.add_argument("--ass", default=None,
                     help="顺便导出用途 2 的叠加 ASS：把 --lang 的原文压在原字幕的框上（--subs 必须给 tracks.json）；"
                          "旁边另有一份可编辑的字幕稿（.ass 换成 .script.ass）")
-    ap.add_argument("--preset", default="default",
-                    help="--ass 用哪个预设（同 render --preset：内置名 / 模块名 / .py 路径）。内置叠加预设："
-                         "default（默认，body / extra / name 三层、底板 α 0x20）、default_all、"
-                         "dev（全部层、非主轨浅蓝、聚类编号、底板 50%%）。见 flowocr.output.presets._overlay")
+    ap.add_argument("--preset", default="default_main",
+                    help="--ass 用哪个预设（同 render --preset：内置名 / 模块名 / .py 路径），写进 --ass 给的文件名。内置叠加预设："
+                         "default_main（默认，匹配器声明的默认可见组）、default_all（全部组）、"
+                         "dev（全部组、非主轨浅蓝、聚类编号、底板 50%%）。见 flowocr.output.presets._overlay；"
+                         "一次出多份的 default 不收（要它就拿 --out 的产物跑 flowocr-render）")
     ap.add_argument("--opt", action="append", default=[], metavar="K=V",
                     help="给预设的选项，可多次：plate / plate_alpha / typewriter / fade / show / hide（同 render --opt）")
     ap.add_argument("--readables", action="store_true",
@@ -1816,6 +1909,9 @@ def main() -> int:
             ap.error(f"--preset {a.preset} 吃的是 {list(accepts)}，不收匹配产物 {matchedio.SCHEMA}")
         if "ass" not in getattr(ass_preset, "OUTPUTS", ("ass",)):
             ap.error(f"--preset {a.preset} 只出 {list(ass_preset.OUTPUTS)}、不出 ASS，不能给 --ass（要 SRT 用 --srt，或阶段 3 跑 default_srt）")
+        if ass_preset is extensions.load("default", "preset"):
+            ap.error("--ass 只写一份叠加，--preset default 会在它旁边另写 SRT 和一套 -all：用 default_main / default_all / dev，"
+                     "要三份一次出齐就拿 --out 的产物跑 flowocr-render")
 
     from flowocr.analyze.matchers import gametext      # 猜占位的值是这款匹配器特化的（本文件是它的 CLI）
     ref = GA.load_ref(Path(a.ref))
@@ -1825,9 +1921,10 @@ def main() -> int:
     recs, items, ov_stats = res["recs"], res["items"], res["ov_stats"]
     st = match_stats(ref, recs, res["suspect_raw"])
     report(st, recs, res["n_raw"], a.merge_gap, a.fuzzy, ov_stats, a.readables)
-    doc = matched_doc(ref, recs, res["n_raw"], st, a.ref, res["subs_path"], res["tp"], sys.argv[1:],
+    doc = matched_doc(ref, recs, res["cues_raw"], st, a.ref, res["subs_path"], res["tp"], sys.argv[1:],
                       {"fuzzy": a.fuzzy, "merge_gap": a.merge_gap, "feed": a.feed, "feed_panel": a.feed_panel, "readables": a.readables},
-                      items, ov_stats, res["evs"], res["textbox"], gametext.fills(ref, recs, res["evs"]), res["name_ink"])
+                      items, ov_stats, res["evs"], res["textbox"], gametext.fills(ref, recs, res["evs"]), res["name_ink"], res["orig"],
+                      res["feed_stats"])
     p = Path(a.out)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")

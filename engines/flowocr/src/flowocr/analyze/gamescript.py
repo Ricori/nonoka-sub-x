@@ -8,7 +8,7 @@
 
 ## 圈对话单元：只用 obs，不用任何一条臂的轨
 
-单元 = 一段连续对话（原神 talk / 星铁一个 script / 绝区零一个 scene；原神语音字幕一条链一个）；
+单元 = 一段连续对话（原神 talk / 星铁一个 script / 绝区零一个 scene；原神语音字幕一条链一个，星铁过场字幕一段过场一个）；
 另有两类库里没有结构的：星铁全量台词表里没人引用的台词按 id 百位块成组，绝区零散条目按 key 里的
 事件号成组（字幕带上的 `CN` / `TL` 按连号成组，`band_loose_slot`）、否则一条一个。
 拿 obs 里**全部**的 OCR 文本（每个框、每一帧，去重）去整库做 n-gram 检索 + 包含度校验，
@@ -50,7 +50,7 @@
 
 `{M#…}{F#…}` 按视频的主角性别二选一（**从 obs 投票定**，两种写法各算一遍、看哪种读得上）；原神按性别取的称谓 / 句尾
 `{PLAYERAVATAR#SEXPRO[甲（为男时）|乙（为女时）]}` / `{MATEAVATAR#SEXPRO[…]}` 读包时查称谓表改写成同样的写法（`sexpro`，包里没有表才留成占位）；
-`<color>` 等标签删掉（译文和原文模板另存一份带样式的，`clean(rich=True)`，见下）；`{RUBY#[S]…}` 是注音（小字在正文上方），删掉（带样式的那份留着，见下）；剩下的花括号是占位（`{NICKNAME}` / `{REALNAME[…]}` 这类，
+`<color>` 等标签、星铁书里的插图 `{Img#…}` 删掉（译文和原文模板另存一份带样式的，`clean(rich=True)`，见下）；`{RUBY#[S]…}` 是注音（小字在正文上方），删掉（带样式的那份留着，见下）；剩下的花括号是占位（`{NICKNAME}` / `{REALNAME[…]}` 这类，
 屏幕上是玩家起的名字或运行时的值，库里没有；包里没有称谓表时 `{PLAYERAVATAR#…}` 也在其中）：用来匹配的原文里删掉、跟着它落单的标点一起收拾
 （`flowocr.placeholders.drop`），译文和原文模板里原样留着（`clean(keep=True)`，阶段 3 标出来、阶段 4 填值或删掉）；`\\n` 是条内换行，写成 `\\N`（和《魔裁》剧本同一口径，`script_align` 认它）。
 
@@ -80,12 +80,13 @@ from pathlib import Path
 import numpy as np
 
 from flowocr import paths  # noqa: E402
+from flowocr.artifacts import obsio  # noqa: E402
 from flowocr import placeholders as PH  # noqa: E402
 from flowocr import richtext  # noqa: E402
 from flowocr import textfold  # noqa: E402
 from flowocr.analyze import gtdbundle  # noqa: E402
 
-CODE_FP_FILES = ("src/flowocr/analyze/gamescript.py", "src/flowocr/analyze/gtdbundle.py", "src/flowocr/paths.py",
+CODE_FP_FILES = ("src/flowocr/analyze/gamescript.py", "src/flowocr/analyze/gtdbundle.py", "src/flowocr/artifacts/obsio.py", "src/flowocr/paths.py",
                  "src/flowocr/placeholders.py", "src/flowocr/richtext.py", "src/flowocr/textfold.py")
 """产剧本的代码（本文件 + 它 import 的本地模块，仓库相对路径；`paths` 是 shim，记真实现），
 `build_tracks.code_fp` 按内容算指纹。"""
@@ -102,15 +103,24 @@ provenance 带 `integrity_warnings`。/3（同日）：锚点带框位置 `y` / 
 /7（2026-11-10，en-target 计划）：文本包有英文那份时，行另带 `en` / `en_rich` / `speaker_en`、顶层另带 `speakers_en`，
 `terms` 的条目另带 `en`、`textjoins` 的候选另带 `en`；英文只是载荷，圈单元、认领、名牌投票照旧只看日文和中文。
 /4 之内加的**可选**顶层 `terms`（2026-09-26，`term_table`）：文本包有短名词表时才有，读的一方缺了照常工作，所以没升版本。
-/5 之内加的**可选**顶层 `textjoins`（2026-10-05，`used_textjoins`）：星铁剧本行用到的 `{TEXTJOIN#n}` 的候选，同理没升版本。"""
+/5 之内加的**可选**顶层 `textjoins`（2026-10-05，`used_textjoins`）：星铁剧本行用到的 `{TEXTJOIN#n}` 的候选，同理没升版本。
+/7 之内加的类型 `Cutscene`（2026-12-09，`load_hsr_captions`）：星铁过场字幕，文本包有 `cutscene_captions` 表时才有这类行。
+没升版本，但和上面两次不同、**只是单向兼容**：`terms` / `textjoins` 是新的顶层键，旧代码不认得就不读；`Cutscene` 是已有字段 `kind`
+的新取值，旧代码照读。所以新代码读旧 /7 剧本照常（只是没有这类行），旧 /7 代码读含 `Cutscene` 的新剧本却不会拒收，
+会把这些行当带内台词（`in_band` 按 `NON_BAND_KINDS` 排除、`scriptmatch.group_of` 兜底归 `dialogue`）。
+维持 /7（2026-12-09，暂按建议执行，不是 owner 定的）：flowocr 随包整体升级，旧代码读新剧本不是实际的路径。"""
 
 GAMES = {
     # 游戏 -> {loader 要读的表（文本包清单里的 `table`）: 认得的内容契约主版本}。语种按标准码取 `ja` / `zh-Hans`（有英文那份时另读 `en`），
     # 文件后缀由清单给。主版本对不上的包 `gtdbundle.Bundle.require` 拒绝：那是字段含义变了，这里的读法要先跟上。
+    # `OPTIONAL_TABLES` 里的表包里有才读、有就要对上主版本；其余缺了就拒绝。
     "genshin": {"quests": 1, "reminders": 1},
-    "starrail": {"missions": 1, "dialogues": 1, "sentences": 1},
+    "starrail": {"missions": 1, "dialogues": 1, "sentences": 1, "cutscene_captions": 1},
     "zzz": {"scenes": 1, "loose": 1},
 }
+CAPTIONS_TABLE = "cutscene_captions"
+OPTIONAL_TABLES = frozenset({CAPTIONS_TABLE})
+"""`GAMES` 里**包里有才读**的表：星铁的过场字幕表是 game-text-data 后加的（`starrail.cutscene_captions/1`），旧包没有它照读、剧本里就没有过场字幕行。"""
 KNOWN_VALUES = {
     # 据以分类的枚举字段 -> 这里认得的取值（抄自 game-text-data 那边契约声明在上面主版本时的取值）。
     # 上游加一种取值不改契约主版本（开放枚举），所以读库时把没见过的计数、打一行警告（`warn_unseen`）：
@@ -145,7 +155,7 @@ _BUNDLES: dict[str, "gtdbundle.Bundle"] = {}
 TAG_GAME = {"gi": "genshin", "hsr": "starrail", "zzz": "zzz"}
 """视频标签前缀 -> 游戏（`data/index.md` F 节的命名）。鸣潮没有库。"""
 
-NON_BAND_KINDS = frozenset({"Choice", "BlackScreen", "Loose", "ReminderUI"})
+NON_BAND_KINDS = frozenset({"Choice", "BlackScreen", "Loose", "ReminderUI", "Cutscene"})
 """本来就不在字幕带的**类型**（`kind`：库里来的，一行一个，不随视频变；**用途 2 = 字幕带**，前两类在屏幕上，是用途 1 的分母）：
 
 * `Choice`：走选项 UI。原神里**玩家的非独白台词一律是选项按钮**，只有一个选项时也是
@@ -161,9 +171,11 @@ NON_BAND_KINDS = frozenset({"Choice", "BlackScreen", "Loose", "ReminderUI"})
   `カチーナ / ありがとう、ムアラニちゃん。` 就在底部字幕带、带名牌，主轨命中 gi1 57/64、gi2 14/20；
   `Banner` 摆帧 gi1 7456 s 在画面上方横幅，gi1 / gi2 主轨命中 0/4、0/8（obs 全读到过），
   `WhiteMessage` 0/4。其余 style 没见过上屏，保守地不进分母。
+* `Cutscene`：星铁过场字幕（文本包的 `cutscene_captions` 表，`load_hsr_captions`）：预渲染过场视频和少数实时过场里烧在画面上的字幕，
+  不是对话框，同绝区零散条目里的过场字幕（`Comic` / `Cinema`）只参与检索和对齐、不进分母。
 
 画不画是另一回事（显示协议，`scriptmatch.group_of`）：`ReminderUI` 和绝区零散条目里的 `Tips` / `MiddleTips` 归 `special`（特殊上屏形式的台词与提示，默认画），
-其余散条目除过场字幕外归 `ui`（界面文字，默认不画）。
+`Cutscene` 和绝区零散条目里的过场字幕归 `cutscene`（默认画），其余散条目归 `ui`（界面文字，默认不画）。
 
 其余类型（原神的上游角色 `NPC` / `PLAYER`…、`Reminder`、星铁 / 绝区零的 `Talk`）是台词。"""
 
@@ -215,9 +227,14 @@ def bundle_of(game: str) -> "gtdbundle.Bundle":
     """这款游戏的文本包（进程内只找一次）：找到、核清单、确认 loader 要的表和语种都在。"""
     if game not in _BUNDLES:
         b = gtdbundle.locate(game, GAMETEXT)
-        b.require(GAMES[game])
+        b.require({t: GAMES[game][t] for t in tables_of(game, b)})
         _BUNDLES[game] = b
     return _BUNDLES[game]
+
+
+def tables_of(game: str, b: "gtdbundle.Bundle") -> list[str]:
+    """loader 从这份包里读的表：`GAMES` 里必须有的，加上包里有的可选表（`OPTIONAL_TABLES`）。"""
+    return [t for t in GAMES[game] if t not in OPTIONAL_TABLES or b.has([t])]
 
 
 EN = "en"
@@ -447,7 +464,29 @@ def load_starrail() -> list[Unit]:
                                            speaker=s["speaker"], raw=s["text"], cn=sc["text"],
                                            speaker_cn=sc.get("speaker"), en=se.get("text"), speaker_en=se.get("speaker")))
     out.extend(Unit(uid=f"hsr:block:{b}", title=None, lines=ls) for b, ls in sorted(blocks.items()))
+    out.extend(load_hsr_captions())
     warn_unseen()
+    return out
+
+
+def load_hsr_captions() -> list[Unit]:
+    """星铁过场字幕（文本包的 `cutscene_captions` 表，**可选**：旧包没有它照读、这里返回空表）：一段过场一个单元，行按上游的时间顺序，
+    类型 `Cutscene`（不进分母，显示协议归 `cutscene`，见 `NON_BAND_KINDS`）。role 记上游的 `position`（`Center` 是画面中央，没给是默认的字幕位置 `Default`），
+    只是记下，不据以分类。字幕的起止时刻是相对过场开头的，这里不用：单元和行的时段照旧从 obs 锚点来。
+    key 是 `hsr:cs:<过场名>:<行号>`（各语种同一行的 `lines` 一样长、时间相同，行号就是同一条字幕）。"""
+    if not bundle_of("starrail").has([CAPTIONS_TABLE]):
+        print(f"  过场字幕：文本包里没有（旧包），剧本里没有过场字幕行；换 game-text-data 带 {CAPTIONS_TABLE}_* 的包", flush=True)
+        return []
+    out = []
+    for c, cc, ce in paired("starrail", CAPTIONS_TABLE):
+        if len(c["lines"]) != len(cc["lines"]) or (ce is not None and len(ce["lines"]) != len(c["lines"])):
+            raise SystemExit(f"starrail/{CAPTIONS_TABLE} {c['id']} 日中英几份的字幕条数不一样")
+        lines = [Line(key=f"hsr:cs:{c['id']}:{i}", kind="Cutscene", role=l.get("position") or "Default",
+                      speaker=None, raw=l["text"], cn=lc["text"], en=(le or {}).get("text"))
+                 for i, (l, lc, le) in enumerate(zip(c["lines"], cc["lines"], ce["lines"] if ce else [None] * len(c["lines"])))
+                 if l["text"]]
+        if lines:
+            out.append(Unit(uid=f"hsr:cs:{c['id']}", title=c["id"], lines=lines, solo=len(lines) == 1))
     return out
 
 
@@ -575,6 +614,8 @@ NBSP_RE = re.compile(r"\{NON_BREAK_SPACE\}")
 """排版写法，不是占位：不断行的空格（原神日文 30 处，`近くて{NON_BREAK_SPACE}遠い`）。"""
 ICON_RE = re.compile(r"\{REGEX#UNICODE\[[0-9A-Fa-f]+\]\}")
 """排版写法，不是占位：嵌在台词里的图标字（原神 7.1.0 中、日文各 21 处，`{REGEX#UNICODE[E001]}`），游戏字体里的私用区字形，字幕里画不出来，删掉。"""
+IMG_RE = re.compile(r"\{Img#\d+\}")
+"""排版写法，不是占位：星铁书籍正文里嵌的插图（`{Img#1}`，4.7.0 的 `readables` 日、中文各 25 处，对话类表里没有），删掉。"""
 def _layout(t: str) -> str:
     keep = next((p for p in PC_LAYOUTS if f"{{LAYOUT_{p}#" in t), "FALLBACK")
     return LAYOUT_RE.sub(lambda m: m.group(2) if m.group(1) == keep else "", t)
@@ -638,6 +679,7 @@ def clean(raw: str, gender: str, keep: bool = False, rich: bool = False) -> str:
     t = _layout(t)
     t = NBSP_RE.sub(" ", t)
     t = ICON_RE.sub("", t)
+    t = IMG_RE.sub("", t)
     styled = t
     t = TAG_RE.sub("", t)                   # 先删标签：`<color>{NICKNAME}</color>，…` 删完标签占位才在行首
     if not (keep or rich):
@@ -903,6 +945,8 @@ def obs_texts(obs: Path) -> dict[str, list[tuple[float, float]]]:
                 continue
             if not h:
                 raise SystemExit(f"{obs} 的 _meta 没有画面高度（height），判不了字幕带（见 band_of）")
+            if obsio.is_probe(r):
+                continue
             b = r["box"]
             out[r["text"]].append((r["t_us"] / 1e6, (b[1] + b[3]) / 2 / h))
     return out
@@ -1147,8 +1191,9 @@ def library(game: str) -> tuple[list[Unit], list[tuple[int, int, str]], list[str
                          .encode()).hexdigest()[:16]
     cp = paths.data_root() / "out" / "_cache" / "gamescript" / f"{game}-{key}.pkl"
     if cp.exists():
-        b.verify_stored(GAMES[game])
-        if en := [t for t in GAMES[game] if b.has([t], (EN,))]:
+        tabs = tables_of(game, b)
+        b.verify_stored(tabs)
+        if en := [t for t in tabs if b.has([t], (EN,))]:
             b.verify_stored(en, (EN,))
         with open(cp, "rb") as f:
             units, flat, texts, h, ids = pickle.load(f)

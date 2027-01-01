@@ -86,17 +86,20 @@ class FastDet:
 
     # -- 前处理 ---------------------------------------------------------------
 
-    def _resize_shape(self, h: int, w: int) -> tuple[int, int, float, float]:
-        """照抄 processors.py 的 resize_image_type0，**包括那两处 int() 截断**。"""
+    def _ratio(self, h: int, w: int) -> float:
+        """按 `limit_side_len` / `limit_type` 定的缩放比，对齐到 32 之前（`_resize_shape` 再截断、对齐）。"""
         lsl, lt = self.limit_side_len, self.limit_type
         if lt == "max":
-            ratio = float(lsl) / (h if h > w else w) if max(h, w) > lsl else 1.0
-        elif lt == "min":
-            ratio = float(lsl) / (h if h < w else w) if min(h, w) < lsl else 1.0
-        elif lt == "resize_long":
-            ratio = float(lsl) / max(h, w)
-        else:
-            raise ValueError(f"not support limit type {lt}")
+            return float(lsl) / (h if h > w else w) if max(h, w) > lsl else 1.0
+        if lt == "min":
+            return float(lsl) / (h if h < w else w) if min(h, w) < lsl else 1.0
+        if lt == "resize_long":
+            return float(lsl) / max(h, w)
+        raise ValueError(f"not support limit type {lt}")
+
+    def _resize_shape(self, h: int, w: int) -> tuple[int, int, float, float]:
+        """照抄 processors.py 的 resize_image_type0，**包括那两处 int() 截断**。"""
+        ratio = self._ratio(h, w)
         rh, rw = int(h * ratio), int(w * ratio)
         if max(rh, rw) > self.max_side_limit:
             r2 = float(self.max_side_limit) / max(rh, rw)
@@ -159,8 +162,16 @@ class FastDet:
         return b
 
     # -- 全流程 ---------------------------------------------------------------
+    # 三条路（`predict`、`infer_batch` 回的 "preds" 和 "done" 两种 state）都留着每帧的**概率图**（DB 的输出，`[H, W]` float32）
+    # 和 shape 向量，`probs(state)` / `predict_full` 逐帧交出来（smalltext 计划：`--small-text auto` 的框外响应证据只用粗检已经算出的图，
+    # 不多跑推理）。概率图是 runner 返回的新数组，不是常驻缓冲区，留着不会被下一批覆盖。
 
     def predict(self, img: np.ndarray):
+        polys, scores, _prob = self.predict_full(img)
+        return polys, scores
+
+    def predict_full(self, img: np.ndarray) -> tuple:
+        """`predict` 外加这帧的 `(概率图, shape 向量)`。"""
         t = time.perf_counter()
         blob, shape = self.preprocess(img)
         t = _tl.span("det_pre", t)
@@ -173,7 +184,7 @@ class FastDet:
             unclip_ratio=self.unclip_ratio,
         )
         _tl.span("det_post", t)
-        return polys[0], scores[0]
+        return polys[0], scores[0], (preds[0][0, 0], shape)
 
     def predict_batch(self, imgs: list[np.ndarray]) -> list[tuple]:
         """几帧一次送进模型（`run_ocr2 --det-batch`）。返回每帧的 `(polys, scores)`，顺序同输入。
@@ -186,9 +197,11 @@ class FastDet:
     def infer_batch(self, imgs: list[np.ndarray]) -> tuple:
         """`predict_batch` 的前半：前处理 + 推理，返回一个不透明的 state 交给 `post_batch`（2026-09-25，`run_ocr2 --det-lookahead`：
         辅助线程跑这一半，和上一批的后处理重叠——det 线程原来把前处理 1.5 s、推理 10.9 s、后处理 3.7 s 串在一起）。
-        state 里只有 runner 返回的新数组和 shape 向量：前处理的常驻缓冲区下一次就被覆盖，不能留在 state 里。"""
+        state 里只有 runner 返回的新数组和 shape 向量：前处理的常驻缓冲区下一次就被覆盖，不能留在 state 里。
+        单帧或尺寸不一时逐帧 `predict_full`、state 是 `("done", 各帧结果, 各帧 (概率图, shape))`。"""
         if len(imgs) == 1 or len({im.shape for im in imgs}) != 1:
-            return ("done", [self.predict(im) for im in imgs])
+            full = [self.predict_full(im) for im in imgs]
+            return ("done", [(p, s) for p, s, _ in full], [pr for _, _, pr in full])
         t = time.perf_counter()
         rh, rw = self._target_hw(*imgs[0].shape[:2])
         batch = self._buf(f"batch{len(imgs)}", (len(imgs), 3, rh, rw), np.float32)
@@ -212,3 +225,11 @@ class FastDet:
         )
         _tl.span("det_post", t)
         return list(zip(polys, scores))
+
+    @staticmethod
+    def probs(state: tuple) -> list[tuple]:
+        """`infer_batch` 的 state 里每帧的 `(概率图 [H, W] float32, shape 向量 [src_h, src_w, ratio_h, ratio_w])`，顺序同输入。"""
+        if state[0] == "done":
+            return state[2]
+        _, preds, shapes = state
+        return [(preds[0][i, 0], shapes[i]) for i in range(len(shapes))]

@@ -55,7 +55,7 @@ CLASSIFICATION: tuple[Row, ...] = (
            "FLOWOCR_CHILD_KEY", "FLOWOCR_DECODE_HUB", "FLOWOCR_DECODE_HUB_KEY", "FLOWOCR_DECODE_HUB_REASON",
            "FLOWOCR_HWACCEL_REASON_FILE", "FLOWOCR_HWACCEL_RETRIED", "FLOWOCR_OCR_LANG_PROBE",
            "FLOWOCR_OCR_WORKER", "FLOWOCR_ORT_ADDR", "FLOWOCR_ORT_SHARED", "FLOWOCR_RUN_GROUPS",
-           "FLOWOCR_TRT_INDEX"),
+           "FLOWOCR_SUPERVISOR_TRIP", "FLOWOCR_TRT_INDEX"),
     # -- read, never written ------------------------------------------------------------------------------------------
     *_rows("absent", _ALL,
            "development and fault-injection switches: their defaults (off)",
@@ -63,6 +63,9 @@ CLASSIFICATION: tuple[Row, ...] = (
            "FLOWOCR_TIMELINE", "FLOWOCR_ORT_PYTHON", "FP_CHECK"),
     *_rows("absent", _ALL,
            "a Hugging Face mirror: the models come with the layer and nothing is downloaded", "HF_ENDPOINT"),
+    *_rows("absent", _ALL,
+           "the CoreML compile cache (macOS only) and the font directory of FlowOCR's own typesetting and burn "
+           "(Nonoka draws the translation itself)", "FLOWOCR_COREML", "FLOWOCR_FONTS"),
     *_rows("absent", _ALL,
            "cuBLAS' workspace setting: its default", "CUBLAS_WORKSPACE_CONFIG"),
 )

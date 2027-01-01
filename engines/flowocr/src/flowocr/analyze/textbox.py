@@ -67,6 +67,12 @@ WRAP_MIN_EVIDENCE = 2
 WRAP_MIN_HELD = 0.5
 """`chars` 让这么多比例的折行证据成立才给，不到就不折（暂定）：成立得少说明证据不是同一个框宽折出来的（别的版式、读错的行混在里面），
 取出的 C 只代表其中一小撮。次要区域多是这样，zzz 区 7 只有 9 / 23 条成立；主对话区 gi1 / gi2 / hsr / zzz 是 228 / 251、614 / 630、98 / 109、6 / 7。"""
+WRAP_LEAD_ROW = 0.5
+"""折行证据（`wrap_evidence`）：剧本一行落在的第一个 OCR 行前面没着落的字（lead）到这个 OCR 行对上那截（span）的这么多倍，就当缺的是一整屏行
+（首屏行滚出了框、没收进条目），这一处断点不当证据；不到的当成行首漏读，照从行首起算（暂定）。依据（gi1 / gi2 / hsr / zzz 整场、quick 五段、
+fresh 三段 gi-s4 / hsr-s3 / zzz-s3，一共十二段；剧本一行落在两个以上 OCR 行上的首屏行 1529 个）：lead 为 0 的 1438 个；1–3 个字的 84 个，都是 OCR 漏读行首
+（原神 quick 一段每句漏读行首 2–3 个字、星铁 fresh 一段 62 个），lead / span 最大 0.25；4–9 个字的没有；≥ 10 个字的 7 个，都是缺整屏行，lead / span 最小 0.83。
+门放在两团中间；按字数卡（如一个字）会把行首漏读的真证据一起丢掉，原神那一段主对话框的 chars 就定不下来。"""
 NO_BREAK_START = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶー々ゝゞヽヾ"
 """不放行首的字（小书写假名、长音、叠字号）：断点后面是它们时，游戏可能是按避头规则提前断的，那一行不是被宽度逼满的，不当证据。"""
 ALIGN_MIN_ROWS = 5
@@ -102,6 +108,58 @@ WIDEN_CAP_Q = 0.99
 窄版式里的整行合成行仍可能放宽到它。"""
 FULL_INK = "…‥"
 """行尾的这几个标点字形占满一格；其余全角的句读点、问叹号、右括号（和行首的左括号）字形只占半格左右，期望宽扣掉半格（`ink_cw`）。"""
+OWN_EM_MIN = 10.0
+"""条目自己量一字宽（`own_em`）只用字宽和到这么多个全角字的行：短行上比例字的字宽差、检测框外扩占的比例大（暂定）。"""
+OWN_READ_TOL = 0.5
+"""条目自己量一字宽（`own_em`）只用 OCR 读到的字宽和与剧本那截差不过这么多个全角字的行（读全了那截；差半格的，如一个括号读成半角，也算读全，暂定）。"""
+OWN_EM_H = (0.55, 1.4)
+"""条目自己量一字宽（`own_em`）的行，量出的一字宽要在这一行框高的这么多倍之间，出了界的行不用（暂定）：检测框横向多包进图标、装饰线，
+或者把同一行隔开的两截并成一个宽框时，一行就能把字号撑大一倍；框高过一行（并进了下一屏行、气泡边）时框宽也常跟着松。
+四场整场、《魔裁》两段用到的行里一字宽 / 框高是 0.46–1.24（各场 p1 0.57–0.70、p99 1.03–1.18），上界放在外面只防脏框；
+下界 0.55 排掉 6267 行里的 28 行，读数只变两条，都是高框量大了：原神一句主对话框高 64 px、量出 +8%（摆帧和区域字号对得上），
+样本外星铁一个气泡框高 65 px（两屏行并成一框）、量出 +26%（摆帧大了一圈）。"""
+OWN_LEAD_TOL = 1.0
+"""条目自己量一字宽（`own_em`）的行，剧本那截前面有这么多个全角字以上没着落（上一个对上这一行的 OCR 行没盖到、也没多读到）的不用（暂定）：
+那几个没读出的字可能就在这一行的框里（行首漏读，框却从行首起）。留一个字：两屏行交界漏读一个字（原神一句第 2 屏行「っていうのが」读成「ていうのが」、
+上一行多读进了「？」，扣掉后只差这个「っ」，条目自己的小字号是对的）、交界一个字对位归错了边，都只差一个字；样本外原神一句「へへっ、なんでか…」漏了行首 4 个字。"""
+OWN_EM_GATE = 0.07
+"""条目自己量的一字宽（`own_em`）和区域的 `em` 相差超过这个比例，这一条就按自己的（`own_profile`，暂定）。
+依据（gi1 / gi2 / hsr / zzz 整场，`own_em` 用的行）：同一条目里一行对这一条中位的偏差 p50 / p95 / p99 约 0.6% / 3% / 5%；
+条目对区域 `em` 的偏差 71%–96% 在 ±4% 以内（zzz 整体偏正 2% 左右），±6% 那一格是尾巴，再往外 ±10% 前后是成团的另一种版式（混进同一区域的别的框）。
+要找的病例在 −8% 前后（zzz 一段旁白分进气泡为主的区域，一字宽 18.3 对区域的 19.8，字号 24 → 26；同一条在旁白自成一区时对区域只差 −2%）。
+门对称、不按场内或区域内的偏差居中：zzz 翻得多（约 13% 的条目，别的场 1%–7%）不是 +2% 偏差的尾巴——翻正的那一半
+四分位在 +10% / +17% / +25%，落在 +7%–+10% 的只有 24 条；按同区域条目的中位居中只少翻对话框里 +7.3%–7.8% 的 7 条（摆帧看字号差一两个像素，持平），
+却会把整块偏了的区域（原神的选项区中位 +20%、绝区零的选项区 −8.5%，摆帧看按自己量的更对）整块翻回去：那些区域的 `em` 是混着版式拟出来的，偏的正是区域。
+行高不是好旁证：翻了的条目里行高同向变了 4% 以上的约一半，检测框的高按像素取整、还带外扩。"""
+OWN_WRAP_TOL = 1.0
+"""比例字下断点前后差一个字在量的误差里（和折行证据的上界同一个量，暂定），`own_profile` 两处用它：
+* 条目自己有整行读全、没被折开的行，宽过区域 `chars` 这么多个全角字以上，就不按区域的 `chars` 折（`full`）。
+* 条目只有一条折行证据时，区域的 `chars` 宽过证据的上界这么多个字以上才按条目收窄（`wrap`）；放宽（区域的 `chars` 比证据的下界还窄：
+  游戏在一行里排下了比它多的字）和有两条以上证据时不留余量。只卡收窄一边的依据（gi1 / gi2 / hsr / zzz 整场，摆帧）：
+  单条证据把 `chars` 放宽 1 个字的有 13 条（原神对话框 41 → 42、星铁 55 → 56），摆帧的 2 条一条断点和原画对上、一条持平；
+  单条证据收窄 1.5–2 个字的有 3 条（原神对话框 41 → 39 / 39.5、星铁选项 14 → 12），摆帧的 2 条是游戏按词或标点断得早，
+  收窄后正文断在词中间、或多折出一行；两条证据收窄 2 个字的 3 条（绝区零气泡 17 → 15，原画按 15 折）是对的。"""
+SNAP_MAX_EM = 6.0
+"""惯性的横向吸附（`snap_x`）要把框放宽到比这一行自己要的宽（`snap_excess`）多出这么多个 `em` 时这一条不吸（条目自己的画像覆盖的一件，暂定）：
+吸附只放宽，读全了的行被放宽这么多说明参照边是另一种版式的（同一区域里混着别处的框）；OCR 只读到半行的（打字机没打完），放宽到整行该有的宽不算多。
+依据（gi1 / gi2 / hsr / zzz 整场门关臂、《魔裁》两段）：多出的宽分两团，≤ 4.8 个 `em` 的是同一版式里框偏了几十 px、吸过去才对
+（星铁居中的对话行，摆帧看不吸偏 30–40 px），≥ 8.4 个 `em` 的是别处的框（原神、星铁的选项吸向对话行中心，星铁聊天记录里的行），摆帧看不吸才对。"""
+OWN_CENTER_SPREAD = 0.5
+"""条目自己的多行块判居中（`own_align`）：字格中心的极差不超过这么多个 `em`（左右沿的极差都要超过 1 个 `em`，行宽确实不同，暂定）。
+比左对齐的 `ALIGN_MAX_SPREAD` 宽：中心是两沿的平均，右沿要按剧本补读漏的行尾（`own_cells`），比例字的字宽差两沿各带一份。
+依据（gi1 / gi2 / hsr / zzz 整场、quick 五段，左沿极差超过 1 个 `em` 的多行块 1125 块）：中心极差 ≤ 0.25 个 `em` 944 块、0.25–0.5 121 块、
+0.5–0.75 24 块、0.75–1 8 块，再往外 28 块散到 4 个 `em` 以上；0.5 以内占 95%，往外是长尾，不判。样本外三段 176 块里 0.5 以内占 80%（0.5–0.75 有 20 块），
+门偏严、漏判的只是照旧听区域。
+实际触发居中覆盖（和区域的对齐不同）的 13 条（十二段，样本外 1 条；叠加画出来不同的 12 条）：中心极差 ≤ 0.25 的 10 条，0.25–0.5 的 3 条
+（都是原神 gi1 同一段对话框：0:15:02、0:15:23 两臂都没折行、摆帧持平，0:15:47 尾行对齐和原画对上）。≤ 0.25 里有 1 条误判（zzz 2:59:05：
+OCR 行框本身左右对称，把原画左对齐的两行量成居中，几何判据分不出）。画出来不同的 12 条按字宽来源：区域没有 `em`、用条目自己量的（`own_em`）9 条，
+都量不出、按行框高估的（`OWN_EM_OF_ROW_H`）2 条，区域的 `em` 1 条（就是上面那条误判）。"""
+OWN_EM_OF_ROW_H = 0.8
+"""判条目自己的对齐（`own_align`）要一个字宽量字格；区域和条目自己都量不出 `em` 时按对上剧本的 OCR 行框高的中位 × 这个比估（暂定）。
+依据（gi1 / gi2 / hsr / zzz 整场、quick 五段里量得出 `em`、行数到 20 的 28 个区域）：区域 `em` 对本区域行框高中位的比按行加权 p5 / p50 / p95 是
+0.739 / 0.808 / 0.822。只拿来判对齐，不拿来定字号。估偏的影响按行长成比例：字格右沿取 OCR 框右沿和字数 × 字宽里大的，
+字宽偏大 10% 时一行 n 个字的右沿最多多补 0.1n 个字宽（20 字的行 2 个字宽），门（`ALIGN_MAX_SPREAD`、`OWN_CENTER_SPREAD`、1 个字宽）也跟着按字宽缩放。
+字宽估小时右沿取 OCR 框，不受影响；块里最宽那行被 `own_cells` 截在最宽 OCR 行宽上，也不受影响；估大时其余较短的行右沿仍会多补。"""
 
 
 @dataclass
@@ -136,6 +194,8 @@ class Draft:
     slots: list[Slot]
     cue_evs: list[dict] = field(default_factory=list)
     own: set[int] = field(default_factory=set)
+    tb: dict = field(default_factory=dict)
+    """条目自己的画像覆盖（`own_profile`），空的是全照区域。"""
 
 
 # ---------------------------------------------------------------- OCR 行与剧本行对位
@@ -263,6 +323,9 @@ def row_jp(rows: list[Row], lines: list[str], hits: list[tuple[int, float, int, 
     out: list[str | None] = [None] * len(rows)
     for j, line in enumerate(lines):
         on = [r for r, h in enumerate(hits) if h[0] == j and not rows[r].ruby]
+        # 已知的口子（还没改）：首个切点从 0 起，和 `wrap_evidence` 修之前一样；首屏行滚出了框、没收进条目时，第一个 OCR 行的 `jp` 拿到的是
+        # 缺的那屏行加它自己两屏行的日文，`snap_excess` 的"自己要的宽"和 `widen` 的期望宽都会被撑大。
+        # 十二段上会触发它的是缺整屏行的 7 处首屏行（`WRAP_LEAD_ROW` 依据里 lead ≥ 10 字的那团），摆帧只看过 gi2 2:46:00 一处，没见到由它带来的回归。
         cuts = [0] + [hits[r][2] for r in on[1:]] + [len(line)]
         if all(a < b for a, b in zip(cuts, cuts[1:])):
             for r, a, b in zip(on, cuts, cuts[1:]):
@@ -332,12 +395,20 @@ def breakable(c: str) -> bool:
 def wrap_evidence(d: Draft) -> list[dict]:
     """自动折行的证据：剧本的同一行连着落在两个 OCR 行上、断点前后是两个能断开的全角字（`breakable`，断点后不是 `NO_BREAK_START`），
     前一截刚好盖到断点。断在空格、标点处的可能是按词断的，不算（f1「…見た者はいない……␣正体は…」，按它估是 27.7 字）。
+    剧本这一行落在的第一个 OCR 行从行首起算（行首漏读的字也在这一截里）；它前面没着落的字到它对上那截的 `WRAP_LEAD_ROW` 倍的（缺的是一整屏行：
+    滚出了框、没收进条目），不知道被折的那截从哪起，这一处不当证据：原神一句 58 字折成 18 + 18 + 18 + 4 字四屏行，首屏行滚出框后从行首算
+    会把第 2 屏行算成 36 字的假证据。
     每条证据：下界 = 被折的那一截的宽（全角字为单位，`textfold.cw`），上界 = 下界 + 下一截首字的宽。"""
     out = []
     for j, line in enumerate(d.lines):
         on = [r for r, h in enumerate(d.hits) if h[0] == j and not d.rows[r].ruby]
         for n, (a, b) in enumerate(zip(on, on[1:])):
-            start = 0 if n == 0 else d.hits[a][2]
+            start = d.hits[a][2]
+            if n == 0:
+                lead = cw_sum(line[:start])
+                if lead > 0 and lead >= WRAP_LEAD_ROW * cw_sum(line[start:d.hits[a][3]]):
+                    continue                                  # 缺的是一整屏行（滚出了框、没收进条目）：不知道这截从哪起，不当证据
+                start = 0
             brk = d.hits[b][2]
             if not (start < brk < len(line)) or abs(d.hits[a][3] - brk) > 1:
                 continue
@@ -715,14 +786,16 @@ def locate(layout: dict | None, regions: list[Region], W: float, H: float) -> tu
     return vp, {"by": "inferred", "box": vp.box(), "region": reg, "entry": eid, "items": best[0][0]}
 
 
+def em_rows(drafts: list[Draft]) -> list[tuple[Row, str]]:
+    """量一字宽用的行：认上剧本行、内容字 ≥ `EM_ROW_IN_LINE`、不带 Ruby 的 OCR 行，和它在剧本那一行里盖住的那截。"""
+    return [(r, d.lines[j][s:e]) for d in drafts for r, (j, sc, s, e) in zip(d.rows, d.hits)
+            if j >= 0 and sc >= EM_ROW_IN_LINE and not r.ruby and e > s]
+
+
 def region_em(drafts: list[Draft]) -> tuple[float | None, int]:
     """区域的一字宽：认上剧本行的 OCR 行，行宽对字宽回归（`fit_em`）。返回 (一字宽, 用了几行)。"""
-    em_xy = []
-    for d in drafts:
-        for r, (j, sc, s, e) in zip(d.rows, d.hits):
-            if j >= 0 and sc >= EM_ROW_IN_LINE and not r.ruby and e > s:
-                em_xy.append((cw_sum(d.lines[j][s:e]), r.box[2] - r.box[0]))
-    return fit_em(em_xy), len(em_xy)
+    xy = [(cw_sum(seg), r.box[2] - r.box[0]) for r, seg in em_rows(drafts)]
+    return fit_em(xy), len(xy)
 
 
 def profile(r: Region, layout: dict | None = None, vp: Viewport | None = None) -> tuple[dict, dict]:
@@ -773,6 +846,144 @@ def profile(r: Region, layout: dict | None = None, vp: Viewport | None = None) -
             "align": {"tracks": (r.meta or {}).get("align"), **adiag}, "box_w": bdiag,
             "layout": {"entry": entry.get("id"), "fields": got} if entry else {"rejected": rejected} if rejected else None}
     return prof, diag
+
+
+OWN_FIELDS = ("em", "chars", "box_w", "align")
+"""条目自己的画像覆盖（`own_profile`、条目的 `textbox_own`）能改的画像字段。"""
+
+
+def own_em(d: Draft) -> float | None:
+    """条目自己的一字宽：量区域 `em` 的那些行（`em_rows`）里剧本那截字宽和 ≥ `OWN_EM_MIN`、OCR 读到的字宽和和那截差不过 `OWN_READ_TOL` 的，
+    行宽和 / 那几截的墨迹宽和（`ink_cw`），量出的一字宽出了框高的 `OWN_EM_H` 倍的行不用；没有这样的行是 None。
+    * 要 OCR 读全那截：剧本那截按对齐盖住的字算，OCR 没读到的行首破折号、行尾省略号和问叹号（打字机没打完、读漏）也算在里面，行宽却没有，量出来偏小。
+    * 那截前面没着落的字不过 `OWN_LEAD_TOL`：剧本这一行在条目里上一个对上它的 OCR 行的对位终点（没有就是行首）和这一截起点之间的字宽和，减去上一行读多了的。
+      行首那几个字没读出来时，它们可能就在这一行的框里——样本外原神一句「へへっ、なんでか…」OCR 只读出「なんでか…」，框却从行首起，量出来大了 10%。
+      留一个字、扣上一行读多的：行首漏读一个字、两屏行交界一个字归错了边（「？」读进了上一行），对位的起点就后挪一两格，原神会丢掉真异字号的条目；
+      上一行带 Ruby、或对位分数不到 `EM_ROW_IN_LINE` 时不扣（多读的字不一定在交界上）；
+      不从行首累计读漏：前一屏行中间读漏的字（「——」没读出来）会算到后面读全了的行头上。
+    * 合起来除、不取各行的中位：短行的框松一点就偏得多（原神一句 40 格的行量出 31、下一屏 11 格的行量出 34，中位 +8%、合起来 +2%）。
+    * 按墨迹宽、不按字宽和除：行尾句读点、行首括号只占半格，按字宽和除偏小。
+      这两条不做时，《魔裁》一段只有一种对话框的片段里 72 条有 23 条翻成自己的字号（对区域的中位 −6%），做了是 0 条（中位 −2%）。
+    * 不借区域回归的常数项：一条只有几行，回归不出自己的；区域的在混了版式的区域里是两种版式拟出来的，正负都可能偏出一两个字宽
+      （一段旁白混进气泡区，常数项 −2.3 个字宽，减了它旁白就和区域对得上；原神的选项混进别的框，常数项 +1.5 个字宽，减了它选项就跟着区域偏小）。
+      按同区域条目的中位换算的也不用：在混了版式的区域里跟着多数那种版式偏。"""
+    prev: dict[int, tuple[int, float]] = {}    # 剧本第 j 行上一个 OCR 行：对位的终点、读多了几个字
+    w = ink = 0.0
+    for r, (j, sc, s, e) in zip(d.rows, d.hits):
+        if j < 0:
+            continue
+        seg = d.lines[j][s:e]
+        p_end, p_more = prev.get(j, (0, 0.0))
+        lead = cw_sum(d.lines[j][p_end:s]) - p_more
+        prev[j] = (e, 0.0 if r.ruby or sc < EM_ROW_IN_LINE else max(0.0, cw_sum(r.text) - cw_sum(seg)))
+        if (sc < EM_ROW_IN_LINE or r.ruby or e <= s or cw_sum(seg) < OWN_EM_MIN
+                or abs(cw_sum(r.text) - cw_sum(seg)) > OWN_READ_TOL or lead > OWN_LEAD_TOL):
+            continue
+        bw, h = r.box[2] - r.box[0], r.box[3] - r.box[1]
+        if OWN_EM_H[0] * h <= bw / ink_cw(seg) <= OWN_EM_H[1] * h:
+            w, ink = w + bw, ink + ink_cw(seg)
+    return w / ink if ink else None
+
+
+def full_unwrapped(d: Draft) -> list[float]:
+    """条目里整行读全、没被游戏折开的行（剧本这一行只落在这一个 OCR 行上，盖住首尾、内容字 ≥ `EM_ROW_IN_LINE`、不带 Ruby，
+    OCR 读到的字宽和不比这一行少过 `OWN_READ_TOL`）的全角字宽（`cw_sum`）。
+    读全只卡一边：对位的分数按 OCR 读数的长度算，只读到前半行、末字碰巧对上行尾的也算盖住首尾，得卡住；读多了的（行首带着说话人「リン：」）照算，
+    游戏确实把这一整行排在了一行里。zzz 的技能说明里一行 68 个字、OCR 这行只读到 62 个（后面折到下一行、没对上剧本），就是这样挡掉的。"""
+    on = Counter(h[0] for h in d.hits if h[0] >= 0)
+    return [cw_sum(d.lines[j]) for r, (j, sc, s, e) in zip(d.rows, d.hits)
+            if j >= 0 and on[j] == 1 and sc >= EM_ROW_IN_LINE and not r.ruby and s == 0 and e == len(d.lines[j])
+            and cw_sum(r.text) >= cw_sum(d.lines[j]) - OWN_READ_TOL]
+
+
+def own_cells(d: Draft, em: float) -> list[tuple[float, float]]:
+    """条目自己的多行块里每个对上剧本行、不是 Ruby 的 OCR 行的字格左右沿（以 px 计），不到两行是空的。
+    左沿取字格（`cell_edges`）左沿；右沿取字格右沿和左沿 + 这一屏行该有的字宽 × `em` 里大的：一行是剧本某一行落在它上面的最后一个 OCR 行时，
+    该有的是剧本那一行从它的起点到行尾（剧本一行只落在这一个 OCR 行上就是整行），否则是它对上的那截；不超过块里最宽那行（剩下的字可能还排在
+    没收进条目的下一屏行上：原神一句三屏行、条目只收了前两行时，第 2 行按剧本剩下的整截算会宽过一行、把中心推偏）。只放宽、不收窄：
+    该有的字宽按 `em` 和字宽和估，比例字和条目自己字号偏一点（没过字号门）就和真宽差出几个字，收窄会把两行一样宽、真居中的块凭空拉出中心差；
+    补的只是读漏的行尾。这样居中的块里有一行行尾没读到（打字机没打完、漏读末尾的「……」）时中心不会跟着左移、误判成左对齐；
+    也不能干脆只用读全了的行——旁白「その後——」OCR 只读到「その後」，真左对齐的块会因此判不出（zzz、原神、星铁各丢一条真例）。
+    没解决的边界：剧本一行折成几屏行时，中间那屏行的行尾漏读仍按读到的那截算。"""
+    last = {h[0]: k for k, h in enumerate(d.hits) if h[0] >= 0}
+    rows = [(k, r, h) for k, (r, h) in enumerate(zip(d.rows, d.hits)) if h[0] >= 0 and not r.ruby]
+    if len(rows) < 2:
+        return []
+    edges = [cell_edges(r.text, r.box, em) for _, r, _ in rows]
+    widest = max(x1 - x0 for x0, x1 in edges)
+    cells = []
+    for (k, r, (j, sc, s, e)), (x0, x1) in zip(rows, edges):
+        want = cw_sum(d.lines[j][s:] if last[j] == k else d.lines[j][s:e]) * em
+        cells.append((x0, x0 + min(max(x1 - x0, want), widest)))
+    return cells
+
+
+def own_align(d: Draft, em: float) -> str | None:
+    """条目自己的多行块的对齐，按字格（`own_cells`）判，判不出是 None：
+    左沿的极差不超过 `ALIGN_MAX_SPREAD` 个 `em`、中心的极差超过 1 个 `em`（行宽不同、左沿齐；同 `inner_left` 的判据，只看这一条）是 `left`；
+    中心的极差不超过 `OWN_CENTER_SPREAD` 个 `em`、左右沿的极差都超过 1 个 `em`（行宽不同、中心齐）是 `center`。两行一样宽的分不开，不判；右对齐不在这里判。
+    左沿判 `left` 时右沿自然差得开（中心差 = 左右沿差的平均）；判 `center` 要两沿都卡：只卡左沿的话，右对齐的块（右沿差 4 px、左沿差 24 px）
+    和行首漏读一个多字的左对齐块（`own_cells` 只补行尾、不补行首）中心也只差半个字以内，会被判成居中。"""
+    cells = own_cells(d, em)
+    if len(cells) < 2:
+        return None
+    cs = [(x0 + x1) / 2 for x0, x1 in cells]
+    left = max(x0 for x0, _ in cells) - min(x0 for x0, _ in cells)
+    right = max(x1 for _, x1 in cells) - min(x1 for _, x1 in cells)
+    mid = max(cs) - min(cs)
+    if left <= ALIGN_MAX_SPREAD * em and mid > em:
+        return "left"
+    if mid <= OWN_CENTER_SPREAD * em and left > em and right > em:
+        return "center"
+    return None
+
+
+def row_em(d: Draft) -> float | None:
+    """按条目自己对上剧本行、不是 Ruby 的 OCR 行框高的中位估一字宽（× `OWN_EM_OF_ROW_H`），没有这样的行是 None。只拿来判对齐（`own_align`）。"""
+    hs = [r.box[3] - r.box[1] for r, h in zip(d.rows, d.hits) if h[0] >= 0 and not r.ruby]
+    return OWN_EM_OF_ROW_H * statistics.median(hs) if hs else None
+
+
+def own_profile(d: Draft, prof: dict) -> dict:
+    """条目自己的 OCR 证据和区域画像（`profile`）矛盾时按条目算：返回要改的画像字段（`OWN_FIELDS`）加 `by`（哪几条成立），不矛盾是空的。
+    画像按区域汇总，区域分组一变（同一区域里混进别的框：旁白混进气泡区、气泡混进对话框区）就整个翻，条目自己有证据时不该跟着翻：
+
+    * **字号**：自己量得出一字宽（`own_em`）、和区域的 `em` 相差超过 `OWN_EM_GATE` 就用自己的（`by` 记 `em`）。
+    * **折行**：自己有折行证据（`wrap_evidence`）、区域的 `chars` 不在某条证据的区间里（或区域不折；只有一条证据时收窄那边留 `OWN_WRAP_TOL`）时，
+      按自己的证据取（`fit_chars` 同一个取法，成立的要过半，还不能窄过自己整行读全、没折开的最宽那行一个字以上）（`by` 记 `wrap`）；没有自己的折行证据、
+      有整行读全没折开的行宽过区域的 `chars` 超过 `OWN_WRAP_TOL` 个字时，按那一行的字宽折（`by` 记 `full`：框至少这么宽）。
+      证据自相矛盾（被折的那截比没折的整行窄一个字以上）就不改。
+    * 字号或折行改了的，文本框宽 `box_w` 跟着换成 `chars × em`；只改了字号、区域又没有 `chars` 的，区域的框宽不是这种字号量的，去掉（放到画面宽）。
+    * **对齐**：自己的多行块判得出对齐（`own_align`：左对齐或居中）、和区域的不同时按自己的（`by` 记 `left` / `center`）。
+      字格按上面定下的 `em` 量；区域没有 `em`、条目自己也量不出（`own_em`）的，按行框高估（`row_em`）。"""
+    out: dict = {}
+    by: list[str] = []
+    em = prof.get("em")
+    mine = own_em(d)
+    if em and mine and abs(mine / em - 1) > OWN_EM_GATE:
+        em = out["em"] = round(mine, 3)
+        by.append("em")
+    chars = prof.get("chars")
+    full = max(full_unwrapped(d), default=0.0)
+    ev = wrap_evidence(d)
+    if ev and (chars is None or any(chars < x["lo"] for x in ev)
+               or any(chars > x["hi"] + (0.0 if len(ev) >= WRAP_MIN_EVIDENCE else OWN_WRAP_TOL) for x in ev)):
+        c, held = fit_chars(ev) if len(ev) >= WRAP_MIN_EVIDENCE else (ev[0]["lo"], 1)
+        if c is not None and full <= c + OWN_WRAP_TOL and c != chars:
+            out["chars"] = c
+            by.append("wrap")
+    elif not ev and chars is not None and full > chars + OWN_WRAP_TOL:
+        out["chars"] = full
+        by.append("full")
+    if "em" in out or "chars" in out:
+        c = out.get("chars", chars)
+        out["box_w"] = round(c * em, 1) if c and em else prof.get("box_w") if "em" not in out else None
+    em_a = em or mine or row_em(d)
+    a = own_align(d, em_a) if em_a else None
+    if a and a != prof.get("align"):
+        out["align"] = a
+        by.append(a)
+    return {**out, "by": by} if by else {}
 
 
 # ---------------------------------------------------------------- 补行
@@ -842,6 +1053,20 @@ def snap_x(box: list[float], align_: str, ref: float) -> list[float]:
     return [min(x0, 2 * ref - x1), y0, max(x1, 2 * ref - x0), y1]
 
 
+def snap_excess(d: Draft, nbs: list[list[float]], em: float | None) -> float:
+    """横向吸附后的框（`nbs`，和 `d.slots` 一一对应）比这一行自己要的宽多出多少 px，取有日文（`jp`）的各行最大，没有这样的行是 0。
+    自己要的宽 = 原框宽和这一屏行日文的墨迹宽（`ink_cw(jp)`）× 一字宽（条目自己的 `em` 优先）里大的：OCR 只读到打字机打了一半的行时，
+    吸附放宽到整行该有的宽是对的，不算多出。对不上剧本的行不知道自己要多宽，不算。"""
+    em_d = d.tb.get("em", em)
+    out = 0.0
+    for s, nb in zip(d.slots, nbs):
+        if not s.jp:
+            continue
+        need = max(s.box[2] - s.box[0], ink_cw(s.jp) * em_d if em_d else 0.0)
+        out = max(out, (nb[2] - nb[0]) - need)
+    return out
+
+
 def inertia(drafts: list[Draft], prof: dict, p_eff: float, align_: str) -> dict:
     """一个区域的条目整块吸附到前后同类条目上（就地改 `slots` 的框），返回统计。
 
@@ -850,7 +1075,9 @@ def inertia(drafts: list[Draft], prof: dict, p_eff: float, align_: str) -> dict:
     整块每一行的下沿放到参照锚 + 偏移（行高各留各的）之后每个真实行也挪不到 `INERTIA_TOL` 个行高，就是同一版式、吸过去；否则当成另一种版式，用自己的框。
     只看锚会把个别行推歪：hsr 区域 20（聊天记录）一条整块两行下沿相隔 30 px、参照行距约 67 px，锚差得少，按参照行距排第 2 行下沿就从 921 推到 954，落到日文第 2 行下面一行。
     同一版式、区域的对齐打分判得出（`h_inertia`，`align_of`）时，每一行按参照真实行的对齐边（`ref_edge`，不按行号分）放宽（`snap_x`：只放宽、不收窄）。
-    参照不到 `INERTIA_MIN_REF` 条用自己的框。横向位移的统计是框的左右沿实际挪了多少（取大的）；`other_layout_row` 是另一种版式里锚对得上、按行判出来的条数。"""
+    参照不到 `INERTIA_MIN_REF` 条用自己的框。横向位移的统计是框的左右沿实际挪了多少（取大的）；`other_layout_row` 是另一种版式里锚对得上、按行判出来的条数。
+    条目自己的画像覆盖（`own_profile`）判出了对齐（`d.tb["align"]`）的不横向吸（`snap_own_align`）；
+    吸附要把某一行放宽到比它自己要的宽（`snap_excess`）多出 `SNAP_MAX_EM` 个 `em`（没有 `em` 按参照行高）以上的整条不横向吸（`snap_far`，条目的 `d.tb["by"]` 记 `snap`），竖直照吸。"""
     va = prof["valign"]
     order = sorted(drafts, key=lambda d: (d.start, d.idx))
     before = {d.idx: [None if s.box is None else list(s.box) for s in d.slots] for d in order}
@@ -882,17 +1109,25 @@ def inertia(drafts: list[Draft], prof: dict, p_eff: float, align_: str) -> dict:
             s.box = [s.box[0], bot - (s.box[3] - s.box[1]), s.box[2], bot]
         moved_y = max(abs(before[d.idx][i][3] - s.box[3]) for i, s in enumerate(d.slots))
         moved_x = 0.0
-        if prof["h_inertia"]:
+        if prof["h_inertia"] and d.tb.get("align"):
+            st["snap_own_align"] += 1                      # 条目自己判出另一种对齐：参照边是区域那种对齐的，不吸
+        elif prof["h_inertia"]:
             e_ref = ref_edge([b for _, _, b in ref_rows], align_)
-            for s in d.slots:
-                nb = snap_x(s.box, align_, e_ref)
-                moved_x = max(moved_x, abs(nb[0] - s.box[0]), abs(nb[2] - s.box[2]))
-                s.box = nb
+            nbs = [snap_x(s.box, align_, e_ref) for s in d.slots]
+            far = max(max(abs(nb[0] - s.box[0]), abs(nb[2] - s.box[2])) for nb, s in zip(nbs, d.slots))
+            if snap_excess(d, nbs, prof["em"]) > SNAP_MAX_EM * (d.tb.get("em") or prof["em"] or h_ref):
+                st["snap_far"] += 1
+                d.tb = {**d.tb, "by": [*d.tb.get("by", ()), "snap"]}
+            else:
+                moved_x = far
+                for s, nb in zip(d.slots, nbs):
+                    s.box = nb
         dys.append(moved_y)
         dxs.append(moved_x)
         st["moved"] += moved_y > 0.5 or moved_x > 0.5
         st["moved_x"] += moved_x > 0.5
-    return {**{k: st[k] for k in ("same_layout", "other_layout", "other_layout_row", "few_ref", "moved", "moved_x")},
+    return {**{k: st[k] for k in ("same_layout", "other_layout", "other_layout_row", "few_ref", "moved", "moved_x",
+                                  "snap_far", "snap_own_align")},
             "dy": quantiles(dys), "dx": quantiles(dxs)}
 
 
@@ -960,7 +1195,9 @@ def annotate(items: list[dict], doc: dict, shown: dict[int, tuple[list[dict], li
 
     `shown`：条目下标 → (这一段画的那条 cue 的正文事件（条目的 `rows` 就是它们的行框）, 那条 cue 的全部事件)，`scriptmatch.overlay_items` 给。
     条目的区域取它第一个事件的 `region`（阶段 3 同样取）。名牌、选项这些条目只当"谁画了这个事件"的查表用，不改。
-    `layout`：版式文件（`layout_for`），先定游戏画面在录像里的位置（`locate`），区域量不出的字段从它补（`profile`）。"""
+    `layout`：版式文件（`layout_for`），先定游戏画面在录像里的位置（`locate`），区域量不出的字段从它补（`profile`）。
+    条目自己的证据和区域画像矛盾时按条目算（`own_profile`，owner 2026-12-07 定为唯一行为，defaults-log.md 1.91）：
+    矛盾的条目写 `textbox_own`（覆盖的画像字段和 `by`），惯性、按字数放宽照它；统计的 `own` 记写了几条、各条判据成立几次。"""
     events = doc["events"]
     owner: dict[int, list[int]] = defaultdict(list)
     for k, it in enumerate(items):
@@ -990,6 +1227,7 @@ def annotate(items: list[dict], doc: dict, shown: dict[int, tuple[list[dict], li
     n_missing_first = n_first_filled = n_dropped = 0
     inert: dict = {}
     wid: list[tuple[str, float]] = []
+    n_own: Counter = Counter()
     for reg, r in regions.items():
         ds = r.drafts
         prof, rdiag = profile(r, layout, vp)
@@ -1002,13 +1240,18 @@ def annotate(items: list[dict], doc: dict, shown: dict[int, tuple[list[dict], li
             n_missing_first += first_missing
             n_first_filled += first_missing and d.slots[0].box is not None
         align_ = prof["align"]
+        for d in ds:
+            d.tb = own_profile(d, prof)
         inert[str(reg)] = inertia(ds, prof, p_eff, align_)
+        for d in ds:
+            n_own.update(d.tb.get("by", ()))
         if prof["em"]:                                       # 放宽在惯性之后：对齐边吸到参照后再从它往外放（OCR 漏读了行首的行左沿偏右）
             ws = sorted(s.box[2] - s.box[0] for d in ds for s in d.slots if s.src == "ocr" and s.box is not None)
             cap = (ws[int(WIDEN_CAP_Q * (len(ws) - 1))] if ws and prof["chars"] is None and prof["evidence"] >= WRAP_MIN_EVIDENCE
                    else None)
-            for d in ds:
-                wid += widen(d, prof["em"], prof["chars"], align_, cap)
+            for d in ds:                                     # 条目自己的覆盖（`own_profile`）照样管放宽：按自己的字宽、折行宽、对齐
+                eff = {**prof, **d.tb}
+                wid += widen(d, eff["em"], eff["chars"], eff["align"], None if "chars" in d.tb else cap)
         textbox[str(reg)] = prof
         diag[str(reg)] = {"items": len(ds), **rdiag}
         for d in ds:
@@ -1016,12 +1259,15 @@ def annotate(items: list[dict], doc: dict, shown: dict[int, tuple[list[dict], li
             it["block"] = [[round(v, 1) for v in s.box] for s in d.slots]
             it["block_src"] = [s.src for s in d.slots]
             it["block_drawn_by"] = [s.drawn_by for s in d.slots]
+            if d.tb:
+                it["textbox_own"] = d.tb
             src.update("event" if s.src.startswith("event:") else s.src for s in d.slots)
     stats = {"layout": {"source": layout["source"], "sha": layout["sha"]} if layout else None, "viewport": vdiag, "regions": diag, "block_src": dict(src), "ocr_rows_dropped": n_dropped,
              "first_missing": n_missing_first, "first_filled": n_first_filled,
              "drawn_by": sum(1 for it in items for x in it.get("block_drawn_by") or () if x is not None),
              "inertia": inert,
-             "widened": {"rows": len(wid), "by_src": dict(Counter(k for k, _ in wid)), "dx": quantiles([x for _, x in wid])}}
+             "widened": {"rows": len(wid), "by_src": dict(Counter(k for k, _ in wid)), "dx": quantiles([x for _, x in wid])},
+             "own": {"items": sum(1 for it in items if it.get("textbox_own")), "by": dict(sorted(n_own.items()))}}
     return textbox, stats
 
 
@@ -1042,4 +1288,6 @@ def summary(textbox: dict, stats: dict, top: int = 3) -> list[str]:
         out.append(f"[文本框] 版式文件 {stats['layout']['source']}（{stats['layout']['sha']}）；游戏画面 {','.join(f'{x:g}' for x in v['box'])}（{how}）")
     out.append(f"[文本框] 原文整块的行：{stats['block_src']}，没进整块的 OCR 行 {stats['ocr_rows_dropped']}；缺首行的 {stats['first_missing']} 条补上 {stats['first_filled']}；"
                f"补的行被别的条目画着的 {stats['drawn_by']} 行；按字数放宽 {stats['widened']['rows']} 行 {stats['widened']['by_src']}、放宽量 {stats['widened']['dx']} px")
+    far = sum(i["snap_far"] for i in stats["inertia"].values())
+    out.append(f"[文本框] 按条目自己的证据改画像的 {stats['own']['items']} 条（{stats['own']['by']}）；横向吸附放宽过 {SNAP_MAX_EM:g} 个字宽、不吸的 {far} 条")
     return out

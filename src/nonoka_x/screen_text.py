@@ -554,10 +554,11 @@ def merge_missing_styles(existing: str, incoming: str, *, sync_playres: bool = F
 
 
 def _line_pitch(cue: Mapping[str, Any]) -> float:
-    """Top-to-top distance of the cue's stacked lines (fraction of frame height); 0 for one line."""
+    """Top-to-top distance of the cue's stacked lines (fraction of frame height); 0 for one line or for columns."""
 
     fs = float(cue.get("fs") or 0.0)
-    tops = sorted(float(line["box"][1]) for line in cue.get("lines") or () if len(line.get("box") or ()) == 4)
+    tops = sorted(float(line["box"][1]) for line in cue.get("lines") or ()
+                  if len(line.get("box") or ()) == 4 and not line.get("vertical"))
     steps = [b - a for a, b in zip(tops, tops[1:]) if b - a > fs * 0.5]
     return statistics.median(steps) if steps else 0.0
 

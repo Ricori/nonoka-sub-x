@@ -1,4 +1,4 @@
-# The screen-text layer's Python packages: FlowOCR v1.0.0's `[nvidia]` runtime, at the versions its own
+# The screen-text layer's Python packages: FlowOCR v1.3.0's `[nvidia]` runtime, at the versions its own
 # uv.lock resolved (engines/flowocr/UPSTREAM.json). Compiled for Windows into
 # src/nonoka_x/resources/pylock.screen-text-win-py312.toml:
 #   uv pip compile scripts/screen-text-requirements.txt --python-platform x86_64-pc-windows-msvc --python-version 3.12 --format pylock.toml --output-file src/nonoka_x/resources/pylock.screen-text-win-py312.toml

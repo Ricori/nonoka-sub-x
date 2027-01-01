@@ -12,11 +12,14 @@ obs 的一行是一个 Item（t0 = t1 = t_us），`tracks.json` 的一条 run �
 """
 from __future__ import annotations
 
+import re
 import statistics as st
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
-from flowocr.artifacts import evalkit
+from flowocr.artifacts import evalkit, textdir
 
 NP_DY = (-6.0, -1.0)
 """名牌相对**它那条正文带**的位置窗（单位：带的字高，负数 = 在带上方）。
@@ -146,6 +149,59 @@ def occupancy(items: list[Item], step_us: int) -> int:
                merge_intervals([(it.t0, it.t1 if it.t1 > it.t0 else it.t0 + step_us) for it in items]))
 
 
+TOP_SHARE = 0.3
+"""静态 UI 的框位里"同一句"（`top_line_items`）至少占框位在屏时长的多少（`measure` 的 `top_share`，`build_tracks --ui-fp-top`）。
+2026-11-23 量（evidence 12 段 + 竖排 8 段，判成框位 UI 的 49 个框位，竖排计划的计数脚本关掉这道门重建后量）：
+竖排素材的提问框 0.072，其次是竖排素材左上的段落标题 0.39（照旧判成 UI），横排素材的静态 UI 最低是 yuka 的 `Dummy` 0.54、其次 zzz 的 `>>` 0.66。"""
+
+TOP_SIM = 0.8
+"""两句算"同一句"的相似度下限（数字折成 0 之后的 difflib ratio）。同一个标签 OCR 读出好几种写法（yuka `Dummy` / `Duininy` / `Duminy`…，
+只按原文算最常见那句只占 0.21）、分数在变（wuwa `スコア：1000` / `スコア：4800`，0.25），都还是同一句；轮着换的提问框各句互相不像。
+取 0.8 不取更低：同一个句式换两个字的提问（`Q・好きな映画は？` / `Q・好きな音楽は？`，0.78）要算不同的句；0.8 时 `Dummy` 那个框位 0.54，仍远过 `TOP_SHARE`。
+⚠ 句子更长、只换一两个字的轮换提问（12 字换 2 字约 0.83）仍会被当成同一句、整个框位判成静态 UI。"""
+
+
+def _fold(text: str) -> str:
+    """比"同一句"用：NFKC、去空白、数字折成 0。"""
+    return re.sub(r"\d", "0", "".join(unicodedata.normalize("NFKC", text).split()))
+
+
+TOP_ANCHORS = 5
+"""拿在屏最久的前几句各当一次"那一句"，取罩住最多的：OCR 读法在抖时最常见的那种写法未必和别的写法都像
+（yuka `Dummy` 对 `Duininy` 只有 0.5，`Duminy` 和两边都过 0.6）。"""
+
+
+def top_line_items(items: list[Item], step_us: int) -> list[Item]:
+    """框位里"同一句"的全部条目：数字折成 0 后按句分组，在屏最久的前 `TOP_ANCHORS` 句各当一次那一句，
+    连同和它相似度 ≥ `TOP_SIM` 的句子，取在屏时长（区间并集）最长的一组。"""
+    by: dict[str, list[Item]] = {}
+    for it in items:
+        by.setdefault(_fold(it.text), []).append(it)
+    occ = {t: occupancy(v, step_us) for t, v in by.items()}
+    best: list[Item] = []
+    best_us = -1
+    sm = SequenceMatcher(None)
+    for a in sorted(by, key=lambda t: -occ[t])[:TOP_ANCHORS]:
+        sm.set_seq2(a)                 # difflib 给 seq2 建索引，锚句放这边只建一次；先过两道便宜的上界（台词带上几千句）
+
+        def similar(t: str) -> bool:
+            sm.set_seq1(t)
+            return sm.real_quick_ratio() >= TOP_SIM and sm.quick_ratio() >= TOP_SIM and sm.ratio() >= TOP_SIM
+
+        group = [it for t, v in by.items() if t == a or similar(t) for it in v]
+        us = occupancy(group, step_us)
+        if us > best_us:
+            best, best_us = group, us
+    return best
+
+
+def text_stats(texts: list[str]) -> tuple[float, float]:
+    """一个框位的文字量：`(clen, dig)` = 内容字数的中位数、数字占比的中位数（`measure` 的两项；
+    主轨"像台词"的门只要这两项，不必算 `measure` 里按时间的那几项，`mainpick.footprint_signals`）。"""
+    digs = [sum(c.isdigit() for c in t) / max(1, len(t.strip())) for t in texts if t.strip()]
+    return (st.median([evalkit.content_len(t) for t in texts]) if texts else 0.0), (st.median(digs) if digs else 0.0)
+
+
 def measure(f: Footprint, span_us: int, step_us: int) -> dict:
     """一个框位的物理量。**分母是时间，不是 cue**——读法变了它也不动。
 
@@ -154,16 +210,21 @@ def measure(f: Footprint, span_us: int, step_us: int) -> dict:
     """
     texts = [it.text for it in f.items]
     dur = occupancy(f.items, step_us)
-    digs = [sum(c.isdigit() for c in t) / max(1, len(t.strip())) for t in texts if t.strip()]
-    ws = [it.box[2] - it.box[0] for it in f.items]
+    clen, dig = text_stats(texts)
+    # "框宽" 是顺着行的长度（随文本变）：竖排的一列（`textdir.vertical`）量高，按宽量的话列宽恒定、换了台词也像常驻 UI
+    # （2026-11-23 竖排素材片段 4：右侧竖排提问框每题十秒、整片同一处，被当成静态 UI 剔掉）
+    ws = [(it.box[3] - it.box[1]) if textdir.vertical(it.box, it.text) else (it.box[2] - it.box[0]) for it in f.items]
     return {
         "share": dur / max(1, span_us),
         "wvar": (st.pstdev(ws) / max(1, st.median(ws))) if len(ws) > 1 else 0.0,
         # **分母是观测数**，不是 Item 数（见 Item.w 的说明）
         "churn": len(set(texts)) / max(1, sum(it.w for it in f.items)),
-        "clen": st.median([evalkit.content_len(t) for t in texts]) if texts else 0.0,
-        "dig": st.median(digs) if digs else 0.0,
+        "clen": clen,
+        "dig": dig,
         "top": max(set(texts), key=texts.count) if texts else "",
+        # **"同一句"占框位在屏时长的比例**（区间并集比区间并集；数字折成 0、近似的算同一句，`top_line_items`）：静态 UI 是同一句一直在（`Auto`、`UID: …`、读法在抖的标签、在变的分数）；
+        # 同一处轮着换的说明字（竖排素材的提问框每题停十秒，翻动 0.05 混过了 `churn`）这里很低。见 `TOP_SHARE`
+        "top_share": (occupancy(top_line_items(f.items, step_us), step_us) / max(1, dur)) if texts else 0.0,
         # **覆盖率**：属于"重复出现过的文本"的条目占比。名牌就十来个名字轮着出（高），
         # 弹幕 / OCR 噪声一次一个样（低）。⚠ 别写成"重复种数 / 条数"——那是**反的**
         # （台词几乎不重复、分子≈0，会把台词全放行；ui-gate 计划那次已经栽过）。
@@ -287,7 +348,7 @@ def np_window(t0: int, lo: int, win_us: int) -> int:
 def pick_nameplates(items: list[Item], win_us: int = 120_000_000,
                     dur_ratio: float = 0.8, max_churn: float = 0.8,
                     min_cover: float = 0.5, iou_thr: float = 0.6,
-                    step_us: int = 1, observable=None) -> list[Item]:
+                    step_us: int = 1, observable=None, *, body: set) -> list[Item]:
     """整片上挑名牌：**按时间分窗**，每窗各自聚框位、定正文带、判名牌。
 
     三条判据（owner 2026-09-19 的修订，实测见 ui-gate 计划）：
@@ -315,6 +376,13 @@ def pick_nameplates(items: list[Item], win_us: int = 120_000_000,
     **自选范围**（`observable(框, t0, t1) -> 看得见的 µs`，ocr-regions 计划）：两边比较都按可观察时间折算——
     时长（名牌对正文）只拿**没被配置截过**的 run 比（截过的时长是用户关掉的，不是自然上下屏；全被截过才退回全用），
     挑正文带候选的时间占比分母用这个框位在窗里看得见的时长，不用窗长。`cover` / `churn` 是计数，不受影响。
+
+    **正文带拿主轨当参照**（`body`：主轨成员的 `key` 集合，拿不准的也算；没挑出主轨就给空集；main-runs 计划）：正文带候选在原来的
+    门（窗里时间占比 ≥ 2%、内容字够正文长度、不是数字）之外还得含主轨成员；窗里没有就不标。台词时长的参照不变。
+    以前每窗自己挑正文，没台词的窗里菜单、任务列表被当成正文、上方的键位和按钮标成名牌（全部段合计 523 条，改后 1 条）。
+    原来的门都留着（main-runs 记录的 G6 读数）：去掉长度门，落在主带里成了主轨成员的名牌会把正文带顶到自己的位置；
+    去掉占比门，一闪而过的主轨框位把带顶往上拉（f-hsr-s3 的 `虚照` 因此被算成在带里）；台词时长只按主轨框位算会把参照
+    抬高几倍（yuka f5 一窗 1.2 s → 6.8 s），真名牌（`階堂ヒロ`）过不了时长门。
     """
     if not items:
         return []
@@ -341,11 +409,12 @@ def pick_nameplates(items: list[Item], win_us: int = 120_000_000,
         spans = [observable(f.box, wlo, wlo + win_us) if observable else win_us for f in fps]
         # 窗里一点都看不见的框位直接跳过（审核：`max(1, 0)` 当分母会让占比大得离谱、混进正文带候选）
         ms = [(f, measure(f, sp, step)) for f, sp in zip(fps, spans) if sp > 0]
-        cands = [{"box": f.box, "n": m["n"]} for f, m in ms
-                 if m["share"] >= 0.02 and m["clen"] >= BODY_CLEN and m["dig"] < 0.3]
-        bs = bands(cands)
+        bs = bands([{"box": f.box, "n": m["n"]} for f, m in ms
+                    if m["share"] >= 0.02 and m["clen"] >= BODY_CLEN and m["dig"] < 0.3
+                    and any(it.key in body for it in f.items)])
         if not bs:
             continue
+        # 台词时长的参照两种都按窗里所有够长的框位算（打字机的半截行也在内）：时长那条门是按这个口径标定的
         bdur = st.median([st.median([it.t1 - it.t0 for it in natural(f.items)])
                           for f, m in ms if m["clen"] >= BODY_CLEN] or [step])
         for f, m in ms:
