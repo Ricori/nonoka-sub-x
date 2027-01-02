@@ -62,6 +62,12 @@
 | **Windows** | `Nonoka-Sub-X-<版本>-windows-amd64.exe` | 免安装单文件，自带环境引导与系统托盘，双击就能开工 |
 | **macOS** | `Nonoka-Sub-X-<版本>-macOS.zip` | 同时支持 Apple Silicon 与 Intel 芯片 |
 
+Windows 用户也可以使用 WinGet 安装与升级（便携版，安装后可在终端用 `nonoka-sub-x` 启动）：
+
+```powershell
+winget install --id Ricori.NonokaSubX -e
+```
+
 > [!TIP]
 > **免折腾环境，装完就能开烤**
 > - **不用手动配 Python**：Windows 版首次启用本地转写时，会自动部署独立的 Python 3.12 运行环境，不改系统 `PATH`，也不怕和本机已有环境起冲突。

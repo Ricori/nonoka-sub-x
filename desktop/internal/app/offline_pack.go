@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Ricori/nonoka-x/desktop/internal/selfupdate"
 )
 
 // An offline package is a directory named offline-pack beside the executable
@@ -37,7 +39,7 @@ func offlinePack() string {
 		}
 		return ""
 	}
-	executable, err := os.Executable()
+	executable, err := selfupdate.ExecutablePath()
 	if err != nil {
 		return ""
 	}

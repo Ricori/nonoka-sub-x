@@ -83,7 +83,7 @@ function Publish-Hotfix {
     if (-not $SkipTests) {
         Invoke-Checked "前端类型检查" { npm.cmd --prefix frontend run typecheck }
         Invoke-Checked "前端测试" { npm.cmd --prefix frontend test }
-        Invoke-Checked "发布脚本测试" { node --test scripts/release-scope.test.mjs scripts/publish-hotfix.test.mjs }
+        Invoke-Checked "发布脚本测试" { node --test scripts/release-scope.test.mjs scripts/publish-hotfix.test.mjs scripts/winget-manifest.test.mjs }
         if ($PythonChanged) {
             Push-Location $repo
             try {
@@ -212,7 +212,7 @@ try {
             Invoke-Checked "Go 测试" { go test ./... }
             Invoke-Checked "前端类型检查" { npm.cmd --prefix frontend run typecheck }
             Invoke-Checked "前端测试" { npm.cmd --prefix frontend test }
-            Invoke-Checked "发布脚本测试" { node --test scripts/publish-update.test.mjs scripts/publish-hotfix.test.mjs scripts/release-scope.test.mjs }
+            Invoke-Checked "发布脚本测试" { node --test scripts/publish-update.test.mjs scripts/publish-hotfix.test.mjs scripts/release-scope.test.mjs scripts/winget-manifest.test.mjs }
         }
 
         $jsonVersion = '(?m)^(  "version": ")[^"]+(")'

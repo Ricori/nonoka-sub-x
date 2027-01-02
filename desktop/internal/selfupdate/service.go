@@ -156,6 +156,16 @@ func AttachHotPatch(s *Service, store *hotpatch.Store, active *hotpatch.Active) 
 	s.mu.Unlock()
 }
 
+// FullUpdateAllowed reports whether this build should download and swap the
+// desktop executable itself. WinGet-managed installs update through `winget
+// upgrade` so the on-disk executable keeps matching the WinGet manifest hash.
+func FullUpdateAllowed() bool {
+	if os.Getenv(disableEnvironment) == "1" || isWinGetManaged() {
+		return false
+	}
+	return productionBuild || strings.TrimSpace(os.Getenv(manifestEnvironment)) != ""
+}
+
 // Start begins the background check loop. editorOpen reports whether an editor
 // window is holding unsaved work, which defers a mandatory install.
 func Start(s *Service, editorOpen func() bool) {
@@ -168,9 +178,10 @@ func Start(s *Service, editorOpen func() bool) {
 	if hot != nil && HotPatchAllowed() {
 		go s.hotLoop()
 	}
-	// A development build must not pull a release over itself. Pointing
-	// NONOKA_UPDATE_MANIFEST at a test manifest is the deliberate opt-in.
-	if !productionBuild && strings.TrimSpace(os.Getenv(manifestEnvironment)) == "" {
+	if !FullUpdateAllowed() {
+		if isWinGetManaged() {
+			log.Printf("auto update: managed by WinGet; skipping in-app full update")
+		}
 		return
 	}
 	s.mu.Lock()
@@ -233,6 +244,9 @@ func manifestURL() string {
 }
 
 func (s *Service) check(ctx context.Context) {
+	if !FullUpdateAllowed() {
+		return
+	}
 	s.mu.Lock()
 	if s.busy || s.status.Ready || s.app == nil {
 		s.mu.Unlock()
@@ -349,6 +363,9 @@ func (s *Service) ReportReady() {
 // InstallUpdate swaps in the staged build and restarts. It reports false when
 // nothing is staged or the restart could not be handed off.
 func (s *Service) InstallUpdate() bool {
+	if !FullUpdateAllowed() {
+		return false
+	}
 	s.mu.Lock()
 	if !s.status.Ready || s.app == nil {
 		s.mu.Unlock()
@@ -378,6 +395,9 @@ func (s *Service) InstallUpdate() bool {
 // loop has returned, and a no-op when nothing is staged or the update was
 // already handed to the Wails restart helper.
 func InstallOnExit(s *Service) {
+	if !FullUpdateAllowed() {
+		return
+	}
 	s.mu.Lock()
 	ready, handedOff, app := s.status.Ready, s.handedOff, s.app
 	s.mu.Unlock()
