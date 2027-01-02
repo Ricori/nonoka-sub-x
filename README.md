@@ -302,9 +302,9 @@ nonoka-sub-x/
 
 感谢每一位为 Nonoka Sub X 提交代码、插件与建议的贡献者：
 
-<a href="https://github.com/Ricori/nonoka-sub-x/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Ricori/nonoka-sub-x" alt="Contributors" />
-</a>
+| [<img src="https://avatars.githubusercontent.com/u/30069181?s=128" width="64" alt="Ricori" />](https://github.com/Ricori) | [<img src="https://avatars.githubusercontent.com/u/57053441?s=128" width="64" alt="anson70242" />](https://github.com/anson70242) | [<img src="https://avatars.githubusercontent.com/u/54892688?s=128" width="64" alt="zyh310" />](https://github.com/zyh310) |
+| :---: | :---: | :---: |
+| [Ricori](https://github.com/Ricori) | [anson70242](https://github.com/anson70242) | [zyh310](https://github.com/zyh310) |
 
 特别感谢 B 站 UP 主 [因果交流電灯-](https://space.bilibili.com/389007) 和 [川城子](https://space.bilibili.com/35225838) 对本项目的推广。
 
