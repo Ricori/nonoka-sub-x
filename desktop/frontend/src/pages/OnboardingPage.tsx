@@ -10,7 +10,7 @@ import type {
   RuntimeLayerId,
   RuntimeProvisionState,
 } from "../bridge/runtime.ts";
-import type { FineSubKeyState, FineSubSettingsState } from "../bridge/settings.ts";
+import type { FineSubKeyState, FineSubSettingsState, FineSubSettingsUpdates } from "../bridge/settings.ts";
 import type {
   RelocationProgress,
   StorageDestination,
@@ -144,7 +144,7 @@ export interface OnboardingPageProps {
   keysBusy: boolean;
   keysMessage: string;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
-  onSaveKey: (updates: Record<string, string | null>, name: string) => Promise<void>;
+  onSaveKey: (updates: FineSubSettingsUpdates, name: string) => Promise<void>;
   onDismissKeysMessage: () => void;
   onComplete: () => void;
 }
@@ -341,7 +341,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
     setStep(3);
   };
 
-  const saveFrom = (source: "engine" | "llm") => async (updates: Record<string, string | null>, name: string) => {
+  const saveFrom = (source: "engine" | "llm") => async (updates: FineSubSettingsUpdates, name: string) => {
     setKeysSource(source);
     await onSaveKey(updates, name);
   };
@@ -1323,6 +1323,7 @@ export function OnboardingPage(props: OnboardingPageProps) {
                     keys={keys}
                     baseUrls={baseUrls}
                     modelRouting={modelRouting}
+                    openaiCompatSupportsVideo={settings.openaiCompatSupportsVideo}
                     searchKeys={searchKeys}
                     correctorIssue={correctorIssue}
                     cloudAccount={{ authenticated: cloudSession?.authenticated === true, llmRemaining: cloudSession?.llmRemaining ?? undefined }}

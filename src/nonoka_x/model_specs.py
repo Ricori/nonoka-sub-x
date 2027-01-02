@@ -52,12 +52,9 @@ not the route, that decides how much it can read and write. The ``thinking``
 column follows the same rule -- both transports carry an effort word, only under
 different names (``reasoning_effort`` vs ``output_config.effort``).
 
-Two fields are deliberately absent. ``supports_audio``/``supports_video`` are
-always false here because the packaged HTTP transports are text-only
-(``finesub.llm.provider_transports`` flattens every message to plain text) --
-the catalog parser rejects a row of these kinds that claims otherwise, whatever
-the model itself can do. And rate limits stay blank: they are per-account, not
-per-model, so the catalog defaults (100 rpm / 4M tpm) are the honest answer.
+Media capabilities belong to the route. Only an explicit setting on a local
+OpenAI-compatible endpoint permits video frames. A model id alone never does.
+Rate limits are per account, so the catalog defaults apply.
 """
 
 from __future__ import annotations
@@ -229,9 +226,8 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
     # the full cap would let one stuck call hold its window for almost 6 hours.
     ("muse-ember", ModelSpec("Muse Ember", 1_048_576, 131_072, context_window=1_048_576)),
     # -- Gemini through an OpenAI-compatible gateway ----------------------
-    # The packaged Gemini providers have their own catalog rows; this only
-    # covers a Gemini model reached through a third-party compat endpoint,
-    # which cannot carry media whatever the model itself supports.
+    # The packaged Gemini providers have their own catalog rows. These rows
+    # cover Gemini models reached through third-party compat endpoints.
     ("gemini-4", ModelSpec("Gemini 4", 1_000_000, 65_536, "true", 1.0, 80)),
     ("gemini-3", ModelSpec("Gemini 3", 1_000_000, 65_536, "true", 1.0, 75)),
     ("gemini-", ModelSpec("Gemini", 1_000_000, 65_536, "true", 1.0, 70)),
@@ -239,6 +235,22 @@ _MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
 
 _SPECS_BY_LENGTH: tuple[tuple[str, ModelSpec], ...] = tuple(
     sorted(_MODEL_SPECS, key=lambda item: len(item[0]), reverse=True)
+)
+
+# Local open-weight VLM checkpoints served over a loopback openai-compat
+# endpoint with video vision enabled. Kept separate from ``_MODEL_SPECS`` so
+# remote APIs and text-only routes keep their original family budgets (e.g.
+# remote ``qwen3.8-flash-next`` stays on ``qwen3.8``'s 1M context).
+# Native windows from Qwen's config.json on huggingface.co/Qwen (2026-12-29).
+_LOCAL_VIDEO_MODEL_SPECS: tuple[tuple[str, ModelSpec], ...] = (
+    ("qwen4-35b-a3b", ModelSpec("Qwen4-35B-A3B", 1_048_576, 131_072, "xhigh,high,low", 1.15, 75, 1_048_576)),
+    ("qwen3.8-flash-next", ModelSpec("Qwen3.8-Flash-Next", 262_144, 65_536, "xhigh,medium,low", 1.15, 68, 262_144)),
+    ("qwen3.5-vl", ModelSpec("Qwen3.5-VL", 262_144, 32_768, "false", 1.15, 60, 262_144)),
+    ("qwen2.5-vl", ModelSpec("Qwen2.5-VL", 128_000, 32_768, "false", 1.15, 60, 128_000)),
+)
+
+_LOCAL_VIDEO_SPECS_BY_LENGTH: tuple[tuple[str, ModelSpec], ...] = tuple(
+    sorted(_LOCAL_VIDEO_MODEL_SPECS, key=lambda item: len(item[0]), reverse=True)
 )
 
 
@@ -259,12 +271,22 @@ def normalize_model_id(model: str) -> str:
     return cleaned.strip()
 
 
-def spec_for(model: str) -> ModelSpec:
-    """The declared facts for ``model``, or the conservative unknown default."""
+def spec_for(model: str, *, local_video: bool = False) -> ModelSpec:
+    """The declared facts for ``model``, or the conservative unknown default.
+
+    When ``local_video`` is True (an opt-in loopback ``openai-compat`` route
+    with video vision enabled), local open-weight checkpoint specs are checked
+    before the global table so remote and text-only routes keep their original
+    family budgets.
+    """
 
     normalized = normalize_model_id(model)
     if not normalized:
         return UNKNOWN_MODEL_SPEC
+    if local_video:
+        for prefix, spec in _LOCAL_VIDEO_SPECS_BY_LENGTH:
+            if normalized.startswith(prefix):
+                return spec
     for prefix, spec in _SPECS_BY_LENGTH:
         if normalized.startswith(prefix):
             return spec

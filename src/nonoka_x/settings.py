@@ -16,6 +16,7 @@ import sys
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
+from .config.store import OPENAI_COMPAT_SUPPORTS_VIDEO
 from .model_specs import spec_for as model_spec_for
 
 KEY_SPECS: tuple[dict[str, str], ...] = (
@@ -62,7 +63,7 @@ BASE_URL_SPECS: tuple[dict[str, str], ...] = (
     },
 )
 BASE_URL_NAMES = frozenset(spec["name"] for spec in BASE_URL_SPECS)
-SETTING_NAMES = KEY_NAMES | BASE_URL_NAMES
+SETTING_NAMES = KEY_NAMES | BASE_URL_NAMES | {OPENAI_COMPAT_SUPPORTS_VIDEO}
 
 # Providers whose models run on a local agent CLI instead of an API key: the
 # tier picks the packaged targets, the command is what has to be on PATH. The
@@ -899,6 +900,54 @@ def _migrated(config: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in merged.items() if value is not None}
 
 
+def _url_values(document: Mapping[str, Any]) -> dict[str, str]:
+    """Saved endpoints, without opening any keys."""
+
+    values = dict(document.get("baseUrls") or {})
+    cloud_url = (document.get("cloud") or {}).get("llmBaseUrl", "")
+    if cloud_url:
+        values[CLOUD_BASE_URL_NAME] = cloud_url
+    return values
+
+
+def _model_config(document: Mapping[str, Any]) -> dict[str, str]:
+    routes = document.get("llm", {}).get("routes", {})
+    return {f"{route}_{field}": value for route, entry in routes.items() for field, value in entry.items()}
+
+
+def _set_model_config(document: dict[str, Any], updates: Mapping[str, str | None]) -> None:
+    from nonoka_x.config.store import ROUTE_FIELDS, ROUTES, set_route_field
+
+    for key, value in updates.items():
+        route, _, field = key.rpartition("_")
+        if route in ROUTES and field in ROUTE_FIELDS:
+            set_route_field(document, route, field, value)
+
+
+def _video_opt_in(document: Mapping[str, Any]) -> bool:
+    return document.get("llm", {}).get(OPENAI_COMPAT_SUPPORTS_VIDEO) is True
+
+
+def _local_video_endpoint(base_url: str) -> bool:
+    """Only canonical HTTP(S) loopback authorities may receive video frames."""
+
+    # urlsplit silently strips some control characters. Check the original too.
+    if re.search(r"[\s\x00-\x1f\x7f\\|?#]", base_url):
+        return False
+    try:
+        url = urlsplit(base_url)
+        host, port = url.hostname, url.port
+    except ValueError:
+        return False
+    if url.scheme not in ("http", "https") or host not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    # Reject userinfo, malformed ports and extra text after an IPv6 bracket.
+    authority = f"[{host}]" if host == "::1" else host
+    if port is not None:
+        authority += f":{port}"
+    return port != 0 and url.netloc.lower() == authority
+
+
 def _cloud_signed_in(env_values: Mapping[str, str]) -> bool:
     return bool(env_values.get(CLOUD_KEY_NAME, "").strip() and env_values.get(CLOUD_BASE_URL_NAME, "").strip())
 
@@ -956,12 +1005,7 @@ class FineSubSettings:
     def values(self) -> dict[str, str]:
         """Every saved key and endpoint by its settings name, opened -- what reading the old key file gave."""
 
-        values = self.secret_store.read()
-        values.update(self.settings_store.base_urls())
-        cloud_url = self.settings_store.cloud().get("llmBaseUrl", "")
-        if cloud_url:
-            values[CLOUD_BASE_URL_NAME] = cloud_url
-        return values
+        return {**self.secret_store.read(), **_url_values(self.settings_store.read())}
 
     def secret_values(self) -> dict[str, str]:
         """The saved keys only (`secrets.json`), opened."""
@@ -971,31 +1015,10 @@ class FineSubSettings:
     def model_config(self) -> dict[str, str]:
         """The saved routes as `[nonoka_models]` keys (`default_provider`, `correction_model`, ...)."""
 
-        return {
-            f"{route}_{field}": value
-            for route, entry in self.settings_store.routes().items()
-            for field, value in entry.items()
-        }
+        return _model_config(self.settings_store.read())
 
     def _save_model_config(self, updates: Mapping[str, str | None]) -> None:
-        from nonoka_x.config.store import ROUTE_FIELDS, ROUTES, set_route_field
-
-        def apply(document: dict[str, Any]) -> None:
-            for key, value in updates.items():
-                route, _, field = key.rpartition("_")
-                if route in ROUTES and field in ROUTE_FIELDS:
-                    set_route_field(document, route, field, value)
-
-        self.settings_store.change(apply)
-
-    def _url_values(self) -> dict[str, str]:
-        """The saved endpoints by setting name (`values` without opening the keys)."""
-
-        values = dict(self.settings_store.base_urls())
-        cloud_url = self.settings_store.cloud().get("llmBaseUrl", "")
-        if cloud_url:
-            values[CLOUD_BASE_URL_NAME] = cloud_url
-        return values
+        self.settings_store.change(lambda document: _set_model_config(document, updates))
 
     def engine_secrets(self, names: tuple[str, ...]) -> dict[str, str]:
         """The saved keys among `names`, opened: what one engine package declared it needs."""
@@ -1050,11 +1073,12 @@ class FineSubSettings:
 
     def snapshot(self) -> dict[str, Any]:
         secrets = _secrets_module()
-        values = self.values()
+        document = self.settings_store.read()
+        values = {**self.secret_store.read(), **_url_values(document)}
         states = self.secret_store.status()
         # What the routes mean after an engine sync, even before startup has
         # written the migration back (`refresh_model_routes`).
-        model_config = _migrated(self.model_config())
+        model_config = _migrated(_model_config(document))
         model_options = _builtin_model_options()
         keys: list[dict[str, Any]] = []
         for spec in KEY_SPECS:
@@ -1175,6 +1199,7 @@ class FineSubSettings:
             "schema": 1,
             "keys": keys,
             "baseUrls": base_urls,
+            OPENAI_COMPAT_SUPPORTS_VIDEO: _video_opt_in(document),
             "modelRouting": {
                 "providers": providers,
                 "defaultRoute": default_route,
@@ -1198,7 +1223,10 @@ class FineSubSettings:
         }
 
     def update_keys(self, updates: Mapping[str, Any], *, extra_key_names: frozenset[str] = frozenset()) -> dict[str, Any]:
-        """Save keys, endpoints and model routes (`None` or blank clears one); returns the new snapshot.
+        """Save settings and return the new snapshot. None resets a setting.
+
+        Blank strings clear text settings. The local video opt-in accepts only
+        a boolean or None and lives alongside the routes in `settings.json`.
 
         `extra_key_names` are keys the settings page does not list but Nonoka's
         own engines read (registered through `nonoka_x.config`): stored in
@@ -1213,6 +1241,10 @@ class FineSubSettings:
         normalized: dict[str, str | None] = {}
         model_updates: dict[str, str | None] = {}
         for name, value in updates.items():
+            if name == OPENAI_COMPAT_SUPPORTS_VIDEO:
+                if value is not None and not isinstance(value, bool):
+                    raise ValueError(f"{name} must be a boolean or null")
+                continue
             if value is None:
                 if name in MODEL_SETTING_NAMES:
                     model_updates[_MODEL_SETTING_TO_CONFIG[name]] = None
@@ -1245,19 +1277,34 @@ class FineSubSettings:
             normalized[name] = cleaned or None
         key_updates = {name: value for name, value in normalized.items() if name not in BASE_URL_NAMES}
         url_updates = {name: value for name, value in normalized.items() if name in BASE_URL_NAMES}
+        if model_updates:
+            # A rejected route must not turn on video for the previously saved model.
+            candidate = self.values()
+            candidate.update({name: value or "" for name, value in normalized.items()})
+            model_updates = self._validated_model_updates(model_updates, candidate)
+
+        def apply(document: dict[str, Any]) -> None:
+            for name, value in url_updates.items():
+                set_section_value(document, "baseUrls", name, value)
+            _set_model_config(document, model_updates)
+            if OPENAI_COMPAT_SUPPORTS_VIDEO in updates:
+                llm = document.setdefault("llm", {})
+                enabled = updates[OPENAI_COMPAT_SUPPORTS_VIDEO]
+                if enabled is None:
+                    llm.pop(OPENAI_COMPAT_SUPPORTS_VIDEO, None)
+                else:
+                    llm[OPENAI_COMPAT_SUPPORTS_VIDEO] = enabled
+
         if key_updates:
             self.secret_store.update(key_updates)
-        if url_updates:
-            self.settings_store.change(
-                lambda document: [set_section_value(document, "baseUrls", name, value) for name, value in url_updates.items()]
-            )
-        env_values = self.values()
-        if model_updates:
-            self._update_model_routing(model_updates, env_values)
+        if url_updates or model_updates or OPENAI_COMPAT_SUPPORTS_VIDEO in updates:
+            self.settings_store.change(apply)
         self.refresh_model_routes()
         return self.snapshot()
 
-    def _update_model_routing(self, updates: Mapping[str, str | None], env_values: Mapping[str, str]) -> None:
+    def _validated_model_updates(
+        self, updates: Mapping[str, str | None], env_values: Mapping[str, str]
+    ) -> dict[str, str | None]:
         current = self.model_config()
         # The user's edits land on the migrated config, and the migration is
         # written with them so a stale key cannot outlive this save.
@@ -1293,7 +1340,7 @@ class FineSubSettings:
                 raise ValueError(f"An API key is required before {provider} can be selected")
             if provider in CUSTOM_ENDPOINT_PROVIDERS and not env_values.get(spec["baseUrlName"], "").strip():
                 raise ValueError(f"A base URL is required before {provider} can be selected")
-        self._save_model_config(updates)
+        return updates
 
     def set_cloud_account(self, backend: str, key: str) -> dict[str, Any]:
         """Record the signed-in Nonoka Cloud account, or clear it when both are empty.
@@ -1344,8 +1391,11 @@ class FineSubSettings:
         - `gemini_base_url`: only when the user changed it.
         """
 
-        model_config = _migrated(self.model_config())
-        url_values = self._url_values()
+        # Resolve the route, endpoint and consent from the same settings revision.
+        document = self.settings_store.read()
+        model_config = _migrated(_model_config(document))
+        url_values = _url_values(document)
+        video_enabled = _video_opt_in(document)
         routes = {
             "default": _route_from_config(model_config, "default"),
             **{spec["id"]: _route_from_config(model_config, spec["id"]) for spec in MODEL_ROUTE_SPECS},
@@ -1381,10 +1431,8 @@ class FineSubSettings:
             # module's default row, reasoning effort included; an endpoint that
             # refuses the effort is asked again without it, in the correction
             # package's process (`finesub_correct.reasoning_effort`).
-            spec = model_spec_for(model)
-            # Audio and video stay false for every row here: the packaged HTTP
-            # transports are text-only, and the catalog parser rejects a
-            # compat-kind row that claims media support.
+            supports_video = provider == "openai-compat" and video_enabled and _local_video_endpoint(base_url)
+            spec = model_spec_for(model, local_video=supports_video)
             search_request = _HTTP_NATIVE_SEARCH_REQUESTS.get(provider)
             row: dict[str, Any] = {
                 "provider_tier": tier,
@@ -1396,7 +1444,7 @@ class FineSubSettings:
                 "max_input_tokens": spec.max_input_tokens,
                 "max_output_tokens": spec.max_output_tokens,
                 "supports_audio": False,
-                "supports_video": False,
+                "supports_video": supports_video,
                 "supports_native_search": provider in _HTTP_NATIVE_SEARCH_PROVIDERS,
                 "thinking": _catalog_thinking(spec.thinking),
                 "token_scale": spec.token_scale,
