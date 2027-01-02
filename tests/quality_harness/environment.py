@@ -56,7 +56,7 @@ FINESUB_FACING_NAMES = frozenset(name.lower() for name in (
     # handed as process variables (D3). Every name the settings page stores,
     # so one that should not reach the engine shows up as well.
     "GEMINI_FREE", "GEMINI_PAID", "EXA_KEYS", "TAVILY_KEYS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-    "DEEPSEEK_API_KEY", "KIMI_API_KEY", "DASHSCOPE_API_KEY", "OPENAI_COMPAT_API_KEY",
+    "DEEPSEEK_API_KEY", "KIMI_API_KEY", "DASHSCOPE_API_KEY", "AIAPI_NETWORK_API_KEY", "OPENAI_COMPAT_API_KEY",
     "ANTHROPIC_COMPAT_API_KEY", "HF_TOKEN", "NONOKA_CLOUD_KEY",
     "GEMINI_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL", "OPENAI_COMPAT_BASE_URL",
     "ANTHROPIC_COMPAT_BASE_URL", "NONOKA_CLOUD_BASE_URL",

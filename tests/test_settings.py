@@ -229,15 +229,15 @@ class FineSubSettingsTests(unittest.TestCase):
             providers = snapshot["modelRouting"]["providers"]
             ids = [item["id"] for item in providers]
             index = ids.index("anthropic") + 1
-            self.assertEqual(ids[index:index + 3], ["deepseek", "kimi", "aliyun-bailian"])
-            for provider in providers[index:index + 3]:
+            self.assertEqual(ids[index:index + 4], ["deepseek", "kimi", "aliyun-bailian", "aiapi-network"])
+            for provider in providers[index:index + 4]:
                 self.assertEqual(provider["mode"], "select" if provider["id"] == "deepseek" else "input")
                 self.assertEqual(provider["baseUrlName"], "")
                 self.assertFalse(provider["customEndpoint"])
                 self.assertTrue(provider["requiresKey"])
                 self.assertIn(provider["keyName"], {item["name"] for item in snapshot["keys"]})
             encoded = json.dumps(snapshot)
-            for domain in ("api.deepseek.com", "api.moonshot.cn", "dashscope.aliyuncs.com"):
+            for domain in ("api.deepseek.com", "api.moonshot.cn", "dashscope.aliyuncs.com", "api.aiapi.network"):
                 self.assertNotIn(domain, encoded)
             for name in ("DEEPSEEK_BASE_URL", "KIMI_BASE_URL", "DASHSCOPE_BASE_URL"):
                 with self.assertRaisesRegex(ValueError, "Unknown FineSub key"):
@@ -279,6 +279,7 @@ class FineSubSettingsTests(unittest.TestCase):
             ("deepseek", "DEEPSEEK_API_KEY", "deepseek-v4-pro", "https://api.deepseek.com"),
             ("kimi", "KIMI_API_KEY", "kimi-k3", "https://api.moonshot.cn/v1"),
             ("aliyun-bailian", "DASHSCOPE_API_KEY", "qwen3.8-max", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            ("aiapi-network", "AIAPI_NETWORK_API_KEY", "gpt-6.1-terra", "https://api.aiapi.network/v1"),
         )
         for provider, key_name, model, url in cases:
             with self.subTest(provider=provider), tempfile.TemporaryDirectory() as temporary, patch.dict(
@@ -1522,6 +1523,7 @@ class FineSubSettingsTests(unittest.TestCase):
         for provider, key_name, model, extra in (
             ("openai", "OPENAI_API_KEY", "gpt-6.2-sol", {}),
             ("kimi", "KIMI_API_KEY", "kimi-k3", {}),
+            ("aiapi-network", "AIAPI_NETWORK_API_KEY", "gpt-6.1-terra", {}),
             ("openai-compat", "OPENAI_COMPAT_API_KEY", "deepseek-flash", {"OPENAI_COMPAT_BASE_URL": "https://relay.example/v1"}),
             ("anthropic-compat", "ANTHROPIC_COMPAT_API_KEY", "claude-sonnet-5", {"ANTHROPIC_COMPAT_BASE_URL": "https://relay.example"}),
         ):

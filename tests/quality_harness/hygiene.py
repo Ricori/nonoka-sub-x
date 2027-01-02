@@ -44,7 +44,7 @@ INFLUENCE_PREFIXES = (
     "SSL_", "REQUESTS_CA", "CURL_CA", "NODE_EXTRA_CA", "NODE_USE_SYSTEM_CA",
     "XDG_",
     # Credentials and endpoints an SDK or an agent CLI would pick up by itself.
-    "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_", "DEEPSEEK_", "DASHSCOPE_", "KIMI_", "EXA_", "TAVILY_",
+    "ANTHROPIC_", "OPENAI_", "GEMINI_", "GOOGLE_", "DEEPSEEK_", "DASHSCOPE_", "KIMI_", "AIAPI_", "EXA_", "TAVILY_",
     "CLAUDE", "CODEX_", "AGY_",
 )
 INFLUENCE_NAMES = frozenset(name.lower() for name in (

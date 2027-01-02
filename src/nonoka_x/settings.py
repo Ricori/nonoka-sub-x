@@ -28,6 +28,7 @@ KEY_SPECS: tuple[dict[str, str], ...] = (
     {"name": "DEEPSEEK_API_KEY", "label": "DeepSeek", "purpose": "DeepSeek 模型调用"},
     {"name": "KIMI_API_KEY", "label": "Kimi", "purpose": "Kimi 模型调用"},
     {"name": "DASHSCOPE_API_KEY", "label": "阿里云百炼", "purpose": "阿里云百炼模型调用"},
+    {"name": "AIAPI_NETWORK_API_KEY", "label": "AI API (aiapi.network)", "purpose": "AI API (aiapi.network) 模型调用"},
     {"name": "OPENAI_COMPAT_API_KEY", "label": "OpenAI 兼容提供商", "purpose": "自定义 OpenAI 兼容端点"},
     {"name": "ANTHROPIC_COMPAT_API_KEY", "label": "Anthropic 兼容提供商", "purpose": "自定义 Anthropic 兼容端点"},
     {"name": "HF_TOKEN", "label": "Hugging Face", "purpose": "受限模型下载"},
@@ -276,6 +277,7 @@ API_PROVIDER_SPECS: tuple[dict[str, Any], ...] = (
     {"id": "deepseek", "label": "DeepSeek", "mode": "select", "models": ("deepseek-flash", "deepseek-v4-pro"), "keyName": "DEEPSEEK_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.deepseek.com"},
     {"id": "kimi", "label": "Kimi", "mode": "input", "keyName": "KIMI_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.moonshot.cn/v1"},
     {"id": "aliyun-bailian", "label": "阿里云百炼", "mode": "input", "keyName": "DASHSCOPE_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+    {"id": "aiapi-network", "label": "AI API (aiapi.network)", "mode": "input", "keyName": "AIAPI_NETWORK_API_KEY", "baseUrlName": "", "customEndpoint": False, "fixedBaseUrl": "https://api.aiapi.network/v1"},
     {"id": "openai-compat", "label": "OpenAI 兼容提供商", "mode": "input", "keyName": "OPENAI_COMPAT_API_KEY", "baseUrlName": "OPENAI_COMPAT_BASE_URL", "customEndpoint": True},
     {"id": "anthropic-compat", "label": "Anthropic 兼容提供商", "mode": "input", "keyName": "ANTHROPIC_COMPAT_API_KEY", "baseUrlName": "ANTHROPIC_COMPAT_BASE_URL", "customEndpoint": True},
 )
@@ -294,6 +296,7 @@ _HTTP_TRANSPORTS: Mapping[str, tuple[str, str]] = {
     "deepseek": ("openai_compat", "NONOKA_DEEPSEEK"),
     "kimi": ("openai_compat", "NONOKA_KIMI"),
     "aliyun-bailian": ("openai_compat", "NONOKA_DASHSCOPE"),
+    "aiapi-network": ("openai_compat", "NONOKA_AIAPI_NETWORK"),
     "openai-compat": ("openai_compat", "NONOKA_OPENAI_COMPAT"),
     "anthropic-compat": ("anthropic", "NONOKA_ANTHROPIC_COMPAT"),
     "nonoka-cloud": ("openai_compat", "NONOKA_CLOUD"),

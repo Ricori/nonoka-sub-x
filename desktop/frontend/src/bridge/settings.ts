@@ -36,7 +36,7 @@ export interface CodexLoginState {
   url: string;
 }
 
-export type FineSubModelProviderID = "nonoka-cloud" | "gemini-free" | "gemini-paid" | "openai" | "anthropic" | "deepseek" | "kimi" | "aliyun-bailian" | "openai-compat" | "anthropic-compat" | "local-codex" | "local-agy" | "local-codebuddy" | "local-opencode";
+export type FineSubModelProviderID = "nonoka-cloud" | "gemini-free" | "gemini-paid" | "openai" | "anthropic" | "deepseek" | "kimi" | "aliyun-bailian" | "aiapi-network" | "openai-compat" | "anthropic-compat" | "local-codex" | "local-agy" | "local-codebuddy" | "local-opencode";
 
 export interface FineSubModelOption {
   id: string;
